@@ -129,3 +129,5 @@ Still owed:
 - The Assistant tab's own empty state ("Set up") lives in `AssistantView.swift`, which this item does not own. Settings and Guides reach the flow today.
 - Step 1 of the Remote flow should link to the Kessik Remote download page once item 29 publishes it.
 - The Tailscale offer card on Sessions still copies a saved password to the new address; this flow does not. Design 6.2 moves that card to Settings in another row.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-25-build. Audit (Opus 5.5): clean; five non-blocking findings fixed at land. Accepted extra files: KessikTests/SetupFlowTests.swift and one project.yml line. Not verified: check results with a reachable Mac; the Remote tab Set up states on screen.
