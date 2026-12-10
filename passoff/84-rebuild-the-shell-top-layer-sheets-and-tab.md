@@ -124,3 +124,35 @@ Source: `docs/design/reference-observation-2026-12-10.md`, sections 1 and 5.
 - Content fades under the top layer: `.scrollEdgeEffectStyle(.soft, for: .top)` on iOS 26, and a 24 pt `LinearGradient` mask from `Theme.background` to clear on iOS 17 to 18.
 - The drawer button carries an 8 pt dot in `Theme.accent` when any channel has unread messages (with an accessibility value "Unread messages").
 - Never move or reshape a top control on a timer. Chrome changes only with a scroll or a tap.
+
+## Close-out, 2026-12-10
+
+Done 2026-12-10 by Opus 5.5 (the assigned tier) on branch `row-84-build`. Items 77, 81, 82 and 85 were done. The owner's calls: item 81 (system tab bar on iOS 26, keep the drawer) and the reference observation, sections 1 and 7 (Kessik Home is chat-first; Sessions goes one level down in row 95).
+
+What changed:
+
+- `Kessik/App/Shell.swift`
+  - L1, one top layer: the round buttons are no longer a row above the pages. They float over the pages: on iOS 26 a `safeAreaBar(edge: .top)` with `.scrollEdgeEffectStyle(.soft, for: .top)`, on iOS 17 and 18 a `safeAreaInset(edge: .top)` over the page color with a 24 pt fade to clear under the buttons. Content now scrolls under the buttons.
+  - L2, bottom edge: iOS 26 uses `safeAreaBar(edge: .bottom)` and the soft bottom edge effect for the typing box; iOS 17 and 18 draw a 24 pt fade above the pill bar. `contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)` on the pages.
+  - M1, tab transition (iOS 17 and 18 path; iOS 26 uses the system bar): opacity and a 0.985 scale with `.snappy(duration: 0.22)`; with Reduce Motion, opacity only with `Theme.Motion.fade`. Pure values in `ShellTabMotion`.
+  - N8, keyboard: the bar leaves and comes back with `withAnimation` on the keyboard's own duration and curve, read from the notification (`KeyboardMotion`). The late `.animation(.snappy, value: keyboardShown)` is gone. `.scrollDismissesKeyboard(.interactively)` on the pages.
+  - T6 and N3, sheets: `ShellSheetFrame` is deleted. `ShellSheet.detents`: Sessions medium and large with background interaction up to medium; Connection and Health a 320 pt height and large; the rest large. All sheets: drag indicator visible, `Theme.background`, `Theme.Radius.sheet`. Remote, Macs, Guides, Drafts and About me show in a shell `NavigationStack` with an inline title (the system bar). Sessions draws its `PageHeader` title inline.
+  - The drawer hook of item 85: `drawerProgress`, the page scale with `Drawer.pageScale`, `edgeSwipe: isRootPage`, and no `.allowsHitTesting(drawerOpen)`. `isRootPage` comes from a page report (`ShellPagePushedKey`, `.shellPagePushed(_:)`). The Work tab reports by itself (the shell owns its stack). A tab that can push and does not report counts as pushed, so the back swipe always keeps the left edge.
+  - The drawer button draws an 8 pt `Theme.accent` dot with the accessibility value "Unread messages" when `Shell.unreadChannels` is true (default false; row 63 passes it in).
+  - C1 and C3, copy: the state label "Needs you"; the connection on the status button "Connected to your Mac", "Connecting to your Mac", "Your Mac needs a login" or "Mac offline"; the Connection sheet says "Connected to your Mac".
+  - Hook for row 95: `ShellChrome.sessionsButton` and `ShellChrome.macsButton`. Row 95 sets the two Kessik Home values to false. This row did not remove the buttons.
+- `Kessik/Components/PageHeader.swift`: `PageHeaderTitle` (`.large`, `.inline`, `.hidden`) in the environment (`\.pageHeaderTitle`). Tab roots keep the large title. A sheet header is title 3 with more room at the top, or no title when the system bar shows it.
+- `KessikTests/EditionTests.swift`: the status route opens a sheet with detents in both editions; the tab motion shows only the selected tab and never changes it; the keyboard motion; the sheet detents and the drag indicator on every sheet; the page header title modes; the copy; which tabs need a push report.
+
+Owner feedback, 2026-12-10:
+
+1. The top content of every sheet was cut off: a round control at the top right sat under the "Done" text of the sheet. Cause: the shared `ShellSheetFrame` drew its own Done bar in a top safe area inset over the page's own `NavigationStack`, so the page's bar and its toolbar items sat under it. Fixed once in the shared layer: `ShellSheetFrame` is deleted, the shell sheets use the system bar or the page's own stack, and an inline `PageHeader` has more top room.
+2. No Done button; a swipe down closes. Every shell sheet has no Done or Close button from the shell, the system drag indicator is visible on every sheet (a test checks every `ShellSheet`), and `accessibilityAction(.escape)` closes the sheet for VoiceOver. The Connection sheet has no Done; it keeps "Open Sessions" only when the Mac has a problem. No shell sheet uses `interactiveDismissDisabled`. The Sessions sheet lost its Remote button with the bar; Remote is a drawer place.
+
+What is still owed:
+
+- Done buttons in files this row does not own (each is a "Done" that closes a sheet): `Kessik/Features/Assistant/HealthSheet.swift:54` (toolbar Done; it also sets its own detents at line 61, which can win over the shell's 320 pt height), `Kessik/Features/Sessions/SessionsView.swift:450` (Done in a sheet that Sessions opens), `Kessik/Features/Sessions/SessionsView.swift:72` (the tmux help sheet, a "Done" primary), `Kessik/Features/Terminal/ScrollbackSearchSheet.swift:35`, `Kessik/Features/Agent/AgentSettingsView.swift:39`, `Kessik/Features/Agent/ClaudeCodeSettingsView.swift:52`, `Kessik/Features/Guides/Guides.swift:290`. The Select and Done toggles in `AssistantView.swift:92`, `JobsView.swift:63` and `DeletedChatsView.swift:59` end a selection, not a sheet, so they stay.
+- L1 in Kessik Home's Chat tab: `AssistantView` keeps its own navigation bar (large title "Assistant" and the pen), so the Chat tab still has the floating buttons over a system bar. The fix is in `Kessik/Features/Assistant/AssistantView.swift` (rows 12, 18, 63, 90): hide its navigation bar and move the pen into the shell bar. This row did not edit it.
+- The edge swipe on the Chat tab: `AssistantView` must report its path with one line on its `NavigationStack`: `.shellPagePushed(!path.isEmpty)`. Until then the edge swipe is off on Chat (Work and Tasks have it), and the back swipe works on every pushed page.
+- `SettingsView`, `CapabilitiesView` and `SessionsView` own their stacks. Their pages hide or fill their own bar (`CapabilitiesView.swift:54`, `SessionsView.swift:68`), so they keep their own headers. Rows 88, 90 and 92 decide those bars.
+- Simulator screenshots at the default size and AX5 with Reduce Motion off and on, the feel of the motion, the edge swipe on a root page and the back swipe on a pushed page: not taken in this session (the simulator slot was shared). They are owed to the board runner's check.
