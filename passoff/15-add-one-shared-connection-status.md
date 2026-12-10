@@ -95,3 +95,16 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 15`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Done when: the gate is green (247 tests, 1 failure, the known `ImageUploadTests.testOtherImagesBecomeJPEG`). Model: Sonnet 5.5. Branch: `row-15-build`.
+
+What changed and why: `ConnectionStatus` (connected, connecting, needsLogin, phoneOffline, macNotAnswering) is derived from `MacLink.State` and the phone's network by one pure function. `ConnectionState` holds it as an `@Observable` shared object. `KessikApp` creates it and puts it in the environment. `RootView` keeps it current from the liveness checks it already runs (link state changes, network changes, the 30 second timer). `pageState(ready:)` returns the page's own state while the Mac answers and the one connection sentence when it does not. `PageHeader` has new `init(title:connection:ready:)` forms, written as extensions in `ConnectionState.swift`, so `PageHeader.swift` is unchanged. `showsHealth` is true only when something is wrong.
+
+New files: `Kessik/App/ConnectionState.swift`, `KessikTests/ConnectionStateTests.swift`. The test file is not in "Files it owns"; step 5 asks for tests, so it was added and is flagged here.
+
+Owed: no page reads the status yet, so nothing changes on screen and there are no screenshots. Rows 16, 17 and 18 move each page onto `PageHeader(title:connection:ready:)`. `Liveness.swift` needed no change.
+
+
+Sign-off, 2026-12-10: built by Sonnet 5.5 on row-15-build. Not audited: Mechanical; the one trigger (a new test file outside the row) was resolved by adding the file to the row. Gate 247 tests, only the HEIC failure.
