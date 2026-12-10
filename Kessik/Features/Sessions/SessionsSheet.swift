@@ -22,6 +22,8 @@ struct SessionGroups: Equatable {
     var didNotAnswer: [String] = []
     /// The names of the Macs that were not read because Face ID is on.
     var needFaceID: [String] = []
+    /// The names of the Macs that have no login now. They are not "did not answer".
+    var notLoggedIn: [String] = []
 
     var liveCount: Int { needsInput.count + working.count + yourTurn.count + shells.count }
 
@@ -45,7 +47,7 @@ enum SessionGrouping {
     /// active Mac. A session with no known state goes to Your turn. `channel` is item 63's filter;
     /// nil keeps every session.
     static func make(macs: [Host], results: [UUID: MacSessions], lastKnown: [UUID: [TmuxSession]],
-                     archived: [ArchivedSession], activeID: UUID?, gated: Set<UUID> = [],
+                     archived: [ArchivedSession], activeID: UUID?, gated: Set<UUID> = [], loggedOut: Set<UUID> = [],
                      jobs: (any SessionJobProviding)?, channel: ((TmuxSession) -> Bool)?) -> SessionGroups {
         var groups = SessionGroups()
         var away: [EarlierEntry] = []
@@ -68,6 +70,8 @@ enum SessionGrouping {
                 groups.macCount += 1
             case .notReachable where gated.contains(host.id):
                 groups.needFaceID.append(host.name)
+            case .notReachable where loggedOut.contains(host.id):
+                groups.notLoggedIn.append(host.name)
             case .notReachable:
                 groups.didNotAnswer.append(host.name)
                 for session in lastKnown[host.id] ?? [] where channel?(session) ?? true {
@@ -103,6 +107,8 @@ final class SessionsModel {
     var lastKnown: [UUID: [TmuxSession]] = [:]
     /// Macs that were not read in the background because a Face ID check stands in front of the login.
     var gated: Set<UUID> = []
+    /// Macs with no login now (the active Mac before it connects, or a Mac with no key or saved password).
+    var loggedOut: Set<UUID> = []
     /// The archive of the active Mac.
     var archived: [ArchivedSession] = []
     var tmuxMissing = false
@@ -118,7 +124,7 @@ final class SessionsModel {
     @ObservationIgnored var gate: LoginGate = .live
     @ObservationIgnored private var again = false
     /// The Mac whose archive `archived` holds.
-    @ObservationIgnored private var archivedFor: UUID?
+    @ObservationIgnored var archivedFor: UUID?
 
     /// A background login of another Mac would show a Face ID prompt; it is skipped then.
     var mayReadOthersInBackground: Bool {
@@ -130,7 +136,10 @@ final class SessionsModel {
     /// pass when this one ends; a light call while a check runs does nothing.
     func refresh(store: AppStore, link: MacLink, full: Bool = true) async {
         if refreshing {
-            if full { again = true }
+            // A light call must not be lost: the active Mac's state is set at once, and one more
+            // pass runs when this one ends.
+            again = true
+            if !full, link.state != .connected { markLoggedOut(store: store, link: link) }
             return
         }
         refreshing = true
@@ -149,6 +158,7 @@ final class SessionsModel {
         let saved = Set(macs.map(\.id))
         results = results.filter { saved.contains($0.key) }
         gated = gated.intersection(saved)
+        loggedOut = loggedOut.intersection(saved)
         let activeID = link.host.id
         if archivedFor != activeID {
             archived = []
@@ -161,17 +171,12 @@ final class SessionsModel {
             let active = host.id == activeID
             if !active && !full { continue }
             gated.remove(host.id)
+            loggedOut.remove(host.id)
             let miss = MacSessions(id: host.id, macName: host.name, outcome: .notReachable(MacSessions.didNotAnswer))
             let result: MacSessions
             if active {
                 guard link.state == .connected else {
-                    results[host.id] = miss
-                    checked[host.id] = .now
-                    if case .failed = link.state {
-                        reach[host.id] = MacReach.of(answered: false, host: host, phoneTailscaleUp: phoneTailscale)
-                    } else {
-                        reach[host.id] = .notLoggedIn
-                    }
+                    markActive(host, link: link, phoneTailscale: phoneTailscale)
                     continue
                 }
                 result = await SessionStateReader.read(mac: host) { try await link.run($0) }
@@ -181,6 +186,12 @@ final class SessionsModel {
                 gated.insert(host.id)
                 results[host.id] = miss
                 reach[host.id] = .needsFaceID
+                continue
+            } else if !Credentials.available(for: host) {
+                loggedOut.insert(host.id)
+                results[host.id] = miss
+                checked[host.id] = .now
+                reach[host.id] = .notLoggedIn
                 continue
             } else {
                 result = await readOther(host, miss: miss)
@@ -212,6 +223,25 @@ final class SessionsModel {
             reach[host.id] = MacReach.of(answered: answered, host: host, phoneTailscaleUp: phoneTailscale)
         }
         checkedAt = .now
+    }
+
+    /// The active Mac has no login now: a failed login is "did not answer", any other state is
+    /// "Not logged in".
+    private func markActive(_ host: Host, link: MacLink, phoneTailscale: Bool) {
+        results[host.id] = MacSessions(id: host.id, macName: host.name, outcome: .notReachable(MacSessions.didNotAnswer))
+        checked[host.id] = .now
+        if case .failed = link.state {
+            loggedOut.remove(host.id)
+            reach[host.id] = MacReach.of(answered: false, host: host, phoneTailscaleUp: phoneTailscale)
+        } else {
+            loggedOut.insert(host.id)
+            reach[host.id] = .notLoggedIn
+        }
+    }
+
+    private func markLoggedOut(store: AppStore, link: MacLink) {
+        guard let host = store.hosts.first(where: { $0.id == link.host.id }), host.isSet else { return }
+        markActive(host, link: link, phoneTailscale: TailnetName.phoneHasTailscale)
     }
 
     /// Reads the archive of the active Mac over the shared link.
@@ -285,7 +315,7 @@ struct SessionsSheet: View {
 
     private var groups: SessionGroups {
         SessionGrouping.make(macs: store.hosts, results: model.results, lastKnown: model.lastKnown,
-                             archived: model.archived, activeID: link.host.id, gated: model.gated, jobs: jobs, channel: channel)
+                             archived: model.archived, activeID: link.host.id, gated: model.gated, loggedOut: model.loggedOut, jobs: jobs, channel: channel)
     }
 
     var body: some View {
@@ -331,6 +361,12 @@ struct SessionsSheet: View {
                 }
                 ForEach(groups.needFaceID, id: \.self) { name in
                     Text("\(name): open it to check, Face ID is on.")
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textTertiary)
+                        .padding(.horizontal, Theme.Space.l)
+                }
+                ForEach(groups.notLoggedIn, id: \.self) { name in
+                    Text("\(name) is not logged in.")
                         .font(.appSubheadline)
                         .foregroundStyle(Theme.textTertiary)
                         .padding(.horizontal, Theme.Space.l)

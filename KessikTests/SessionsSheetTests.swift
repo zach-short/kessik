@@ -189,9 +189,23 @@ final class SessionsSheetTests: XCTestCase {
         XCTAssertEqual(model.gated, [b.id])
         XCTAssertEqual(model.reach[b.id], .needsFaceID)
         let groups = SessionGrouping.make(macs: [a, b], results: model.results, lastKnown: [:], archived: [],
-                                          activeID: a.id, gated: model.gated, jobs: nil, channel: nil)
+                                          activeID: a.id, gated: model.gated, loggedOut: model.loggedOut, jobs: nil, channel: nil)
         XCTAssertEqual(groups.needFaceID, ["Book"])
-        XCTAssertEqual(groups.didNotAnswer, ["Mini"])
+        XCTAssertEqual(groups.notLoggedIn, ["Mini"])
+        XCTAssertTrue(groups.didNotAnswer.isEmpty)
+        XCTAssertTrue(groups.earlier.isEmpty)
+    }
+
+    @MainActor
+    func testLightCallDuringAFullPassUpdatesAtOnce() async {
+        let a = mac("Mini")
+        let store = AppStore(hosts: [a])
+        let link = MacLink(host: a)
+        let model = SessionsModel()
+        model.refreshing = true
+        await model.refresh(store: store, link: link, full: false)
+        XCTAssertEqual(model.reach[a.id], .notLoggedIn)
+        XCTAssertTrue(model.loggedOut.contains(a.id))
     }
 
     @MainActor
@@ -209,6 +223,11 @@ final class SessionsSheetTests: XCTestCase {
         let model = SessionsModel()
         model.gate = gate(required: true)
         model.archived = [ArchivedSession(name: "old", path: "/work/old", sessionId: "", origin: "you", archivedAt: 1_700_000_000)]
+        model.archivedFor = a.id
+        await model.refresh(store: store, link: link)
+        XCTAssertEqual(model.archived.count, 1)
+        store.useMac(b)
+        link.use(b)
         await model.refresh(store: store, link: link)
         XCTAssertTrue(model.archived.isEmpty)
     }
