@@ -3,7 +3,7 @@
 # kessik: one name for everything this repo gets told to do.
 #
 #   kessik                   the menu
-#   kessik phone             build Kessik Home (Debug) and run it on the connected iPhone
+#   kessik phone             pull main, build Kessik Home (Debug) and run it on the connected iPhone
 #   kessik setup             make this Mac ready for kessik phone: pull, signing values, project
 #   kessik gen               regenerate Kessik.xcodeproj from project.yml
 #   kessik open              open the project in Xcode
@@ -68,6 +68,12 @@ run_logged() {
 
 cmd_phone() {
   local udid dev app stamp
+  # Pull first, then run the pulled copy of this script, so a changed script is the one that builds.
+  if [[ -z "${KESSIK_PULLED:-}" ]]; then
+    say "Pulling the latest main"
+    git pull --ff-only -q || printf 'kessik: git pull did not fast-forward. Building what is here.\n' >&2
+    KESSIK_PULLED=1 exec "$ROOT/scripts/kessik" phone "$@"
+  fi
   # project.yml pins CURRENT_PROJECT_VERSION to 1. Without a stamp, every local build calls
   # itself "1.1 (1)", so a fresh install cannot be told from a stale one. Stamp a UTC time.
   stamp="$(date -u +%Y%m%d%H%M)"
@@ -221,7 +227,7 @@ menu() {
   cat <<MENU
 ${B}kessik${O}  the Kessik app
 
-  phone     build Kessik Home (Debug) and run it on the connected iPhone
+  phone     pull main, build Kessik Home (Debug) and run it on the connected iPhone
   setup     make this Mac ready for phone: pull, signing values, project
   gen       regenerate Kessik.xcodeproj from project.yml
   open      open the project in Xcode
