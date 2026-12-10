@@ -90,6 +90,8 @@ trap 'chmod -R u+rwx "$TMPD" 2>/dev/null; rm -rf "$TMPD"' EXIT
 # Reads the personal words into WORDS. The file is read with cat into a variable, so a read
 # failure stops the run (a failure inside a process substitution would go unseen).
 WORDS=()
+# The shortest string the app scan reads: 4, or the shortest personal word if that is shorter.
+MIN_LEN=4
 load_words() {
   local file="${KESSIK_PERSONAL_WORDS:-$ROOT/Config/personal-words.txt}" content line
   if (( GENERIC_ONLY )); then
@@ -106,7 +108,18 @@ load_words() {
     die2 "$file is not git-ignored. Add \"Config/personal-words.txt\" to .gitignore first."
   fi
   [[ -f "$file" && -r "$file" ]] || die2 "cannot read the personal words file $file"
-  content="$(cat -- "$file")" || die2 "cannot read the personal words file $file"
+  # A NUL byte (UTF-16 has one in every ASCII character) or bytes that are not UTF-8 would make
+  # every word silently miss. Refuse them. A UTF-8 byte order mark is dropped, or it would glue
+  # itself to the first word.
+  local nuls
+  nuls="$(LC_ALL=C tr -cd '\000' < "$file" | wc -c | tr -d ' ')" || die2 "cannot read the personal words file $file"
+  (( nuls == 0 )) || die2 "the personal words file $file holds NUL bytes (UTF-16?). Save it as UTF-8."
+  iconv -f UTF-8 -t UTF-8 "$file" >/dev/null 2>&1 || die2 "the personal words file $file is not valid UTF-8"
+  if [[ "$(head -c 3 -- "$file" | od -An -tx1 | tr -d ' \n')" == efbbbf ]]; then
+    content="$(tail -c +4 -- "$file")" || die2 "cannot read the personal words file $file"
+  else
+    content="$(cat -- "$file")" || die2 "cannot read the personal words file $file"
+  fi
   while IFS= read -r line; do
     line="${line%%#*}"
     line="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
@@ -117,6 +130,8 @@ load_words() {
     printf '    personal words SKIPPED: %s holds no words. Only the generic half ran.\n' "$file"
     return 0
   fi
+  local w
+  for w in "${WORDS[@]}"; do (( ${#w} < MIN_LEN )) && MIN_LEN=${#w}; done
   printf '    %d personal words\n' "${#WORDS[@]}"
 }
 
@@ -127,6 +142,30 @@ public_sources() {
   find "$ROOT/Kessik" "${prune[@]}" -type f -print
   find "$ROOT/Remote/Sources/RemoteWire" -type f -print
   printf '%s\n' "$ROOT/release-notes.json"
+}
+
+# Symlinks are refused: find -type f skips them, so a linked file would never be read.
+no_symlinks() {
+  local where="$1" links; shift
+  links="$(find "$@" -type l -print 2>/dev/null || true)"
+  [[ -z "$links" ]] || { printf '    SYMLINK  %s\n' $links >&2; die2 "symlinks in $where; the scan cannot follow them"; }
+}
+
+# Image and font files are the only binary files a public source folder may hold; the source scan
+# skips them (the app scan skips them too, see scan_app). Any other file that grep calls binary,
+# such as a UTF-16 source file, cannot be scanned as text and is refused.
+check_source_files() {
+  local file bad=0
+  no_symlinks "the public sources" "$ROOT/Kessik" "$ROOT/Remote/Sources/RemoteWire" "$ROOT/release-notes.json"
+  while IFS= read -r file; do
+    [[ -s "$file" ]] || continue
+    case "$file" in *.png|*.PNG|*.jpg|*.jpeg|*.ttf|*.otf) continue ;; esac
+    if ! grep -Iq '' "$file" 2>/dev/null; then
+      printf '    NOT TEXT  %s\n' "${file#"$ROOT"/}" >&2
+      bad=1
+    fi
+  done < <(public_sources)
+  (( bad == 0 )) || die2 "public source files are binary or not UTF-8 text (UTF-16?); the scan cannot read them"
 }
 
 wide_sources() {
@@ -201,16 +240,18 @@ scan_app() {
     || die2 "Info.plist in $app names no CFBundleExecutable"
   [[ -n "$exe" && -f "$app/$exe" && -r "$app/$exe" ]] || die2 "the main executable $app/$exe is missing or unreadable"
 
-  # Frameworks/ holds third-party code (Lottie), built elsewhere; its strings are not Kessik's.
-  # Fonts and raster images are skipped: their bytes make chance words (a font held "ZACh").
+  no_symlinks "the app" "$app"
+  # Every file is read, Frameworks/ included. Fonts and raster images (png, jpg) are skipped:
+  # they are compressed pixel or glyph data, so their bytes make chance words (a font held "ZACh")
+  # and cannot carry readable text; the source scan reads the same files' names and the code.
   list="$TMPD/files" out="$TMPD/strings"
-  find "$app" -path "$app/Frameworks" -prune -o -type f \
+  find "$app" -type f \
     ! -iname '*.ttf' ! -iname '*.otf' ! -iname '*.png' ! -iname '*.jpg' ! -iname '*.jpeg' \
     -print > "$list" 2>"$TMPD/find.err" || { cat "$TMPD/find.err" >&2; die2 "cannot list every file in $app"; }
   : > "$out"
   while IFS= read -r file; do
     rel="${file#"$app"/}"
-    if [[ ! -r "$file" ]] || ! strings -a -n 6 "$file" > "$TMPD/one" 2>/dev/null; then
+    if [[ ! -r "$file" ]] || ! strings -a -n "$MIN_LEN" "$file" > "$TMPD/one" 2>/dev/null; then
       printf '    UNREADABLE  %s\n' "$rel" >&2
       bad=1
       continue
@@ -231,6 +272,7 @@ run_check() {
   printf '==> Loading the deny list\n'
   load_words
   printf '==> Scanning the public sources\n'
+  check_source_files
   scan_lines "source" < <(public_sources | text_lines)
   [[ -n "$APP" ]] && scan_app "$APP"
   local public_hits=$HITS
@@ -319,6 +361,44 @@ self_test() {
   chmod 000 "$tmp/Locked.app/data.bin"
   expect 2 "an app with an unreadable file" "${run[@]}" --app "$tmp/Locked.app"
   chmod 600 "$tmp/Locked.app/data.bin"
+
+  # Encodings of the words file (audit 2, N7).
+  printf '\357\273\277plantedperson\n' > "$tmp/bom.txt"
+  printf 'let who = "PlantedPerson"\n' > "$tmp/Kessik/App/Planted.swift"
+  expect 1 "a words file with a UTF-8 byte order mark still catches its first word" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/bom.txt" "$check" --require-words
+  rm -f "$tmp/Kessik/App/Planted.swift"
+  printf 'plantedperson\n' | iconv -f UTF-8 -t UTF-16 > "$tmp/utf16.txt"
+  expect 2 "a UTF-16 words file" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/utf16.txt" "$check" --require-words
+  printf 'planted\377person\n' > "$tmp/latin.txt"
+  expect 2 "a words file that is not valid UTF-8" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/latin.txt" "$check" --require-words
+
+  # Symlinks (N8).
+  printf 'let who = "plantedperson"\n' > "$tmp/outside.swift"
+  ln -s "$tmp/outside.swift" "$tmp/Kessik/App/Linked.swift"
+  expect 2 "a symlink in the public sources" "${run[@]}"
+  rm -f "$tmp/Kessik/App/Linked.swift"
+  fake_app "$tmp/Linked.app" 'nothing personal here'
+  mv "$tmp/Linked.app/Fake" "$tmp/Linked.bin"
+  ln -s "$tmp/Linked.bin" "$tmp/Linked.app/Fake"
+  expect 2 "a symlinked main executable in the app" "${run[@]}" --app "$tmp/Linked.app"
+
+  # Short words (N9) and Frameworks/ (N10).
+  printf 'qzxw\n' > "$tmp/short.txt"
+  fake_app "$tmp/Short.app" 'qzxw'
+  expect 1 "a four-letter word in the app" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/short.txt" "$check" --app "$tmp/Short.app"
+  fake_app "$tmp/Fw.app" 'nothing personal here'
+  mkdir -p "$tmp/Fw.app/Frameworks/Dep.framework"
+  printf 'built by plantedperson\n' > "$tmp/Fw.app/Frameworks/Dep.framework/Dep"
+  expect 1 "a plant in Frameworks/" "${run[@]}" --app "$tmp/Fw.app"
+
+  # A source file that is not UTF-8 text (N10).
+  printf 'let who = "plantedperson"\n' | iconv -f UTF-8 -t UTF-16 > "$tmp/Kessik/App/Wide.swift"
+  expect 2 "a UTF-16 source file" "${run[@]}"
+  rm -f "$tmp/Kessik/App/Wide.swift"
 
   if (( SELF_FAILS )); then
     printf 'check-public: SELF TEST FAILED, %d cases.\n' "$SELF_FAILS" >&2
