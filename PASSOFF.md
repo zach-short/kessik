@@ -73,6 +73,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 76 | Add the Claude Code chat adapter that maps a channel to a Claude Code session on a chosen Mac | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | Z | 74, 60, 75 | Kessik/Features/Agent/ClaudeCodeAdapter.swift, Kessik/Features/Agent/ClaudeCodeSession.swift, Kessik/Features/Agent/ClaudeCodeSettingsView.swift, KessikTests/ClaudeCodeAdapterTests.swift |
 | 77 | Make the tab bar icon only and keep the chat box above it on every tab | `IN FLIGHT, 2026-12-10` | Mechanical (Sonnet 5.5) | AA | 60, 62 | Kessik/Components/PillTabBar.swift, Kessik/Components/PillComposer.swift, Kessik/App/Shell.swift, Kessik/Features/Assistant/ChatView.swift, KessikTests/EditionTests.swift |
 | 78 | Answer in the chat with clean cards for jobs, drafts, facts and health | `OPEN` | Default (Opus 5.5) | AA | 77, /Users/zachshort/Developer/home-server/passoff/README.md item 187 | Kessik/Features/Assistant/ChatCardView.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/ChatCardTests.swift |
+| 79 | Stop and start the home agent from the phone | `OPEN` | Default (Opus 5.5) | AB | /Users/zachshort/Developer/home-server/passoff/README.md item 188 | Kessik/Features/Assistant/CapabilitiesView.swift, Kessik/Features/Assistant/AssistantModels.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

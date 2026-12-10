@@ -1,0 +1,7 @@
+# 79. Stop and start the home agent from the phone
+
+*Opened 2026-12-10, from the owner's request. The server side and its scope are home-server item 188.*
+
+**Model: Default (Opus 5.5). Lane AB. Waits on /Users/zachshort/Developer/home-server/passoff/README.md item 188.**
+
+This item is a placeholder until item 188's scope (`/Users/zachshort/Developer/home-server/docs/incomplete/agent-stop-start/SCOPE.md`) is answered. Then the board session rewrites this file as a full prompt: a clean Pause and Resume (and Stop and Start, if the scope keeps them) on the capabilities page and in the agent icon's menu, with a clear state, a confirm for Stop, Face ID and a signed tap for Resume, and the agent icon mood showing the state. Do not build from this file as it stands.
