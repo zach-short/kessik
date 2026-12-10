@@ -59,7 +59,7 @@ struct TerminalScreen: View {
             // While Claude Code asks a question, its options take the replies' place.
             if let menu = watch.menu, session.state == .connected {
                 MenuOptionBar(menu: menu) { watch.choose($0) }
-            } else if !store.snippets(.reply).isEmpty {
+            } else if !store.snippets(.reply).isEmpty, session.state == .connected {
                 replyBar
             }
             ZStack {
@@ -98,6 +98,9 @@ struct TerminalScreen: View {
         .onChange(of: session.state) { _, state in
             // tmux detached or exited: go back to the session list.
             if state == .disconnected, !session.ownsClient { dismiss() }
+            // The terminal takes the keyboard only when it is live, so it never competes with
+            // the password field.
+            if state == .connected { refocusTerminal() }
         }
         .sheet(isPresented: $composing, onDismiss: refocusTerminal) {
             ComposeSheet { text, send in paste(text, send: send) }
@@ -138,38 +141,40 @@ struct TerminalScreen: View {
     // MARK: Status line
 
     private var statusLine: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.s) {
             Button {
                 session.disconnect()
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 32, height: 32)
                     .background(Theme.surfaceRaised, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Close")
 
             StatusDot(status: dotStatus)
-            Text(session.host.address)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            if let title {
-                Text(title)
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title ?? session.host.address)
+                    .font(title == nil ? Theme.mono : .headline)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                if let label = busy ?? stateLabel {
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
             }
-            Spacer()
-            Text(busy ?? stateLabel)
-                .font(.caption)
-                .foregroundStyle(Theme.textTertiary)
+            Spacer(minLength: 0)
             toolsMenu
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.s)
+        .frame(minHeight: 44)
     }
 
     // MARK: Tools
@@ -195,10 +200,12 @@ struct TerminalScreen: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .bold))
+                .font(.footnote.weight(.bold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 32, height: 32)
                 .background(Theme.surfaceRaised, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Tools")
         .disabled(session.state != .connected || busy != nil)
@@ -287,26 +294,24 @@ struct TerminalScreen: View {
     /// One tap types a saved reply, such as "continue", into the shell or Claude session.
     private var replyBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.s) {
                 ForEach(store.snippets(.reply)) { snippet in
                     Button { type(snippet) } label: {
                         Text(snippet.label)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
+                            .padding(.horizontal, Theme.Space.m)
+                            .frame(minHeight: 32)
                             .background(Theme.surfaceRaised, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Types \(snippet.text) and Return")
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Space.m)
         }
-        .padding(.bottom, 8)
-        .disabled(session.state != .connected)
-        .opacity(session.state == .connected ? 1 : 0.4)
+        .padding(.bottom, Theme.Space.s)
         .sensoryFeedback(trigger: replyCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
     }
 
@@ -334,11 +339,12 @@ struct TerminalScreen: View {
         }
     }
 
-    private var stateLabel: String {
+    /// Nil when connected: the dot says it.
+    private var stateLabel: String? {
         switch session.state {
         case .needsPassword: "Not connected"
         case .connecting: "Connecting…"
-        case .connected: "Connected"
+        case .connected: nil
         case .disconnected: "Disconnected"
         case .dropped: "Connection lost"
         case .failed: "Failed"
@@ -362,7 +368,7 @@ struct TerminalScreen: View {
         case .needsPassword:
             passwordCard
         case .connecting:
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Space.s) {
                 ConnectingAnimation()
                 Text("Connecting to \(session.host.address)…")
                     .font(Theme.mono)
@@ -370,7 +376,7 @@ struct TerminalScreen: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.Space.xl)
         case .failed(let message):
             messageCard(icon: "exclamationmark.triangle", title: "Could not connect", message: message,
                         retry: "Try again")
@@ -382,7 +388,7 @@ struct TerminalScreen: View {
                 Spacer()
                 Button("Reconnect", systemImage: "arrow.clockwise") { session.reconnect() }
                     .buttonStyle(.borderedProminent)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, Theme.Space.xl)
             }
         case .connected:
             EmptyView()
@@ -390,7 +396,7 @@ struct TerminalScreen: View {
     }
 
     private var passwordCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text("Password for \(session.host.username)")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
@@ -399,8 +405,8 @@ struct TerminalScreen: View {
                 .focused($passwordFocused)
                 .submitLabel(.go)
                 .onSubmit(connect)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
+                .padding(.horizontal, Theme.Space.m)
+                .frame(minHeight: 44)
                 .card()
             Button(action: connect) {
                 Text("Connect").frame(maxWidth: .infinity)
@@ -410,14 +416,14 @@ struct TerminalScreen: View {
             .disabled(password.isEmpty)
             PasswordSaveToggle(remember: $remember)
         }
-        .padding(20)
+        .padding(Theme.Space.l)
         .card()
-        .padding(24)
+        .padding(Theme.Space.xl)
         .onAppear { passwordFocused = true }
     }
 
     private func messageCard(icon: String, title: String, message: String, retry: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Label(title, systemImage: icon)
                 .font(.headline)
                 .foregroundStyle(Theme.warning)
@@ -438,11 +444,10 @@ struct TerminalScreen: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(20)
+        .padding(Theme.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .card()
-        .padding(24)
+        .padding(Theme.Space.xl)
     }
 
     private func connect() {

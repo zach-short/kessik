@@ -14,7 +14,7 @@ struct RemoteControlCard: View {
     private static let codeURL = URL(string: "https://claude.ai/code")!
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Label(alreadyRunning ? "Already running" : "Session started", systemImage: "checkmark.circle.fill")
                 .font(.headline)
                 .foregroundStyle(Theme.online)
@@ -39,7 +39,7 @@ struct RemoteControlCard: View {
         }
         .foregroundStyle(Theme.textPrimary)
         .tint(Theme.textPrimary)
-        .padding(20)
+        .padding(Theme.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)

@@ -27,7 +27,7 @@ struct ComposeSheet: View {
             TextEditor(text: $text)
                 .font(Theme.mono)
                 .scrollContentBackground(.hidden)
-                .padding(12)
+                .padding(Theme.Space.m)
                 .background(Theme.background)
                 .focused($focused)
                 .navigationTitle("Write a prompt")

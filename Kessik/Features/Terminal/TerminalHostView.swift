@@ -59,7 +59,7 @@ struct TerminalHostView: UIViewRepresentable {
             view?.feed(byteArray: bytes)
             watch?.screenChanged()
         }
-        DispatchQueue.main.async { _ = view.becomeFirstResponder() }
+        // TerminalScreen focuses the view when the session connects.
         return view
     }
 
