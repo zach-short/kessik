@@ -74,3 +74,4 @@ Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/refere
 - 2026-12-10 · closed item 24
 - 2026-12-10 · closed item 25
 - 2026-12-10 · closed item 11
+- 2026-12-10 · autopilot run ended; report in docs/design/overnight-report-2026-12-10.md

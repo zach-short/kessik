@@ -1,0 +1,59 @@
+agent_id,role,row,model,start,end,wall_min,total_tokens,tool_uses,result
+af7d56b1437b549b3,research-docs,-,sonnet,2026-12-10 00:27 EST,2026-12-10 00:30 EST,2.5,116875,22,finished
+ab45d222304863572,research-home,-,sonnet,2026-12-10 00:27 EST,2026-12-10 00:31 EST,3.5,178432,31,finished
+aa3f436b14759e6d1,research-kessik,-,sonnet,2026-12-10 00:27 EST,2026-12-10 00:31 EST,3.6,172471,22,finished
+a9bd0a9a5effe8bd1,research-apple,-,sonnet,2026-12-10 00:27 EST,2026-12-10 00:32 EST,4.3,170315,49,finished
+a950dc818dece5f18,research-calm,-,opus,2026-12-10 00:29 EST,2026-12-10 00:41 EST,12.5,134956,184,finished
+a47a6295878918a44,writer,phase1,opus,2026-12-10 00:42 EST,2026-12-10 00:56 EST,15.1,280266,34,finished
+af7c241e9e1c6126e,board-writer,phase2,opus,2026-12-10 00:58 EST,2026-12-10 01:06 EST,8.5,209655,54,finished
+a9b398138b48cd451,builder,kessik-4,haiku,2026-12-10 01:08 EST,2026-12-10 01:08 EST,0.6,86830,7,finished
+afd03af7a999b1c46,builder,kessik-3,sonnet,2026-12-10 01:08 EST,2026-12-10 01:08 EST,0.8,94307,15,finished
+ab87b9242f5b28779,builder,kessik-27,sonnet,2026-12-10 01:08 EST,2026-12-10 01:10 EST,4.3,112182,29,finished (incl. land step)
+abdceb6468a9ba031,deep-review,kessik-3,fable,2026-12-10 01:09 EST,2026-12-10 01:14 EST,5.4,182024,26,blocking (3)
+afd03af7a999b1c46,builder-fix1,kessik-3,sonnet,2026-12-10 01:15 EST,2026-12-10 01:15 EST,0.3,103278,4,finished
+a69016f288546310c,builder,home-101,opus,2026-12-10 01:08 EST,2026-12-10 01:15 EST,7.7,178105,36,finished
+a15aa3edcc2940af9,builder,kessik-14,opus,2026-12-10 01:08 EST,2026-12-10 01:16 EST,8.0,189647,72,finished
+ab88989f593f46c7a,deep-review,kessik-3,fable,2026-12-10 01:17 EST,2026-12-10 01:20 EST,2.3,124037,13,clean (4 non-blocking)
+a30c17c6565b98ddd,auditor,kessik-14,opus,2026-12-10 01:16 EST,2026-12-10 01:18 EST,1.9,143301,34,non-blocking
+a15aa3edcc2940af9,builder-land,kessik-14,opus,2026-12-10 01:24 EST,2026-12-10 01:19 EST,1.0,194590,14,finished
+a8772ed96ae541ffe,deep-review,home-101,fable,2026-12-10 01:16 EST,2026-12-10 01:20 EST,3.8,136451,12,non-blocking (8)
+a69016f288546310c,builder-fix1,home-101,opus,2026-12-10 01:27 EST,2026-12-10 01:21 EST,1.7,194504,6,finished
+a0c06305fab597021,builder,kessik-15,sonnet,2026-12-10 01:18 EST,2026-12-10 01:23 EST,3.2,117180,20,finished
+a0c06305fab597021,builder-land,kessik-15,sonnet,2026-12-10 01:23 EST,2026-12-10 01:24 EST,4.1,119910,25,finished
+a3828a1a27a0bb4f4,deep-review,home-101,fable,2026-12-10 01:21 EST,2026-12-10 01:24 EST,2.7,118492,9,blocking (1)
+a69016f288546310c,builder-fix2,home-101,opus,2026-12-10 01:24 EST,2026-12-10 01:26 EST,1.7,213443,6,finished
+a48fff40a7d2141b7,builder,kessik-20,sonnet,2026-12-10 01:18 EST,2026-12-10 01:27 EST,7.7,201291,78,finished
+a4d42cb82c9b93f34,builder,home-102,opus,2026-12-10 01:33 EST,2026-12-10 02:15 EST,14.8,260742,39,landed after 1 fix round
+ab1d725901ce0d49a,builder,home-131,opus,2026-12-10 01:33 EST,2026-12-10 02:05 EST,5.4,233302,21,landed after 2 fix rounds
+a7b7075f29c9f9f29,deep-review,home-131,fable,2026-12-10 01:40 EST,2026-12-10 01:42 EST,3.0,106909,12,blocking (3)
+a054e94161b0fce34,auditor,kessik-16,opus,2026-12-10 01:40 EST,2026-12-10 01:42 EST,2.4,136702,27,"blocking (1), non-blocking (2)"
+a2b41f97296910e1b,auditor,kessik-22,opus,2026-12-10 01:41 EST,2026-12-10 01:44 EST,2.5,115755,21,"blocking (1), non-blocking (5)"
+a4988ea7f98a47348,auditor,kessik-16,opus,2026-12-10 01:44 EST,2026-12-10 01:46 EST,1.7,110561,15,"blocking (1), non-blocking (2)"
+a8bdba57338f0c5b4,auditor,kessik-16,opus,2026-12-10 01:48 EST,2026-12-10 01:50 EST,2.3,113505,22,clean
+ab28eaba71331d679,deep-review,home-102,fable,2026-12-10 01:48 EST,2026-12-10 01:53 EST,4.1,149274,13,"blocking (2), non-blocking (8)"
+a0805690dd904a4f3,deep-review,home-131,fable,2026-12-10 01:50 EST,2026-12-10 01:54 EST,4.2,120918,14,"blocking (2), non-blocking (6)"
+a62686dd20da7fc89,auditor,kessik-22,opus,2026-12-10 01:57 EST,2026-12-10 02:05 EST,8.0,129755,42,non-blocking (5)
+ac625cdd740752a53,deep-review,home-131,fable,2026-12-10 01:59 EST,2026-12-10 02:03 EST,3.0,117473,11,"clean (blocking test), non-blocking (8)"
+a1d87ae5f0a2291ce,deep-review,home-102,fable,2026-12-10 02:02 EST,2026-12-10 02:09 EST,5.9,167595,13,non-blocking (9)
+a5f5f30a00c370ac4,builder,kessik-24,opus,2026-12-10 02:09 EST,2026-12-10 02:36 EST,15.1,208641,39,landed after 1 fix round
+acdadd2aef55cfb69,builder,home-105,opus,2026-12-10 02:16 EST,2026-12-10 03:05 EST,23.6,233335,24,landed after 1 review round
+ad90a1351b752a728,builder,home-157,opus,2026-12-10 02:16 EST,2026-12-10 02:30 EST,15.3,199475,42,"landed, no fix round"
+af3c37426065e7715,auditor,kessik-24,opus,2026-12-10 02:24 EST,2026-12-10 02:27 EST,2.0,132440,30,"blocking (1), non-blocking (3)"
+a7a27abb9ec126b0f,deep-review,home-157,fable,2026-12-10 02:25 EST,2026-12-10 02:28 EST,2.7,129624,12,non-blocking (5)
+aaf9181139df83cd9,deep-review,home-105,fable,2026-12-10 02:30 EST,2026-12-10 02:36 EST,5.5,157274,15,non-blocking (9)
+aa8af8d3be90e04d6,auditor,kessik-24,opus,2026-12-10 02:31 EST,2026-12-10 02:33 EST,1.5,112486,17,non-blocking (3)
+ab51192dfb6faf47b,builder,kessik-25,opus,2026-12-10 02:37 EST,2026-12-10 02:56 EST,11.1,130240,118,"landed, no fix round"
+afba8419ff8145989,auditor,kessik-25,opus,2026-12-10 02:48 EST,2026-12-10 02:50 EST,1.9,141685,28,"clean, non-blocking (5)"
+ad6bc7ab6d3d02853,deep-review,home-105,fable,2026-12-10 02:52 EST,2026-12-10 02:59 EST,7.2,128071,17,"B1 same-precondition bypass, non-blocking (6)"
+a62cb013c9dba4f5f,builder,home-106,opus,2026-12-10 03:05 EST,2026-12-10 04:54 EST,37.8,359806,15,held after 2 fix rounds
+ad71ab79015df678e,builder,kessik-11,opus,2026-12-10 03:05 EST,2026-12-10 03:26 EST,11.7,332047,92,"landed, no fix round"
+aa2e147f9b8ad13bb,deep-review,kessik-11,fable,2026-12-10 03:17 EST,2026-12-10 03:20 EST,2.8,145151,17,non-blocking (7)
+ad12dd8247fe77dc5,deep-review,home-106,fable,2026-12-10 03:50 EST,2026-12-10 03:58 EST,6.8,150014,18,"blocking (1), non-blocking (6)"
+adfd3719943e75c21,builder,home-156,sonnet,2026-12-10 04:08 EST,2026-12-10 04:13 EST,4.8,108200,13,"landed, no fix round"
+adc9eb9fd33aff313,auditor,home-156,opus,2026-12-10 04:11 EST,2026-12-10 04:12 EST,1.4,89907,8,"clean, non-blocking (2)"
+a5da859fef5332739,deep-review,home-106,fable,2026-12-10 04:12 EST,2026-12-10 04:17 EST,4.3,139967,13,"blocking (2), non-blocking (4)"
+aae94b76f379ed30e,deep-review,home-106,fable,2026-12-10 04:43 EST,2026-12-10 04:54 EST,10.2,159005,18,"blocking (1), non-blocking (4)"
+a50943864602c0d22,builder,kessik-36,opus,2026-12-10 04:54 EST,2026-12-10 05:18 EST,,292582,113,held after 1 fix round
+a1aec486d9be55fcc,deep-review,kessik-36,fable,2026-12-10 05:06 EST,2026-12-10 05:10 EST,3.0,138719,22,"blocking (1), non-blocking (9)"
+abd75e7a030e7c5a7,report-writer,report,opus,2026-12-10 05:10 EST,2026-12-10 05:13 EST,2.6,173204,21,draft written
+a5f73c56bd82f8198,deep-review,kessik-36,fable,2026-12-10 05:13 EST,2026-12-10 05:18 EST,,,,"blocking (1), non-blocking (4)"

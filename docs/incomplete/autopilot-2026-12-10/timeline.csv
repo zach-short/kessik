@@ -1,0 +1,223 @@
+time,phase,row,event,agent_role,model,agent_id,detail
+2026-12-10 00:27 EST,phase1,-,launch,research-docs,sonnet,af7d56b1437b549b3,Claude Code docs check
+2026-12-10 00:27 EST,phase1,-,launch,research-apple,sonnet,a9bd0a9a5effe8bd1,Apple rules
+2026-12-10 00:27 EST,phase1,-,launch,research-home,sonnet,ab45d222304863572,home-side code
+2026-12-10 00:27 EST,phase1,-,launch,research-kessik,sonnet,aa3f436b14759e6d1,Kessik code
+2026-12-10 00:29 EST,phase1,-,launch,research-calm,opus,a950dc818dece5f18,Calm pages screen walk
+2026-12-10 00:30 EST,phase1,-,return,research-docs,sonnet,af7d56b1437b549b3,report at scratchpad/phase1/claude-code-docs.md
+2026-12-10 00:31 EST,phase1,-,return,research-home,sonnet,ab45d222304863572,report at scratchpad/phase1/home-code.md; claim 'not a git repo' was wrong
+2026-12-10 00:31 EST,phase1,-,return,research-kessik,sonnet,aa3f436b14759e6d1,report at scratchpad/phase1/kessik-code.md
+2026-12-10 00:32 EST,phase1,-,return,research-apple,sonnet,a9bd0a9a5effe8bd1,report at scratchpad/phase1/apple-rules.md
+2026-12-10 00:41 EST,phase1,-,return,research-calm,opus,a950dc818dece5f18,report scratchpad/phase1/calm-pages.md; xcodebuild skip flags refused by permission check
+2026-12-10 00:42 EST,phase1,-,launch,writer,opus,a47a6295878918a44,design doc calm-workflow-2026-12-10.md
+2026-12-10 00:42 EST,phase1,-,gate-baseline,orchestrator,-,-,xcodebuild test on main d3e756f started (bg)
+2026-12-10 00:56 EST,phase1,-,return,writer,opus,a47a6295878918a44,commit 9af5aad 646 lines 57 rows
+2026-12-10 00:56 EST,land,phase1,land,orchestrator,-,-,ff main to 9af5aad and push
+2026-12-10 00:58 EST,phase2,-,launch,board-writer,opus,af7c241e9e1c6126e,Kessik board via personal-config init; home-server board to scratch
+2026-12-10 00:59 EST,phase2,-,wake,orchestrator,-,-,weekly 10 pct; context 54 pct
+2026-12-10 01:06 EST,phase2,-,return,board-writer,opus,af7c241e9e1c6126e,kessik 48dc803 31 rows; home 28 rows
+2026-12-10 01:08 EST,build,home-101,launch,builder,opus,a69016f288546310c,
+2026-12-10 01:08 EST,build,kessik-14,launch,builder,opus,a15aa3edcc2940af9,
+2026-12-10 01:08 EST,build,kessik-3,launch,builder,sonnet,afd03af7a999b1c46,
+2026-12-10 01:08 EST,build,kessik-4,launch,builder,haiku,a9b398138b48cd451,
+2026-12-10 01:08 EST,build,kessik-27,launch,builder,sonnet,ab87b9242f5b28779,
+2026-12-10 01:08 EST,build,kessik-4,return,builder,haiku,a9b398138b48cd451,b06eb65
+2026-12-10 01:08 EST,land,kessik-4,land,orchestrator,-,-,library main b06eb65 pushed; not audited Light
+2026-12-10 01:08 EST,build,kessik-3,return,builder,sonnet,afd03af7a999b1c46,5de1f40; install.sh --check fails in worktree by design
+2026-12-10 01:09 EST,build,kessik-3,audit-launch,deep-review,fable,abdceb6468a9ba031,wt sandbox/worktrees/claude-home-row-3-audit
+2026-12-10 01:10 EST,build,kessik-27,return,builder,sonnet,ab87b9242f5b28779,030c7bd site build green
+2026-12-10 01:10 EST,build,kessik-27,decide,orchestrator,-,-,drop trademark keywords (caught at once)
+2026-12-10 01:10 EST,land,kessik-27,land-sent,orchestrator,-,-,step 6 sent
+2026-12-10 01:10 EST,land,kessik-27,land,orchestrator,-,-,merge --no-ff 057022c; main gate running
+2026-12-10 01:11 EST,land,kessik-27,push,orchestrator,-,-,main cf29415 pushed after green gate
+2026-12-10 01:14 EST,build,kessik-3,audit-return,deep-review,fable,abdceb6468a9ba031,blocking B1 auto mode B2 strictAllowlist B3 failIfUnavailable
+2026-12-10 01:14 EST,build,kessik-3,fix-round,builder,sonnet,afd03af7a999b1c46,round 1 sent
+2026-12-10 01:15 EST,build,kessik-3,return,builder,sonnet,afd03af7a999b1c46,fix round 1 done 3 files +71
+2026-12-10 01:15 EST,build,kessik-3,audit-launch,deep-review,fable,ab88989f593f46c7a,re-audit of fix round 1 dad6a35
+2026-12-10 01:15 EST,build,home-101,return,builder,opus,a69016f288546310c,e5a4a60+8c79efe 13 files +675/-99 gates pass
+2026-12-10 01:16 EST,build,home-101,audit-launch,deep-review,fable,a8772ed96ae541ffe,wt sandbox/worktrees/home-server-row-101-audit
+2026-12-10 01:16 EST,build,kessik-14,return,builder,opus,a15aa3edcc2940af9,b68f66a 13 files +983/-22 242 tests 1 HEIC
+2026-12-10 01:16 EST,build,kessik-14,audit-launch,auditor,opus,a30c17c6565b98ddd,
+2026-12-10 01:16 EST,build,kessik-14,audit-return,auditor,opus,a30c17c6565b98ddd,ff refused (base moved); resent with plain merge
+2026-12-10 01:20 EST,build,kessik-3,audit-return,deep-review,fable,ab88989f593f46c7a,no blocking
+2026-12-10 01:21 EST,land,kessik-3,land,orchestrator,-,-,claude-home merge --no-ff e9bc3c7 pushed
+2026-12-10 01:18 EST,build,kessik-14,audit-return,auditor,opus,a30c17c6565b98ddd,non-blocking; 242/1
+2026-12-10 01:18 EST,land,kessik-14,land-sent,orchestrator,-,-,two fixes + land
+2026-12-10 01:19 EST,land,kessik-14,land,orchestrator,-,-,merge --no-ff f3e2ce4; main gate running
+2026-12-10 01:19 EST,build,kessik-15,launch,builder,sonnet,a0c06305fab597021,self-land if no trigger
+2026-12-10 01:19 EST,build,kessik-20,launch,builder,sonnet,a48fff40a7d2141b7,self-land if no trigger
+2026-12-10 01:20 EST,build,home-101,audit-return,deep-review,fable,a8772ed96ae541ffe,no leak path; F1-F8
+2026-12-10 01:20 EST,build,home-101,fix-round,builder,opus,a69016f288546310c,round 1 F1-F8 + tests
+2026-12-10 01:27 EST,land,kessik-14,push,orchestrator,-,-,main 8686371 pushed
+2026-12-10 01:21 EST,build,home-101,return,builder,opus,a69016f288546310c,fix round 1 3fec98b+e62088a 14 files +826/-101
+2026-12-10 01:21 EST,build,home-101,audit-launch,deep-review,fable,a3828a1a27a0bb4f4,re-audit of fixes
+2026-12-10 01:23 EST,build,kessik-15,return,builder,sonnet,a0c06305fab597021,717a78e 5 files +178; trigger new test file
+2026-12-10 01:23 EST,build,kessik-15,decide,orchestrator,-,-,accept test file; land without audit
+2026-12-10 01:24 EST,land,kessik-15,land,orchestrator,-,-,merge --no-ff 9463208; main gate running
+2026-12-10 01:24 EST,build,kessik-16,launch,builder,sonnet,ad2d588a03c5961f4,
+2026-12-10 01:24 EST,build,kessik-17,launch,builder,sonnet,a2b436dc1c27e2c92,
+2026-12-10 01:24 EST,build,kessik-22,launch,builder,opus,a7616c7bbc01f2cea,
+2026-12-10 01:24 EST,build,home-101,audit-return,deep-review,fable,a3828a1a27a0bb4f4,BLOCKING B1 topic id reuse; N1-N4
+2026-12-10 01:24 EST,build,home-101,fix-round,builder,opus,a69016f288546310c,round 2 (last)
+2026-12-10 01:24 EST,land,kessik-15,push,orchestrator,-,-,main 39fe122 pushed
+2026-12-10 01:26 EST,build,home-101,return,builder,opus,a69016f288546310c,fix round 2 4dd5f7f+e3c6e6b 14 files +938/-103
+2026-12-10 01:26 EST,build,home-101,audit-launch,deep-review,fable,afe0e592694f52d55,third review after round 2
+2026-12-10 01:27 EST,build,kessik-20,return,builder,sonnet,a48fff40a7d2141b7,697c649 4 files 81 lines self-landed
+2026-12-10 01:27 EST,land,kessik-20,land,orchestrator,-,-,merge --no-ff 478a8a2; main gate running
+2026-12-10 01:31 EST,build,home-101,audit-return,deep-review,fable,afe0e592694f52d55,non-blocking N5-N8
+2026-12-10 01:31 EST,land,home-101,land-sent,orchestrator,-,-,N5-N7 + land
+2026-12-10 01:32 EST,land,home-101,builder-land-report,builder,opus,a69016f288546310c,c5c97e0 gates pass
+2026-12-10 01:32 EST,land,home-101,merged,orchestrator,-,-,merge --no-ff 67f83ae; close 32810e5; pushed deploy
+2026-12-10 01:32 EST,land,home-101,worktrees-removed,orchestrator,-,-,build+audit
+2026-12-10 01:33 EST,build,home-102,claimed+launched,builder,opus,a4d42cb82c9b93f34,wt home-server-row-102 at 32810e5
+2026-12-10 01:33 EST,build,home-131,claimed+launched,builder,opus,ab1d725901ce0d49a,wt home-server-row-131
+2026-12-10 01:35 EST,build,kessik-17,builder-report,builder,sonnet,a2b436dc1c27e2c92,247/1 after merge main; HEAD 1500295; no trigger
+2026-12-10 01:35 EST,land,kessik-17,land-queued,orchestrator,-,-,kessik-land.sh waits for main gate
+2026-12-10 01:35 EST,land,kessik-20,main-gate-green-pushed,orchestrator,-,-,bc4d754 247/1 30s
+2026-12-10 01:37 EST,land,kessik-17,merged+gated+pushed,orchestrator,-,-,merge --no-ff 22459d8 247/1 33s
+2026-12-10 01:37 EST,land,kessik-17,closed+worktree-removed,orchestrator,-,-,
+2026-12-10 01:39 EST,build,kessik-16,builder-report,builder,sonnet,ad2d588a03c5961f4,253/1; triggers diffstat 639 + unowned test file
+2026-12-10 01:39 EST,process,-,wait-loop-fixed,orchestrator,-,-,pgrep -f [x]codebuild matched shell lines; now pgrep -x xcodebuild
+2026-12-10 01:40 EST,build,home-131,builder-report,builder,opus,ab1d725901ce0d49a,5d1a8c8 gates pass; rate 0/64
+2026-12-10 01:40 EST,audit,home-131,deep-review-launched,deep-review,fable,a7b7075f29c9f9f29,wt home-server-row-131-audit
+2026-12-10 01:40 EST,audit,kessik-16,audit-launched,auditor,opus,a054e94161b0fce34,triggers diffstat+unowned test
+2026-12-10 01:41 EST,build,kessik-22,builder-report,builder,opus,a7616c7bbc01f2cea,225/1 + KessikHomeTests 30/0; 11 files +563/-69
+2026-12-10 01:41 EST,audit,kessik-22,audit-launched,auditor,opus,a2b41f97296910e1b,
+2026-12-10 01:42 EST,audit,kessik-16,audit-return,auditor,opus,a054e94161b0fce34,BLOCKING jump host hostname leak in calm; 2 non-blocking
+2026-12-10 01:42 EST,fix,kessik-16,fix-round-1-sent,builder,sonnet,ad2d588a03c5961f4,jump host + toggle tint
+2026-12-10 01:42 EST,audit,home-131,deep-review-return,deep-review,fable,a7b7075f29c9f9f29,BLOCKING B1 template-token injection B2 stats (4/40 held-out pass) B3 stale measurement; N1-N6
+2026-12-10 01:42 EST,fix,home-131,fix-round-1-sent,builder,opus,ab1d725901ce0d49a,
+2026-12-10 01:44 EST,fix,kessik-16,fix-round-1-done,builder,sonnet,ad2d588a03c5961f4,34dc53d 257/1; 4 jump host tests
+2026-12-10 01:44 EST,audit,kessik-16,re-audit-launched,auditor,opus,a4988ea7f98a47348,
+2026-12-10 01:44 EST,audit,kessik-22,audit-return,auditor,opus,a2b41f97296910e1b,BLOCKING words file fails open; N2-N6
+2026-12-10 01:44 EST,fix,kessik-22,fix-round-1-sent,builder,opus,a7616c7bbc01f2cea,
+2026-12-10 01:46 EST,audit,kessik-16,re-audit-return,auditor,opus,a4988ea7f98a47348,BLOCKING B2 raw tail after hop prefix; B1 closed
+2026-12-10 01:46 EST,fix,kessik-16,fix-round-2-sent,builder,sonnet,ad2d588a03c5961f4,last round
+2026-12-10 01:48 EST,fix,kessik-16,fix-round-2-done,builder,sonnet,ad2d588a03c5961f4,6b45832 260/1
+2026-12-10 01:48 EST,audit,kessik-16,audit-3-launched,auditor,opus,a8bdba57338f0c5b4,
+2026-12-10 01:48 EST,build,home-102,builder-report,builder,opus,a4d42cb82c9b93f34,53d88b1 12 files +1536; bridge-test 133 checks; 56 mutations red
+2026-12-10 01:48 EST,audit,home-102,deep-review-launched,deep-review,fable,ab28eaba71331d679,wt home-server-row-102-audit
+2026-12-10 01:50 EST,fix,home-131,fix-round-1-done,builder,opus,ab1d725901ce0d49a,e85aae7; 230 cases 180 tap 0 FP bound 1.65 pct
+2026-12-10 01:50 EST,audit,home-131,deep-re-review-launched,deep-review,fable,a0805690dd904a4f3,new held-out set
+2026-12-10 01:50 EST,audit,kessik-16,audit-3-return,auditor,opus,a8bdba57338f0c5b4,CLEAN; non-blocking wording and outside-row leaks
+2026-12-10 01:50 EST,land,kessik-16,land-sent,builder,sonnet,ad2d588a03c5961f4,
+2026-12-10 01:53 EST,audit,home-102,deep-review-return,deep-review,fable,ab28eaba71331d679,BLOCKING B1 F6 fail-open B2 replay; N1-N8
+2026-12-10 01:53 EST,fix,home-102,fix-round-1-sent,builder,opus,a4d42cb82c9b93f34,
+2026-12-10 01:53 EST,land,kessik-16,builder-land-report,builder,sonnet,ad2d588a03c5961f4,b968019 260/1 after merge main
+2026-12-10 01:53 EST,land,kessik-16,land-queued,orchestrator,-,-,kessik-land.sh
+2026-12-10 01:53 EST,land,kessik-16,merged+gated+pushed+closed,orchestrator,-,-,68bcdb3 260/1 31s; 4 worktrees removed
+2026-12-10 01:54 EST,audit,home-131,deep-re-review-return,deep-review,fable,a0805690dd904a4f3,BLOCKING B2' held-out 4/56 (LB 2.48 pct) B3' identity gaps; B1 closed
+2026-12-10 01:54 EST,fix,home-131,fix-round-2-sent,builder,opus,ab1d725901ce0d49a,sealed set only; ships authorizing nothing
+2026-12-10 01:56 EST,fix,kessik-22,fix-round-1-done,builder,opus,a7616c7bbc01f2cea,77f3e0e 225/1 + 30/0; self-test 13 cases
+2026-12-10 01:56 EST,audit,kessik-22,re-audit-launched,auditor,opus,a62686dd20da7fc89,
+2026-12-10 01:59 EST,fix,home-131,fix-round-2-done,builder,opus,ab1d725901ce0d49a,753d7be authorizes nothing (no sealed result); dev 246 cases 0 FP
+2026-12-10 01:59 EST,audit,home-131,deep-review-3-launched,deep-review,fable,ac625cdd740752a53,sealed run on held2 without write
+2026-12-10 02:02 EST,fix,home-102,fix-round-1-done,builder,opus,a4d42cb82c9b93f34,ba8d7c0 bridge-test 155; 72/73 mutations red
+2026-12-10 02:02 EST,audit,home-102,deep-re-review-launched,deep-review,fable,a1d87ae5f0a2291ce,
+2026-12-10 02:03 EST,audit,home-131,deep-review-3-return,deep-review,fable,ac625cdd740752a53,CLEAN on blocking test; N1-N8; fresh probe model 7/40
+2026-12-10 02:03 EST,land,home-131,land-sent,builder,opus,ab1d725901ce0d49a,N1 N4 N5 at land
+2026-12-10 02:04 EST,wake,-,reading,orchestrator,-,-,weekly 14 ctx 70
+2026-12-10 02:05 EST,audit,kessik-22,re-audit-return,auditor,opus,a62686dd20da7fc89,no blocking; N7-N11
+2026-12-10 02:05 EST,land,kessik-22,land-sent,builder,opus,a7616c7bbc01f2cea,N7-N10 at land
+2026-12-10 02:05 EST,land,home-131,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff a8dc005
+2026-12-10 02:09 EST,land,kessik-22,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 149165b 37s
+2026-12-10 02:09 EST,audit,home-102,deep-re-review-return,deep-review,fable,a1d87ae5f0a2291ce,no blocking; 9 non-blocking
+2026-12-10 02:09 EST,land,home-102,land-sent,builder,opus,a4d42cb82c9b93f34,fixes 1 3 4 8 at land
+2026-12-10 02:09 EST,build,kessik-24,claimed+launched,builder,opus,a5f5f30a00c370ac4,claim 6bbbcea
+2026-12-10 02:15 EST,land,home-102,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 02ba945
+2026-12-10 02:16 EST,board,home-157,row-written,orchestrator,-,-,agent-side F6 + auditor call site; commit 1499e26
+2026-12-10 02:16 EST,build,home-105,claimed+launched,builder,opus,acdadd2aef55cfb69,wt home-server-row-105
+2026-12-10 02:16 EST,build,home-157,claimed+launched,builder,opus,ad90a1351b752a728,wt home-server-row-157
+2026-12-10 02:23 EST,build,home-157,builder-report,builder,opus,ad90a1351b752a728,6a89c85 gates pass; 17/18 mutations; pin read from Zach's home
+2026-12-10 02:23 EST,fix,home-157,pre-review-fix-sent,builder,opus,ad90a1351b752a728,move pin to agent/config.json (agent never reads Zach's home)
+2026-12-10 02:24 EST,build,kessik-24,builder-report,builder,opus,a5f5f30a00c370ac4,256/1 + home 48/0; 9 files +976/-14
+2026-12-10 02:24 EST,audit,kessik-24,audit-launched,auditor,opus,af3c37426065e7715,
+2026-12-10 02:25 EST,fix,home-157,pre-review-fix-done,builder,opus,ad90a1351b752a728,43f0b11 pin in agent/config.json
+2026-12-10 02:25 EST,audit,home-157,deep-review-launched,deep-review,fable,a7a27abb9ec126b0f,
+2026-12-10 02:27 EST,audit,kessik-24,audit-return,auditor,opus,af3c37426065e7715,BLOCKING password saved; N1-N3
+2026-12-10 02:27 EST,fix,kessik-24,fix-round-1-sent,builder,opus,a5f5f30a00c370ac4,
+2026-12-10 02:27 EST,build,home-105,builder-report,builder,opus,acdadd2aef55cfb69,6cfcc2a 5 files +823; bridge-test 241; 40/43 mutations
+2026-12-10 02:27 EST,build,home-105,scope-add-sent,builder,opus,acdadd2aef55cfb69,breaker.py cli.py accepted; wire breaker off to signature
+2026-12-10 02:28 EST,audit,home-157,deep-review-return,deep-review,fable,a7a27abb9ec126b0f,no blocking; 5 non-blocking
+2026-12-10 02:28 EST,land,home-157,land-sent,builder,opus,ad90a1351b752a728,fixes 2 3 4 at land
+2026-12-10 02:29 EST,build,home-105,breaker-wiring-done,builder,opus,acdadd2aef55cfb69,810a3d6 bridge-test 252; 8/8 mutations
+2026-12-10 02:29 EST,audit,home-105,deep-review-launched,deep-review,fable,aaf9181139df83cd9,
+2026-12-10 02:30 EST,land,home-157,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff faf991c
+2026-12-10 02:31 EST,fix,kessik-24,fix-round-1-done,builder,opus,a5f5f30a00c370ac4,59e37b2 263/1 + home 55/0; 7 tests
+2026-12-10 02:31 EST,audit,kessik-24,re-audit-launched,auditor,opus,aa8af8d3be90e04d6,
+2026-12-10 02:33 EST,audit,kessik-24,re-audit-return,auditor,opus,aa8af8d3be90e04d6,clean; 3 non-blocking
+2026-12-10 02:33 EST,land,kessik-24,land-sent,builder,opus,a5f5f30a00c370ac4,3 fixes at land
+2026-12-10 02:35 EST,wake,-,wake,orchestrator,-,-,weekly 15% context 41%; nothing new runnable
+2026-12-10 02:36 EST,land,kessik-24,builder-land-done,builder,opus,a5f5f30a00c370ac4,5f7a881 266/1 + 58/0
+2026-12-10 02:36 EST,land,kessik-24,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff e8751df; main 266/1 + 58/0; close 37c3f93
+2026-12-10 02:36 EST,audit,home-105,deep-review-return,deep-review,fable,aaf9181139df83cd9,no blocking; N1 trust root (origin/main short name)
+2026-12-10 02:36 EST,fix,home-105,review-fixes-sent,builder,opus,acdadd2aef55cfb69,N1 N2 N3 N5 N6 N7 N8; owned.py daemon.py accepted
+2026-12-10 02:37 EST,claim,kessik-25,claimed,orchestrator,-,-,8ebfcd9 (personal-config claim failed: _project_run not found; board.py used)
+2026-12-10 02:37 EST,build,kessik-25,builder-launched,builder,opus,ab51192dfb6faf47b,
+2026-12-10 02:48 EST,build,kessik-25,builder-report,builder,opus,ab51192dfb6faf47b,9f53b4a 275/1 + 70/0; 8 files +920/-11
+2026-12-10 02:48 EST,audit,kessik-25,audit-launched,auditor,opus,afba8419ff8145989,
+2026-12-10 02:50 EST,audit,kessik-25,audit-return,auditor,opus,afba8419ff8145989,clean; 5 non-blocking
+2026-12-10 02:50 EST,land,kessik-25,land-sent,builder,opus,ab51192dfb6faf47b,5 fixes at land
+2026-12-10 02:52 EST,fix,home-105,review-fixes-done,builder,opus,acdadd2aef55cfb69,5019c34 bridge-test 282; 15/16 new mutations
+2026-12-10 02:52 EST,audit,home-105,deep-recheck-launched,deep-review,fable,ad6bc7ab6d3d02853,fix diff 810a3d6..5019c34
+2026-12-10 02:56 EST,land,kessik-25,builder-land-done,builder,opus,ab51192dfb6faf47b,bfee0b5 277/1 + 74/0
+2026-12-10 02:56 EST,land,kessik-25,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 73a3586; close f252600
+2026-12-10 02:59 EST,audit,home-105,deep-recheck-return,deep-review,fable,ad6bc7ab6d3d02853,fixes closed; B1 git replace bypass (same precondition); NB1-NB6
+2026-12-10 02:59 EST,land,home-105,land-sent,builder,opus,acdadd2aef55cfb69,B1 NB1 NB2 NB5 fixed at land
+2026-12-10 03:05 EST,land,home-105,builder-land-done,builder,opus,acdadd2aef55cfb69,2473fe3 bridge-test 290; 5/5 mutations
+2026-12-10 03:05 EST,land,home-105,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 9b4b2ad; close b7aaba5
+2026-12-10 03:05 EST,claim,home-106,claimed,orchestrator,-,-,9ecdfc2
+2026-12-10 03:05 EST,build,home-106,builder-launched,builder,opus,a62cb013c9dba4f5f,
+2026-12-10 03:05 EST,claim,kessik-11,claimed,orchestrator,-,-,76bca07
+2026-12-10 03:05 EST,build,kessik-11,builder-launched,builder,opus,ad71ab79015df678e,
+2026-12-10 03:06 EST,wake,-,wake,orchestrator,-,-,weekly 16% context 55%; nothing new runnable
+2026-12-10 03:17 EST,build,kessik-11,builder-report,builder,opus,ad71ab79015df678e,d4cf60b 277/1 + 91/0 (1 skip); 6 files +956/-27; signer 24/24 vs bridge verifier
+2026-12-10 03:17 EST,audit,kessik-11,deep-review-launched,deep-review,fable,aa2e147f9b8ad13bb,
+2026-12-10 03:20 EST,audit,kessik-11,deep-review-return,deep-review,fable,aa2e147f9b8ad13bb,no blocking; 7 non-blocking
+2026-12-10 03:20 EST,land,kessik-11,land-sent,builder,opus,ad71ab79015df678e,2 3 4 5 7 + label at land
+2026-12-10 03:26 EST,land,kessik-11,builder-land-done,builder,opus,ad71ab79015df678e,ba8ffa9 277/1 + 98/0 (1 skip)
+2026-12-10 03:26 EST,land,kessik-11,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 1da1608; close 0bdb286
+2026-12-10 03:37 EST,wake,-,wake,orchestrator,-,-,weekly 17% context 60%; nothing new runnable
+2026-12-10 03:43 EST,build,home-106,builder-report,builder,opus,a62cb013c9dba4f5f,55a6908 6 files +1309/-5; 94 checks; 56/60 mutations; live haiku job in kessik-test
+2026-12-10 03:43 EST,build,home-106,scope-add-sent,builder,opus,a62cb013c9dba4f5f,cli.py wiring and jobs.py:18 accepted
+2026-12-10 03:50 EST,build,home-106,scope-add-done,builder,opus,a62cb013c9dba4f5f,afb8e9c 9 files +1361/-11; 8/8 new mutations
+2026-12-10 03:50 EST,audit,home-106,deep-review-launched,deep-review,fable,ad12dd8247fe77dc5,
+2026-12-10 03:58 EST,audit,home-106,deep-review-return,deep-review,fable,ad12dd8247fe77dc5,BLOCKING job-moved main becomes next base; N1-N6
+2026-12-10 03:58 EST,fix,home-106,fix-round-1-sent,builder,opus,a62cb013c9dba4f5f,B1 N1 N2 N3 N4; policy.py accepted
+2026-12-10 04:08 EST,wake,-,wake,orchestrator,-,-,weekly 17% context 65%
+2026-12-10 04:08 EST,claim,home-156,claimed,orchestrator,-,-,64ec242
+2026-12-10 04:08 EST,build,home-156,builder-launched,builder,sonnet,adfd3719943e75c21,tests in new file; daemon auto_ok fix
+2026-12-10 04:10 EST,build,home-156,builder-report,builder,sonnet,adfd3719943e75c21,f330147 6 files +243/-3; bridge-test red on line 313 (106's file)
+2026-12-10 04:10 EST,build,home-156,scope-add-sent,builder,sonnet,adfd3719943e75c21,bridge_selftest.py line 313 and __init__.py accepted
+2026-12-10 04:11 EST,build,home-156,builder-green,builder,sonnet,adfd3719943e75c21,a21d68a 4 gates PASS
+2026-12-10 04:11 EST,audit,home-156,audit-launched,auditor,opus,adc9eb9fd33aff313,trigger: files outside owned
+2026-12-10 04:12 EST,fix,home-106,fix-round-1-done,builder,opus,a62cb013c9dba4f5f,6eb7e8e 10 files +1674/-11; 132 checks in 9c; 27/28 mutations
+2026-12-10 04:12 EST,audit,home-106,deep-review-2-launched,deep-review,fable,a5da859fef5332739,fix diff afb8e9c..6eb7e8e
+2026-12-10 04:12 EST,audit,home-156,audit-return,auditor,opus,adc9eb9fd33aff313,clean; 2 non-blocking
+2026-12-10 04:12 EST,land,home-156,land-sent,builder,sonnet,adfd3719943e75c21,
+2026-12-10 04:13 EST,land,home-156,builder-land-done,builder,sonnet,adfd3719943e75c21,cedd141 base unmoved
+2026-12-10 04:13 EST,land,home-156,merged+gated+pushed+closed,orchestrator,-,-,merge --no-ff 1ed9866; close f1b7e34
+2026-12-10 04:17 EST,audit,home-106,deep-review-2-return,deep-review,fable,a5da859fef5332739,BLOCKING B1r object forgery; B2 config.worktree; N1 gaps
+2026-12-10 04:17 EST,fix,home-106,fix-round-2-sent,builder,opus,a62cb013c9dba4f5f,last round before hold
+2026-12-10 04:34 EST,fix,home-106,builder-waiting-own-bg,builder,opus,a62cb013c9dba4f5f,interim notification; no report yet
+2026-12-10 04:39 EST,wake,-,wake,orchestrator,-,-,weekly 18% context 74%
+2026-12-10 04:43 EST,fix,home-106,fix-round-2-done,builder,opus,a62cb013c9dba4f5f,51954ae 10 files +2068/-11; 24/25 mutations
+2026-12-10 04:43 EST,audit,home-106,deep-review-3-launched,deep-review,fable,aae94b76f379ed30e,round 2 diff 6eb7e8e..51954ae
+2026-12-10 04:54 EST,audit,home-106,deep-review-3-return,deep-review,fable,aae94b76f379ed30e,BLOCKING B3 commondir TOCTOU (code ran as bridge in probe); N7-N10
+2026-12-10 04:54 EST,hold,home-106,held,orchestrator,-,-,third blocking after 2 fix rounds
+2026-12-10 04:54 EST,claim,kessik-36,claimed,orchestrator,-,-,ebaf72e
+2026-12-10 04:54 EST,build,kessik-36,builder-launched,builder,opus,a50943864602c0d22,credential path ships off; Zach runs the live gate
+2026-12-10 05:03 EST,build,kessik-36,builder-report,builder,opus,a50943864602c0d22,f2426cf 277/1 + 98/0; 5 files +701/-1; 16 tests not in gate (project.yml)
+2026-12-10 05:03 EST,build,kessik-36,scope-add-sent,builder,opus,a50943864602c0d22,project.yml line and FactsView entry behind an off-by-default setting
+2026-12-10 05:06 EST,build,kessik-36,scope-add-done,builder,opus,a50943864602c0d22,632a557 277/1 + 115/0 (1 skip); 7 files +785/-1; broker behind default-off switch
+2026-12-10 05:06 EST,audit,kessik-36,deep-review-launched,deep-review,fable,a1aec486d9be55fcc,
+2026-12-10 05:10 EST,audit,kessik-36,deep-review-return,deep-review,fable,a1aec486d9be55fcc,BLOCKING bare git/sudo/make via user-writable PATH; N1-N9
+2026-12-10 05:10 EST,fix,kessik-36,fix-round-1-sent,builder,opus,a50943864602c0d22,
+2026-12-10 05:10 EST,wake,-,wake,orchestrator,-,-,weekly 19% context 83%; report draft launched
+2026-12-10 05:10 EST,report,-,report-draft-launched,report-writer,opus,abd75e7a030e7c5a7,
+2026-12-10 05:13 EST,fix,kessik-36,fix-round-1-done,builder,opus,a50943864602c0d22,e899a00 277/1 + 120/0 (1 skip); 7 files +912/-1
+2026-12-10 05:13 EST,audit,kessik-36,deep-review-2-launched,deep-review,fable,a5f73c56bd82f8198,
+2026-12-10 05:13 EST,report,-,report-draft-done,report-writer,opus,abd75e7a030e7c5a7,191 lines; 11/11 MORNING REPORT lines
+2026-12-10 05:18 EST,audit,kessik-36,deep-review-2-return,deep-review,fable,a5f73c56bd82f8198,BLOCKING B2 skip-worktree hides edits from the clean check; N10-N13
+2026-12-10 05:18 EST,hold,kessik-36,held,orchestrator,-,-,blocking needs a home-server decision; a Kessik fix round cannot close it
+2026-12-10 05:19 EST,end,-,run-ended,orchestrator,-,-,no runnable rows; report and rundown written
