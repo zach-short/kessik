@@ -4,7 +4,7 @@
 #
 #   kessik                   the menu
 #   kessik phone             build Kessik Home (Debug) and run it on the connected iPhone
-#   kessik mac               build Kessik Home (Debug) for this Mac, put it in ~/Applications, open it
+#   kessik setup             make this Mac ready for kessik phone: pull, signing values, project
 #   kessik gen               regenerate Kessik.xcodeproj from project.yml
 #   kessik open              open the project in Xcode
 #   kessik log               the tail of the last phone build log
@@ -78,6 +78,8 @@ cmd_phone() {
   [[ -n "$dev" ]] || die "xcodebuild can see the phone but devicectl calls it unavailable.
   Unlock it, or unplug and replug it, then check:  xcrun devicectl list devices"
 
+  [[ -f Config/Local.xcconfig ]] || die "Config/Local.xcconfig is missing. Run: ./scripts/kessik setup"
+  if command -v xcodegen >/dev/null; then cmd_gen >/dev/null; fi
   say "Building Kessik Home (Debug) for $udid  (build $stamp)"
   # -skipPackagePluginValidation is required. Without it SwiftTerm's build plugin fails with
   # "Validate plug-in" and no other error.
@@ -102,31 +104,20 @@ cmd_phone() {
   printf '\n%sRunning on the phone. Build %s.%s\n' "$D" "$stamp" "$O"
 }
 
-cmd_mac() {
-  local stamp app dest
-  stamp="$(date -u +%Y%m%d%H%M)"
-  # An Apple silicon Mac runs the iPhone app as "Designed for iPad". -allowProvisioningUpdates
-  # registers this Mac with the team on the first build; Xcode must be signed in to an account.
+# Makes a second Mac (the MacBook) ready for `kessik phone`: the latest main, the git-ignored
+# signing values copied from the mini over SSH, and the generated Xcode project.
+cmd_setup() {
   say "Pulling the latest main"
   git pull --ff-only || die "git pull did not fast-forward. Commit or stash local changes first."
-  command -v xcodegen >/dev/null && xcodegen generate --spec project.yml --project . >/dev/null
-  say "Building Kessik Home (Debug) for this Mac  (build $stamp)"
-  LOG="$ROOT/build/last-mac.log"
-  run_logged xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-    -destination 'platform=macOS,arch=arm64,variant=Designed for iPad' -allowProvisioningUpdates \
-    -skipPackagePluginValidation -skipMacroValidation \
-    -derivedDataPath build/mac CURRENT_PROJECT_VERSION="$stamp" build
-  app="build/mac/Build/Products/Debug-iphoneos/$APP_NAME"
-  [[ -d "$app" ]] || die "the build left no app at $app"
-  dest="$HOME/Applications/Kessik Home.app"
-  mkdir -p "$HOME/Applications"
-  osascript -e 'quit app "Kessik Home"' >/dev/null 2>&1 || true
-  say "Installing to $dest"
-  rm -rf "$dest"
-  ditto "$app" "$dest"
-  say "Opening"
-  open "$dest"
-  printf '\n%sKessik Home is in ~/Applications. Build %s.%s\n' "$D" "$stamp" "$O"
+  if [[ ! -f Config/Local.xcconfig ]]; then
+    say "Copying the signing values from the mini"
+    scp -q "mini:Developer/zach-short/kessik/Config/Local.xcconfig" Config/Local.xcconfig \
+      || die "could not copy Config/Local.xcconfig from the mini. Check: ssh mini true"
+  fi
+  command -v xcodegen >/dev/null || die "xcodegen is not installed. Run: brew install xcodegen"
+  say "Generating the Xcode project"
+  cmd_gen >/dev/null
+  printf '\n%sReady. Connect the iPhone, unlock it, then run: ./scripts/kessik phone%s\n' "$D" "$O"
 }
 
 cmd_gen() {
@@ -227,7 +218,7 @@ menu() {
 ${B}kessik${O}  the Kessik app
 
   phone     build Kessik Home (Debug) and run it on the connected iPhone
-  mac       build Kessik Home (Debug) for this Mac and open it
+  setup     make this Mac ready for phone: pull, signing values, project
   gen       regenerate Kessik.xcodeproj from project.yml
   open      open the project in Xcode
   log       the tail of the last phone build log
@@ -244,7 +235,7 @@ MENU
 
 case "${1:-help}" in
   phone) shift; cmd_phone "$@" ;;
-  mac)   shift; cmd_mac "$@" ;;
+  setup) shift; cmd_setup "$@" ;;
   gen)   shift; cmd_gen "$@" ;;
   open)  shift; open "$PROJECT" ;;
   log)   shift; cmd_log "$@" ;;
