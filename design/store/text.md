@@ -43,9 +43,9 @@ Kessik is an independent app. It is not made by or endorsed by Anthropic.
 
 ## Keywords (100 characters at most, comma separated, no spaces)
 
-`ssh,terminal,tmux,claude,code,mosh,shell,remote,mac,developer,tailscale,prompt` (79)
+`ssh,terminal,tmux,code,mosh,shell,remote,mac,developer,prompt` (61)
 
-Review before use: guideline 2.3.7 bars trademarks that the developer does not own in keywords. `claude` and `tailscale` are other companies' names. Drop them if in doubt.
+Guideline 2.3.7 bars trademarks that the developer does not own in keywords. `claude` and `tailscale` are other companies' names, so they were removed on 2026-12-10. Reversal: put them back.
 
 ## Release notes for version 1.0.0
 
