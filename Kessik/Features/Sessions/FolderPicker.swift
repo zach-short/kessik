@@ -62,22 +62,25 @@ struct FolderPicker: View {
     private func row(_ path: String) -> some View {
         let name = Tmux.sessionName(for: path)
         let running = sessions.contains { $0.name == name }
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.Space.m) {
             Image(systemName: "folder")
                 .foregroundStyle(Theme.textSecondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text((path as NSString).lastPathComponent)
                     .foregroundStyle(Theme.textPrimary)
                 Text(Tmux.tilde((path as NSString).deletingLastPathComponent, home: projects?.home))
-                    .font(.caption)
+                    .font(Theme.mono)
                     .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             Spacer()
             if running {
                 Text("running")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Theme.online)
-                    .padding(.horizontal, 6)
+                    .lineLimit(1)
+                    .padding(.horizontal, Theme.Space.s)
                     .padding(.vertical, 2)
                     .background(Theme.online.opacity(0.12), in: Capsule())
             }

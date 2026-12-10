@@ -35,33 +35,35 @@ struct SessionsView: View {
     @State private var startError: String?
     @State private var pendingKill: TmuxSession?
     @State private var pendingSnippet: Snippet?
+    /// A plain shell without tmux, on the active Mac or on a host typed in Connect to another host.
+    @State private var shellHost: Host?
+    @State private var quickConnect = false
+    /// The host typed in Connect to another host. Its shell opens after the sheet closes.
+    @State private var quickHost: Host?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    MacMenu {
+                        shellHost = link.host
+                    } onConnectOther: {
+                        quickConnect = true
+                    } onRefresh: {
+                        Task { await refresh() }
+                    }
                     if link.state == .connected {
                         connectedContent
                     } else {
                         ConnectCard(link: link)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.bottom, Theme.Space.xl)
             }
             .refreshable { await refresh() }
             .background(Theme.background)
             .navigationTitle("Sessions")
-            .toolbar {
-                if link.state == .connected {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu("More", systemImage: "ellipsis.circle") {
-                            Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
-                            Button("Disconnect", systemImage: "bolt.horizontal.circle") { link.disconnect() }
-                        }
-                    }
-                }
-            }
             .task(id: link.state) {
                 if link.state == .connected { await refresh() }
             }
@@ -81,6 +83,20 @@ struct SessionsView: View {
             }
             .fullScreenCover(item: $launch, onDismiss: { Task { await terminalClosed() } }) { launch in
                 TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+            }
+            .fullScreenCover(item: $shellHost) { host in
+                TerminalScreen(host: host)
+            }
+            .sheet(isPresented: $quickConnect, onDismiss: {
+                if let quickHost {
+                    shellHost = quickHost
+                    self.quickHost = nil
+                }
+            }) {
+                QuickConnectSheet { host in
+                    quickHost = host
+                    quickConnect = false
+                }
             }
             .sheet(item: $ready) { session in
                 RemoteControlCard(name: session.name, macName: link.host.name, alreadyRunning: session.alreadyRunning) {
@@ -129,23 +145,23 @@ struct SessionsView: View {
         TailscaleOffer()
 
         NewClaudeSessionButton { showPicker = true }
-            .padding(.bottom, 8)
 
         HStack {
-            SectionLabel("tmux sessions")
+            SectionLabel("Sessions")
             Spacer()
             if loading {
                 ProgressView().controlSize(.small).tint(Theme.textTertiary)
             }
         }
+        .padding(.top, Theme.Space.m)
 
         if tmuxMissing {
-            NoticeCard(icon: "exclamationmark.triangle",
-                       text: "tmux is not installed on the Mac. Run `brew install tmux` there, then refresh.")
+            Notice("tmux is not installed on the Mac. Run `brew install tmux` there, then refresh.",
+                   icon: "exclamationmark.triangle")
         } else if let loadError {
-            NoticeCard(icon: "exclamationmark.triangle", text: loadError)
+            Notice(loadError, icon: "exclamationmark.triangle")
         } else if store.sessions.isEmpty, !loading {
-            EmptyState(art: "EmptyTmux", title: "No tmux sessions",
+            EmptyState(art: "EmptyTmux", title: "No sessions",
                        message: "Start a Claude session above. It keeps running on the Mac after you close the app.")
         }
 
@@ -165,10 +181,14 @@ struct SessionsView: View {
         let commands = store.snippets(.command)
         if !commands.isEmpty {
             SectionLabel("Snippets")
-                .padding(.top, 8)
-            ForEach(commands) { snippet in
-                SnippetRow(snippet: snippet) { pendingSnippet = snippet }
+                .padding(.top, Theme.Space.m)
+            VStack(spacing: 0) {
+                ForEach(Array(commands.enumerated()), id: \.element.id) { index, snippet in
+                    if index > 0 { Divider().padding(.leading, Theme.Space.l) }
+                    SnippetRow(snippet: snippet) { pendingSnippet = snippet }
+                }
             }
+            .card()
         }
     }
 
@@ -243,7 +263,8 @@ struct SessionsView: View {
     }
 }
 
-/// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings.
+/// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings, and so is
+/// the switch that saves passwords in the Keychain.
 struct ConnectCard: View {
     var link: MacLink
     @Environment(\.showTab) private var showTab
@@ -252,15 +273,17 @@ struct ConnectCard: View {
     @State private var guide: Guide?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             if link.host.isSet {
+                if case .failed(let message) = link.state {
+                    Notice(message, icon: "exclamationmark.triangle",
+                           actionTitle: "Connection help") { guide = .connectMac }
+                }
                 loginForm
             } else {
                 setupPrompt
             }
         }
-        .padding(16)
-        .card()
         .onAppear {
             if link.host.isSet { link.connectSavedOnce() }
         }
@@ -268,18 +291,18 @@ struct ConnectCard: View {
     }
 
     private var setupPrompt: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Image("EmptyLink")
                 .resizable()
                 .scaledToFit()
                 .frame(maxHeight: 110)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, Theme.Space.s)
                 .accessibilityHidden(true)
             Label("No Mac set", systemImage: "laptopcomputer")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
-            Text("Add the Mac's hostname and username in Settings. Then connect here to see tmux sessions.")
+            Text("Add the Mac's hostname and username in Settings. Then connect here to see sessions.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -295,58 +318,66 @@ struct ConnectCard: View {
             .tint(Theme.textPrimary)
             .controlSize(.large)
         }
+        .padding(Theme.Space.l)
+        .card()
     }
 
-    @ViewBuilder
+    /// One card: the address, the password and Connect as plain rows.
     private var loginForm: some View {
-        ConnectingAnimation(active: link.state == .connecting)
-            .frame(maxWidth: .infinity)
-        HStack(spacing: 10) {
-            StatusDot(status: link.state == .connecting ? .unknown : .unreachable)
-            Text(link.host.address)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            Button("Edit") { showTab(.settings) }
-                .font(.subheadline)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
-        .card()
-        Text("Connect to see tmux sessions and start Claude in a repo.")
-            .font(.subheadline)
-            .foregroundStyle(Theme.textSecondary)
-        if case .failed(let message) = link.state {
-            Label(message, systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(Theme.warning)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Connection help") { guide = .connectMac }
-                .font(.subheadline)
-        }
-        SecureField("Password", text: $password)
-            .textContentType(.password)
-            .submitLabel(.go)
-            .onSubmit(connect)
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .card()
-        Button(action: connect) {
-            Group {
-                if link.state == .connecting {
-                    ProgressView()
-                } else {
-                    Text("Connect")
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            if link.state == .connecting {
+                ConnectingAnimation()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Theme.Space.l)
             }
-            .frame(maxWidth: .infinity)
+            HStack(spacing: Theme.Space.s) {
+                Text(link.host.address)
+                    .font(Theme.mono)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: Theme.Space.s)
+                Button("Edit") { showTab(.settings) }
+                    .font(.subheadline)
+            }
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.vertical, Theme.Space.s)
+            .frame(minHeight: 44)
+            Divider()
+                .padding(.leading, Theme.Space.l)
+            SecureField("Password", text: $password)
+                .textContentType(.password)
+                .submitLabel(.go)
+                .onSubmit(connect)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.s)
+                .frame(minHeight: 44)
+            Divider()
+                .padding(.leading, Theme.Space.l)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Button(action: connect) {
+                    Group {
+                        if link.state == .connecting {
+                            ProgressView()
+                        } else {
+                            Text("Connect")
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!canConnect)
+                Text(PhoneKey.exists
+                     ? "Connect to see sessions and start Claude in a folder. This phone's SSH key is tried first."
+                     : "Connect to see sessions and start Claude in a folder.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.Space.l)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(!canConnect)
-        PasswordSaveToggle(remember: $remember)
+        .card()
     }
 
     /// An empty password still connects when the key or a saved password can log in.
@@ -362,49 +393,18 @@ struct ConnectCard: View {
     }
 }
 
-struct NoticeCard: View {
-    var icon: String
-    var text: String
-
-    var body: some View {
-        Label(LocalizedStringKey(text), systemImage: icon)
-            .font(.subheadline)
-            .foregroundStyle(Theme.warning)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(14)
-            .card()
-    }
-}
-
+/// The way into a new Claude session, at the top of the list.
 struct NewClaudeSessionButton: View {
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("New Claude session")
-                        .font(.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Pick a repo, then control Claude from the Claude app")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
+            ListRow("New Claude session", subtitle: "Pick a folder", icon: "sparkles", iconTint: Theme.accent) {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(14)
-            .background(Theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.25))
-            )
+            .card(tint: Theme.accent)
         }
         .buttonStyle(.plain)
     }
@@ -417,77 +417,44 @@ struct SnippetRow: View {
 
     var body: some View {
         Button(action: onRun) {
-            HStack(spacing: 14) {
-                Image(systemName: "bolt")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(snippet.label)
-                        .font(.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text(snippet.text)
-                        .font(Theme.mono)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Spacer(minLength: 8)
+            ListRow(snippet.label, subtitle: snippet.text, icon: "bolt", monoSubtitle: true) {
                 Image(systemName: "play.fill")
                     .font(.footnote)
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(14)
-            .card()
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
+/// One tmux session on the Mac, in its own card so it can slide to show the kill button.
 struct SessionRow: View {
     var session: TmuxSession
     var onAttach: () -> Void = {}
     var onKill: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "terminal")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 40, height: 40)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(session.name)
-                        .font(MonoFont.current.font(.headline).weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    if session.attached {
-                        Text("attached")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Theme.online)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.online.opacity(0.12), in: Capsule())
-                    }
-                }
-                Text("\(session.path) · \(session.windows) window\(session.windows == 1 ? "" : "s")")
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.textSecondary)
+        ListRow(session.name,
+                subtitle: "\(session.path) · \(session.windows) window\(session.windows == 1 ? "" : "s")",
+                icon: "terminal", monoSubtitle: true) {
+            VStack(alignment: .trailing, spacing: Theme.Space.xs) {
+                Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
+                if session.attached {
+                    Text("attached")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.online)
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Space.s)
+                        .padding(.vertical, 2)
+                        .background(Theme.online.opacity(0.12), in: Capsule())
+                }
             }
-            Spacer(minLength: 8)
-            Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                .font(.caption)
-                .foregroundStyle(Theme.textTertiary)
         }
-        .padding(14)
         .card()
-        .contentShape(Rectangle())
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         // A tap gesture, not a Button: a Button still fires when a swipe ends, which opened the session.
         .contextMenu {
             Button("Attach", systemImage: "arrow.right.circle", action: onAttach)
@@ -514,7 +481,7 @@ struct SwipeToDelete<Content: View>: View {
         ZStack(alignment: .trailing) {
             Button(action: delete) {
                 Image(systemName: "trash")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(width: buttonWidth)
                     .frame(maxHeight: .infinity)
@@ -563,14 +530,14 @@ private struct StartingCard: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).ignoresSafeArea()
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Space.m) {
                 ProgressView()
                 Text("Starting \(Text(name).font(Theme.mono).bold())")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textPrimary)
             }
-            .padding(24)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .padding(Theme.Space.xl)
+            .card()
             .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         }
         .accessibilityElement(children: .combine)

@@ -7,20 +7,22 @@ struct CommandBar: View {
     var onSubmit: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.m) {
             Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
+                .font(.footnote.weight(.bold))
                 .foregroundStyle(Theme.accent)
             TextField(prompt, text: $text)
-                .font(.body)
+                .font(Theme.mono)
                 .foregroundStyle(Theme.textPrimary)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .keyboardType(.URL)
                 .submitLabel(.go)
                 .onSubmit(onSubmit)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+        .frame(minHeight: 44)
         .card()
     }
 }

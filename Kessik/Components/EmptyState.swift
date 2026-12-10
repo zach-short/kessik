@@ -9,12 +9,12 @@ struct EmptyState<Actions: View>: View {
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.s) {
             Image(art)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: 240, maxHeight: 130)
-                .padding(.bottom, 6)
+                .padding(.bottom, Theme.Space.s)
                 .accessibilityHidden(true)
             Text(title)
                 .font(.headline)
@@ -25,11 +25,11 @@ struct EmptyState<Actions: View>: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             actions
-                .padding(.top, 6)
+                .padding(.top, Theme.Space.s)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 24)
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.xl)
     }
 }
 
@@ -41,7 +41,7 @@ extension EmptyState where Actions == EmptyView {
 
 #Preview {
     VStack {
-        EmptyState(art: "EmptyTmux", title: "No tmux sessions",
+        EmptyState(art: "EmptyTmux", title: "No sessions",
                    message: "Start a Claude session above. It keeps running on the Mac after you close the app.")
         EmptyState(art: "EmptyLink", title: "No Mac yet", message: "Add your Mac in Settings.") {
             Button("Open Settings") {}

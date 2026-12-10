@@ -22,7 +22,7 @@ struct TailscaleOffer: View {
                         Task { await use(address) }
                     } label: {
                         Group {
-                            if checking { ProgressView() } else { Text("Use \(address)") }
+                            if checking { ProgressView() } else { Text("Use \(address)").lineLimit(1).truncationMode(.middle) }
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -45,32 +45,32 @@ struct TailscaleOffer: View {
         }
     }
 
+    /// The offer card, with the problem from a failed check as a notice under it.
     private func card(icon: String, title: String, text: String,
                       @ViewBuilder action: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text(LocalizedStringKey(text))
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle")
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Label(title, systemImage: icon)
+                    .font(.headline)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(LocalizedStringKey(text))
                     .font(.subheadline)
-                    .foregroundStyle(Theme.warning)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 10) {
                 action()
+                    .controlSize(.large)
+                    .padding(.top, Theme.Space.xs)
                 Button("Not now") { dismissed = link.host.hostname }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.textPrimary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .controlSize(.regular)
+            .padding(Theme.Space.l)
+            .card()
+            if let problem {
+                Notice(problem, icon: "exclamationmark.triangle")
+            }
         }
-        .padding(16)
-        .card()
         .sheet(item: $guide) { GuideSheet(guide: $0, from: .sessions) }
     }
 
