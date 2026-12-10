@@ -216,6 +216,22 @@ Rows that are in flight get no section. Their additions moved: the card clean-up
 - G. Keep the soft reply haptic. Recommendation: yes.
 - H. Where all sessions live in Kessik Home, one level down: a "Sessions" place in the drawer, or a row in Settings. Recommendation: the drawer, under the divider beside Remote, because it is one tap from any tab and the drawer already holds the places that are not tabs.
 
+### Answers, 2026-12-10
+
+The owner took every recommendation above.
+
+- A. Yes. The send button follows the channel color. Signed approval buttons stay the brand red in every channel.
+- B. Left. A swipe left shows the message times. A swipe right from the edge still opens the drawer.
+- C. Yes. A tap on the channel pill opens the channel home sheet.
+- D. Yes. If the system tab bar shows no menu on a tab, use the native fallbacks on Kessik's own buttons.
+- E. Yes. Voice mode runs inline over the chat.
+- F. Yes. A heart on the owner's own message teaches too.
+- G. Yes. The soft reply haptic stays, behind the haptics setting.
+- H. The drawer. All sessions live in a "Sessions" place in the drawer, beside Remote.
+- Row 96 (the system iOS 26 tab bar) stays on the board.
+
+Rows that read these calls take them as decided. No row asks them again.
+
 ## 8. Not verified
 
 - Whether `Tab.contextMenu` shows on the iPhone's compact system tab bar (section 3.6). Row 97 tests it first.
