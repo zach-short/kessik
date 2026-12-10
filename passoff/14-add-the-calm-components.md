@@ -160,3 +160,5 @@ No label clips, each shot shows one state at a time, and no shot holds a hostnam
 - The two `monoSubtitle` callers in `SessionsView.swift` (a snippet row and a session row) are row 16's to change.
 - `StepFlow`, `StepProgress` and the chat components of 6.3 are not in this row's file list (the chat set is row 19).
 - The renders come from a test harness in the simulator, not from `xcrun simctl io booted screenshot` of a page, because no page shows the components yet and this row owns no preview screen.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-14-build; audited by Opus 5.5 (non-blocking findings, gate 242 tests with only the HEIC failure). Applied at land: labeled CalmAction init, ListRow trailing padding. Open: the iOS 17 `_VariadicView` path is untested (deployment target 17.0; check once on an iOS 17 simulator, or raise the target to 18.0); `.calmPrimary` capsule is very round at AX5 with two lines (cosmetic); `monoSubtitle` callers belong to row 16.
