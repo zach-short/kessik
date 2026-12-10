@@ -49,3 +49,7 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Append a `## Close-out, <date>` section to this file.
+
+## Owner report, 2026-12-10 (a chat page)
+
+On a device build, an open chat page (`ChatView`, pushed from the Chat tab) shows its system navigation bar under the shell's floating buttons: the chat title ("What kind of car do I drive" in the owner's screenshot) draws behind the center and right buttons, and the back chevron behind the menu button. This item owns `ChatView.swift`, so it fixes it the same way item 101 fixes `AssistantView`: hide the system navigation bar on the chat page in the shell, show the title in the page below the floating buttons (one line, truncated), and keep the way back (the edge swipe on a pushed page, item 84, and the shell's back control if one exists). Take a screenshot of an open chat's top and confirm nothing draws under the floating buttons.
