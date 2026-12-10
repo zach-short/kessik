@@ -51,3 +51,18 @@ python3 -m json.tool /Users/zachshort/Developer/zach-short/claude-home/jobs/sett
 Plus the test job result in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (what changed and why, what is now fixed, what is left). Commit only your own files, by name.
+
+## Held, 2026-12-10
+
+Built on claude-home branch `row-57-build` (37306dc, worktree `/Users/zachshort/Developer/zach-short/claude-home-row-57-build`, not merged). Deep audit (Fable 5.2, worktree `claude-home-row-57-audit`): blocking.
+
+- B1: `bridge/start.py` `check_template` requires `mcp__*` in the deny list and refuses any allow rule, so this template makes every job start fail. The bridge reads the template from pushed `origin/main`, so the build must not land before the bridge change.
+- B2: the build replaces deny-by-default with a deny list. A server not on the list gets a prompt, and an allow from another scope can let it run.
+
+The fix is home-server item 193 (`/Users/zachshort/Developer/home-server/passoff/README.md` item 193): the bridge starts jobs with `--strict-mcp-config` and one pinned `context7` server, and the template check accepts exactly the two Context7 allow rules.
+
+Left for this item after 193 lands:
+- N2: the preamble line must match the final rule.
+- N3: if Context7 is installed as a plugin, its tools are named `mcp__plugin_<plugin>_context7__*`, and `mcp__plugin_*` denies them.
+- N4: the close-out must say how a new MCP server is handled.
+- The test job: one call to `mcp__context7__query-docs` must work, and one Supabase read tool must be refused.
