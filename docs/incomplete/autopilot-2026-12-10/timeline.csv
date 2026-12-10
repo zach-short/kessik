@@ -221,3 +221,4 @@ time,phase,row,event,agent_role,model,agent_id,detail
 2026-12-10 05:18 EST,audit,kessik-36,deep-review-2-return,deep-review,fable,a5f73c56bd82f8198,BLOCKING B2 skip-worktree hides edits from the clean check; N10-N13
 2026-12-10 05:18 EST,hold,kessik-36,held,orchestrator,-,-,blocking needs a home-server decision; a Kessik fix round cannot close it
 2026-12-10 05:19 EST,end,-,run-ended,orchestrator,-,-,no runnable rows; report and rundown written
+2026-12-10 05:19 EST,end,-,phone-install-failed,orchestrator,-,-,No Accounts; no profile for com.zachshort.kessik.home (one try)
