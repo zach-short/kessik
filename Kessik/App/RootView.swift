@@ -91,6 +91,8 @@ struct RootView: View {
         // The one shared connection status follows the link and the network, so every page
         // header and the status button read the same answer.
         .onChange(of: link.state) { refreshConnection() }
+        // A Mac switch (the Mac menu or Settings) logs in to the new Mac at once.
+        .onChange(of: link.host) { connectSaved() }
         .onChange(of: NetworkMonitor.shared.isOnline) { refreshConnection() }
         .onAppear {
             connectSaved()
