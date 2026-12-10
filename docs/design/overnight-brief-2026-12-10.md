@@ -131,6 +131,38 @@ Across the tools:
 - A health check that the Assistant tab shows (model servers, events daemon, Tailscale state, disk space), fed by the existing health verb.
 - Keep the library, `claude-home` and `personal-config` rules in step: when the agent learns a lasting preference that is shareable, it proposes a library line for Zach to accept, instead of writing the library itself.
 
+### 4.5 The autonomy model (the end goal)
+
+Zach's end goal: he talks to the home agent in one clean chat and does not approve routine work. The agent knows where the boundaries are. Approval is for the few actions that are risky or cannot be undone, not for every step. Design this as the spine of the product, and make tonight's work move toward it.
+
+- **Choices, not open questions.** A vague task such as "update the UI on ezhomesteading" never gets "what do you want to change?". The agent reads the open board rows for that repository (through the board export in 4.4) and, when it needs more, asks a short Claude planning job for candidates. It then shows 2 to 5 clean cards that Zach can select, each with a title, one sentence, the model and the size. One tap starts the selected cards. Free text stays available, but it is never the only path.
+- **Risk levels.** Write a policy with levels, for example: (1) act and log (read, plan, start a job on a repository whose `autonomy.md` row allows it, answer from a shareable preference, run an allowlisted dev server); (2) act, then tell Zach (start a job that costs real usage, retry a failed job); (3) ask with one tap (push to a protected branch, a release, anything `autonomy.md` marks "ask"); (4) never without Face ID (credential fill, spending money, sending a message to a person, deleting data). The policy lives in one file that Zach can read, and `autonomy.md` in the library stays its source for each project.
+- **A second auditor for cloud-bound text.** Text that goes to Claude passes the rule checks (`check_task`, `personal_warnings`) and, when they flag anything or the text came from a chat that read private data, a second, independent check: a separate local-model pass with its own prompt that only answers "does this text contain private facts about Zach or content from mail or calendar?". Both must pass to send without asking. If they disagree, Zach gets one card. Measure the auditor on a fixed test set of safe and unsafe texts, and record its false-pass rate. A Deep review covers this path.
+- **Learning the boundaries.** Each time Zach approves or rejects a level-3 card, the agent records it. After a pattern repeats (for example, three approvals of the same kind), it proposes a rule change to move that kind down a level. Zach accepts the rule once; the agent never lowers a level by itself.
+- **MacBook as a second worker (feature 18).** A job may run on the MacBook. When the MacBook is on power (check with `pmset -g batt` over SSH), the job starts without asking. When it runs on battery, the job needs one tap from Zach. When the MacBook is asleep or off Tailscale, the job runs on the mini.
+
+### 4.6 Later features (board rows, not built tonight unless the ranking in 4.4 puts one first)
+
+Zach approved all of these. Write each one as a board row with its tier, files, gate and screen cost. Keep the screen cost small: most of them add no new screen.
+1. Job recipes: saved repeat tasks with their model and allowlist, one tap to start.
+2. Scheduled jobs (for example a nightly `/audit`), with results in the morning brief.
+3. Diff review on the phone, with Push and "Ask for changes".
+4. One-tap undo of a job's commits with `git revert`, never a reset.
+5. PR and CI watcher: a failed check or a review comment becomes a card with "Fix it".
+6. Release buttons for the release verbs in `autonomy.md`, with one confirmation.
+7. iOS share sheet extension: send a screenshot, link or text to the assistant.
+8. Notes to board from the phone, with the `notes-to-board` skill.
+9. Voice: Siri ("ask home ...") and dictation.
+10. Offline queue: messages wait on the phone until the Mac is back.
+11. Activity log: one timeline of everything the agent did for Zach.
+12. Weekly "what I learned": proposed preferences to accept or reject, accepted ones go to the library.
+13. Usage guard: weekly Claude usage in the status sentence, jobs pause near the cap and resume after the reset.
+14. Quiet hours: only blocking questions notify; the rest waits for the brief; follow the iPhone Focus mode.
+15. Self-healing: restart a stopped model server, events daemon or Tailscale, then report it.
+16. Heavy-job timing: run heavy jobs when Zach is asleep or away, and hold them when the disk is low.
+17. Search over chats, jobs, facts and boards.
+18. MacBook as a second worker, with the power rule in 4.5, and "Continue on Mac" for a running job.
+
 ## 5. Phase 2: board rows
 
 Turn every "Build tonight" and "Board row" item into rows:
