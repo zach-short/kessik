@@ -8,11 +8,13 @@ enum AssistantRoute: Hashable {
     case facts
 }
 
-/// The Assistant tab: a greeting, one big Ask card, quick actions and recent chats.
+/// The Assistant tab: a status line, one card of actions and recent chats. The pen button at the
+/// top starts a chat.
 struct AssistantView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
+    @Environment(\.showTab) private var showTab
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var path = NavigationPath()
     @State private var convs: [Assistant.Conversation] = []
@@ -20,6 +22,9 @@ struct AssistantView: View {
     @State private var waitingJobs = 0
     @State private var error: String?
     @State private var loading = false
+    /// nil until a sync was tried. false when the Sessions login was not open, so the repo list
+    /// did not go to the assistant.
+    @State private var reposSent: Bool?
     @State private var showHealth = false
     @State private var confirmDigest = false
     @State private var toast: String?
@@ -27,20 +32,18 @@ struct AssistantView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: Theme.Space.xl) {
                     header
-                    if let error { InlineError(text: error) }
-                    askCard
                     actions
                     recent
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.bottom, Theme.Space.xl)
             }
             .background(Theme.background)
             .refreshable { await refresh() }
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Assistant")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path.append(AssistantRoute.chat(nil)) } label: {
@@ -58,6 +61,10 @@ struct AssistantView: View {
                 }
             }
             .task { await refresh() }
+            .onChange(of: link.state) {
+                guard link.state == .connected, reposSent == false, let mac = store.activeMac else { return }
+                Task { await syncRepos(mac: mac) }
+            }
             .sheet(isPresented: $showHealth) { HealthSheet() }
             .confirmationDialog("Send the digest now?", isPresented: $confirmDigest, titleVisibility: .visible) {
                 Button("Send digest") { Task { await sendDigest() } }
@@ -69,9 +76,10 @@ struct AssistantView: View {
                     Text(toast)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .padding(.horizontal, Theme.Space.l)
+                        .padding(.vertical, Theme.Space.m)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 80)
+                        .padding(.bottom, Theme.Space.l)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -80,84 +88,88 @@ struct AssistantView: View {
 
     // MARK: Sections
 
+    /// The status line, or the error in its place, so a failure shows once.
+    @ViewBuilder
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(Self.greeting())
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Theme.textPrimary)
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                Text(statusText)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                if loading { ProgressView().controlSize(.mini) }
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private var askCard: some View {
-        Button { path.append(AssistantRoute.chat(nil)) } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "sparkles")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(AssistantStyle.accent)
-                    .frame(width: 44, height: 44)
-                    .background(AssistantStyle.accent.opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Ask anything")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Questions stay on your Mac. Code work goes to Claude after you approve it.")
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if let error {
+                Notice.failure(error)
+            } else {
+                HStack(spacing: Theme.Space.s) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 8, height: 8)
+                    Text(statusText)
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
-                        .multilineTextAlignment(.leading)
+                    if loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
                 }
-                HStack {
-                    Text("Start a chat")
-                    Image(systemName: "arrow.right")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AssistantStyle.accent)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: AssistantStyle.bigCorner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: AssistantStyle.bigCorner, style: .continuous).strokeBorder(Theme.stroke))
+            if reposSent == false, error == nil {
+                Notice("Repo list not sent. Log in on the Sessions tab.", icon: "folder.badge.questionmark",
+                       tone: .info, actionTitle: "Open Sessions") { showTab(.sessions) }
+            }
         }
-        .buttonStyle(.plain)
     }
 
     private var actions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel("Quick actions")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ActionTile(title: "Jobs", detail: jobsDetail, icon: "hammer", badge: waitingJobs) { path.append(AssistantRoute.jobs) }
-                ActionTile(title: "Shadow drafts", detail: "Review mail drafts", icon: "envelope.open") { path.append(AssistantRoute.drafts) }
-                ActionTile(title: "About me", detail: "What it knows", icon: "person.text.rectangle") { path.append(AssistantRoute.facts) }
-                ActionTile(title: "Server health", detail: healthDetail, icon: "waveform.path.ecg") { showHealth = true }
-                ActionTile(title: "Send digest", detail: "To Telegram now", icon: "paperplane") { confirmDigest = true }
+        VStack(spacing: 0) {
+            actionRow("Jobs", subtitle: "Claude work", icon: "hammer",
+                      trailing: waitingJobs > 0 ? "\(waitingJobs) waiting" : nil) { path.append(AssistantRoute.jobs) }
+            rowDivider
+            actionRow("Shadow drafts", subtitle: "Review mail drafts", icon: "envelope.open") { path.append(AssistantRoute.drafts) }
+            rowDivider
+            actionRow("About me", subtitle: "What it knows", icon: "person.text.rectangle") { path.append(AssistantRoute.facts) }
+            rowDivider
+            actionRow("Server health", subtitle: healthDetail, icon: "waveform.path.ecg") { showHealth = true }
+            rowDivider
+            actionRow("Send digest", subtitle: "To Telegram now", icon: "paperplane", chevron: false) { confirmDigest = true }
+        }
+        .card()
+    }
+
+    private var rowDivider: some View {
+        Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l + 40 + Theme.Space.m)
+    }
+
+    private func actionRow(_ title: String, subtitle: String, icon: String, trailing: String? = nil,
+                           chevron: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ListRow(title, subtitle: subtitle, icon: icon) {
+                HStack(spacing: Theme.Space.s) {
+                    if let trailing {
+                        Text(trailing)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.warning)
+                            .lineLimit(1)
+                    }
+                    if chevron {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                }
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private var recent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
             SectionLabel("Recent chats")
             if convs.isEmpty {
-                Text(loading ? "Loading…" : "No chats yet. Ask something to start one.")
+                Text(loading ? "Loading…" : "No chats yet. Tap the pen at the top to start one.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                    .padding(Theme.Space.l)
                     .card()
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(convs.prefix(12).enumerated()), id: \.element.id) { index, conv in
-                        if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, 16) }
+                        if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
                         Button { path.append(AssistantRoute.chat(conv.id)) } label: {
                             ConversationRow(conv: conv)
                         }
@@ -190,21 +202,9 @@ struct AssistantView: View {
         }
     }
 
-    private var jobsDetail: String {
-        waitingJobs > 0 ? "\(waitingJobs) waiting for you" : "Claude work"
-    }
-
     private var healthDetail: String {
         guard let health else { return "Models and runs" }
         return health.loopMode == "live" ? "Mail loop live" : "Mail loop in shadow"
-    }
-
-    static func greeting(at date: Date = .now) -> String {
-        switch Calendar.current.component(.hour, from: date) {
-        case 5..<12: "Good morning"
-        case 12..<17: "Good afternoon"
-        default: "Good evening"
-        }
     }
 
     // MARK: Requests
@@ -226,13 +226,20 @@ struct AssistantView: View {
     }
 
     /// Sends the repo list from the admin login, so the assistant knows names and folders but never
-    /// reads the admin home itself. Skipped when the Sessions login is not open.
+    /// reads the admin home itself. Logs in with the key or saved password when it can; when the Mac
+    /// needs a typed password, `reposSent` becomes false and the header says so.
     private func syncRepos(mac: Host) async {
-        guard link.state == .connected, let output = try? await link.run(JobStart.reposCommand),
+        guard (try? await link.ensureConnected()) != nil else {
+            reposSent = false
+            return
+        }
+        guard let output = try? await link.run(JobStart.reposCommand),
               let parsed = JobStart.parseRepos(output) else { return }
         assistant.macHome = parsed.home
-        _ = try? await assistant.call(AssistantReply.Repos.self, to: mac, user: user, "repos-set",
-                                      payload: ["repos": parsed.repos])
+        if (try? await assistant.call(AssistantReply.Repos.self, to: mac, user: user, "repos-set",
+                                      payload: ["repos": parsed.repos])) != nil {
+            reposSent = true
+        }
     }
 
     private func sendDigest() async {
@@ -254,58 +261,12 @@ struct AssistantView: View {
     }
 }
 
-/// One tile in the quick actions grid.
-struct ActionTile: View {
-    var title: String
-    var detail: String
-    var icon: String
-    var badge: Int = 0
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: icon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AssistantStyle.accent)
-                        .frame(width: 36, height: 36)
-                        .background(AssistantStyle.accent.opacity(0.14), in: Circle())
-                    Spacer()
-                    if badge > 0 {
-                        Text("\(badge)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                            .frame(minWidth: 22, minHeight: 22)
-                            .background(Theme.warning, in: Capsule())
-                    }
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .card()
-            .contentShape(RoundedRectangle(cornerRadius: Theme.corner))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct ConversationRow: View {
     var conv: Assistant.Conversation
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(conv.title.isEmpty ? "Chat" : conv.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -317,7 +278,7 @@ struct ConversationRow: View {
                         .lineLimit(1)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.s)
             Text(Assistant.shortTime(conv.updatedAt))
                 .font(.caption)
                 .foregroundStyle(Theme.textTertiary)
@@ -325,8 +286,9 @@ struct ConversationRow: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.textTertiary)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 }

@@ -12,33 +12,42 @@ struct HealthSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
-                if let h = health {
-                    Section("Local models") {
-                        row("Primary (Qwen)", ok: h.primaryModel)
-                        row("Router (Gemma)", ok: h.routerModel)
+                Group {
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.warning)
                     }
-                    Section("Mail loop") {
-                        LabeledContent("Mode", value: h.loopMode == "live" ? "Live" : "Shadow")
-                        if let run = h.lastRun {
-                            LabeledContent("Last run", value: run.finishedAt.map(Assistant.shortTime) ?? "running")
-                            LabeledContent("Drafts", value: "\(run.drafts ?? 0)")
-                            LabeledContent("Errors", value: "\(run.errors ?? 0)")
-                            if let skipped = run.skipped, !skipped.isEmpty {
-                                LabeledContent("Skipped", value: skipped.joined(separator: ", "))
+                    if let h = health {
+                        Section("Local models") {
+                            row("Primary (Qwen)", ok: h.primaryModel)
+                            row("Router (Gemma)", ok: h.routerModel)
+                        }
+                        Section("Mail loop") {
+                            LabeledContent("Mode", value: h.loopMode == "live" ? "Live" : "Shadow")
+                            if let run = h.lastRun {
+                                LabeledContent("Last run", value: run.finishedAt.map(Assistant.shortTime) ?? "running")
+                                LabeledContent("Drafts", value: "\(run.drafts ?? 0)")
+                                LabeledContent("Errors", value: "\(run.errors ?? 0)")
+                                if let skipped = run.skipped, !skipped.isEmpty {
+                                    LabeledContent("Skipped", value: skipped.joined(separator: ", "))
+                                }
                             }
                         }
+                        Section("Mac") {
+                            LabeledContent("Load", value: h.load.map { String(format: "%.2f", $0) }.joined(separator: "  "))
+                            LabeledContent("Free disk", value: "\(h.diskFreeGb) GB")
+                            if let up = h.uptimeHours { LabeledContent("Up", value: up >= 48 ? "\(Int(up / 24)) days" : "\(Int(up)) hours") }
+                            LabeledContent("Jobs running", value: "\(h.jobsRunning)")
+                        }
+                    } else if error == nil {
+                        HStack { Spacer(); ProgressView(); Spacer() }
                     }
-                    Section("Mac") {
-                        LabeledContent("Load", value: h.load.map { String(format: "%.2f", $0) }.joined(separator: "  "))
-                        LabeledContent("Free disk", value: "\(h.diskFreeGb) GB")
-                        if let up = h.uptimeHours { LabeledContent("Up", value: up >= 48 ? "\(Int(up / 24)) days" : "\(Int(up)) hours") }
-                        LabeledContent("Jobs running", value: "\(h.jobsRunning)")
-                    }
-                } else if error == nil {
-                    HStack { Spacer(); ProgressView(); Spacer() }
                 }
+                .listRowBackground(Theme.surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Server health")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -55,7 +64,7 @@ struct HealthSheet: View {
             Text(title)
             Spacer()
             Label(ok ? "Ready" : "Down", systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                .foregroundStyle(ok ? AssistantStyle.accent : Theme.accent)
+                .foregroundStyle(ok ? Theme.online : Theme.warning)
                 .font(.subheadline.weight(.semibold))
         }
     }

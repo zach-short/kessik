@@ -16,26 +16,21 @@ struct JobsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let error { InlineError(text: error) }
+            VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                if let error { Notice.failure(error) }
                 if loaded, jobs.isEmpty {
                     Text("No jobs yet. Ask the assistant for code work, such as \"update the UI on ezhomesteading\", and approve the card.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
-                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Space.l)
                         .card()
                 }
-                if !active.isEmpty {
-                    SectionLabel("Now")
-                    ForEach(active) { job in row(job) }
-                }
-                if !past.isEmpty {
-                    SectionLabel("Earlier").padding(.top, 8)
-                    ForEach(past) { job in row(job) }
-                }
+                if !active.isEmpty { section("Now", active) }
+                if !past.isEmpty { section("Earlier", past) }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.vertical, Theme.Space.m)
         }
         .background(Theme.background)
         .navigationTitle("Jobs")
@@ -46,16 +41,31 @@ struct JobsView: View {
         }
     }
 
+    private func section(_ title: String, _ items: [Assistant.Job]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            SectionLabel(title)
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, job in
+                    if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
+                    row(job)
+                }
+            }
+            .card()
+        }
+    }
+
     private func row(_ job: Assistant.Job) -> some View {
         Button {
             launch = SessionLaunch(command: Tmux.attachCommand(job.session), title: job.session, tmuxName: job.session)
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                     Text(job.repo)
                         .font(.headline)
                         .foregroundStyle(Theme.textPrimary)
-                    Spacer()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: Theme.Space.s)
                     JobStatus(status: job.status)
                 }
                 Text(job.task)
@@ -63,21 +73,37 @@ struct JobsView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Chip(text: "\(job.tier) · \(job.model)", icon: "cpu")
-                    Chip(text: job.session, icon: "terminal")
-                    Spacer()
-                    Text(Assistant.shortTime(job.updatedAt))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.s) {
+                        chips(job)
+                        Spacer(minLength: Theme.Space.s)
+                        time(job)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        chips(job)
+                        time(job)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .card()
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.vertical, Theme.Space.m)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(job.status == "failed" || job.status == "approved")
+    }
+
+    @ViewBuilder
+    private func chips(_ job: Assistant.Job) -> some View {
+        Chip(text: "\(job.tier) · \(job.model)", icon: "cpu")
+        Chip(text: job.session, icon: "terminal")
+    }
+
+    private func time(_ job: Assistant.Job) -> some View {
+        Text(Assistant.shortTime(job.updatedAt))
+            .font(.caption)
+            .foregroundStyle(Theme.textTertiary)
     }
 
     private func load() async {
