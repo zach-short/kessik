@@ -90,3 +90,27 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots at the default size and AX5.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done when: the gate is green and the status button in Kessik Home opens the page. Model: Sonnet 5.5 (the Mechanical tier). Branch: row-71-build.
+
+What changed and why:
+
+- `Kessik/Features/Assistant/AssistantModels.swift`: the `Assistant.Capabilities`, `Capability`, `Action` and `Level` models for the `capabilities` verb, `Assistant.ProactiveReply`, `Assistant.proactiveParts`, and the two verbs `capabilities` and `proactive-set` in the request allow list. A level decodes as a number (the bridge's level) or a word (the mail loop mode), or null.
+- `Kessik/Features/Assistant/CapabilitiesView.swift` (new): the header with the mark, the fixed sentence and a muted line for the two local models (state only: the `health` verb returns ready or down, not model names). One `CalmCard` of capability rows (title, the verb's line as received, account capsules from the verb, chevron). A detail page per row: accounts, level of each action, and the code that sets the limit. The card "What runs proactively" has the three switches, stored through `proactive-set`; the page then shows the value the Mac returned.
+- `Kessik/App/Shell.swift`: `ShellRoute.capabilities` and `ShellSheet.capabilities` (Kessik Home only). `ShellRoute.statusButton` is `.capabilities` in Home and still `.connectionDetail` in the public edition.
+- `KessikTests/EditionTests.swift` and `KessikTests/AssistantTests.swift`: the route test follows the new route (Home and public branches), and one new decode test covers the verb reply.
+
+Finding 1 of item 181: the levels are labeled advisory. Each action reads "Level N, as the bridge reports it", and a footnote on the page and on each detail page says the levels are advisory and the bridge decides each action. When the verb reports `policy` other than `export`, a notice says the levels show the fallback.
+
+What is now fixed: every "can" line is shown as the verb sends it. The page writes no claim of its own, except the labels above and the fixed header sentence (which is also shown before the verb answers).
+
+Gates: `xcodebuild test -scheme Kessik` exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; `xcodebuild build -scheme 'Kessik Home'` exit 0; `scripts/check-public.sh` clean.
+
+Still owed:
+
+- Screenshots at the default size and AX5 (page, one detail page, switches, the page while the mini does not answer). Not taken in this run.
+- The Tasks source icons do not exist yet (item 66). When they land, route them through `ShellRoute.statusButton`.
+- In Kessik Home the connection sentence ("the Mac does not answer") no longer has its own sheet. When the mini does not answer, the page shows the connection error as a notice. `ShellSheet.connection` stays for the public edition.
+- The detail page has no per-capability switch: the verb does not say which capability each proactive part reads, so the switches live in the one card.

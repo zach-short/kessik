@@ -131,6 +131,7 @@ enum ShellRoute: Equatable {
     case tasksNotice
     case sessionsSheet
     case macMenu
+    case capabilities
     #endif
     case connectionDetail
 
@@ -143,9 +144,12 @@ enum ShellRoute: Equatable {
     static let sessionsButton = ShellRoute.sessionsSheet
     /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
     static let macsButton = ShellRoute.macMenu
-    #endif
-    /// The middle status button: the connection detail, until item 71 opens the capabilities page.
+    /// The middle status button: "What the assistant can do" (item 71).
+    static let statusButton = ShellRoute.capabilities
+    #else
+    /// The middle status button: the connection detail.
     static let statusButton = ShellRoute.connectionDetail
+    #endif
 
     /// The sheet that a button with this route opens. `nil` for a tab page or a menu, which the
     /// shell draws in place.
@@ -154,6 +158,7 @@ enum ShellRoute: Equatable {
         case .connectionDetail: .connection
         #if KESSIK_HOME
         case .sessionsSheet: .sessions
+        case .capabilities: .capabilities
         case .jobsList, .tasksNotice, .macMenu: nil
         #endif
         }
@@ -164,7 +169,7 @@ enum ShellRoute: Equatable {
 enum ShellSheet: String, Identifiable {
     case sessions, settings, remote, connection, macs, guides, quickConnect
     #if KESSIK_HOME
-    case drafts, aboutMe, health
+    case drafts, aboutMe, health, capabilities
     #endif
 
     var id: String { rawValue }
@@ -377,7 +382,7 @@ struct Shell: View {
                           onConnectOther: { present(.quickConnect) },
                           onManage: { present(.macs) },
                           onShowSessions: { present(.sessions) })
-        case .sessionsSheet, .connectionDetail:
+        case .sessionsSheet, .connectionDetail, .capabilities:
             FloatingButton(systemImage: "desktopcomputer", accessibilityLabel: "Macs", inCapsule: true) {
                 perform(route)
             }
@@ -509,6 +514,8 @@ struct Shell: View {
             ShellSheetFrame(close: { sheet = nil }) { NavigationStack { FactsView() } }
         case .health:
             HealthSheet()
+        case .capabilities:
+            ShellSheetFrame(close: { sheet = nil }) { CapabilitiesView() }
         #endif
         }
     }

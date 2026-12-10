@@ -153,6 +153,72 @@ enum Assistant {
         ("Deep", "fable", "A mistake would pass every test"),
     ]
 
+    /// One row of the capabilities verb. Every `line` is a fixed string in the Mac's code, never model
+    /// text, and the page shows it as received.
+    struct Capability: Decodable, Identifiable, Equatable {
+        struct Account: Decodable, Identifiable, Equatable {
+            var id: String
+            var name: String
+        }
+
+        /// The level of an action: a number the bridge reports (advisory), or a word such as "live"
+        /// or "shadow" for the mode of the mail loop.
+        enum Level: Decodable, Equatable {
+            case number(Int)
+            case word(String)
+
+            init(from decoder: Decoder) throws {
+                let box = try decoder.singleValueContainer()
+                if let n = try? box.decode(Int.self) {
+                    self = .number(n)
+                } else {
+                    self = .word(try box.decode(String.self))
+                }
+            }
+        }
+
+        struct Action: Decodable, Equatable {
+            var action: String
+            var kind: String?
+            var floor: Int?
+            /// Null means the action needs no level.
+            var level: Level?
+            var note: String
+        }
+
+        var id: String
+        var title: String
+        var line: String
+        /// "available", "partly" or "not built yet".
+        var state: String
+        var accounts: [Account]
+        var actions: [Action]
+        var source: [String]
+        var drift: [String]
+
+        var isBuilt: Bool { state != "not built yet" }
+    }
+
+    /// The capabilities reply: the shared sentence, the rows and the proactive switches.
+    struct Capabilities: Decodable, Equatable {
+        var line: String
+        var tier: String
+        /// "export" when the bridge export was read; "missing" or "unreadable" when levels are the fallback.
+        var policy: String
+        var capabilities: [Capability]
+        var proactive: [String: Bool]
+        var drift: Int
+    }
+
+    struct ProactiveReply: Decodable { var proactive: [String: Bool] }
+
+    /// The proactive parts, in the order the page lists them. `kind` is what `proactive-set` takes.
+    static let proactiveParts: [(kind: String, title: String)] = [
+        ("brief", "The brief"),
+        ("suggestions", "Suggestions"),
+        ("profile", "The profile"),
+    ]
+
     static func decoder() -> JSONDecoder {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
@@ -184,7 +250,7 @@ enum AssistantRequest {
     static let verbs: Set<String> = [
         "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
-        "health", "digest",
+        "health", "digest", "capabilities", "proactive-set",
     ]
 
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil) throws -> String {

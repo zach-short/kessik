@@ -89,9 +89,9 @@ final class EditionTests: XCTestCase {
     /// The parts that later rows replace sit behind one route each (items 62, 66, 67 and 71),
     /// and each button route opens the sheet that the shell presents for it.
     func testShellRoutesOpenTodaysScreens() {
-        XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
-        XCTAssertEqual(ShellRoute.statusButton.opens, .connection)
         #if KESSIK_HOME
+        XCTAssertEqual(ShellRoute.statusButton, .capabilities)
+        XCTAssertEqual(ShellRoute.statusButton.opens, .capabilities)
         XCTAssertEqual(ShellRoute.work, .jobsList)
         XCTAssertEqual(ShellRoute.tasks, .tasksNotice)
         XCTAssertEqual(ShellRoute.sessionsButton, .sessionsSheet)
@@ -101,6 +101,9 @@ final class EditionTests: XCTestCase {
         XCTAssertNil(ShellRoute.macsButton.opens)
         XCTAssertNil(ShellRoute.work.opens)
         XCTAssertNil(ShellRoute.tasks.opens)
+        #else
+        XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
+        XCTAssertEqual(ShellRoute.statusButton.opens, .connection)
         #endif
     }
 

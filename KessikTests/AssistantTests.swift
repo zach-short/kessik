@@ -165,4 +165,30 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(RepoLook(repo: "notes").symbol, "folder")
         XCTAssertTrue(RepoLook.palette.contains(RepoLook(repo: "anything").color))
     }
+
+    func testCapabilitiesReplyDecodesAndKeepsTheLinesAsReceived() throws {
+        let json = """
+        {"ok": true, "line": "Fixed sentence.", "tier": "own", "policy": "missing", "drift": 0,
+         "proactive": {"brief": true, "suggestions": false, "profile": true},
+         "capabilities": [
+          {"id": "mail", "title": "Mail", "line": "Reads your mail.", "state": "available",
+           "accounts": [{"id": "a", "name": "Work"}],
+           "actions": [{"action": "draft", "kind": null, "floor": null, "level": "shadow", "note": "n"},
+                       {"action": "release", "kind": "release", "floor": 3, "level": 3, "note": ""},
+                       {"action": "read", "kind": null, "floor": null, "level": null, "note": "no approval needed"}],
+           "source": ["x.py:1"], "drift": []},
+          {"id": "payments", "title": "Payments", "line": "Cannot spend money.", "state": "not built yet",
+           "accounts": [], "actions": [], "source": [], "drift": []}]}
+        """
+        let table = try Assistant.decoder().decode(Assistant.Capabilities.self, from: Data(json.utf8))
+        XCTAssertEqual(table.capabilities.count, 2)
+        XCTAssertEqual(table.capabilities[0].actions[0].level, .word("shadow"))
+        XCTAssertEqual(table.capabilities[0].actions[1].level, .number(3))
+        XCTAssertNil(table.capabilities[0].actions[2].level)
+        XCTAssertFalse(table.capabilities[1].isBuilt)
+        XCTAssertEqual(table.proactive["suggestions"], false)
+        let line = try AssistantRequest.line("proactive-set", payload: ["kind": "brief", "on": false])
+        XCTAssertTrue(line.hasPrefix("proactive-set "))
+        XCTAssertNoThrow(try AssistantRequest.line("capabilities"))
+    }
 }
