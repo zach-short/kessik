@@ -100,3 +100,9 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel. Take simulator screenshots at the default text size and at AX5 (the largest accessibility size), with Reduce Motion off and on, in dark and light mode, of every screen you changed, and name them in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the item 84 audit, 2026-12-10
+
+The Opus audit of item 84 left two findings in `Shell.swift`, which this item owns next:
+- N1: `.accessibilityAction(.escape, close)` sits on the content of every shell sheet (`Shell.swift` near line 940), including sheets that push pages (Settings, Guides, Capabilities). On a pushed page a VoiceOver escape may close the whole sheet instead of going back. Fix: remove it and rely on the system escape, or add it only to sheet roots that do not push. Check with VoiceOver on a pushed Settings page.
+- N2: the Work tab reports a push through `onAppear`/`onDisappear` of the `JobsView` root (near lines 630-631). A full-screen cover can fire `onDisappear`. Fix: give the Work stack a `NavigationStack(path:)` with a path the shell owns and set `.shellPagePushed(!path.isEmpty)`.
