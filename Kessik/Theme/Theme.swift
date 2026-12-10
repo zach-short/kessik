@@ -25,6 +25,8 @@ enum Theme {
     static let online = Color(uiColor: adaptive(light: rgb(0.1, 0.6, 0.32), dark: rgb(0.24, 0.86, 0.52)))
     static let warning = Color(uiColor: adaptive(light: rgb(0.8, 0.5, 0.0), dark: rgb(1.0, 0.76, 0.28)))
     static let offline = Color(uiColor: adaptive(light: black(0.3), dark: white(0.3)))
+    /// The dim layer behind a drawer or another panel that slides over the screen.
+    static let scrim = Color(uiColor: adaptive(light: black(0.25), dark: black(0.55)))
 
     /// Cards, fields, tiles and bubbles. Pills, chips and buttons are capsules.
     static let corner: CGFloat = 14
