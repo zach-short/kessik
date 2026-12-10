@@ -335,13 +335,18 @@ struct DraftReviewSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        SectionLabel("Your review")
+                        SectionLabel("Teach the assistant")
+                        if let review = draft.review {
+                            Label("Sent as \(review.verdict). Send again to change it.", systemImage: "checkmark.circle")
+                                .font(.appFootnote)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
                         VStack(spacing: 0) {
                             Toggle("The class was wrong", isOn: $classWrong)
                                 .padding(.horizontal, Theme.Space.l)
                                 .padding(.vertical, Theme.Space.m)
                             Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l)
-                            TextField("Note (optional): what was off?", text: $note, axis: .vertical)
+                            TextField("What should it do next time? Saved for this sender.", text: $note, axis: .vertical)
                                 .lineLimit(2...5)
                                 .padding(.horizontal, Theme.Space.l)
                                 .padding(.vertical, Theme.Space.m)
@@ -349,14 +354,18 @@ struct DraftReviewSheet: View {
                         .card()
                     }
 
+                    // Both buttons send: the score, the class switch and the note go to the assistant.
+                    Text("Tap one to send. Good drafts become examples of how you write. Your note is used for every later email from this sender.")
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
                     HStack(spacing: Theme.Space.s) {
                         Button { onMark("bad", !classWrong, note) } label: {
-                            Label("Bad", systemImage: "hand.thumbsdown").frame(maxWidth: .infinity)
+                            Label("Send as bad", systemImage: "hand.thumbsdown").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .tint(Theme.textPrimary)
                         Button { onMark("good", !classWrong, note) } label: {
-                            Label("Good", systemImage: "hand.thumbsup").frame(maxWidth: .infinity)
+                            Label("Send as good", systemImage: "hand.thumbsup").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -366,6 +375,10 @@ struct DraftReviewSheet: View {
             }
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)
+            // A solid bar, so Close does not float over the text when it scrolls.
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
