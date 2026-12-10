@@ -90,3 +90,17 @@ Built on 2026-12-10 by Opus 5.5 (the assigned Default tier), on branch `row-78-b
 - `turn_view` is not read: the chat polls `conv`, which already carries `view` on each message.
 - `docs/agent-protocol.md` does not yet list `view` (open from item 187).
 - No run on a phone against a live Mac.
+
+### Audit fixes (commit 28b75b0)
+
+1. A card that appears again within 45 seconds of its last check does not fetch; pull to refresh and Try again always fetch (`ChatCardFeed.freshFor`, `load(force:)`).
+2. Pull to refresh reloads the cards first, then the messages; a running reply is polled in its own task, so the refresh ends at once. The task is cancelled when the chat closes.
+3. An old chat shows no starter chips until its messages came back (`ChatView.showsStarter`), so a chip never sends into it by mistake.
+4. The card note is drawn in a one-minute `TimelineView`, so "Checked just now" turns into "Checked at <time>".
+5. At accessibility text sizes the status chip goes under the row text, and the starter chips take one column and may wrap to two lines.
+
+Tests added for 1 and 3 (`ChatCardTests`, now 12 tests).
+
+For item 84: `ChatOutbox.wantsFocus` is set by the starter sample tap but nothing clears it yet. The side that reads it (the composer of items 82 and 83) should set it back to false once it has focused the box.
+
+Audited by Opus 5.5 (non-blocking only), fixes 1 to 5 applied, signed off 2026-12-10.
