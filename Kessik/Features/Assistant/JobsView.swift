@@ -27,7 +27,7 @@ struct JobsView: View {
             if let error { Notice.failure(error).plainRow() }
             if loaded, jobs.isEmpty {
                 Text(archivedList ? "No archived jobs."
-                     : "No jobs yet. Ask the assistant for code work, such as \"update the UI on ezhomesteading\", and approve the card.")
+                     : "No jobs yet. Ask the assistant for code work, such as \"update the settings page in my app\", and approve the card.")
                     .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
