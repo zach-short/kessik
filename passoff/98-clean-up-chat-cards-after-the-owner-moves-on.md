@@ -87,3 +87,27 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel. Take simulator screenshots at the default text size and at AX5 (the largest accessibility size), with Reduce Motion off and on, in dark and light mode, of every screen you changed, and name them in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Built on 2026-12-10 by Sonnet 5.5 (the assigned Mechanical tier), on branch `row-98-build`, from main at b22eef6. Not merged, not pushed.
+
+### What each card kind offers today (item 78)
+
+All four kinds (jobs, drafts, facts, health) are read-only. Each has one navigation row, See all, and an error state with Try again that reloads the read. None has a primary or a secondary action that changes data, and item 78 fixed that on purpose (no approve, send or delete on a card). The brief assumes cards with "Not now" and an action button, so this row builds the machinery and leaves the four existing cards unchanged. No new card kind was added.
+
+### What changed
+
+- `ChatCardView.swift`: `ChatCardAction` (title, plain failure sentence, one async request), `ChatCardActions` (primary, optional secondary `CalmAction`, `newerMessageExists`, `waitsForOwner`, `doneLine`), `ChatCardRules` (a card is passed when a newer message exists in its topic and no approval waits for the owner), `ChatCardActionModel` (idle, running, done, failed; a tap while running or done sends nothing; `retry()` sends the same request once; counters for the haptics), and `ChatCardActionBar`.
+- The bar: the primary capsule keeps one width in every state (hidden label plus a small `ProgressView` while it runs, a `checkmark` with `.symbolEffect(.bounce, value:)` when done). A done state line replaces the secondary button. A failure shows a `Theme.danger` line ("Could not save the draft.") with a Try again button and the `.error` haptic; success plays `.success`. Both haptics sit behind the haptics setting. A passed card fades its secondary with `Theme.Motion.fade` and the primary grows with `Theme.Motion.standard`; Reduce Motion drops both animations. At accessibility sizes the buttons and the failure row stack.
+- `ChatCardView` takes an optional `actions` and shows the bar under See all when the card is ready. With nil (every card today) nothing changes.
+- `ChatCardTests.swift`: five new tests: passed rules (an approval that waits is never passed), one tap and a double tap send once, a failure shows the plain line and a double retry sends once, a retry that succeeds ends done, and a render of the bar in six states at the default size and at AX5.
+
+### Gates
+
+Kessik scheme: exit 65, one failure, `ImageUploadTests.testOtherImagesBecomeJPEG` only. Kessik Home scheme: exit 0. `scripts/check-public.sh`: clean (generic half only).
+
+### Owed
+
+- Wiring. `ChatView.swift` is not owned by this row and no card has an action, so nothing passes `actions` yet. The row that adds the first actionable card (or item 95) sets `newerMessageExists` with `ChatCardRules.newerMessageExists(cardMessageID:topicMessageIDs:)` and `waitsForOwner` from the job status.
+- Simulator pass. Because the bar is not reachable in the app, it was checked with rendered pictures only (dark mode, default size and AX5; idle, passed, waiting, running, done, failed), from the render test with `TEST_RUNNER_CHAT_CARD_RENDER_DIR` set, files `chat-card-action-<state>-<default|ax5>.png`. Light mode, Reduce Motion on and live motion and haptics are not seen.
