@@ -4,6 +4,7 @@
 #
 #   kessik                   the menu
 #   kessik phone             build Kessik Home (Debug) and run it on the connected iPhone
+#   kessik mac               build Kessik Home (Debug) for this Mac, put it in ~/Applications, open it
 #   kessik gen               regenerate Kessik.xcodeproj from project.yml
 #   kessik open              open the project in Xcode
 #   kessik log               the tail of the last phone build log
@@ -99,6 +100,33 @@ cmd_phone() {
   say "Launching"
   xcrun devicectl device process launch --device "$dev" "$BUNDLE_ID"
   printf '\n%sRunning on the phone. Build %s.%s\n' "$D" "$stamp" "$O"
+}
+
+cmd_mac() {
+  local stamp app dest
+  stamp="$(date -u +%Y%m%d%H%M)"
+  # An Apple silicon Mac runs the iPhone app as "Designed for iPad". -allowProvisioningUpdates
+  # registers this Mac with the team on the first build; Xcode must be signed in to an account.
+  say "Pulling the latest main"
+  git pull --ff-only || die "git pull did not fast-forward. Commit or stash local changes first."
+  command -v xcodegen >/dev/null && xcodegen generate --spec project.yml --project . >/dev/null
+  say "Building Kessik Home (Debug) for this Mac  (build $stamp)"
+  LOG="$ROOT/build/last-mac.log"
+  run_logged xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+    -destination 'platform=macOS,arch=arm64,variant=Designed for iPad' -allowProvisioningUpdates \
+    -skipPackagePluginValidation -skipMacroValidation \
+    -derivedDataPath build/mac CURRENT_PROJECT_VERSION="$stamp" build
+  app="build/mac/Build/Products/Debug-iphoneos/$APP_NAME"
+  [[ -d "$app" ]] || die "the build left no app at $app"
+  dest="$HOME/Applications/Kessik Home.app"
+  mkdir -p "$HOME/Applications"
+  osascript -e 'quit app "Kessik Home"' >/dev/null 2>&1 || true
+  say "Installing to $dest"
+  rm -rf "$dest"
+  ditto "$app" "$dest"
+  say "Opening"
+  open "$dest"
+  printf '\n%sKessik Home is in ~/Applications. Build %s.%s\n' "$D" "$stamp" "$O"
 }
 
 cmd_gen() {
@@ -199,6 +227,7 @@ menu() {
 ${B}kessik${O}  the Kessik app
 
   phone     build Kessik Home (Debug) and run it on the connected iPhone
+  mac       build Kessik Home (Debug) for this Mac and open it
   gen       regenerate Kessik.xcodeproj from project.yml
   open      open the project in Xcode
   log       the tail of the last phone build log
@@ -215,6 +244,7 @@ MENU
 
 case "${1:-help}" in
   phone) shift; cmd_phone "$@" ;;
+  mac)   shift; cmd_mac "$@" ;;
   gen)   shift; cmd_gen "$@" ;;
   open)  shift; open "$PROJECT" ;;
   log)   shift; cmd_log "$@" ;;
