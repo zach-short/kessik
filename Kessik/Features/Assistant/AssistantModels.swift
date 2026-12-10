@@ -435,15 +435,22 @@ enum Approval {
         var errorDescription: String? { "The app could not sign this: \(reason)." }
     }
 
-    /// `tap` signs level 3 with one tap; `biometric` asks for Face ID and signs level 3 and 4.
+    /// `tap` signs with no prompt, only below `faceIDLevel`; `biometric` asks for Face ID and signs
+    /// at `faceIDLevel` and above. The bridge accepts either key at level 3 and only `biometric` at
+    /// level 4 (bridge/signature.py); the phone is stricter and uses `biometric` from level 3.
     enum Use: String, CaseIterable {
         case tap
         case biometric
     }
 
     static let magic = "kessik-approval-v1"
+    /// The lowest level a signature carries: every signed action is taken to at least this level,
+    /// on the phone and on the bridge (bridge/kinds.py SIGNED_LEVEL).
     static let signedLevel = 3
-    static let biometricLevel = 4
+    /// The level from which the phone signs only with the biometric key, so Face ID runs (decision
+    /// 10, item 56: a phone left unlocked must not approve a level 3 action). It is not the bridge's
+    /// BIOMETRIC_LEVEL (4), the level from which the bridge refuses the tap key.
+    static let faceIDLevel = 3
     /// The floors of the agent kinds and the fixed levels of Zach's own actions, as in
     /// bridge/kinds.py. The bridge holds the list that counts; this copy picks the key.
     static let floors: [String: Int] = [
@@ -461,12 +468,22 @@ enum Approval {
     static let order: [UInt8] = hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
     static let halfOrder: [UInt8] = hex("7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")
 
-    /// The key a level needs: at level 4 (or a kind whose floor is 4) only the biometric key;
-    /// below that the tap key. The level is never taken below the kind's floor or level 3.
-    static func use(for kind: String, level: Int) throws -> Use {
+    /// The level a signature for `kind` carries: never below the kind's floor or `signedLevel`.
+    static func signedLevel(for kind: String, level: Int) throws -> Int {
         guard let floor = floors[kind] else { throw Invalid(reason: "unknown kind") }
         guard (1...4).contains(level) else { throw Invalid(reason: "level is not 1 to 4") }
-        return max(floor, level, signedLevel) >= biometricLevel ? .biometric : .tap
+        return max(floor, level, signedLevel)
+    }
+
+    /// The key for a signed level: `biometric` (Face ID) at `faceIDLevel` and above, `tap` below.
+    static func use(atLevel signed: Int) -> Use {
+        signed >= faceIDLevel ? .biometric : .tap
+    }
+
+    /// The key a signature for `kind` at `level` needs. Every signature carries level 3 or more,
+    /// so this is always `biometric`: each approval asks for Face ID.
+    static func use(for kind: String, level: Int) throws -> Use {
+        use(atLevel: try signedLevel(for: kind, level: level))
     }
 
     /// The IOPlatformUUID from `ioreg` output, or nil.
