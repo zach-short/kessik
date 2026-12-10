@@ -40,11 +40,11 @@ struct MacsSection: View {
 
     private func row(_ host: Host) -> some View {
         let active = host.id == store.activeMac?.id
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.Space.m) {
             Button {
                 use(host)
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.m) {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Theme.accent)
@@ -80,7 +80,7 @@ struct MacsSection: View {
 
     private var footer: String {
         if store.hosts.count > 1, link.state == .connected {
-            return "The Sessions tab uses the checked Mac. Picking another Mac disconnects from \(link.host.hostname)."
+            return "Picking another Mac disconnects from \(link.host.hostname)."
         }
         return "The Sessions tab uses the checked Mac."
     }

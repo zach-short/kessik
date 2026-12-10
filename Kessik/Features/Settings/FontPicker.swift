@@ -11,8 +11,12 @@ struct FontPicker: View {
 
     var body: some View {
         List {
-            Section("Built into iOS") {
+            Section {
                 ForEach(MonoFont.builtIn) { row($0) }
+            } header: {
+                Text("Built into iOS")
+            } footer: {
+                Text("The font is also used for hostnames, paths and session names.")
             }
             Section("Included with Kessik") {
                 ForEach(MonoFont.bundled) { row($0) }
@@ -40,7 +44,7 @@ struct FontPicker: View {
 
     private func row(_ font: MonoFont) -> some View {
         Button { family = font.family } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(font.family)
                         .font(font.font(.body))
@@ -50,7 +54,7 @@ struct FontPicker: View {
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.s)
                 if font.family == selected {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))

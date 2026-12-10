@@ -35,7 +35,8 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.terminalPalette) private var paletteID = TerminalPalette.defaultID
     @AppStorage(SettingsKey.cursorShape) private var cursorShape = CursorShape.block
     @AppStorage(SettingsKey.cursorBlink) private var cursorBlink = CursorShape.defaultBlink
-    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
+    @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
 
     var body: some View {
         NavigationStack {
@@ -55,23 +56,13 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("Blink cursor", isOn: $cursorBlink)
-                } header: {
-                    Text("Appearance")
-                } footer: {
-                    Text("System follows the iOS light or dark setting. Default terminal colors follow the theme. The other terminal colors look the same on every theme.")
-                }
-
-                Section {
                     NavigationLink {
                         FontPicker()
                     } label: {
                         LabeledContent("Font", value: MonoFont.named(fontFamily).family)
                     }
-                    NavigationLink("Key bar") { KeyBarEditor() }
                     Stepper(value: $fontSize, in: 9...24, step: 1) {
-                        HStack {
-                            Text("Text size")
-                            Spacer()
+                        LabeledContent("Text size") {
                             Text("\(Int(fontSize)) pt")
                                 .font(Theme.mono)
                                 .foregroundStyle(Theme.textSecondary)
@@ -80,72 +71,68 @@ struct SettingsView: View {
                     Text("claude --continue")
                         .font(Font(MonoFont.named(fontFamily).uiFont(size: fontSize)))
                         .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
                 } header: {
-                    Text("Terminal")
+                    Text("Appearance")
                 } footer: {
-                    Text("The font is also used for hostnames, paths and session names.")
+                    Text("Default terminal colors follow the theme.")
                 }
 
                 Section {
-                    Toggle("Haptics on key taps", isOn: $hapticsEnabled)
-                } header: {
-                    Text("Feedback")
-                } footer: {
-                    Text("For the key bar and reply chips. Letter keys follow iOS Settings > Sounds & Haptics > Keyboard Feedback.")
-                }
-
-                Section {
+                    NavigationLink("Key bar") { KeyBarEditor() }
                     NavigationLink {
                         SnippetsEditor()
                     } label: {
                         LabeledContent("Snippets", value: "\(store.snippets.count)")
                     }
+                    Toggle("Haptics on key taps", isOn: $hapticsEnabled)
+                } header: {
+                    Text("Terminal")
                 } footer: {
-                    Text("Saved replies and commands you run with one tap.")
+                    Text("Haptics play on the key bar and reply chips.")
                 }
 
-                RemoteSection()
-                AssistantSection()
-                KeySection()
-                PasswordsSection()
-                LoginLockSection()
+                Section("Tabs") {
+                    NavigationLink {
+                        TabSettings(title: "Remote") { RemoteSection() }
+                    } label: {
+                        LabeledContent("Remote", value: remoteEnabled ? "On" : "Off")
+                    }
+                    NavigationLink {
+                        TabSettings(title: "Assistant") { AssistantSection() }
+                    } label: {
+                        LabeledContent("Assistant", value: assistantEnabled ? "On" : "Off")
+                    }
+                }
 
-                Section {
+                SecuritySection()
+
+                Section("About") {
+                    NavigationLink {
+                        GuideList()
+                    } label: {
+                        Label("Guides", systemImage: "book")
+                    }
                     NavigationLink {
                         ChangelogView()
                     } label: {
                         Label("Changelog", systemImage: "list.bullet.rectangle")
                     }
-                } footer: {
-                    Text("What changed in each version of Kessik.")
-                }
-
-                Section("Guides") {
-                    ForEach(Guide.all) { guide in
-                        NavigationLink {
-                            GuideView(guide: guide, from: .settings)
-                        } label: {
-                            Label(guide.title, systemImage: guide.symbol)
-                        }
-                    }
-                }
-
-                Section {
-                    HStack(spacing: 14) {
+                    HStack(spacing: Theme.Space.m) {
                         Image("AppMark")
                             .resizable()
                             .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Kessik")
                                 .font(.headline)
                             Text("Version \(Bundle.main.shortVersion)")
-                                .font(Theme.mono)
+                                .font(.subheadline)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .accessibilityElement(children: .combine)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -155,144 +142,34 @@ struct SettingsView: View {
     }
 }
 
-/// The phone's ed25519 or Secure Enclave key: pick the kind, make or import one, copy or install the
-/// public half, replace or delete it. An imported key, ed25519 or ECDSA, takes the ed25519 kind's place.
-private struct KeySection: View {
-    @Environment(MacLink.self) private var link
-    @State private var kind = LoginKeyKind.current
-    @State private var publicLine = PhoneKey.publicLine()
-    @State private var status: String?
-    @State private var installing = false
-    @State private var confirmReplace = false
-    @State private var confirmDelete = false
-    @State private var importing = false
+/// A tab's switch and its setup text on their own screen. The sections belong to the tab's feature.
+private struct TabSettings<Content: View>: View {
+    var title: String
+    @ViewBuilder var content: Content
 
     var body: some View {
-        Section {
-            KeyKindPicker(kind: $kind, keychainLabel: DeviceKey.label)
-                .onChange(of: kind) {
-                    publicLine = PhoneKey.publicLine(kind)
-                    status = nil
-                }
-            if let publicLine {
-                Text(publicLine)
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
-                if let fingerprint = KeyImport.fingerprint(ofLine: publicLine) {
-                    Text(fingerprint)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(Theme.textSecondary)
-                        .textSelection(.enabled)
-                }
-                Button("Copy public key", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = publicLine
-                    status = "Copied. Add it to ~/.ssh/authorized_keys on the Mac."
-                }
-                ShareLink(item: publicLine) { Label("Share public key", systemImage: "square.and.arrow.up") }
-                Button {
-                    Task { await install(publicLine) }
-                } label: {
-                    HStack {
-                        Label("Add to \(link.host.hostname)", systemImage: "laptopcomputer.and.arrow.down")
-                        if installing { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(link.state != .connected || installing)
-                Button("New key", systemImage: "arrow.triangle.2.circlepath") { confirmReplace = true }
-                if kind == .ed25519 {
-                    Button("Import key", systemImage: "square.and.arrow.down") { importing = true }
-                }
-                Button("Delete key", systemImage: "trash", role: .destructive) { confirmDelete = true }
-            } else {
-                Button("Generate SSH key", systemImage: "key") { generate() }
-                if kind == .ed25519 {
-                    Button("Import key", systemImage: "square.and.arrow.down") { importing = true }
-                }
-            }
-        } header: {
-            Text("SSH key")
-        } footer: {
-            Text(status ?? footer)
-        }
-        .confirmationDialog("Replace the SSH key?", isPresented: $confirmReplace, titleVisibility: .visible) {
-            Button("Replace key", role: .destructive) { generate() }
-        } message: {
-            Text("Macs that have the old key stop accepting it. Add the new key to them after this.")
-        }
-        .confirmationDialog("Delete the SSH key?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete key", role: .destructive) {
-                PhoneKey.delete(kind)
-                publicLine = nil
-                status = nil
-            }
-        } message: {
-            Text("The app then logs in with a password only. The old line stays in authorized_keys on the Mac until you remove it.")
-        }
-        .sheet(isPresented: $importing) {
-            KeyImportSheet { line in
-                publicLine = line
-                status = "Imported. If the Mac does not have this key yet, tap Add to."
-            }
-        }
-    }
-
-    private var footer: String {
-        if publicLine == nil {
-            if kind == .secureEnclave { return EnclaveKey.aboutText }
-            return "An ed25519 key lets the app log in to the Mac without a password. The private key stays in this phone's Keychain."
-        }
-        if link.state != .connected {
-            return "Connect in the Sessions tab to add the key to the Mac from here."
-        }
-        return kind == .secureEnclave ? "The app asks for Face ID, then tries this key before the password." : "The app tries this key before the password."
-    }
-
-    private func generate() {
-        do {
-            publicLine = try PhoneKey.generate(kind)
-            status = nil
-        } catch {
-            status = error.localizedDescription
-        }
-    }
-
-    private func install(_ line: String) async {
-        installing = true
-        defer { installing = false }
-        do {
-            _ = try await link.run(DeviceKey.installCommand(for: line))
-            status = "Added to ~/.ssh/authorized_keys on \(link.host.hostname). The next login uses the key."
-        } catch {
-            status = "Could not add the key: \(SSHSession.message(for: error, host: link.host))"
-        }
+        Form { content }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-private struct PasswordsSection: View {
-    @AppStorage(SettingsKey.rememberPasswords) private var remember = true
-    @State private var count = SavedPassword.count
-    @State private var confirmForget = false
-
+/// Settings > Guides: every guide. The Sessions help buttons open the same guides in a sheet.
+private struct GuideList: View {
     var body: some View {
-        Section {
-            Toggle("Save passwords in Keychain", isOn: $remember)
-            Button("Forget saved passwords", role: .destructive) { confirmForget = true }
-                .disabled(count == 0)
-        } header: {
-            Text("Passwords")
-        } footer: {
-            Text(count == 0 ? "No saved passwords." : "\(count) saved password\(count == 1 ? "" : "s"). They stay on this phone and are not synced.")
-        }
-        .onAppear { count = SavedPassword.count }
-        .confirmationDialog("Forget saved passwords?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Forget all", role: .destructive) {
-                SavedPassword.removeAll()
-                count = 0
+        List(Guide.all) { guide in
+            NavigationLink {
+                GuideView(guide: guide, from: .settings)
+            } label: {
+                Label(guide.title, systemImage: guide.symbol)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Guides")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -303,7 +180,7 @@ private struct PaletteSwatch: View {
     var body: some View {
         HStack(spacing: 2) {
             Text("A")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .font(.caption2.weight(.bold).monospaced())
                 .foregroundStyle(color(colors.foreground))
             ForEach(Array(colors.ansi.dropFirst().prefix(6).enumerated()), id: \.offset) { _, hex in
                 Circle()
@@ -311,10 +188,10 @@ private struct PaletteSwatch: View {
                     .frame(width: 4, height: 4)
             }
         }
-        .padding(.horizontal, 5)
-        .frame(height: 20)
-        .background(color(colors.background), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.stroke))
+        .padding(.horizontal, Theme.Space.s)
+        .frame(minHeight: 20)
+        .background(color(colors.background), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.stroke))
         .accessibilityHidden(true)
     }
 
