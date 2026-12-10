@@ -127,7 +127,7 @@ struct AssistantSetupFlow: View {
                      primary: checkAction, busy: busy) {
                 if let check {
                     Text(verbatim: check.sentence)
-                        .font(.body)
+                        .font(.appBody)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

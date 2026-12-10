@@ -25,7 +25,7 @@ struct HandoffCardView: View {
                     .frame(width: 18)
                     .accessibilityHidden(true)
                 Text(card.task)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(look.stage == .needsOK ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,17 +48,17 @@ struct HandoffCardView: View {
                     .foregroundStyle(look.color)
                     .accessibilityHidden(true)
                 (Text(look.word)
-                    .font(.caption.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(look.stage == .waiting ? look.color : Theme.textPrimary)
                  + Text(" in \(card.repo)")
-                    .font(.caption)
+                    .font(.appCaption)
                     .foregroundStyle(Theme.textSecondary))
             }
             .accessibilityElement(children: .combine)
 
             ForEach(card.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.shield")
-                    .font(.caption)
+                    .font(.appCaption)
                     .foregroundStyle(Theme.warning)
             }
 
@@ -215,7 +215,7 @@ struct JobPillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.appSubheadline.weight(.semibold))
             .foregroundStyle(Theme.background)
             .padding(.horizontal, Theme.Space.l)
             .frame(minHeight: 36)
@@ -230,7 +230,7 @@ struct JobPillButtonStyle: ButtonStyle {
 struct JobLinkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.appSubheadline.weight(.semibold))
             .foregroundStyle(Theme.textPrimary)
             .frame(minHeight: 44)
             .opacity(configuration.isPressed ? 0.5 : 1)
@@ -269,7 +269,7 @@ struct CardEditSheet: View {
                         ForEach(Assistant.tiers, id: \.name) { t in
                             VStack(alignment: .leading) {
                                 Text("\(t.name) · \(t.model)")
-                                Text(t.note).font(.caption).foregroundStyle(Theme.textSecondary)
+                                Text(t.note).font(.appCaption).foregroundStyle(Theme.textSecondary)
                             }
                             .tag(t.name)
                         }

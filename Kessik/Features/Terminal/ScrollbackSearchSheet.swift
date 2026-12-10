@@ -54,10 +54,10 @@ struct ScrollbackSearchSheet: View {
         if let loadError {
             VStack(spacing: Theme.Space.m) {
                 Label("Could not read the history", systemImage: "exclamationmark.triangle")
-                    .font(.headline)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.warning)
                 Text(loadError)
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                 Button("Try again", systemImage: "arrow.clockwise") { Task { await load() } }
@@ -69,7 +69,7 @@ struct ScrollbackSearchSheet: View {
                 lineList(scrollback)
             } else if hits.isEmpty, searched == query {
                 Text("No matches")
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 hitList
@@ -157,7 +157,7 @@ struct ScrollbackSearchSheet: View {
 
     private var footer: some View {
         Text(footerText)
-            .font(.caption)
+            .font(.appCaption)
             .foregroundStyle(copied ? Theme.online : Theme.textSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Space.s)

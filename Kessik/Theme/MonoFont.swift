@@ -19,7 +19,7 @@ struct MonoFont: Hashable, Identifiable {
     /// SF Mono has no family name that UIKit can look up, so it goes through `monospacedSystemFont`.
     static let sfMono = MonoFont(family: "SF Mono", source: .system)
     static let builtIn = [sfMono, MonoFont(family: "Menlo", source: .system)]
-    static let bundled = ["Geist Mono", "JetBrains Mono", "IBM Plex Mono", "Atkinson Hyperlegible Mono"]
+    static let bundled = ["Geist Mono", "JetBrains Mono", "IBM Plex Mono", "Atkinson Hyperlegible Mono", "Space Mono"]
         .map { MonoFont(family: $0, source: .bundled) }
     static var imported: [MonoFont] {
         FontLibrary.registerOnce()

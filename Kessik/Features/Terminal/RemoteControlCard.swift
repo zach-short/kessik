@@ -16,10 +16,10 @@ struct RemoteControlCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Label(alreadyRunning ? "Already running" : "Session started", systemImage: "checkmark.circle.fill")
-                .font(.headline)
+                .font(.appHeadline)
                 .foregroundStyle(Theme.online)
             Text("\(Text(name).font(Theme.mono).bold()) runs on \(macName). Open the Claude app to control it from this phone, or open the terminal here. No app? Claude opens claude.ai/code in the browser.")
-                .font(.subheadline)
+                .font(.appSubheadline)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: onOpenClaude) {
                 Label("Open Claude", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
@@ -33,7 +33,7 @@ struct RemoteControlCard: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             Text(caption)
-                .font(.caption)
+                .font(.appCaption)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

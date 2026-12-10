@@ -9,7 +9,7 @@ struct CommandBar: View {
     var body: some View {
         HStack(spacing: Theme.Space.m) {
             Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
+                .font(.appFootnote.weight(.bold))
                 .foregroundStyle(Theme.accent)
             TextField(prompt, text: $text)
                 .font(Theme.mono)

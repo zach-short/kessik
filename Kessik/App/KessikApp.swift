@@ -18,6 +18,7 @@ struct KessikApp: App {
         let store = AppStore()
         _store = State(initialValue: store)
         _link = State(initialValue: MacLink(host: store.activeMac ?? .unset))
+        AppFont.styleBars()
     }
 
     var body: some Scene {
@@ -42,6 +43,7 @@ struct KessikApp: App {
             .environment(connection)
             .preferredColorScheme(appearance.colorScheme)
             .tint(Theme.accent)
+            .font(.appBody)
             .onChange(of: store.snippets) { _, snippets in SavedSnippets.save(snippets) }
             // First run (design 7): four steps, Close on each. It ends on Sessions, the first tab.
             .fullScreenCover(isPresented: $showOnboarding) {
@@ -53,6 +55,7 @@ struct KessikApp: App {
                 .environment(link)
                 .preferredColorScheme(appearance.colorScheme)
                 .tint(Theme.accent)
+                .font(.appBody)
             }
         }
     }

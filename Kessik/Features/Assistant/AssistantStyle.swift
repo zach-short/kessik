@@ -8,9 +8,9 @@ struct Chip: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.xs) {
-            if let icon { Image(systemName: icon).font(.caption2.weight(.semibold)) }
+            if let icon { Image(systemName: icon).font(.appCaption2.weight(.semibold)) }
             Text(text)
-                .font(.caption.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)
         }

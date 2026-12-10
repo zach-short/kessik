@@ -39,18 +39,18 @@ struct CardHeaderRow: View {
             layout {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.body.weight(.semibold))
+                        .font(.appBody.weight(.semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.headline)
+                        .font(.appHeadline)
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -59,7 +59,7 @@ struct CardHeaderRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }

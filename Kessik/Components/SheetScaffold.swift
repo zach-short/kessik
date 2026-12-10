@@ -24,13 +24,13 @@ struct SheetScaffold<Content: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     Text(title)
-                        .font(.title2.weight(.bold))
+                        .font(.appTitle2.weight(.bold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     if let context {
                         Text(verbatim: context)
-                            .font(.body)
+                            .font(.appBody)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

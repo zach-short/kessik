@@ -109,7 +109,7 @@ struct CalmPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
+            .font(.appBody.weight(.semibold))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(isEnabled ? Color.white : Theme.textTertiary)
@@ -129,7 +129,7 @@ struct CalmPlainButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
+            .font(.appBody.weight(.semibold))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
@@ -147,4 +147,59 @@ extension ButtonStyle where Self == CalmPrimaryButtonStyle {
 
 extension ButtonStyle where Self == CalmPlainButtonStyle {
     static var calmPlain: CalmPlainButtonStyle { CalmPlainButtonStyle() }
+}
+
+/// The app's text face: Outfit, bundled under Resources/Fonts (one variable file for every weight).
+/// Each style keeps the system size at the default Dynamic Type size and scales with it.
+/// The terminal and the mono labels keep `MonoFont`.
+enum AppFont {
+    static let family = "Outfit"
+
+    static func font(_ style: Font.TextStyle) -> Font {
+        FontLibrary.registerOnce()
+        return .custom(family, size: size(style), relativeTo: style)
+    }
+
+    static func uiFont(_ style: UIFont.TextStyle, size: CGFloat, weight: UIFont.Weight) -> UIFont {
+        FontLibrary.registerOnce()
+        let descriptor = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: weight.rawValue]])
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: size))
+    }
+
+    static func size(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .headline, .body: 17
+        case .callout: 16
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        @unknown default: 17
+        }
+    }
+
+    /// Navigation bar titles in Outfit. Call once at launch.
+    static func styleBars() {
+        let bar = UINavigationBar.appearance()
+        bar.titleTextAttributes = [.font: uiFont(.headline, size: 17, weight: .semibold)]
+        bar.largeTitleTextAttributes = [.font: uiFont(.largeTitle, size: 34, weight: .bold)]
+    }
+}
+
+extension Font {
+    static var appLargeTitle: Font { AppFont.font(.largeTitle) }
+    static var appTitle: Font { AppFont.font(.title) }
+    static var appTitle2: Font { AppFont.font(.title2) }
+    static var appTitle3: Font { AppFont.font(.title3) }
+    static var appHeadline: Font { AppFont.font(.headline).weight(.semibold) }
+    static var appSubheadline: Font { AppFont.font(.subheadline) }
+    static var appBody: Font { AppFont.font(.body) }
+    static var appCallout: Font { AppFont.font(.callout) }
+    static var appFootnote: Font { AppFont.font(.footnote) }
+    static var appCaption: Font { AppFont.font(.caption) }
+    static var appCaption2: Font { AppFont.font(.caption2) }
 }

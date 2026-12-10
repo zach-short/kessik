@@ -106,7 +106,7 @@ struct ChatView: View {
                         focused = true
                     } label: {
                         Text(sample)
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, Theme.Space.l)
@@ -133,7 +133,7 @@ struct ChatView: View {
                 Task { await send() }
             } label: {
                 Image(systemName: "arrow.up")
-                    .font(.body.weight(.bold))
+                    .font(.appBody.weight(.bold))
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.borderedProminent)
@@ -300,7 +300,7 @@ struct Bubble: View {
             HStack {
                 Spacer(minLength: 56)
                 Text(LocalizedStringKey(text))
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textPrimary)
                     .textSelection(.enabled)
                     .padding(.horizontal, Theme.Space.m)
@@ -309,7 +309,7 @@ struct Bubble: View {
             }
         } else {
             Text(LocalizedStringKey(text))
-                .font(.body)
+                .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
                 .lineSpacing(2)
                 .textSelection(.enabled)

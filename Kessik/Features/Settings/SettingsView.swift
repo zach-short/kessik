@@ -135,9 +135,9 @@ struct SettingsView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Kessik")
-                                .font(.headline)
+                                .font(.appHeadline)
                             Text("Version \(Bundle.main.shortVersion)")
-                                .font(.subheadline)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -237,7 +237,7 @@ struct SetupRow: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -298,7 +298,7 @@ private struct PaletteSwatch: View {
     var body: some View {
         HStack(spacing: 2) {
             Text("A")
-                .font(.caption2.weight(.bold).monospaced())
+                .font(.appCaption2.weight(.bold).monospaced())
                 .foregroundStyle(color(colors.foreground))
             ForEach(Array(colors.ansi.dropFirst().prefix(6).enumerated()), id: \.offset) { _, hex in
                 Circle()

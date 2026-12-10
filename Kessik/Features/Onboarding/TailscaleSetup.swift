@@ -114,7 +114,7 @@ struct TailscaleSetupFlow: View {
                      primary: CalmAction("Next") { next() }) {
                 ShowDetails {
                     Text("Tailscale is free for personal use. Get it from the Mac App Store or from tailscale.com. Kessik does not need any other change on the Mac.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -127,7 +127,7 @@ struct TailscaleSetupFlow: View {
                      primary: checkAction, busy: busy) {
                 if let check {
                     Text(verbatim: check.sentence)
-                        .font(.body)
+                        .font(.appBody)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

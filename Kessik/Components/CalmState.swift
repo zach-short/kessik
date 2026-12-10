@@ -17,7 +17,7 @@ struct CalmState: View {
                         .accessibilityHidden(true)
                 }
                 Text(verbatim: state.sentence)
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

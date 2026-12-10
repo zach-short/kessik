@@ -32,18 +32,18 @@ struct ChoiceCard: View {
                 layout {
                     if let icon {
                         Image(systemName: icon)
-                            .font(.body.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundStyle(Theme.textSecondary)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
-                            .font(.headline)
+                            .font(.appHeadline)
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         if let subtitle {
                             Text(subtitle)
-                                .font(.subheadline)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -52,7 +52,7 @@ struct ChoiceCard: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
+                    .font(.appTitle3)
                     .foregroundStyle(selected ? Theme.textPrimary : Theme.textTertiary)
                     .accessibilityHidden(true)
             }

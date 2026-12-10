@@ -135,7 +135,7 @@ struct RemoteView: View {
                 press(.action(.power))
             } label: {
                 Image(systemName: "power")
-                    .font(.body.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .background(Theme.surface, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.stroke))
@@ -146,7 +146,7 @@ struct RemoteView: View {
                 typing.toggle()
             } label: {
                 Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard")
-                    .font(.body.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .background(Theme.surface, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.stroke))
@@ -193,7 +193,7 @@ struct RemoteView: View {
                 .overlay(alignment: .bottom) {
                     if !touched {
                         Text("Drag to move. Tap to click. Two fingers scroll. Touch and hold to drag.")
-                            .font(.caption2)
+                            .font(.appCaption2)
                             .foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .padding(Theme.Space.m)
@@ -232,7 +232,7 @@ private struct DPad: View {
                     press(.enter)
                 } label: {
                     Text("OK")
-                        .font(.headline)
+                        .font(.appHeadline)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: side * 0.34, height: side * 0.34)
                         .background(Theme.surfaceRaised, in: Circle())
@@ -252,7 +252,7 @@ private struct DPad: View {
             press(key)
         } label: {
             Image(systemName: symbol)
-                .font(.title2.weight(.semibold))
+                .font(.appTitle2.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: side * 0.3, height: side * 0.3)
                 .contentShape(Rectangle())
@@ -271,7 +271,7 @@ private struct RemoteButtonView: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.title3.weight(.semibold))
+                .font(.appTitle3.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)

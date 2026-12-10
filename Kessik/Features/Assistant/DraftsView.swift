@@ -20,17 +20,17 @@ struct DraftsView: View {
                 if loaded {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("\(toReview)")
-                            .font(.largeTitle.weight(.bold))
+                            .font(.appLargeTitle.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(toReview == 1 ? "draft to review" : "drafts to review")
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.vertical, Theme.Space.xs)
                 }
                 if loaded, drafts.isEmpty {
                     Text("No shadow drafts yet. The mail loop saves one here when an email needs a reply.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Theme.Space.l)
@@ -94,28 +94,28 @@ struct DraftRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Space.m) {
             Image(systemName: draft.isEvent ? "calendar.badge.clock" : "envelope")
-                .font(.body.weight(.semibold))
+                .font(.appBody.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 40, height: 40)
                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
-                    .font(.headline)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text(Self.name(draft.sender))
-                    .font(.footnote)
+                    .font(.appFootnote)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                 Text(draft.isEvent ? (draft.event?["title"] ?? "Held time") : draft.body)
-                    .font(.footnote)
+                    .font(.appFootnote)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(2)
             }
             Spacer(minLength: Theme.Space.xs)
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 Text(Assistant.shortTime(draft.createdAt))
-                    .font(.caption)
+                    .font(.appCaption)
                     .foregroundStyle(Theme.textTertiary)
                 if let review = draft.review {
                     Image(systemName: review.verdict == "good" ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
@@ -160,10 +160,10 @@ struct DraftReviewSheet: View {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
-                            .font(.title3.weight(.semibold))
+                            .font(.appTitle3.weight(.semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(draft.sender)
-                            .font(.footnote)
+                            .font(.appFootnote)
                             .foregroundStyle(Theme.textSecondary)
                         ChipRow {
                             if let account = draft.account { Chip(text: account, icon: "tray") }
@@ -172,7 +172,7 @@ struct DraftReviewSheet: View {
                         .padding(.top, Theme.Space.xs)
                         if !draft.reason.isEmpty {
                             Text("Router: \(draft.reason)")
-                                .font(.footnote)
+                                .font(.appFootnote)
                                 .foregroundStyle(Theme.textTertiary)
                                 .padding(.top, Theme.Space.xs)
                         }
@@ -181,7 +181,7 @@ struct DraftReviewSheet: View {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         SectionLabel(draft.isEvent ? "Held time" : "Draft reply")
                         Text(draft.isEvent ? eventText : draft.body)
-                            .font(.body)
+                            .font(.appBody)
                             .foregroundStyle(Theme.textPrimary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,7 +189,7 @@ struct DraftReviewSheet: View {
                             .card()
                         if !draft.isEvent, draft.body.contains("[ZACH:") {
                             Label("Has a [ZACH: …] marker for you to fill in", systemImage: "info.circle")
-                                .font(.footnote)
+                                .font(.appFootnote)
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }

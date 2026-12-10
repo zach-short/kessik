@@ -20,7 +20,7 @@ struct QuickConnectSheet: View {
                     .focused($focused)
                 if invalid {
                     Text("Type it as user@host or user@host:port.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -222,7 +222,7 @@ struct GuideView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(guide.summary)
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, Theme.Space.xs)
@@ -306,10 +306,10 @@ private struct StepCard: View {
             marker
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Text(step.title)
-                    .font(.headline)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
                 Text(LocalizedStringKey(step.text))
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let command = step.command {
@@ -318,7 +318,7 @@ private struct StepCard: View {
                 if let opens {
                     Button { onOpen(opens) } label: {
                         Label("Open \(opens.title)", systemImage: "arrow.up.forward")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.appSubheadline.weight(.semibold))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.accent)
@@ -335,10 +335,10 @@ private struct StepCard: View {
         Group {
             if let symbol = step.symbol {
                 Image(systemName: symbol)
-                    .font(.caption.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
             } else {
                 Text("\(number)")
-                    .font(.footnote.weight(.bold))
+                    .font(.appFootnote.weight(.bold))
             }
         }
         .foregroundStyle(Theme.accent)
@@ -367,7 +367,7 @@ private struct CommandBox: View {
                 copied = true
             } label: {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .font(.footnote.weight(.semibold))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(copied ? Theme.online : Theme.textSecondary)
                     .frame(width: 20, height: 18)
             }
@@ -391,10 +391,10 @@ private struct FixRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(fix.problem)
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
             Text(LocalizedStringKey(fix.fix))
-                .font(.subheadline)
+                .font(.appSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

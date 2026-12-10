@@ -41,12 +41,12 @@ struct ListRow<Trailing: View>: View {
                 if let icon {
                     if stacked {
                         Image(systemName: icon)
-                            .font(.body.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundStyle(iconTint)
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: icon)
-                            .font(.body.weight(.semibold))
+                            .font(.appBody.weight(.semibold))
                             .foregroundStyle(iconTint)
                             .frame(width: 40, height: 40)
                             .background(Theme.surfaceRaised,
@@ -56,13 +56,13 @@ struct ListRow<Trailing: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(monoTitle ? MonoFont.current.font(.body).weight(.semibold) : .headline)
+                        .font(monoTitle ? MonoFont.current.font(.body).weight(.semibold) : .appHeadline)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(stacked ? nil : 2)
                         .fixedSize(horizontal: false, vertical: stacked)
                     if let subtitle {
                         Text(subtitle)
-                            .font(monoSubtitle ? Theme.mono : .subheadline)
+                            .font(monoSubtitle ? Theme.mono : .appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(stacked ? nil : 1)
                             .truncationMode(.middle)

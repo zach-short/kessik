@@ -89,7 +89,7 @@ struct RemoteSetupFlow: View {
                 ShowDetails {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         Text("To build it from the Kessik source, open Terminal on the Mac, go to the Kessik folder and run this command. It opens Kessik Remote when it is done.")
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         InsetQuote(text: "scripts/kessik remote", mono: true)
@@ -106,7 +106,7 @@ struct RemoteSetupFlow: View {
                      primary: checkAction, busy: busy) {
                 if let check {
                     Text(verbatim: check.sentence)
-                        .font(.body)
+                        .font(.appBody)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -158,28 +158,28 @@ struct AccessibilityPicture: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "chevron.left")
-                    .font(.caption.weight(.semibold))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Theme.textTertiary)
                 Text(verbatim: "Accessibility")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.vertical, Theme.Space.m)
             Hairline()
             Text(verbatim: "Allow the apps below to control your computer.")
-                .font(.caption)
+                .font(.appCaption)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.top, Theme.Space.m)
             HStack(spacing: Theme.Space.m) {
                 Image(systemName: "av.remote")
-                    .font(.footnote.weight(.semibold))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 28, height: 28)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text(verbatim: "Kessik Remote")
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
                 Capsule()

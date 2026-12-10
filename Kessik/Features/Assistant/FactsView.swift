@@ -154,7 +154,7 @@ struct FactsView: View {
                 if let problem = error ?? sharing.message {
                     Section {
                         Text(verbatim: problem)
-                            .font(.footnote)
+                            .font(.appFootnote)
                             .foregroundStyle(Theme.warning)
                     }
                 } else if loaded {
@@ -162,7 +162,7 @@ struct FactsView: View {
                         Text(verbatim: facts.isEmpty
                              ? "No facts yet. Tell the assistant something to remember, or add one here."
                              : sentence)
-                            .font(.footnote)
+                            .font(.appFootnote)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -214,7 +214,7 @@ struct FactsView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(verbatim: subtitle(fact, shareable: text != nil))
-                        .font(.caption)
+                        .font(.appCaption)
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
@@ -229,7 +229,7 @@ struct FactsView: View {
                     }
                 )) {
                     Text(pref != nil ? "Shared with Claude" : "Share with Claude")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .disabled(sharing.busy.contains(text) || pref.map { sharing.busy.contains($0.id) } == true)
@@ -254,14 +254,14 @@ struct FactsView: View {
                     Toggle(isOn: Binding(get: { true }, set: { if !$0 { Task { await sharing.unshare(pref, via: bridge) } } })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: pref.text).foregroundStyle(Theme.textPrimary)
-                            Text("Shared, not in About me").font(.caption).foregroundStyle(Theme.textTertiary)
+                            Text("Shared, not in About me").font(.appCaption).foregroundStyle(Theme.textTertiary)
                         }
                     }
                     .disabled(sharing.busy.contains(pref.id))
                 }
             } else if let note = sharing.note {
                 Text(verbatim: note)
-                    .font(.footnote)
+                    .font(.appFootnote)
                     .foregroundStyle(Theme.textSecondary)
             }
             Button { showKey = true } label: {
@@ -269,12 +269,12 @@ struct FactsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Approval key").foregroundStyle(Theme.textPrimary)
                         Text(ApprovalKey.exists ? "Made on this iPhone" : "Not made yet")
-                            .font(.caption)
+                            .font(.appCaption)
                             .foregroundStyle(Theme.textTertiary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.appFootnote.weight(.semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .accessibilityHidden(true)
                 }
@@ -432,7 +432,7 @@ struct ApprovalKeySheet: View {
         if pending != nil, let mac = store.activeMac {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Text("This Mac reports a new id. Trust it only if you reset or replaced the Mac.")
-                    .font(.footnote)
+                    .font(.appFootnote)
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Trust this Mac's new id") {
@@ -448,7 +448,7 @@ struct ApprovalKeySheet: View {
     @ViewBuilder private var noteText: some View {
         if let note {
             Text(verbatim: note)
-                .font(.footnote)
+                .font(.appFootnote)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

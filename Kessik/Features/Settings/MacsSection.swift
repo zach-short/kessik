@@ -46,7 +46,7 @@ struct MacsSection: View {
             } label: {
                 HStack(spacing: Theme.Space.m) {
                     Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
+                        .font(.appBody.weight(.semibold))
                         .foregroundStyle(Theme.accent)
                         .opacity(active ? 1 : 0)
                     Text(host.name)

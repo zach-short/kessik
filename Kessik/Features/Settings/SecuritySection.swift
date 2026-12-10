@@ -89,7 +89,7 @@ private struct SSHKeyView: View {
                             .truncationMode(.middle)
                         if let fingerprint = KeyImport.fingerprint(ofLine: publicLine) {
                             Text(fingerprint)
-                                .font(.caption.monospaced())
+                                .font(.appCaption.monospaced())
                                 .foregroundStyle(Theme.textSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)

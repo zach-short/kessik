@@ -159,14 +159,14 @@ struct TerminalScreen: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(title ?? "Mac")
-                    .font(.headline)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
                 if let label = busy ?? stateLabel {
                     Text(label)
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -300,7 +300,7 @@ struct TerminalScreen: View {
                 ForEach(store.snippets(.reply)) { snippet in
                     Button { type(snippet) } label: {
                         Text(snippet.label)
-                            .font(.subheadline.weight(.medium))
+                            .font(.appSubheadline.weight(.medium))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .padding(.horizontal, Theme.Space.m)
@@ -364,7 +364,7 @@ struct TerminalScreen: View {
             VStack(spacing: Theme.Space.s) {
                 ConnectingAnimation()
                 Text("Connecting to Mac...")
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -418,7 +418,7 @@ struct TerminalScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(verbatim: SSHSession.calm(message, host: session.host))
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 CalmActionButton(CalmAction(retry) { session.reconnect() })
@@ -450,7 +450,7 @@ struct PasswordSaveToggle: View {
     var body: some View {
         Toggle("Remember", isOn: $remember)
             .tint(Theme.textSecondary)
-            .font(.subheadline)
+            .font(.appSubheadline)
             .foregroundStyle(Theme.textSecondary)
             .accessibilityHint("Saves the password in the Keychain")
     }

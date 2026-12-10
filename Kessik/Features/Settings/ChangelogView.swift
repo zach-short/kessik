@@ -10,14 +10,14 @@ struct ChangelogView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(lead)
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, Theme.Space.xs)
 
                 if releases.isEmpty {
                     Text("The notes for this build could not be read. kessik.com/changelog has them.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Theme.Space.l)
@@ -29,7 +29,7 @@ struct ChangelogView: View {
                         ReleaseCard(release: release, isCurrent: release.number == current)
                     }
                     Text("The same notes are at kessik.com/changelog.")
-                        .font(.footnote)
+                        .font(.appFootnote)
                         .foregroundStyle(Theme.textTertiary)
                         .padding(.top, Theme.Space.s)
                 }
@@ -61,15 +61,15 @@ private struct ReleaseCard: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if isCurrent {
                     Label("This build", systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.semibold))
+                        .font(.appCaption.weight(.semibold))
                         .foregroundStyle(Theme.online)
                 }
                 Text(release.headline)
-                    .font(.headline)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(release.lead)
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -94,11 +94,11 @@ private struct ChangeRow: View {
             SectionLabel(change.kind.label)
                 .accessibilityRemoveTraits(.isHeader)
             Text(change.title)
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(change.detail)
-                .font(.subheadline)
+                .font(.appSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

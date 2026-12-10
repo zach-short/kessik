@@ -18,7 +18,7 @@ struct PageHeader<Trailing: View>: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
                 Text(title)
-                    .font(.largeTitle.weight(.bold))
+                    .font(.appLargeTitle.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -26,7 +26,7 @@ struct PageHeader<Trailing: View>: View {
                 trailing()
             }
             status
-                .font(.body)
+                .font(.appBody)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -65,7 +65,7 @@ struct StatusSentence: View {
 
     var body: some View {
         Self.text(state)
-            .font(.body)
+            .font(.appBody)
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

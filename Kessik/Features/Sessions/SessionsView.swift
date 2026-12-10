@@ -385,7 +385,7 @@ struct SnippetRow: View {
         Button(action: onRun) {
             ListRow(snippet.label, subtitle: snippet.text, icon: "bolt", monoSubtitle: true) {
                 Image(systemName: "play.fill")
-                    .font(.footnote)
+                    .font(.appFootnote)
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -406,12 +406,12 @@ struct SessionRow: View {
                 icon: "terminal", monoSubtitle: true, monoTitle: true) {
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                    .font(.caption)
+                    .font(.appCaption)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                 if session.attached {
                     Text("attached")
-                        .font(.caption)
+                        .font(.appCaption)
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                 }
@@ -444,7 +444,7 @@ struct SwipeToDelete<Content: View>: View {
         ZStack(alignment: .trailing) {
             Button(action: delete) {
                 Image(systemName: "trash")
-                    .font(.body.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(width: buttonWidth)
                     .frame(maxHeight: .infinity)
@@ -496,7 +496,7 @@ private struct StartingCard: View {
             VStack(spacing: Theme.Space.m) {
                 ProgressView()
                 Text("Starting \(Text(name).font(Theme.mono).bold())")
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textPrimary)
             }
             .padding(Theme.Space.xl)

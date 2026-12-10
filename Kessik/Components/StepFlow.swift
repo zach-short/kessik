@@ -70,18 +70,18 @@ struct StepFlow: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         Text(verbatim: step.eyebrow.uppercased())
-                            .font(.caption.weight(.semibold))
+                            .font(.appCaption.weight(.semibold))
                             .tracking(0.6)
                             .foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: step.question)
-                            .font(.title.weight(.bold))
+                            .font(.appTitle.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                         if let sentence = step.sentence {
                             Text(verbatim: sentence)
-                                .font(.body)
+                                .font(.appBody)
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -115,7 +115,7 @@ struct StepFlow: View {
                     withAnimation(.snappy) { index -= 1 }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.body.weight(.semibold))
+                        .font(.appBody.weight(.semibold))
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Back")
@@ -123,7 +123,7 @@ struct StepFlow: View {
             Spacer(minLength: 0)
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
+                    .font(.appBody.weight(.semibold))
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Close")

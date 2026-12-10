@@ -65,11 +65,11 @@ struct MacFinderSheet: View {
     private var status: some View {
         if let problem = finder.problem {
             Label(problem, systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
+                .font(.appSubheadline)
                 .foregroundStyle(Theme.warning)
         } else if waited {
             Text("No Macs found. Turn on Remote Login on the Mac, and join the same Wi-Fi.")
-                .font(.subheadline)
+                .font(.appSubheadline)
                 .foregroundStyle(Theme.textSecondary)
         } else {
             HStack(spacing: Theme.Space.s) {
@@ -97,7 +97,7 @@ struct MacFinderSheet: View {
                         .truncationMode(.middle)
                 } else {
                     Text("Finding its address…")
-                        .font(.caption)
+                        .font(.appCaption)
                         .foregroundStyle(Theme.textTertiary)
                 }
             }

@@ -57,7 +57,7 @@ struct FontPicker: View {
                 Spacer(minLength: Theme.Space.s)
                 if font.family == selected {
                     Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
+                        .font(.appBody.weight(.semibold))
                         .foregroundStyle(Theme.accent)
                 }
             }

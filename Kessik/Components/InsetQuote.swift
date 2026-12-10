@@ -13,7 +13,7 @@ struct InsetQuote: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(mono ? MonoFont.current.font(.subheadline) : .subheadline)
+            .font(mono ? MonoFont.current.font(.subheadline) : .appSubheadline)
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)

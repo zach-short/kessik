@@ -15,7 +15,7 @@ struct HealthSheet: View {
                 Group {
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.footnote)
+                            .font(.appFootnote)
                             .foregroundStyle(Theme.warning)
                     }
                     if let h = health {
@@ -65,7 +65,7 @@ struct HealthSheet: View {
             Spacer()
             Label(ok ? "Ready" : "Down", systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
                 .foregroundStyle(ok ? Theme.online : Theme.warning)
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
         }
     }
 

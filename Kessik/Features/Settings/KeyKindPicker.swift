@@ -16,7 +16,7 @@ struct KeyKindPicker: View {
         .disabled(!EnclaveKey.isAvailable)
         if !EnclaveKey.isAvailable {
             Text("This device has no Secure Enclave, so the app uses the key in the Keychain.")
-                .font(.caption)
+                .font(.appCaption)
                 .foregroundStyle(Theme.textTertiary)
         }
     }

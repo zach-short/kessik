@@ -20,7 +20,7 @@ struct JobsView: View {
                 if let error { Notice.failure(error) }
                 if loaded, jobs.isEmpty {
                     Text("No jobs yet. Ask the assistant for code work, such as \"update the UI on ezhomesteading\", and approve the card.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Theme.Space.l)
@@ -61,7 +61,7 @@ struct JobsView: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                     Text(job.repo)
-                        .font(.headline)
+                        .font(.appHeadline)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -69,7 +69,7 @@ struct JobsView: View {
                     JobStatus(status: job.status)
                 }
                 Text(job.task)
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -102,7 +102,7 @@ struct JobsView: View {
 
     private func time(_ job: Assistant.Job) -> some View {
         Text(Assistant.shortTime(job.updatedAt))
-            .font(.caption)
+            .font(.appCaption)
             .foregroundStyle(Theme.textTertiary)
     }
 

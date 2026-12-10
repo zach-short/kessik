@@ -74,7 +74,7 @@ struct AssistantView: View {
             .overlay(alignment: .bottom) {
                 if let toast {
                     Text(toast)
-                        .font(.subheadline.weight(.medium))
+                        .font(.appSubheadline.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, Theme.Space.l)
                         .padding(.vertical, Theme.Space.m)
@@ -100,7 +100,7 @@ struct AssistantView: View {
                         .fill(statusColor)
                         .frame(width: 8, height: 8)
                     Text(statusText)
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                     if loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
                 }
@@ -139,13 +139,13 @@ struct AssistantView: View {
                 HStack(spacing: Theme.Space.s) {
                     if let trailing {
                         Text(trailing)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.appSubheadline.weight(.semibold))
                             .foregroundStyle(Theme.warning)
                             .lineLimit(1)
                     }
                     if chevron {
                         Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
+                            .font(.appCaption.weight(.semibold))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -161,7 +161,7 @@ struct AssistantView: View {
             SectionLabel("Recent chats")
             if convs.isEmpty {
                 Text(loading ? "Loading…" : "No chats yet. Tap the pen at the top to start one.")
-                    .font(.subheadline)
+                    .font(.appSubheadline)
                     .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Space.l)
@@ -268,22 +268,22 @@ struct ConversationRow: View {
         HStack(spacing: Theme.Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(conv.title.isEmpty ? "Chat" : conv.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 if let last = conv.last, !last.isEmpty {
                     Text(last)
-                        .font(.footnote)
+                        .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: Theme.Space.s)
             Text(Assistant.shortTime(conv.updatedAt))
-                .font(.caption)
+                .font(.appCaption)
                 .foregroundStyle(Theme.textTertiary)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(.horizontal, Theme.Space.l)

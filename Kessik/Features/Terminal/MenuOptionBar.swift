@@ -31,12 +31,12 @@ struct MenuOptionBar: View {
     private func chip(_ option: ClaudeMenu.Option) -> some View {
         HStack(spacing: Theme.Space.s) {
             Text("\(option.number)")
-                .font(.caption.weight(.bold).monospacedDigit())
+                .font(.appCaption.weight(.bold).monospacedDigit())
                 .foregroundStyle(Theme.background)
                 .frame(width: 20, height: 20)
                 .background(Theme.accent, in: Circle())
             Text(Self.short(option.label))
-                .font(.subheadline.weight(.medium))
+                .font(.appSubheadline.weight(.medium))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
         }
@@ -62,7 +62,7 @@ struct LatestOutputButton: View {
     var body: some View {
         Button(action: action) {
             Label("Latest", systemImage: "arrow.down")
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, Theme.Space.m)
                 .frame(minHeight: 36)

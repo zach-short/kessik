@@ -237,19 +237,19 @@ struct OnboardingFlow: View {
             .card()
             if let check {
                 Text(verbatim: check.sentence)
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ShowDetails {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     Text("The user name is the short name of your account on the Mac. To see it, open Terminal on the Mac and run this command.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     InsetQuote(text: "whoami", mono: true)
                     Text("If the Mac does not take passwords over SSH, add the key on the Mac yourself.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { showByHand() } label: { Text("Add the key by hand").multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
@@ -273,7 +273,7 @@ struct OnboardingFlow: View {
                 .card()
             if let check {
                 Text(verbatim: Self.byHandSentence(check))
-                    .font(.body)
+                    .font(.appBody)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -281,7 +281,7 @@ struct OnboardingFlow: View {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     ForEach(Array(Self.byHandSteps.enumerated()), id: \.offset) { number, text in
                         Text(verbatim: "\(number + 1). \(text)")
-                            .font(.body)
+                            .font(.appBody)
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -301,7 +301,7 @@ struct OnboardingFlow: View {
                 ShowDetails {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         Text("The command adds this line to ~/.ssh/authorized_keys on the Mac. It is the public half of the key, so it is safe to share.")
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         InsetQuote(text: keyLine, mono: true)
@@ -489,7 +489,7 @@ struct ConnectFlow: View {
                      primary: CalmAction("Next") { next() }) {
                 ShowDetails {
                     Text("Remote Login lets the Mac accept SSH logins. Kessik uses it to open Claude Code and the terminal. Nothing else on the Mac changes.")
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -505,7 +505,7 @@ struct ConnectFlow: View {
                     MacPicker(draft: $draft, enteringAddress: enteringAddress)
                     ShowDetails {
                         Text("A name that ends in .local, such as mac-mini.local, works on this Wi-Fi only. Away from home, use the Mac's Tailscale name, such as studio.example.ts.net.")
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -529,7 +529,7 @@ struct ConnectFlow: View {
                     ShowDetails {
                         VStack(alignment: .leading, spacing: Theme.Space.s) {
                             Text("It is the short name of your account on the Mac. To see it, open Terminal on the Mac and run this command.")
-                                .font(.subheadline)
+                                .font(.appSubheadline)
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             InsetQuote(text: "whoami", mono: true)

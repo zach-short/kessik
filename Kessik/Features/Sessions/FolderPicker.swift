@@ -77,7 +77,7 @@ struct FolderPicker: View {
             Spacer()
             if running {
                 Text("running")
-                    .font(.caption2.weight(.semibold))
+                    .font(.appCaption2.weight(.semibold))
                     .foregroundStyle(Theme.online)
                     .lineLimit(1)
                     .padding(.horizontal, Theme.Space.s)

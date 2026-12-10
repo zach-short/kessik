@@ -37,10 +37,10 @@ struct Notice: View {
             } icon: {
                 Image(systemName: icon).foregroundStyle(color)
             }
-            .font(.subheadline)
+            .font(.appSubheadline)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.accent)
             }
         }

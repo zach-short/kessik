@@ -37,12 +37,12 @@ struct TailscaleOffer: View {
             CalmCard(header: CardHeaderRow(icon: icon, title: title)) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     Text(verbatim: text)
-                        .font(.subheadline)
+                        .font(.appSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let problem {
                         Text(verbatim: problem)
-                            .font(.subheadline)
+                            .font(.appSubheadline)
                             .foregroundStyle(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
