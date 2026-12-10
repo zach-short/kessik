@@ -119,3 +119,5 @@ Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: <true only on a root page
 ```
 
 `reduceMotion` is `@Environment(\.accessibilityReduceMotion)`. `edgeSwipe` must be false when the selected tab has a pushed page; Shell needs a signal for that (for example each tab's NavigationPath count). Without the hook the drawer still works from the button and the close drag.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, not audited (Mechanical, inside the owned files, edge swipe inactive until the Shell hook), branch row-85-build, relay passes 0, fix rounds 0. The Shell.swift hook (drawerProgress, pageScale, edgeSwipe only on a root page, remove allowsHitTesting) is handed to item 84. Open: the hook; the feel in the simulator; back-swipe on a pushed page; screenshots at default size and AX5 with Reduce Motion on and off (all open).
