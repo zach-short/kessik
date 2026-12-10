@@ -94,6 +94,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 97 | Add the long-press jump list to each tab | `OPEN` | Default (Opus 5.5) | AQ | 96, 63, 66, 67, 88 | Kessik/App/TabJumpList.swift, Kessik/Components/JumpListOverlay.swift, Kessik/App/SystemTabShell.swift, Kessik/App/Shell.swift, KessikTests/TabJumpListTests.swift |
 | 98 | Clean up chat cards after the owner moves on, and never fail silently | `IN FLIGHT, 2026-12-10` | Mechanical (Sonnet 5.5) | AR | 78 | Kessik/Features/Assistant/ChatCardView.swift, KessikTests/ChatCardTests.swift |
 | 99 | Give the agent mark a pose for each kind of work | `OPEN` | Mechanical (Sonnet 5.5) | AM | 91, 73 | Kessik/Components/AgentMark.swift, Kessik/Components/AgentMarkStyles.swift, Kessik/App/AgentMood.swift, KessikTests/AgentMarkTests.swift |
+| 100 | Give the composer its own surface and an inset send button | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | AT | - | Kessik/Components/PillComposer.swift, KessikTests/PillComposerTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
