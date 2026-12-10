@@ -74,7 +74,27 @@ Zach wants this built. The jobs already start with `--settings '<hooks json>'`, 
 - **Waiting:** `command` and `http` hooks may block while the decision is made; the default timeout is 600 s and a per-hook `timeout` changes it. A timed-out PreToolUse hook does NOT block the call unless `onFailure: "block"` is set, so the hook program must return its own decision ("no decision", so the dialog shows) before its timeout.
 - **Shape for this system:** the hook program runs as Zach, writes a request file to a new spool under `/Users/Shared/home-agent/`, and waits for an answer file from the agent. When the agent is not sure, it asks Zach in the Assistant tab (and Telegram), and Zach's reply goes back through the same answer file. When nobody answers in time, the hook returns no decision and the normal dialog waits in the terminal.
 
+### 4.2.2 Passwords and credentials (design and board row only; nothing live tonight)
+
+Zach wants the home agent to fill passwords for him: `sudo` in a job's terminal, logins in Chrome, and similar. He is comfortable that a local model is involved. Design it so the model never holds or sees a secret value, because the same agent reads email and calendar text, and a crafted email could steer a model that knows a password into typing it in the wrong place. A local model does not remove that risk.
+
+Design a "secret broker" and compare it with simpler options:
+- The broker runs as Zach, reads one named item from the macOS Keychain (or a password manager CLI, if Zach has one: check `brew list` and the library), and types it into one exact target (a tmux pane of a known job, or a known login page). The agent may only ask "fill item X into target Y"; the value never passes through the agent, a spool file, a log or the cloud.
+- Every fill needs Zach's approval in Kessik with Face ID (one tap, showing the item name, the target and the job). No standing approvals until Zach asks for them.
+- Fills are refused when the target does not match the item (for example a sudo item may only go to a `sudo` prompt in a `job-N` pane), and every fill is logged without the value.
+- Compare with: a `sudoers` rule (NOPASSWD) for the exact commands that jobs need, such as `make assistant-install`; Touch ID for sudo (`pam_tid`) where Zach is at the Mac; and Chrome's own password manager or the password manager extension for websites, which already fills logins without any agent.
+- Recommend one approach for sudo and one for websites, with the risks, as a board row with a Deep review. Do not store any credential, change `sudoers`, or change PAM tonight: those need Zach.
+
 ### 4.3 Calm pages for the whole app
+
+Zach likes the "Calm pages" design practices from the EZHomesteading prototype. Look at the shots in `~/Developer/dan-short/ezhomesteading/design-review/calm-spec-shots/` (start with `buyer.basket-dark.png`, `buyer.chat-dark.png`, `buyer.account-dark.png`, the `-sheet-` shots and the flow `-step` shots; `INDEX.md` lists them all) and the source in `calm-spec-published/1793153508-703b/`. Apply these practices to Kessik, adapted to its own colors and fonts:
+- A large title, then one plain sentence that says the state of the page ("2 jobs running. One waits for you."). Status lives in that sentence, not in badges and banners.
+- Content in a few rounded cards. A card opens with a header row (icon or picture, title, one muted subtitle, chevron) and holds hairline-divided rows. At most one filled primary button for each card.
+- Wide margins, few sizes of type, muted secondary text, one accent color used only for the primary action and the selected tab.
+- Chat: day separators ("Yesterday", "Today"), the time inside each bubble, centered quiet pills for events ("Job 3 finished. 2 commits."), reply chips above the composer, a round send button.
+- Sheets for secondary tasks, and multi-step flows with one question for each step.
+- Empty, loading, offline and error states written as one calm sentence with one action.
+
 
 Walk every screen in the simulator at the default text size and at the largest accessibility size: Sessions (logged out, connected, a session list), the terminal, Remote, Assistant (home, chat, a card, jobs, drafts, About me, health) and Settings. Write one page spec for each screen: its one primary action, what it shows when empty, when loading, when offline and on error, and what moves to a secondary place. Name every element that the shared components do not yet cover.
 
