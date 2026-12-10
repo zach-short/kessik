@@ -102,14 +102,43 @@ final class SessionsOptimisticTests: XCTestCase {
         XCTAssertEqual(shown.working.map(\.session.name), ["app"])
     }
 
-    func testRefreshStoresTheSummary() async {
+    func testColdLightPassKeepsTheSummaryAndTheDimmedRows() async {
         let a = mac("Mini")
         let defaults = scratchDefaults()
+        let summary = StoredSessions(lastKnown: [a.id: [session("app", .working)]], macs: [a])
+        summary.save(to: defaults)
+
         let model = SessionsModel(defaults: defaults)
-        model.lastKnown[a.id] = [session("app", .working)]
-        await model.refresh(store: AppStore(hosts: [a]), link: MacLink(host: a), full: false)
-        XCTAssertEqual(StoredSessions.load(from: defaults)?.macs.first?.sessions.map(\.name), ["app"])
+        XCTAssertTrue(model.lastKnown.isEmpty, "a cold launch knows nothing live")
+        let link = MacLink(host: a)
+        await model.refresh(store: AppStore(hosts: [a]), link: link, full: false)
+        XCTAssertNotEqual(link.state, .connected)
+        XCTAssertTrue(model.loaded)
         XCTAssertEqual(model.passes, 1)
+        XCTAssertFalse(model.showsLive, "a light pass with the link down keeps the dimmed rows")
+        XCTAssertEqual(model.stored, summary)
+        XCTAssertEqual(StoredSessions.load(from: defaults), summary, "the saved summary is not overwritten")
+    }
+
+    func testFullPassEndsTheDimmedRowsButKeepsMacsThatWereNotRead() async {
+        let a = mac("Mini")
+        let defaults = scratchDefaults()
+        let summary = StoredSessions(lastKnown: [a.id: [session("app", .working)]], macs: [a])
+        summary.save(to: defaults)
+        let model = SessionsModel(defaults: defaults)
+        await model.refresh(store: AppStore(hosts: [a]), link: MacLink(host: a), full: true)
+        XCTAssertTrue(model.showsLive)
+        XCTAssertEqual(StoredSessions.load(from: defaults), summary, "a Mac that did not answer keeps its entry")
+    }
+
+    func testMergeReplacesOnlyMacsThatAnswered() {
+        let a = mac("Mini"), b = mac("Book"), c = mac("Old")
+        let old = StoredSessions(lastKnown: [a.id: [session("app", .working)], b.id: [session("web", .shell)],
+                                             c.id: [session("gone", .working)]], macs: [a, b, c])
+        let merged = old.merging(answered: [a.id: [session("new", .yourTurn)]], macs: [a, b])
+        XCTAssertEqual(merged.macs.map(\.id), [a.id, b.id])
+        XCTAssertEqual(merged.macs[0].sessions.map(\.name), ["new"])
+        XCTAssertEqual(merged.macs[1].sessions.map(\.name), ["web"], "a Mac that was not read keeps its entry")
     }
 
     func testNeedsInputWarnsOnlyAfterTheFirstPass() {

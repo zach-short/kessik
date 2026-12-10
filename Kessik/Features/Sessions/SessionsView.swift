@@ -223,12 +223,15 @@ struct SessionsView: View {
     private func start(name: String, path: String) async {
         let row = withAnimation(Theme.Motion.standard) { model.beginStart(name: name, path: path, on: link.host) }
         var failed = false
+        var live = false
         do {
             let output = try await link.run(Tmux.startDetachedCommand(name: name, path: path))
             switch Tmux.parseStart(output) {
             case .started:
+                live = true
                 ready = ReadySession(name: name, alreadyRunning: false)
             case .alreadyRunning:
+                live = true
                 ready = ReadySession(name: name, alreadyRunning: true)
             case .needsTrust:
                 // Claude Code is waiting for a person to trust the folder, so the Claude app has nothing to
@@ -253,6 +256,9 @@ struct SessionsView: View {
         await refresh()
         // A check that already ran takes this one as one more pass; wait for it to end.
         while model.refreshing { try? await Task.sleep(for: .milliseconds(250)) }
+        // The Mac said the session runs (started, or already running), but no check settled the
+        // row: the success haptic still plays once.
+        if live, model.starting.contains(where: { $0.id == row.id }) { model.startedLive += 1 }
         withAnimation(Theme.Motion.standard) { model.endStart(row.id) }
     }
 

@@ -138,6 +138,16 @@ struct StoredSessions: Codable, Equatable {
         }
     }
 
+    /// This summary with the Macs that answered in a pass put in. A saved Mac that was not read,
+    /// was skipped for Face ID or did not answer keeps its stored entry. A Mac that is no longer
+    /// saved goes.
+    func merging(answered: [UUID: [TmuxSession]], macs hosts: [Host]) -> StoredSessions {
+        let fresh = StoredSessions(lastKnown: answered, macs: hosts)
+        return StoredSessions(macs: hosts.compactMap { host in
+            fresh.macs.first(where: { $0.id == host.id }) ?? macs.first(where: { $0.id == host.id })
+        })
+    }
+
     static func load(from defaults: UserDefaults?) -> StoredSessions? {
         guard let data = defaults?.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(StoredSessions.self, from: data)
@@ -205,6 +215,9 @@ final class SessionsModel {
     var startedLive = 0
     /// Goes up at the end of each refresh.
     var passes = 0
+    /// False until a full pass ends or the active Mac answers. Until then the sheet draws the
+    /// stored summary: a light pass while the link is down must not end it.
+    var showsLive = false
 
     /// Where the summary is kept. Nil keeps nothing.
     @ObservationIgnored let defaults: UserDefaults?
@@ -295,6 +308,8 @@ final class SessionsModel {
         }
         let phoneTailscale = TailnetName.phoneHasTailscale
         let ordered = macs.filter { $0.id == activeID } + macs.filter { $0.id != activeID }
+        /// The Macs that answered in this pass. Only these replace their stored summary.
+        var answeredNow: [UUID: [TmuxSession]] = [:]
         for host in ordered {
             let active = host.id == activeID
             if !active && !full { continue }
@@ -331,7 +346,9 @@ final class SessionsModel {
             case .sessions(let sessions):
                 answered = true
                 lastKnown[host.id] = sessions
+                answeredNow[host.id] = sessions
                 if active {
+                    showsLive = true
                     tmuxMissing = false
                     store.sessions = sessions
                     await reloadArchive(link: link)
@@ -339,7 +356,9 @@ final class SessionsModel {
             case .noTmux:
                 answered = true
                 lastKnown[host.id] = []
+                answeredNow[host.id] = []
                 if active {
+                    showsLive = true
                     tmuxMissing = true
                     store.sessions = []
                     archived = []
@@ -352,7 +371,8 @@ final class SessionsModel {
         }
         checkedAt = .now
         settleStarts()
-        let summary = StoredSessions(lastKnown: lastKnown, macs: macs)
+        if full { showsLive = true }
+        let summary = (stored ?? StoredSessions()).merging(answered: answeredNow, macs: macs)
         if summary != stored {
             stored = summary
             summary.save(to: defaults)
@@ -462,11 +482,21 @@ struct SessionsSheet: View {
                              jobs: jobs, channel: channel, starting: model.starting)
     }
 
-    /// The stored summary, while the first check has not landed.
+    /// The stored summary, until a full pass ends or the active Mac answers. A session that is
+    /// starting shows over it, at the top of Working.
     private var storedGroups: SessionGroups? {
-        guard !model.loaded, let stored = model.stored, !stored.isEmpty else { return nil }
-        let groups = stored.groups(macs: store.hosts, channel: channel)
-        return groups.liveCount > 0 ? groups : nil
+        guard !model.showsLive, let stored = model.stored, !stored.isEmpty else { return nil }
+        var groups = stored.groups(macs: store.hosts, channel: channel)
+        guard groups.liveCount > 0 else { return nil }
+        let saved = Set(store.hosts.map(\.id))
+        let starting = model.starting.filter { saved.contains($0.macID) }
+        let startingIDs = Set(starting.map(\.id))
+        groups.needsInput.removeAll { startingIDs.contains($0.id) }
+        groups.working.removeAll { startingIDs.contains($0.id) }
+        groups.yourTurn.removeAll { startingIDs.contains($0.id) }
+        groups.shells.removeAll { startingIDs.contains($0.id) }
+        groups.working.insert(contentsOf: starting, at: 0)
+        return groups
     }
 
     var body: some View {
@@ -525,7 +555,7 @@ struct SessionsSheet: View {
         .background(Theme.background)
         .sensoryFeedback(.impact(weight: .medium), trigger: archives)
         .sensoryFeedback(.success, trigger: model.startedLive)
-        .sensoryFeedback(trigger: NeedsInputSignal(pass: model.passes, ids: Set(live.needsInput.map(\.id)))) { old, new in
+        .sensoryFeedback(trigger: NeedsInputSignal(pass: model.showsLive ? model.passes : 0, ids: Set(live.needsInput.map(\.id)))) { old, new in
             NeedsInputSignal.shouldWarn(old: old, new: new) ? .warning : nil
         }
         .sheet(item: $editing) { host in MacFormSheet(editing: host) }
@@ -540,6 +570,10 @@ struct SessionsSheet: View {
             return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac", run: actions.addMac))
         }
         if !model.loaded { return .loading(stored ? "Checking the last known sessions..." : "Loading sessions...") }
+        if stored {
+            return model.refreshing ? .loading("Checking the last known sessions...")
+                : .ready("Last known sessions. Log in to update them.")
+        }
         if model.tmuxMissing, groups.macCount == 1 { return .error("Mac needs one more tool.", nil) }
         if groups.macCount == 0 {
             return connection.pageState(ready: .error("No Mac answered. Check again.", nil))
@@ -574,9 +608,10 @@ struct SessionsSheet: View {
         if !entries.isEmpty {
             Section {
                 ForEach(entries) { entry in
+                    // A starting row over the stored ones stays at full strength.
                     row(entry)
-                        .opacity(stale ? 0.6 : 1)
-                        .disabled(stale)
+                        .opacity(stale && entry.stored ? 0.6 : 1)
+                        .disabled(stale && entry.stored)
                 }
             } header: {
                 SectionLabel(title).textCase(nil)
@@ -586,7 +621,12 @@ struct SessionsSheet: View {
 
     @ViewBuilder
     private func row(_ entry: SessionEntry) -> some View {
-        if entry.starting || entry.stored {
+        if entry.stored {
+            SessionRow(entry: entry)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(entry.title), last known: \(SessionLine.text(for: entry))")
+                .sessionListRow()
+        } else if entry.starting {
             SessionRow(entry: entry)
                 .accessibilityElement(children: .combine)
                 .sessionListRow()
