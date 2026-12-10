@@ -107,3 +107,52 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Default (Opus 5.5), the tier the item names, on branch `row-88-build`. Not merged and not pushed: the board runner lands it. Items 62 and 80 were `DONE` on `main` before the build.
+
+### What changed and why
+
+- T4, T3: the Sessions sheet is now one system `List` (`.insetGrouped`, compact section spacing, hidden scroll background). The header, the connect card, New session, the skeletons, the groups, Earlier, Snippets, Computers and the Tailscale offer are its sections. Session rows are list buttons with the system highlight. A full swipe to the left archives (active Mac only, `Theme.danger`, medium impact haptic); a swipe to the right opens (`Theme.online`). `SwipeToDelete` is deleted. Computers, Earlier and Snippets rows also use the system highlight in place of `.plain`.
+- T5: the session menu has a preview: the title, the line, then the last 14 non-empty lines of the session's screen (`tmux capture-pane`), read over the shared link only when the row's Mac is the active one and the link is up. Another Mac shows the folder. The preview never starts a login. The menu item "Attach" is now "Open", the same word as the swipe.
+- T8: the refresh button is gone. `.refreshable` stays; a light impact haptic plays when a pull ends. A session that joins Needs input after the first check plays `.warning` (`NeedsInputSignal`).
+- F4: a start inserts a "Starting · <Mac>" row with its own spinner at the top of Working at once; the list stays usable. `StartingCard` and its dim overlay are deleted. The check that finds the session replaces the row (`settleStarts`, `.success` haptic). A failed start removes the row and shows the error toast. After the check that follows a start, the row goes in any case.
+- F7: `SessionsModel` stores the last summary in `UserDefaults` (`sessions.lastSummary`, Mac id, session names and states only: no folder, no time, no text). Before the first check of a launch the groups draw from it at 0.6 opacity and are not tappable; the header says "Checking the last known sessions...". With nothing stored, three skeleton rows show until the first check.
+- M11, T7: iOS 18 zoom from a session row into its terminal (`matchedTransitionSource` and `.navigationTransition(.zoom)` on the `fullScreenCover`), behind `#available`. Reduce Motion keeps the plain cover. Snippets and the trust flow keep the plain cover.
+- M14: Working shows `arrow.triangle.2.circlepath` with `.symbolEffect(.rotate, options: .repeat(.continuous))` on iOS 18, the system spinner on iOS 17, a still symbol with Reduce Motion on.
+- N9, C2: the "Mac could not do that" alert and the hand-made toast are gone. Every failed action is the item 80 `Toast` in its error tone (error haptic, 6 s), and its text starts with the action: "Could not start the session.", "Could not open the session.", "Could not archive the session.", "Could not restore the session.". Archive shows the item 80 toast with its Undo action.
+- C9: the three gray lines under the groups ("did not answer", Face ID, "not logged in") are gone. Each Mac is one Computers row with its state as the first subtitle line and "Checked ..." under it.
+
+### Item 62 rules kept
+
+The sheet still never starts a login of the active Mac, other Macs are not read when Face ID is on, a light pass during a full pass still sets the active Mac's state, "Not logged in" is unchanged, and archive (swipe and menu) shows only on rows of the active Mac. `SessionsModel.refresh` and `check` keep their logic; the only additions are `passes`, `settleStarts()` and the summary save at the end of a check.
+
+### New files
+
+- `KessikTests/SessionsOptimisticTests.swift`: 8 tests. The starting row shows at once in Working, is replaced once on refresh (one row before and after the settle, the haptic count goes up once), is removed on failure, and stays while no check has seen it; the stored summary holds no folder, loads back, draws stored rows, and drops a Mac that is no longer saved; a refresh stores the summary; the Needs input haptic is quiet on the first pass.
+
+### Gate
+
+- `xcodegen generate`, then `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation`: exit 65, KessikTests "Executed 411 tests, with 1 failure" (only `ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests "Executed 129 tests, with 1 test skipped and 0 failures".
+- `xcodebuild test -scheme 'Kessik Home'` (same destination and flags): exit 0, "Executed 129 tests, with 1 test skipped and 0 failures".
+- `scripts/check-public.sh`: exit 0, clean (personal words half skipped, no `Config/personal-words.txt`).
+
+### Still owed
+
+- Screenshots at the default size and AX5, Reduce Motion off and on: only the no-Mac state was seen in the simulator (header and Add Mac card draw correctly in the List). Session rows, the swipe, the menu preview, the zoom, the starting row and the stored rows need a live Mac with tmux sessions; no test Mac is set up in the simulator. The owner checks them on the phone.
+- Not verified on a device: that the connect card's two buttons in one list row each take their own tap, and the look of the toast over the shell's floating tab bar.
+- Pull to refresh still ends at once while another check runs (item 62 open note), so its haptic can come early.
+- Open from item 62, unchanged: N7 Remote twice in Home, N8 a tap on another Mac's row closes the old Mac's terminals.
+
+### Fix round 1, 2026-12-10
+
+- B1, fixed: a check no longer replaces the stored summary. `StoredSessions.merging(answered:macs:)` puts in only the Macs that answered in the pass. A Mac that was not read, was skipped for Face ID or did not answer keeps its stored entry, and a Mac that is no longer saved goes. The dimmed rows now end on `SessionsModel.showsLive`, which turns on after a full pass or when the active Mac answers, not on `loaded`. A light pass while the link is down keeps them; the header then says "Last known sessions. Log in to update them." The Needs input haptic counts passes only once `showsLive` is on, so the first live list is quiet. Tests: a cold model with a saved summary keeps the summary and the dimmed rows after a light pass while not connected; a full pass ends the dimmed rows and keeps a Mac that did not answer; the merge replaces only Macs that answered. `testRefreshStoresTheSummary` is replaced; no test fills `lastKnown` by hand.
+- N2, fixed: a session that starts before the first check shows its Starting row at the top of Working over the stored rows, at full strength.
+- N4, fixed: VoiceOver reads a stored row as "<name>, last known: <state> · <Mac>".
+- N5, fixed: when the Mac answers started or already running and no check settled the row, the success haptic still plays once.
+- N1 and N3: open, as the audit reported them.
+
+Gate after the fixes: `xcodebuild test -scheme Kessik`, exit 65, KessikTests "Executed 413 tests, with 1 failure" (only `ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests "Executed 129 tests, with 1 test skipped and 0 failures".
+
+Audited by Opus 5.5: B1 fixed, N2, N4, N5 fixed, N1 and N3 open. Signed off 2026-12-10.
