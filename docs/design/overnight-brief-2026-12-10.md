@@ -178,6 +178,24 @@ Several features in this brief and the Fable review already exist, in part, in Z
 - **library** (`~/Developer/zach-short/library`): it is Zach-owned, in git and reviewable, so it is the right home for the shareable preferences file (review A4) and the policy file (A6): for example `preferences-shareable.md` and `policy.json`. The bridge exports them read-only to the agent. `autonomy.md` stays the source for each project's tier. Proposals from the agent (A13) become library commits that Zach accepts in Kessik.
 - **Skills Zach already has**: a reference card for a board row can start a job that runs `/delegate <row>`, so the row gets its own model and auditor. `notes-to-board` backs feature 8. `weekly-usage-guard` backs the usage part of the admission check. `land-worktrees` backs the hygiene sweep. `passoff` writes a job's hand-back when a job must stop.
 
+### 4.9 App Store readiness and onboarding
+
+Zach wants to publish Kessik on the App Store. Every person who installs it is not Zach: they have no home agent, no Kessik Remote and no boards. Design for that person first, and keep Zach's setup as one path among others.
+
+Onboarding (design tonight, build what the ranking allows):
+- A first run of three or four calm steps, one question each, in the Calm pages style: what Kessik is in one sentence; add a Mac (the Bonjour finder already lists nearby Macs, `MacFinder.swift`); log in with a key (make the key, show the one command or button that adds it to the Mac); done, with the Sessions tab open. Skip is always possible.
+- Each optional part gets its own short setup flow, reached from Settings > Tabs and from an empty tab: Remote (install the Kessik Remote Mac app and grant Accessibility, with a picture of the exact System Settings page), Assistant (what it needs on the Mac, and a check that says what is missing), Tailscale (how to reach the Mac away from home). A tab that is not set up shows one sentence and one "Set up" button, never an error.
+- Each setup flow ends with a live check that names the next step when something fails ("The Mac answered, but the key is not on it yet. Tap Add key.").
+- Add the "Setup" guides to About > Guides, so the steps stay findable later.
+
+App Store readiness (audit tonight; record the steps Zach must do):
+- Remove personal data from the app: sample text such as "Zach's Lexus is a 2019 RX 350" in `FactsView.swift`, doc comments that name Zach's Macs, and any default host, user or repository. Grep the whole app and its tests.
+- A reviewer has no Mac to connect to. Design a demo mode (a local fake host with a sample session, terminal output and assistant chat) that the review notes can point to, or record that Zach must give Apple a test server. Recommend one.
+- Check against the current App Review Guidelines and record each item that applies: privacy policy URL, the App Privacy answers (the app collects nothing off the device; say so only if true), the encryption export answer (`project.yml` sets `ITSAppUsesNonExemptEncryption: NO` while the app uses SSH: check whether that is right, and what self-classification it needs), and whether any feature (downloads, remote control of a Mac, the assistant) needs extra explanation for review.
+- Kessik Remote is a Mac app that needs Accessibility. Find whether it can ship through the Mac App Store or must be a notarized download, and record what the onboarding links to.
+- The Assistant depends on Zach's home-server. Decide whether the public app shows it at all: hidden until a server answers, or shown with "Needs a home server" and a link to setup docs. Recommend one; do not publish home-server tonight.
+- Things only Zach can do, for the morning report: the Apple Developer Program account, the App Store Connect record and bundle id (today `bundleIdPrefix: com.example` and `$(SSHTERM_BUNDLE_ID)`), signing, the privacy policy page, App Store screenshots and text, and the TestFlight upload. Write them as a numbered checklist with what each one needs.
+
 ## 5. Phase 2: board rows
 
 Turn every "Build tonight" and "Board row" item into rows:
