@@ -9,11 +9,14 @@ struct ListRow<Trailing: View>: View {
     var subtitle: String?
     /// Text that comes from the Mac (hostnames, paths, session names) uses the mono font.
     var monoSubtitle = false
+    /// For a title that is a name on the Mac, such as a tmux session.
+    var monoTitle = false
     @ViewBuilder var trailing: () -> Trailing
 
     init(_ title: String, subtitle: String? = nil, icon: String? = nil,
-         iconTint: Color = Theme.textSecondary, monoSubtitle: Bool = false,
+         iconTint: Color = Theme.textSecondary, monoSubtitle: Bool = false, monoTitle: Bool = false,
          @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.monoTitle = monoTitle
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
@@ -34,7 +37,7 @@ struct ListRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.headline)
+                    .font(monoTitle ? MonoFont.current.font(.body).weight(.semibold) : .headline)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 if let subtitle {
@@ -57,8 +60,8 @@ struct ListRow<Trailing: View>: View {
 
 extension ListRow where Trailing == EmptyView {
     init(_ title: String, subtitle: String? = nil, icon: String? = nil,
-         iconTint: Color = Theme.textSecondary, monoSubtitle: Bool = false) {
+         iconTint: Color = Theme.textSecondary, monoSubtitle: Bool = false, monoTitle: Bool = false) {
         self.init(title, subtitle: subtitle, icon: icon, iconTint: iconTint,
-                  monoSubtitle: monoSubtitle) { EmptyView() }
+                  monoSubtitle: monoSubtitle, monoTitle: monoTitle) { EmptyView() }
     }
 }

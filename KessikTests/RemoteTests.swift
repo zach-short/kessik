@@ -70,7 +70,7 @@ final class RemoteTests: XCTestCase {
 
     func testRemoteTabHidesUntilSettingsTurnsItOn() {
         XCTAssertFalse(AppTab.visible(assistant: true).contains(.remote))
-        XCTAssertEqual(AppTab.visible(assistant: false, remote: true), [.hosts, .sessions, .remote, .settings])
+        XCTAssertEqual(AppTab.visible(assistant: false, remote: true), [.sessions, .remote, .settings])
         XCTAssertEqual(AppTab.visible(assistant: true, remote: true), AppTab.allCases)
     }
 

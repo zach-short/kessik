@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Assistant: turns the tab on and names the Mac user the assistant runs as.
+/// Settings > Tabs > Assistant: turns the tab on and names the Mac user the assistant runs as.
 struct AssistantSection: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(AppStore.self) private var store

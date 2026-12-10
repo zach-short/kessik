@@ -69,7 +69,7 @@ struct LoginGate {
             case .noPasscode:
                 return "Set a passcode on this iPhone, or turn off Require Face ID in Settings."
             case .enclaveKeyLocked:
-                return "Face ID changed after the Secure Enclave key was made, so the key no longer works. Make a new key in Settings > SSH key and add it to the Mac again."
+                return "Face ID changed after the Secure Enclave key was made, so the key no longer works. Make a new key in Settings > Security > SSH key and add it to the Mac again."
             }
         }
     }

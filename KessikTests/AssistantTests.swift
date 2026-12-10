@@ -91,6 +91,6 @@ final class AssistantTests: XCTestCase {
 
     func testAssistantTabIsHiddenUntilTurnedOn() {
         XCTAssertFalse(AppTab.visible(assistant: false).contains(.assistant))
-        XCTAssertEqual(AppTab.visible(assistant: true), [.hosts, .sessions, .assistant, .settings])
+        XCTAssertEqual(AppTab.visible(assistant: true), [.sessions, .assistant, .settings])
     }
 }

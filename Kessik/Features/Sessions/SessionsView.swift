@@ -436,7 +436,7 @@ struct SessionRow: View {
     var body: some View {
         ListRow(session.name,
                 subtitle: "\(session.path) · \(session.windows) window\(session.windows == 1 ? "" : "s")",
-                icon: "terminal", monoSubtitle: true) {
+                icon: "terminal", monoSubtitle: true, monoTitle: true) {
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                     .font(.caption)

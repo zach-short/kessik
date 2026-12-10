@@ -9,7 +9,7 @@ extension SettingsKey {
     static let loginKeyKind = "loginKeyKind"
 }
 
-/// The two kinds of login key. The person picks one in Settings > SSH key, and logins offer only that one.
+/// The two kinds of login key. The person picks one in Settings > Security > SSH key, and logins offer only that one.
 enum LoginKeyKind: String, CaseIterable, Identifiable {
     /// The key in `DeviceKey`: a generated ed25519 key, or an imported ed25519 or ECDSA key.
     case ed25519

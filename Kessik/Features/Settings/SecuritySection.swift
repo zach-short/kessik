@@ -59,7 +59,7 @@ struct SecuritySection: View {
     }
 }
 
-/// Settings > SSH key: the phone's ed25519 or Secure Enclave key. The key type, the key, its
+/// Settings > Security > SSH key: the phone's ed25519 or Secure Enclave key. The key type, the key, its
 /// fingerprint and "Add to" stay in view. Copy, share, replace, import and delete are in the
 /// "Manage key" menu. An imported key, ed25519 or ECDSA, takes the ed25519 kind's place.
 private struct SSHKeyView: View {
