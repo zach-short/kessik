@@ -93,3 +93,26 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done when: the morph, the send haptic and the focus hook build and the gates are green. Model: Sonnet 5.5. Branch: `row-83-build`.
+
+What changed (`Kessik/Components/PillComposer.swift`):
+
+- One trailing button now, not two views in a switch, so the voice symbol morphs into the send symbol (`.contentTransition(.symbolEffect(.replace.downUp))`) and the fill animates (`Theme.Motion.quick`). The send symbol bounces on a send (`.symbolEffect(.bounce, value: sentCount)`). Reduce Motion turns the morph, the fill animation and the bounce off.
+- Send haptic: `.sensoryFeedback` on `sentCount`, `.impact(weight: .light)`, only when the `hapticsEnabled` setting is on. `sentCount` goes up once per send with text (`PillComposer.nextSentCount`), never for an empty field.
+- Both `.buttonStyle(.plain)` calls are `PressStyle` (`.press`, and `.press(scale: 0.92)` for the round button). Red stays on the send fill.
+- T9: the old composer is gone from `ChatView.swift`. Every button in the composer is `FloatingButtonMetrics.diameter` (44 pt).
+- Focus hook: new `isFocused: Binding<Bool>?` init parameter (default nil, so `AgentChatView` is unchanged). Setting it true focuses the field; losing focus sets it false.
+- New `KessikTests/PillComposerTests.swift` (count goes up once, empty and blank do not, voice/send morph state).
+
+Needed in files I did not touch (to finish the focus hook):
+
+- `Kessik/Features/Assistant/ChatOutbox.swift`: add `var wantsFocus = false` beside `var draft = ""`.
+- `Kessik/App/Shell.swift:506`: `PillComposer(text: $outbox.draft, isFocused: $outbox.wantsFocus) { text in`.
+- `Kessik/Features/Assistant/ChatView.swift:107`: after `outbox.draft = sample`, add `outbox.wantsFocus = true`.
+
+Still owed: simulator screenshots (default size and AX5, Reduce Motion on and off) and a feel check of the morph and haptic were not done in this session.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, not audited (Mechanical, 3 files inside the owned list, no trigger), branch row-83-build, relay passes 0, fix rounds 0. The focus hook wiring (ChatOutbox.wantsFocus, Shell.swift composer call, ChatView sample tap) is handed to items 78 and 82, which own those files. Open: screenshots at default size and AX5 with Reduce Motion on and off; the morph and the haptic checked in the running app (all open).

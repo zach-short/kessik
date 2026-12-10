@@ -138,6 +138,27 @@ final class FloatingChromeTests: XCTestCase {
         XCTAssertEqual(D.width(in: 320), 320 * 0.84, accuracy: 0.01)
     }
 
+    func testDrawerFollowsTheFingerAndSettlesByPrediction() {
+        typealias D = Drawer<String, EmptyView>
+        XCTAssertEqual(D.fraction(start: 0, translation: 150, width: 300), 0.5, accuracy: 0.001)
+        XCTAssertEqual(D.fraction(start: 0, translation: -40, width: 300), 0, "never under closed")
+        XCTAssertEqual(D.fraction(start: 1, translation: 90, width: 300), 1, "never over open")
+        XCTAssertEqual(D.fraction(start: 1, translation: -150, width: 300), 0.5, accuracy: 0.001)
+        XCTAssertTrue(D.settlesOpen(start: 0, predictedEnd: 200, width: 300), "an edge fling opens it")
+        XCTAssertFalse(D.settlesOpen(start: 0, predictedEnd: 100, width: 300))
+        XCTAssertFalse(D.settlesOpen(start: 1, predictedEnd: -200, width: 300), "a fling to the left closes it")
+        XCTAssertTrue(D.settlesOpen(start: 1, predictedEnd: -40, width: 300))
+    }
+
+    func testDrawerDepthScalesThePageUnlessReduceMotion() {
+        typealias D = Drawer<String, EmptyView>
+        XCTAssertEqual(D.pageScale(progress: 0, reduceMotion: false), 1)
+        XCTAssertEqual(D.pageScale(progress: 1, reduceMotion: false), 0.97, accuracy: 0.0001)
+        XCTAssertEqual(D.pageScale(progress: 0.5, reduceMotion: false), 0.985, accuracy: 0.0001)
+        XCTAssertEqual(D.pageScale(progress: 1, reduceMotion: true), 1, "no scale with Reduce Motion")
+        XCTAssertEqual(D.edgeWidth, 20)
+    }
+
     func testDrawerWithChannelsHasAFirstSection() {
         let open = Box(false)
         let drawer = Drawer(isOpen: open.binding, places: [DrawerPlace(1, label: "Drafts", systemImage: "doc")],
