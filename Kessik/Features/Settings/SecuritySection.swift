@@ -28,10 +28,9 @@ struct SecuritySection: View {
             .onAppear { passwordCount = SavedPassword.count }
             Toggle("Require Face ID to log in", isOn: Binding(get: { required }, set: change))
                 .disabled(checking)
-        } header: {
-            Text("Security")
         } footer: {
-            Text(status ?? "Face ID, or the passcode, guards the key and saved passwords.")
+            // Only a Face ID problem shows here.
+            if let status { Text(status) }
         }
     }
 

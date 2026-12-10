@@ -41,10 +41,19 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            // Five rows, each its own card, each opening its own page. No notes under them.
             Form {
-                MacsSection()
-
                 Section {
+                    NavigationLink {
+                        TabSettings(title: "Macs") { MacsSection() }
+                    } label: {
+                        LabeledContent { Text(store.activeMac?.name ?? "None") } label: { Label("Macs", systemImage: "laptopcomputer") }
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        TabSettings(title: "Appearance") {
+                            Section {
                     Picker("Theme", selection: $appearance) {
                         ForEach(AppAppearance.allCases) { option in
                             Text(option.label).tag(option)
@@ -80,13 +89,16 @@ struct SettingsView: View {
                         LabeledContent("Snippets", value: "\(store.snippets.count)")
                     }
                     Toggle("Haptics on key taps", isOn: $hapticsEnabled)
-                } header: {
-                    Text("Appearance")
-                } footer: {
-                    Text("Default terminal colors follow the theme. Haptics play on the key bar and reply chips.")
+                            }
+                        }
+                    } label: {
+                        LabeledContent { Text(appearance.label) } label: { Label("Appearance", systemImage: "paintbrush") }
+                    }
                 }
-
                 Section {
+                    NavigationLink {
+                        TabSettings(title: "Tabs") {
+                            Section {
                     NavigationLink {
                         TabSettings(title: "Remote") { RemoteSection() }
                     } label: {
@@ -99,8 +111,6 @@ struct SettingsView: View {
                             AssistantSection()
                             Section {
                                 SetupRow(title: "Set up the Assistant") { setup = .assistant }
-                            } footer: {
-                                Text("What the assistant needs on the Mac, and a check that names what is missing.")
                             }
                         }
                     } label: {
@@ -108,15 +118,23 @@ struct SettingsView: View {
                     }
                     #endif
                     SetupRow(title: "Use away from home") { setup = .tailscale }
-                } header: {
-                    Text("Tabs")
-                } footer: {
-                    Text("Use away from home sets up Tailscale, so this phone reaches the Mac from any network.")
+                            }
+                        }
+                    } label: {
+                        Label("Tabs", systemImage: "square.grid.2x2")
+                    }
                 }
-
-                SecuritySection()
-
-                Section("About") {
+                Section {
+                    NavigationLink {
+                        TabSettings(title: "Security") { SecuritySection() }
+                    } label: {
+                        Label("Security", systemImage: "lock")
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        TabSettings(title: "About") {
+                            Section {
                     NavigationLink {
                         GuideList()
                     } label: {
@@ -142,6 +160,11 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityElement(children: .combine)
+                            }
+                        }
+                    } label: {
+                        LabeledContent { Text(Bundle.main.shortVersion) } label: { Label("About", systemImage: "info.circle") }
+                    }
                 }
             }
             .scrollContentBackground(.hidden)

@@ -24,10 +24,6 @@ struct MacsSection: View {
                 Button("Add Mac", systemImage: "plus") { adding = true }
                     .sheet(item: $editing) { host in MacFormSheet(editing: host) }
                     .sheet(isPresented: $adding) { MacFormSheet(editing: nil) }
-            } header: {
-                Text("Macs")
-            } footer: {
-                Text(footer)
             }
             .confirmationDialog("Delete \(pendingDelete?.name ?? "Mac")?", isPresented: deleting,
                                 titleVisibility: .visible, presenting: pendingDelete) { host in
@@ -70,13 +66,6 @@ struct MacsSection: View {
 
     private var deleting: Binding<Bool> {
         Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
-    }
-
-    private var footer: String {
-        if store.hosts.count > 1, link.state == .connected {
-            return "Picking another Mac disconnects the current one."
-        }
-        return "The Sessions tab uses the checked Mac."
     }
 
     private func deleteMessage(_ host: Host) -> String {
