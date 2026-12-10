@@ -1,6 +1,8 @@
 import XCTest
 import Citadel
 import NIOCore
+import NIOPosix
+import NIOSSH
 @testable import Kessik
 
 /// First-run onboarding and the connect step flow (design 7, 6.2 and 6.3). Synthetic data only.
@@ -199,6 +201,71 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
+    // MARK: A Mac that takes no password
+
+    /// Runs one round of the login delegate and returns its offer or its error.
+    private func nextOffer(_ methods: LoginMethods, available: NIOSSHAvailableUserAuthenticationMethods)
+        -> Result<NIOSSHUserAuthenticationOffer?, Error> {
+        let promise = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: NIOSSHUserAuthenticationOffer?.self)
+        methods.nextAuthenticationType(availableMethods: available, nextChallengePromise: promise)
+        return Result { try promise.futureResult.wait() }
+    }
+
+    func testAMacThatListsNoPasswordLoginSaysPasswordsAreOff() {
+        let methods = LoginMethods(username: "tester", key: nil, password: "synthetic-password")
+        guard case .failure(let error) = nextOffer(methods, available: .publicKey) else {
+            return XCTFail("a Mac with password logins off must not get the password")
+        }
+        XCTAssertTrue(error is LoginMethods.PasswordsOff, "\(error)")
+    }
+
+    func testAMacThatTakesPasswordsGetsThePassword() {
+        let methods = LoginMethods(username: "tester", key: nil, password: "synthetic-password")
+        guard case .success(let offer?) = nextOffer(methods, available: [.publicKey, .password]),
+              case .password = offer.offer else {
+            return XCTFail("the password must be offered")
+        }
+    }
+
+    func testAWrongPasswordIsStillARefusedLogin() {
+        let methods = LoginMethods(username: "tester", key: nil, password: "synthetic-password")
+        _ = nextOffer(methods, available: [.publicKey, .password])
+        guard case .failure(let error) = nextOffer(methods, available: [.publicKey, .password]),
+              case SSHClientError.allAuthenticationOptionsFailed = error else {
+            return XCTFail("a password the Mac refused is a refused login, not passwords off")
+        }
+    }
+
+    func testNoPasswordAndNoKeyIsARefusedLogin() {
+        let methods = LoginMethods(username: "tester", key: nil, password: nil)
+        guard case .failure(let error) = nextOffer(methods, available: .publicKey),
+              case SSHClientError.allAuthenticationOptionsFailed = error else {
+            return XCTFail("with no password typed, passwords off is not the reason")
+        }
+    }
+
+    func testPasswordsOffOpensTheByHandStepsInOnboarding() async {
+        XCTAssertEqual(KeyCheck.classify(LoginMethods.PasswordsOff(), host: mac, keyOnly: false), .passwordsOff)
+        XCTAssertEqual(KeyCheck.classify(LoginMethods.PasswordsOff(), host: mac, keyOnly: true), .keyMissing)
+        let check = await OnboardingFlow.addKey(to: mac, typed: "synthetic-password",
+                                                install: { _, _ in throw LoginMethods.PasswordsOff() },
+                                                check: { _ in .works })
+        XCTAssertEqual(check, .passwordsOff)
+        XCTAssertTrue(check.sentence.contains("does not take passwords"), check.sentence)
+    }
+
+    func testTheByHandStepsNeverSayTapAddKey() {
+        XCTAssertEqual(OnboardingFlow.byHandSteps.count, 3)
+        XCTAssertFalse(OnboardingFlow.byHandSentence(.keyMissing).contains("Add key"))
+        XCTAssertTrue(OnboardingFlow.byHandSentence(.keyMissing).contains("Check key"))
+    }
+
+    func testSessionsSaysPasswordsAreOffNotWrongPassword() {
+        let text = SSHSession.message(for: LoginMethods.PasswordsOff(), host: mac)
+        XCTAssertTrue(text.contains("does not take passwords"), text)
+        XCTAssertFalse(text.contains("Check the username and password"), text)
+    }
+
     func testSetupAgainReusesTheSavedMac() {
         let saved = Host(name: "mac-mini", hostname: "mac-mini.local", username: "me")
         let other = Host(name: "studio", hostname: "studio.example.ts.net", username: "me")
@@ -242,7 +309,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testKeyCheckSentencesHoldNoAddressOrRawError() {
-        let all: [KeyCheck] = [.works, .keyMissing, .refused, .unlockFailed, .hostKeyChanged,
+        let all: [KeyCheck] = [.works, .keyMissing, .refused, .passwordsOff, .unlockFailed, .hostKeyChanged,
                                .keyNotMade, .installFailed]
         for check in all {
             let text = check.sentence

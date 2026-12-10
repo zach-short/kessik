@@ -259,6 +259,8 @@ final class SSHSession {
         switch error {
         case SSHClientError.allAuthenticationOptionsFailed:
             return "The Mac refused the login. Check the username and password, or add this phone's key to the Mac in Settings."
+        case is LoginMethods.PasswordsOff:
+            return "The Mac does not take passwords over SSH. Add this phone's key to the Mac: in Settings > Security > SSH key, tap Manage key, then Share public key."
         case is TimedOut:
             return "\(name) stopped answering. The Mac can be asleep, or the network changed."
         case is ConnectionLost:

@@ -94,6 +94,9 @@ struct HopFailure: Error {
             if let error = underlying as? SSHClientError, case .allAuthenticationOptionsFailed = error {
                 return "Jump host: \(jumpName) refused the login. Check the jump host username. Save its password in the Mac's settings, or add this phone's key to the jump host."
             }
+            if underlying is LoginMethods.PasswordsOff {
+                return "Jump host: \(jumpName) does not take passwords over SSH. Add this phone's key to the jump host."
+            }
             return "Jump host: " + describe(underlying, target)
         case .mac:
             if let error = underlying as? NIOSSHError, error.type == .channelSetupRejected {

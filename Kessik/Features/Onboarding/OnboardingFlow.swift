@@ -102,6 +102,8 @@ enum KeyCheck: Equatable {
     case keyMissing
     /// The Mac refused the user name and password.
     case refused
+    /// The Mac does not take password logins at all, so the key goes on by hand.
+    case passwordsOff
     /// Face ID did not unlock the key.
     case unlockFailed
     /// The Mac sent a different host key than the one saved for it.
@@ -123,6 +125,7 @@ enum KeyCheck: Equatable {
         case .works: "The Mac answered, and the key works."
         case .keyMissing: "The Mac answered, but the key is not on it yet. Tap Add key."
         case .refused: "The Mac refused the login. Check the user name and the password."
+        case .passwordsOff: "This Mac does not take passwords over SSH, so Kessik cannot add the key for you. Add it on the Mac with the steps below."
         case .unlockFailed: "Face ID did not unlock the key. Try again."
         case .hostKeyChanged: "The Mac sent a new host key, so Kessik stopped the login."
         case .keyNotMade: "Kessik could not make a key on this phone. Check that Face ID is set up, then try again."
@@ -135,6 +138,7 @@ enum KeyCheck: Equatable {
     /// key is not on the Mac; with a password it means the user name or password is wrong.
     @MainActor static func classify(_ error: Error, host: Host, keyOnly: Bool) -> KeyCheck {
         if case SSHClientError.allAuthenticationOptionsFailed = error { return keyOnly ? .keyMissing : .refused }
+        if error is LoginMethods.PasswordsOff { return keyOnly ? .keyMissing : .passwordsOff }
         if error is LoginGate.Failure { return .unlockFailed }
         if error is TOFUHostKeyValidator.Mismatch { return .hostKeyChanged }
         if error is KeyNotMade { return .keyNotMade }
@@ -160,6 +164,11 @@ struct OnboardingFlow: View {
     @State private var password = ""
     @State private var busy = false
     @State private var check: KeyCheck?
+    /// True when the key goes on the Mac by hand: the Mac takes no password, or the user chose it.
+    @State private var byHand = false
+    /// This phone's public key line, made when the by-hand steps show.
+    @State private var keyLine: String?
+    @State private var copied = false
     /// The Mac this flow saved, if it saved one.
     @State private var saved: Host?
 
@@ -186,13 +195,21 @@ struct OnboardingFlow: View {
                      }) {
                 MacPicker(draft: $draft, enteringAddress: enteringAddress)
             },
-            FlowStep(id: "login", eyebrow: eyebrow, question: "Log in with a key.",
-                     sentence: "Kessik makes a key on this phone and adds it to the Mac. It asks for the Mac password once.",
-                     primary: CalmAction(check == .keyMissing ? "Add key" : "Log in") { Task { await logIn() } },
-                     primaryEnabled: draft.host != nil, busy: busy,
-                     secondary: CalmAction("Skip the key", role: .plain) { skipKey() }) {
-                loginFields
-            },
+            byHand
+                ? FlowStep(id: "login", eyebrow: eyebrow, question: "Add the key on the Mac.",
+                           sentence: "Kessik made a key on this phone. Put it on the Mac once, then Kessik logs in with it.",
+                           primary: CalmAction("Check key") { Task { await checkByHand() } },
+                           primaryEnabled: draft.host != nil && keyLine != nil, busy: busy,
+                           secondary: CalmAction("Skip the key", role: .plain) { skipKey() }) {
+                      byHandFields
+                  }
+                : FlowStep(id: "login", eyebrow: eyebrow, question: "Log in with a key.",
+                           sentence: "Kessik makes a key on this phone and adds it to the Mac. It asks for the Mac password once.",
+                           primary: CalmAction(check == .keyMissing ? "Add key" : "Log in") { Task { await logIn() } },
+                           primaryEnabled: draft.host != nil, busy: busy,
+                           secondary: CalmAction("Skip the key", role: .plain) { skipKey() }) {
+                      loginFields
+                  },
             FlowStep(id: "done", eyebrow: eyebrow, question: "Done.", sentence: doneSentence,
                      primary: CalmAction("Open Sessions") { finish(openSessions: true) }),
         ]
@@ -231,8 +248,84 @@ struct OnboardingFlow: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     InsetQuote(text: "whoami", mono: true)
+                    Text("If the Mac does not take passwords over SSH, add the key on the Mac yourself.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button { showByHand() } label: { Text("Add the key by hand").multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
+                        .buttonStyle(.calmPlain)
+                        .padding(.horizontal, -Theme.Space.l)
                 }
             }
+        }
+    }
+
+    /// The by-hand steps: copy one command, run it in Terminal on the Mac, come back.
+    private var byHandFields: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            TextField("Mac user name", text: $draft.username)
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.s)
+                .frame(minHeight: 44)
+                .card()
+            if let check {
+                Text(verbatim: Self.byHandSentence(check))
+                    .font(.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let keyLine {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    ForEach(Array(Self.byHandSteps.enumerated()), id: \.offset) { number, text in
+                        Text(verbatim: "\(number + 1). \(text)")
+                            .font(.body)
+                            .foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button(copied ? "Copied" : "Copy command", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                        UIPasteboard.general.string = DeviceKey.installCommand(for: keyLine)
+                        copied = true
+                    }
+                    .buttonStyle(.calmPlain)
+                    .padding(.horizontal, -Theme.Space.l)
+                    ShareLink(item: keyLine) { Label("Share the public key instead", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(.calmPlain)
+                        .padding(.horizontal, -Theme.Space.l)
+                }
+                .padding(Theme.Space.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+                ShowDetails {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        Text("The command adds this line to ~/.ssh/authorized_keys on the Mac. It is the public half of the key, so it is safe to share.")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        InsetQuote(text: keyLine, mono: true)
+                    }
+                }
+            }
+            Button { byHand = false; check = nil } label: { Text("Use a password instead").multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
+                .buttonStyle(.calmPlain)
+                .padding(.horizontal, -Theme.Space.l)
+        }
+    }
+
+    /// The by-hand steps, in order. Copy on the phone pastes on a Mac signed in to the same Apple ID.
+    static let byHandSteps = [
+        "Tap Copy command.",
+        "On the Mac, open Terminal, paste, and press Return.",
+        "Come back here and tap Check key.",
+    ]
+
+    /// The by-hand step says what to do next; the password step's "Tap Add key" does not fit here.
+    static func byHandSentence(_ check: KeyCheck) -> String {
+        switch check {
+        case .keyMissing: "The Mac does not have the key yet. Run the command on the Mac, then tap Check key again."
+        default: check.sentence
         }
     }
 
@@ -256,6 +349,11 @@ struct OnboardingFlow: View {
         let typed = password.isEmpty ? nil : password
         let result = await Self.addKey(to: host, typed: typed)
         check = result
+        if result == .passwordsOff {
+            Self.forgetPassword(&password)
+            showByHand()
+            return
+        }
         guard result == .works else { return }
         password = ""
         save(host)
@@ -318,6 +416,29 @@ struct OnboardingFlow: View {
         } catch {
             return KeyCheck.classify(error, host: host, keyOnly: true)
         }
+    }
+
+    /// Shows the by-hand steps and makes the phone's key if it has none.
+    private func showByHand() {
+        copied = false
+        byHand = true
+        if keyLine == nil {
+            let kind = LoginKeyKind.current
+            keyLine = try? PhoneKey.publicLine(kind) ?? PhoneKey.generate(kind)
+        }
+        if keyLine == nil { check = .keyNotMade }
+    }
+
+    /// One login with the key alone, after the user added it on the Mac.
+    private func checkByHand() async {
+        guard let host = draft.host, !busy else { return }
+        busy = true
+        defer { busy = false }
+        let result = await Self.checkKey(on: host)
+        check = result
+        guard result == .works else { return }
+        save(host)
+        go(.done)
     }
 
     /// Saves the Mac without a key, when it has an address and a user name, and goes to Done.
