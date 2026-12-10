@@ -123,6 +123,10 @@ struct PillComposer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(control.accessibilityLabel)
+        .accessibilityShowsLargeContentViewer {
+            Image(systemName: control.systemImage)
+            Text(control.accessibilityLabel)
+        }
     }
 
     /// The round button at the end. Send is the one filled button of the composer; the voice
@@ -151,6 +155,10 @@ struct PillComposer: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(control.accessibilityLabel)
+        .accessibilityShowsLargeContentViewer {
+            Image(systemName: control.systemImage)
+            Text(control.accessibilityLabel)
+        }
     }
 }
 

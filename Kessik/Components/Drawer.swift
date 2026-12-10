@@ -38,6 +38,8 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
     }
 
     @GestureState private var drag: CGFloat = 0
+    /// VoiceOver focus moves to the title when the drawer opens.
+    @AccessibilityFocusState private var titleFocused: Bool
 
     /// The widest the panel gets, and the share of a narrow screen it takes.
     static var maxWidth: CGFloat { 320 }
@@ -51,6 +53,10 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         let limit = -width / 3
         return translation < limit || predictedEnd < limit
     }
+
+    /// The close swipe acts only when it travels more across than down, so the panel still
+    /// scrolls.
+    static func isHorizontal(_ translation: CGSize) -> Bool { abs(translation.width) > abs(translation.height) }
 
     func close() { isOpen = false }
 
@@ -77,8 +83,9 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
                         .frame(maxHeight: .infinity)
                         .background(Theme.background.ignoresSafeArea())
                         .offset(x: min(drag, 0))
-                        .gesture(swipe(width: width))
+                        .simultaneousGesture(swipe(width: width))
                         .transition(.move(edge: .leading))
+                        .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .accessibilityAction(.escape) { close() }
                 }
@@ -89,9 +96,11 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
 
     private func swipe(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
-            .updating($drag) { value, state, _ in state = value.translation.width }
+            .updating($drag) { value, state, _ in
+                state = Self.isHorizontal(value.translation) ? value.translation.width : 0
+            }
             .onEnded { value in
-                if Self.closes(translation: value.translation.width,
+                if Self.isHorizontal(value.translation), Self.closes(translation: value.translation.width,
                                predictedEnd: value.predictedEndTranslation.width, width: width) {
                     close()
                 }
@@ -117,6 +126,11 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .modifier(DrawerTopEdge())
+        .task {
+            // After the slide-in, so VoiceOver lands on the drawer and not on the screen under it.
+            try? await Task.sleep(for: .milliseconds(350))
+            titleFocused = true
+        }
     }
 
     private var header: some View {
@@ -130,6 +144,7 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
                 .font(.appTitle3.weight(.bold))
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
         }
     }
 }

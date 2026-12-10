@@ -89,6 +89,8 @@ struct FloatingButton<Label: View>: View {
         }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(badge?.accessibilityText ?? "")
+        // The icon keeps a capped size, so a long press shows the label large.
+        .accessibilityShowsLargeContentViewer { Text(accessibilityLabel) }
     }
 }
 

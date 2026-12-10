@@ -132,6 +132,8 @@ final class FloatingChromeTests: XCTestCase {
         XCTAssertTrue(D.closes(translation: -40, predictedEnd: -200, width: 300), "a fling closes it")
         XCTAssertFalse(D.closes(translation: -40, predictedEnd: -60, width: 300))
         XCTAssertFalse(D.closes(translation: 200, predictedEnd: 400, width: 300))
+        XCTAssertTrue(D.isHorizontal(CGSize(width: -80, height: 20)))
+        XCTAssertFalse(D.isHorizontal(CGSize(width: -20, height: 120)), "a scroll is not a close swipe")
         XCTAssertEqual(D.width(in: 402), 320)
         XCTAssertEqual(D.width(in: 320), 320 * 0.84, accuracy: 0.01)
     }

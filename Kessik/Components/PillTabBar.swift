@@ -104,6 +104,11 @@ private struct PillTabButton<ID: Hashable>: View {
         .accessibilityLabel(tab.label)
         .accessibilityValue(tab.badge?.accessibilityText ?? "")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+        // The label drops at accessibility sizes; a long press still shows it large.
+        .accessibilityShowsLargeContentViewer {
+            Image(systemName: tab.systemImage)
+            Text(tab.label)
+        }
     }
 }
 
