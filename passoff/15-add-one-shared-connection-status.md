@@ -1,5 +1,7 @@
 # 15. Add one shared connection status
 
+> **Claimed `IN FLIGHT` 2026-12-10.**
+
 *Opened 2026-12-10, out of design row 15 of the calm workflow design (`/Users/zachshort/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md`, section 10), by the Phase 2 board writer.*
 
 **Model: Mechanical (Sonnet 5.5). Lane E. Waits on 14.**
