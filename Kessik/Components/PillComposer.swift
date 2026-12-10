@@ -113,20 +113,62 @@ struct PillComposer: View {
         text = ""
     }
 
+    /// The pill's measures. The pill is `height` high on one line. Each button slot is a square
+    /// of that height, so every button keeps a target of at least 44 pt, and the visible circle
+    /// inside it is smaller by `inset` on every side. The send circle therefore has the same
+    /// margin to the top, the bottom and the right edge of the pill, and it stays in the bottom
+    /// right corner when the field grows to more lines.
+    enum Layout {
+        /// The one-line height of the pill.
+        static let height: CGFloat = 48
+        /// The margin between a button circle and the pill edge.
+        static let inset: CGFloat = 6
+        /// The visible circle of the send, voice, + and mic buttons.
+        static let circle: CGFloat = height - 2 * inset
+        /// The square slot (and tap target) of each button.
+        static let slot: CGFloat = height
+        /// The space before the text when there is no + button. The round end of the pill is
+        /// half the height, so the text starts clear of the curve.
+        static let textLeading: CGFloat = Theme.Space.l
+        /// The space between the text and a button beside it.
+        static let textGap: CGFloat = Theme.Space.xs
+    }
+
+    /// Half the one-line height, so one line reads as a pill and more lines keep round ends.
+    static let corner = Layout.height / 2
+
+    /// The largest text size inside the iOS 26 tab bar accessory, whose height the system fixes.
+    /// One line of body text at this size still fits inside the pill height.
+    static let accessoryTextLimit = DynamicTypeSize.xxxLarge
+
+    /// The size of a button slot. The leading slot (+, item 68) and the slot before the send
+    /// button (mic, item 69) are the same size as the send slot, so a button that drops into one
+    /// changes no height and no inset.
+    static func slotSize(_ control: Control) -> CGFloat { Layout.slot }
+
+    /// The fill of the send button. It follows the channel color (owner's call A of the reference
+    /// observation); until `\.channelAccent` lands with item 63 it is the current accent.
+    static func sendFill(enabled: Bool, accent: Color = Theme.accent) -> Color {
+        enabled ? accent : Theme.surfaceRaised
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: Theme.Space.xs) {
+        HStack(alignment: .bottom, spacing: 0) {
             if let onAdd { iconButton(.add, action: onAdd) }
             TextField(prompt, text: $text, axis: .vertical)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1...(inAccessory ? 1 : Self.maxLines))
-                .padding(.vertical, Theme.Space.m)
-                .padding(.leading, onAdd == nil ? Theme.Space.m : 0)
-                .frame(minHeight: FloatingButtonMetrics.diameter)
+                .padding(.vertical, Theme.Space.s)
+                .padding(.leading, onAdd == nil ? Layout.textLeading : Layout.textGap)
+                .padding(.trailing, Layout.textGap)
+                // One line sits on the center line of the pill, the same line as the circles.
+                .frame(minHeight: Layout.height, alignment: .center)
                 .focused($fieldFocused)
             if let onMic { iconButton(.mic, action: onMic) }
             trailingButton
         }
+        .frame(minHeight: Layout.height)
         .modifier(ComposerSurface(inAccessory: inAccessory))
         .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
         .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
@@ -137,22 +179,26 @@ struct PillComposer: View {
         }
     }
 
+    /// Kessik's own floating surface, the same as the round buttons and the pill tab bar, not a
+    /// system text field style. Inside the iOS 26 tab bar accessory the system draws its own glass
+    /// under the box and no API turns it off, so the box adds no second surface there; the inset
+    /// circles keep their margin inside it. The accessory also has a fixed height, so there the
+    /// text stops growing at `accessoryTextLimit`; a tap moves the cursor into the full box, which
+    /// grows with every text size.
     private struct ComposerSurface: ViewModifier {
         var inAccessory: Bool
 
         @ViewBuilder
         func body(content: Content) -> some View {
             if inAccessory {
-                content
+                content.dynamicTypeSize(...PillComposer.accessoryTextLimit)
             } else {
-                content.padding(Theme.Space.xs)
+                content
+                    .contentShape(RoundedRectangle(cornerRadius: PillComposer.corner, style: .continuous))
                     .floatingSurface(in: RoundedRectangle(cornerRadius: PillComposer.corner, style: .continuous))
             }
         }
     }
-
-    /// Half the one-line height, so one line reads as a pill and more lines keep round ends.
-    static let corner = (FloatingButtonMetrics.diameter + 2 * Theme.Space.xs) / 2
 
     private func iconButton(_ control: Control, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -160,8 +206,9 @@ struct PillComposer: View {
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(Theme.textSecondary)
-                .frame(width: FloatingButtonMetrics.diameter, height: FloatingButtonMetrics.diameter)
-                .contentShape(Circle())
+                .frame(width: Layout.circle, height: Layout.circle)
+                .frame(width: Self.slotSize(control), height: Self.slotSize(control))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.press)
         .accessibilityLabel(control.accessibilityLabel)
@@ -190,7 +237,7 @@ struct PillComposer: View {
             action = { onVoice?() }
         case .send(let isOn):
             control = .send
-            fill = isOn ? Theme.accent : Theme.surfaceRaised
+            fill = Self.sendFill(enabled: isOn)
             ink = isOn ? Color.white : Theme.textTertiary
             enabled = isOn
             action = { submit() }
@@ -202,9 +249,10 @@ struct PillComposer: View {
                 .foregroundStyle(ink)
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
                 .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : sentCount)
-                .frame(width: FloatingButtonMetrics.diameter, height: FloatingButtonMetrics.diameter)
+                .frame(width: Layout.circle, height: Layout.circle)
                 .background(fill, in: Circle())
-                .contentShape(Circle())
+                .frame(width: Self.slotSize(control), height: Self.slotSize(control))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.press(scale: 0.92))
         .disabled(!enabled)
