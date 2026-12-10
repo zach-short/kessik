@@ -98,3 +98,20 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Built by Sonnet 5.5 on branch `row-82-build`.
+
+What changed:
+
+- `Kessik/Components/PillTabBar.swift` (iOS 17 and 18 custom bar): one selected pill slides between tabs (`matchedGeometryEffect`, `.snappy(duration: 0.28, extraBounce: 0.12)`), the icon takes the fill variant, a bounce and a replace transition, the pill sits at the leading margin and the round button at the trailing margin, and a `bottomGap` input (default 8) sets the gap above the home indicator. The bar now owns its own horizontal and bottom padding. Press uses `PressStyle`. With Reduce Motion on, the change fades and the bounce and replace effects are off.
+- `Kessik/Components/FloatingButton.swift`: `PressStyle(scale: 0.92)` replaces the opacity press; iOS 17 and 18 surface uses `.regularMaterial` with the shadow `black 0.28, radius 16, y 6`; on iOS 26 the round buttons and `FloatingCapsule` use `.glassEffect(.regular.interactive(), ...)` for the system press; `.imageScale(.large)` on the icons.
+- `Kessik/App/Shell.swift` (minimal, beyond the bar, because the owner chose the system bar in item 81): on iOS 26 and later the pages are a system `TabView` with icon only `Tab` items (name kept as the VoiceOver label), `.tabBarMinimizeBehavior(.never)`, and the shared chat box in `.tabViewBottomAccessory` (`isEnabled` on 26.1 and later, an empty accessory when hidden on 26.0). On iOS 17 and 18 nothing changes except that the bar's own padding replaced the two padding lines in `bottomBar`. The ChatOutbox send path (item 77) is untouched.
+
+Still owed:
+
+- The iOS 26 Sessions round button is not drawn on the system bar. Sessions stays reachable from the Macs button at the top. Item 84 decides where it lives.
+- `PillComposer(text:isFocused:)` with `ChatOutbox.wantsFocus`: `wantsFocus` is not on main, so skipped.
+- The chat box has its own glass inside the accessory's glass on iOS 26. It needs a look once the assistant is on, and belongs with item 83 or 84.
+- Only one screenshot (default text size, Reduce Motion off, assistant off) was taken. The simulator was shared and another app took the screen. No AX5 or Reduce Motion captures, and the iOS 17 and 18 bar was not run.
