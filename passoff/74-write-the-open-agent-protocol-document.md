@@ -101,3 +101,5 @@ Hand back: append a `## Close-out, <date>` section to this file (done when, whic
 **Invented decisions to ratify (the home agent does not yet do these).** Caps (16 384 byte request, 1 MiB reply, 200 messages per `conv`, 100 identifiers), the activity label set, the `code` list, the `digest` field, `machine_id` in `hello`.
 
 **Still owed.** Items 75 and 76 (client and adapter). Zach reads the document.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, Deep review Fable 5.2 (23 items; 6 must and 13 should applied, 3 of 4 nits applied), branch row-74-build, relay passes 0, fix rounds 0. Not re-reviewed after the fixes (open). Open for Zach: ratify the caps and fields the home agent does not use yet, and the name and wire value kessik-agent (open). The home agent differences from the document need a home-server row (open).
