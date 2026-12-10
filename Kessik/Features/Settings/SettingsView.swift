@@ -24,6 +24,8 @@ enum SettingsKey {
     static let remoteEnabled = "remoteEnabled"
     /// Raw value of the pad mode in the Remote tab. See `RemotePad`.
     static let remotePad = "remotePad"
+    /// Set once the launch splash has played on this phone. A cold install sees it once. See `KessikApp`.
+    static let hasSeenSplash = "hasSeenSplash"
 }
 
 struct SettingsView: View {
@@ -39,9 +41,18 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
     @State private var setup: TabSetup?
 
+    /// The edition named in the footer. The Home build sets KESSIK_HOME.
+    private var edition: String {
+        #if KESSIK_HOME
+        "Kessik Home"
+        #else
+        "Kessik"
+        #endif
+    }
+
     var body: some View {
         NavigationStack {
-            // Five rows, each its own card, each opening its own page. No notes under them.
+            // The five pages in one grouped list. The footer names the edition and the version.
             Form {
                 Section {
                     NavigationLink {
@@ -49,8 +60,6 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent { Text(store.activeMac?.name ?? "None") } label: { Label("Macs", systemImage: "laptopcomputer") }
                     }
-                }
-                Section {
                     NavigationLink {
                         TabSettings(title: "Appearance") {
                             Section {
@@ -88,14 +97,14 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Snippets", value: "\(store.snippets.count)")
                     }
-                    Toggle("Haptics on key taps", isOn: $hapticsEnabled)
+                    Toggle("Haptics", isOn: $hapticsEnabled)
+                            } footer: {
+                                Text("Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still.")
                             }
                         }
                     } label: {
                         LabeledContent { Text(appearance.label) } label: { Label("Appearance", systemImage: "paintbrush") }
                     }
-                }
-                Section {
                     NavigationLink {
                         TabSettings(title: "Tabs") {
                             Section {
@@ -123,15 +132,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Tabs", systemImage: "square.grid.2x2")
                     }
-                }
-                Section {
                     NavigationLink {
                         TabSettings(title: "Security") { SecuritySection() }
                     } label: {
                         Label("Security", systemImage: "lock")
                     }
-                }
-                Section {
                     NavigationLink {
                         TabSettings(title: "About") {
                             Section {
@@ -165,6 +170,8 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent { Text(Bundle.main.shortVersion) } label: { Label("About", systemImage: "info.circle") }
                     }
+                } footer: {
+                    Text("\(edition) \(Bundle.main.shortVersion)")
                 }
             }
             .scrollContentBackground(.hidden)

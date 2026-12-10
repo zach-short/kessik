@@ -2,7 +2,7 @@
 
 *Opened 2026-12-10, from section 3.3 of `docs/design/reference-observation-2026-12-10.md` (the owner's favorite behavior of the reference app).*
 
-**Model: Default (Opus 5.5). Lane AO. Waits on 72, 86, 95, /Users/zachshort/Developer/home-server/passoff/README.md item <TBD> (job and task references on messages, and the thread verb).**
+**Model: Default (Opus 5.5). Lane AO. Waits on 72, 86, 95, /Users/zachshort/Developer/home-server/passoff/README.md item 192.**
 
 ## Who you are and what to read first
 

@@ -239,9 +239,9 @@ private struct DPad: View {
                         .overlay(Circle().strokeBorder(Theme.stroke))
                         .contentShape(Circle())
                 }
+                .buttonStyle(.press(scale: 0.94))
                 .accessibilityLabel("OK")
             }
-            .buttonStyle(.plain)
             .frame(width: side, height: side)
             .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
@@ -257,6 +257,7 @@ private struct DPad: View {
                 .frame(width: side * 0.3, height: side * 0.3)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.press(scale: 0.94))
         .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(key.rawValue.capitalized)
     }
@@ -278,7 +279,7 @@ private struct RemoteButtonView: View {
                 .card()
                 .contentShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press(scale: 0.94))
         .buttonRepeatBehavior(repeats ? .enabled : .disabled)
         .accessibilityLabel(label)
     }

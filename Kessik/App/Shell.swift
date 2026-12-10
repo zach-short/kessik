@@ -282,6 +282,10 @@ struct Shell: View {
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
     @State private var keyboardShown = false
+    /// iOS 26: the system accessory sits under the keyboard, so while the user types the chat box
+    /// moves into a bottom inset that rides the keyboard (same draft, so no text is lost).
+    @State private var typing = false
+    @State private var typingFocus = false
     /// A plain shell from the Mac menu, and the host typed in Use another Mac.
     @State private var shellHost: Host?
     @State private var quickHost: Host?
@@ -292,11 +296,22 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
-    var body: some View {
-        // The top bar sits above the pages, not over them: every page keeps its own header,
-        // and a page header under glass would show through it.
-        VStack(spacing: 0) {
-            topBar
+    /// On iOS 26 and later the tabs are the system tab bar (item 82); before that, `PillTabBar`.
+    private var usesSystemTabBar: Bool {
+        if #available(iOS 26.0, *) { true } else { false }
+    }
+
+    #if KESSIK_HOME
+    private var showsComposer: Bool { assistantEnabled && !(tab == .chat && outbox.boxHidden) }
+    #endif
+
+    /// The pages of the tabs. iOS 26 and later: the system `TabView`, icons only, with the chat box
+    /// in the bottom accessory above the bar. Before that: the pages stacked, under `PillTabBar`.
+    @ViewBuilder
+    private var pages: some View {
+        if #available(iOS 26.0, *) {
+            systemTabs
+        } else {
             ZStack {
                 ForEach(tabs) { item in
                     if opened.contains(item) {
@@ -309,16 +324,64 @@ struct Shell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    @available(iOS 26.0, *)
+    private var systemTabs: some View {
+        systemTabView
+        #if KESSIK_HOME
+            .modifier(ComposerAccessory(shown: showsComposer && !typing) { composerBox(inAccessory: true) })
+            .overlay(alignment: .bottom) {
+                composerNotice
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.bottom, 110)
+                    .allowsHitTesting(false)
+            }
+        #endif
+    }
+
+    @available(iOS 26.0, *)
+    private var systemTabView: some View {
+        TabView(selection: $tab) {
+            ForEach(tabs) { item in
+                Tab(value: item) {
+                    page(item)
+                } label: {
+                    // Icon only. The name is the VoiceOver label.
+                    Image(systemName: item.symbol)
+                        .accessibilityLabel(item.title)
+                }
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+    }
+
+    var body: some View {
+        // The top bar sits above the pages, not over them: every page keeps its own header,
+        // and a page header under glass would show through it.
+        VStack(spacing: 0) {
+            topBar
+            pages
+        }
         .background(Theme.background.ignoresSafeArea())
         // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
         // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
         // text field (Drafts, About me), so two fields never stack.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: Theme.Space.xs) {
-                #if KESSIK_HOME
-                if assistantEnabled, !(tab == .chat && outbox.boxHidden) { sharedComposer }
-                #endif
-                if !keyboardShown { bottomBar.transition(.opacity) }
+            #if KESSIK_HOME
+            if usesSystemTabBar, typing, showsComposer {
+                sharedComposer
+                    .onChange(of: typingFocus) { _, now in if !now { typing = false } }
+                    .task { typingFocus = true }
+            }
+            #endif
+            if !usesSystemTabBar {
+                VStack(spacing: Theme.Space.xs) {
+                    #if KESSIK_HOME
+                    if showsComposer { sharedComposer }
+                    #endif
+                    if !keyboardShown { bottomBar.transition(.opacity) }
+                }
             }
         }
         .overlay {
@@ -491,26 +554,38 @@ struct Shell: View {
     /// hands the text to the open chat. It is one view, so typed text stays when the tab changes.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
-            if let notice = outbox.notice {
-                Text(verbatim: notice)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Space.s)
-                    .task(id: outbox.noticeID) {
-                        try? await Task.sleep(for: .seconds(4))
-                        if outbox.notice == notice { outbox.notice = nil }
-                    }
-            }
-            ShellGlassGroup {
-                PillComposer(text: $outbox.draft) { text in
-                    tab = ShellTab.tabAfterSend(from: tab)
-                    outbox.submit(text)
-                }
-            }
+            composerNotice
+            ShellGlassGroup { composerBox(inAccessory: false) }
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
+    }
+
+    private func composerBox(inAccessory: Bool) -> some View {
+        let focus: Binding<Bool>? = usesSystemTabBar
+            ? (inAccessory ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
+            : nil
+        return PillComposer(text: $outbox.draft, isFocused: focus, inAccessory: inAccessory) { text in
+            tab = ShellTab.tabAfterSend(from: tab)
+            outbox.submit(text)
+        }
+    }
+
+    /// The line that says a send waited or failed. On iOS 26 it floats above the accessory, so the
+    /// accessory stays one line high.
+    @ViewBuilder
+    private var composerNotice: some View {
+        if let notice = outbox.notice {
+            Text(verbatim: notice)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.s)
+                .task(id: outbox.noticeID) {
+                    try? await Task.sleep(for: .seconds(4))
+                    if outbox.notice == notice { outbox.notice = nil }
+                }
+        }
     }
     #endif
 
@@ -524,8 +599,6 @@ struct Shell: View {
                 #endif
             }
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.bottom, Theme.Space.xs)
     }
 
     // MARK: Sheets
@@ -590,6 +663,25 @@ struct Shell: View {
 }
 
 // MARK: - Parts
+
+#if KESSIK_HOME
+/// The chat box in the system tab bar's bottom accessory (iOS 26). `isEnabled` needs 26.1; on 26.0
+/// the accessory stays and is empty when the box is hidden.
+@available(iOS 26.0, *)
+private struct ComposerAccessory<Box: View>: ViewModifier {
+    var shown: Bool
+    @ViewBuilder var box: () -> Box
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: shown) { box() }
+        } else {
+            content.tabViewBottomAccessory { if shown { box() } }
+        }
+    }
+}
+#endif
 
 /// Groups neighboring floating parts so iOS 26 draws their glass as one layer and blends the
 /// shapes, instead of one glass sampling the other (item 59, finding 3).
