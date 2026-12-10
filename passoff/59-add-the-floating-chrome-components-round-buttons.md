@@ -94,3 +94,34 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate for this row: the Kessik gate, and the first step checks the iOS 26 TabView API in the docs. Zach checks the screenshots of the four parts.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Default (Opus 5.5) on branch `row-59-build`. Not merged and not pushed; the board runner lands it.
+
+**iOS 26 TabView check (step 2).** Context7 was not present in this session, so the check read the installed SDK instead: `SwiftUI.swiftinterface` and `SwiftUICore.swiftinterface` in the iPhoneSimulator 27.2 SDK of the installed Xcode. Findings: `TabRole.search` exists from iOS 18 (`TabRole.prominent` from iOS 27); `tabViewBottomAccessory` exists from iOS 26, with an `isEnabled:` form from iOS 26.1; `glassEffect(_:in:)` and `Glass` exist from iOS 26. The route taken is the overlay, which the design already approved, for three reasons: the app deploys to iOS 17 (project.yml), where none of these exist; a search-role tab is a tab that shows its own content, not a button that opens the Sessions sheet; and the bottom accessory is a compact bar shown on every tab, not a large multi-line composer on the Chat tab only. Item 60 draws `PillTabBar` over the content and hides the system bar.
+
+**What changed and why.**
+
+- `Kessik/Components/FloatingButton.swift`: `FloatingButton`, a round 44 pt button (it grows with the text size to 60 pt at most) with an SF Symbol or a custom view, a `Theme` tint, an optional badge and a required accessibility label. `FloatingCapsule` holds several such buttons on one capsule (the Macs button and the avatar). `FloatingBadge` (dot or count, "99+" past 99, a VoiceOver value) and `BadgeView` are shared by all four parts. The badge is a neutral capsule, not the accent, because the calm practices keep the accent for the one primary action and the selected tab. `floatingSurface(in:)` is the one floating surface: `glassEffect` on iOS 26 and later, `.ultraThinMaterial` with the `Theme.stroke` hairline before it.
+- `Kessik/Components/PillTabBar.swift`: `PillTabBar` with N tabs given as `PillTab` data (id, label, symbol, badge), the selected tab in the accent on a `surfaceRaised` capsule, and a trailing slot for one round button. Labels drop at accessibility sizes; each tab keeps its accessibility label, value and selected trait. `resolve(_:in:)` falls back to the first tab when the selected one goes away (Remote turned off).
+- `Kessik/Components/PillComposer.swift`: `PillComposer` with a binding to the text, a vertical `TextField` that grows to 6 lines, and `onAdd`, `onMic` and `onVoice` slots that show only when a handler is passed. The trailing round button is voice while the field is empty and a voice handler exists, else send; send is the accent fill and is off while the field is empty. `submit()` returns the trimmed text through `onSend` and clears the field. No speech code and no server code.
+- `Kessik/Components/Drawer.swift`: `Drawer`, an overlay panel from the left (320 pt at most, 84 percent of a narrow screen) over a dim backdrop. The app mark and a title at the top, a first section slot (Channels for item 63), a divider, then `DrawerPlace` rows given as data. A backdrop tap, a swipe to the left past a third of the panel (or a fling) and a pick close it. VoiceOver gets a modal panel, an escape action and a labeled backdrop.
+- `Kessik/Theme/Theme.swift`: one new token, `Theme.scrim`, the dim layer behind the drawer (black at 25 percent in light, 55 percent in dark). No other token was missing: the composer corner is derived from the 44 pt button and `Theme.Space.xs`.
+- `KessikTests/FloatingChromeTests.swift`: 13 tests. The send and voice swap on empty, blank and typed text; the mic, voice and + slots absent without a handler; submit trims, sends once and clears; tab selection ignores an unknown id; resolve falls back to the first tab; badge data and text; labels drop at AX1 and AX5 only; the drawer closes by state and on a pick; the swipe rule and the panel width; the button size limits; every part carries a label for each button; and a render pass of the four parts at the default size and at AX5 (set `TEST_RUNNER_KESSIK_SHOT_DIR` to save PNGs, as `CalmComponentTests` does).
+- Previews: each file has a preview at the default size and at AX5.
+
+**What is now fixed.** The four floating parts exist in `Kessik/Components/`, compile in the public edition, import nothing from `Features/Assistant`, and take their tabs, buttons and rows as data, so item 60 can use them for both editions. The overlay route is chosen and recorded.
+
+**Gates.** `xcodebuild test -scheme Kessik` on iPhone 17: exit 65, "Executed 312 tests, with 1 failure", and the one failure is `ImageUploadTests.testOtherImagesBecomeJPEG`. `xcodebuild build -scheme 'Kessik Home'`: exit 0.
+
+**Questions answered.** Design section 9, first line (the iOS 26 TabView route): the system API does not fit; overlay. Design section 9, last line (floating chrome at AX5): the parts were rendered at AX5; the tab bar drops its labels, the composer field wraps and grows, the drawer rows wrap.
+
+**Differences from the brief, for the reviewer.** The + button of the composer is optional like the mic and voice slots (it shows only when `onAdd` is passed), so item 60 can place the composer before item 68 brings the + sheet. A test that walked the rendered accessibility tree for unlabeled buttons was tried and dropped: in a test host with no assistive tool running the tree has no elements. The label checks are made on the data that each part requires instead.
+
+**Still owed.**
+
+- Item 60 moves the app onto these parts; item 63 fills the Channels slot; item 68 passes `onAdd`; items 69 and 70 pass `onMic` and `onVoice`.
+- The screenshots come from the test render pass in the public edition scheme (Kessik). The parts are the same code in Kessik Home, and the `Kessik Home` scheme builds (BUILD SUCCEEDED). Item 60 shows them in both shells.
+- One line changed after the test gate: the drawer row icon is capped at the xxxLarge text size, so the icon column stays 28 pt wide at AX5. The `Kessik Home` build compiled it; the test gate was not run again for it.
+- On a glass composer that sits right under another glass view, iOS 26 glass shows a faint image of the view above it in a still render. In the shell there is only one composer, so this does not show; item 60 checks it on the real screen.
