@@ -84,3 +84,4 @@ Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/refere
 - 2026-12-10 · closed item 75
 - 2026-12-10 · closed item 77
 - 2026-12-10 · closed item 80
+- 2026-12-10 · closed item 81 (owner answered in chat; answers in its item file)
