@@ -56,3 +56,12 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Append a `## Close-out, <date>` section to this file.
+
+## Owner report, 2026-12-10
+
+The owner saw this on a device build: on the Chat tab of Kessik Home, the system toolbar of `AssistantView` draws under the shell's floating buttons. The "Select" button (`AssistantView.swift` near line 92, `.topBarLeading`) shows behind the menu button, and the new-chat pen (near line 100, `.topBarTrailing`) shows behind the Macs and account capsule. Step 3 of this item fixes it. Both actions must stay reachable:
+- The pen moves into the shell's top bar as item 84's close-out describes.
+- "Select" (and its "Done" while selecting, and the bottom bar "Select all" and delete at line 108) stays reachable: put "Select" in the page itself (for example a text button on the "Recent chats" header row), not in the hidden navigation bar. While selecting, the bottom bar may stay a system toolbar.
+- Take a screenshot of the Chat tab top on iOS 26 (Kessik Home, the assistant on) and confirm nothing draws under the floating buttons.
+
+Because this is now a visible defect on the owner's phone, build this item on its board tier (Sonnet 5.5), not the trial tier.

@@ -111,3 +111,7 @@ Source: `docs/design/reference-observation-2026-12-10.md`, section 5.
 ## Added from item 98, 2026-12-10
 
 Item 98 built the action machinery in `ChatCardView.swift` behind an optional `actions` parameter (passed state, in-progress spinner, success check, failure line with Try again, one send per tap). No card passes `actions` yet, and the four existing card kinds are read-only. This item adds the first actionable card (the suggestion card with Hide and Start), so it also does the wiring in `ChatView.swift`: set `newerMessageExists` with `ChatCardRules.newerMessageExists(...)`, set `waitsForOwner` from the job status, and pass `actions` for the suggestion card. Read the item 98 close-out first.
+
+## Added from the item 56 Deep review, 2026-12-10
+
+Item 56 makes every signature use the Face ID key, but no screen calls `BridgeLink.breakerOff` or any other signing path yet. When this item wires its first card that signs, prove it on the device: Face ID shows before the signature; a cancel sends nothing; the bridge log shows `use: biometric`. Record the result in the close-out.
