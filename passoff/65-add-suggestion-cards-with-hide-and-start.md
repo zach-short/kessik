@@ -107,3 +107,7 @@ Source: `docs/design/reference-observation-2026-12-10.md`, section 5.
 - Quiet success on Start: the Start button turns into a check (`.symbolEffect(.bounce, value:)`, `.sensoryFeedback(.success, trigger:)`) before the card changes or leaves. No toast.
 - A failed Start keeps the card, shows a line in `Theme.danger` and "Try again", and fires `.sensoryFeedback(.error, trigger:)`. Nothing fails silently.
 - Kessik Home is chat-first (design section 1): a started suggestion shows the agent's activity (item 95's view) first; its terminal is only a quiet link in the job's detail.
+
+## Added from item 98, 2026-12-10
+
+Item 98 built the action machinery in `ChatCardView.swift` behind an optional `actions` parameter (passed state, in-progress spinner, success check, failure line with Try again, one send per tap). No card passes `actions` yet, and the four existing card kinds are read-only. This item adds the first actionable card (the suggestion card with Hide and Start), so it also does the wiring in `ChatView.swift`: set `newerMessageExists` with `ChatCardRules.newerMessageExists(...)`, set `waitsForOwner` from the job status, and pass `actions` for the suggestion card. Read the item 98 close-out first.
