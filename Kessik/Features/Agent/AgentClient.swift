@@ -11,8 +11,12 @@ import Citadel
 /// the Debug fake agent pass their own.
 @MainActor
 protocol AgentTransport: AnyObject {
+    /// Makes sure a connection is open and returns its number. Each new connection gets a new
+    /// number, so the client can run the capability check again on a new connection.
+    func connect() async throws -> Int
     /// Runs one request. A reply over `maxBytes` throws `AgentError.tooLarge`.
     func run(_ line: String, maxBytes: Int) async throws -> Data
+    /// Closes the connection for good. A closed transport never connects again.
     func close()
 }
 
@@ -28,14 +32,19 @@ enum AgentError: LocalizedError, Equatable {
     /// The client would not build this request: a verb outside the chat group, or a verb the
     /// agent does not list, or a bad number.
     case notAllowed
-    /// Chat is off: the capability check has not passed.
+    /// Chat is off: the capability check has not passed, or it failed again on a new connection.
     case chatOff
+    /// On a new connection the agent gave a different data statement. Chat is off until the user
+    /// sees it in the agent settings.
+    case statementChanged
     /// The message is empty after trimming.
     case emptyText
     /// The message is longer than the text cap.
     case textTooLong
     /// The connection failed or timed out.
     case offline(String)
+
+    static let notAnswering = "The agent is not answering. Check that the Mac is on and try again."
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +59,7 @@ enum AgentError: LocalizedError, Equatable {
             }
         case .notAllowed: "Kessik does not send that request."
         case .chatOff: "Chat is off for this agent."
+        case .statementChanged: "This agent changed what it says about your data. Open the agent settings to review it."
         case .emptyText: "Write a message first."
         case .textTooLong: "The message is too long. Make it shorter and send it again."
         case .offline(let message): message
@@ -67,15 +77,8 @@ struct AgentConversation: Decodable, Equatable, Identifiable {
     var last: String?
 }
 
-/// A card that the agent puts on a message. Version 1 of the protocol defines no card in a chat,
-/// so this is read as display text only: a title and a detail, never a button and never an
-/// action. Approvals are not part of this client.
-struct AgentCard: Decodable, Equatable {
-    var title: String?
-    var detail: String?
-}
-
-/// One message of a conversation.
+/// One message of a conversation. Version 1 of the protocol defines no card in a chat message, so
+/// a `card` field, like any other unknown field, is ignored (owner's answer to item 75).
 struct AgentMessage: Decodable, Equatable, Identifiable {
     enum Role: String, Decodable {
         case user, assistant
@@ -85,7 +88,6 @@ struct AgentMessage: Decodable, Equatable, Identifiable {
     var role: Role
     var text: String
     var createdAt: String?
-    var card: AgentCard?
 }
 
 /// The agent's work on one message.
@@ -194,7 +196,9 @@ enum AgentRequest {
     static func validChoice(_ choice: String) -> Bool {
         let trimmed = choice.trimmingCharacters(in: .whitespaces)
         return !trimmed.isEmpty && choice.count <= AgentWire.choiceLength
-            && !choice.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }
+            && !choice.unicodeScalars.contains {
+                CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) || AgentText.isFormat($0)
+            }
     }
 
     /// Checks a turn against the caps. A turn over them is refused whole.
@@ -218,6 +222,12 @@ final class AgentClient {
     private(set) var allowed: Set<String> = ["hello"]
     /// True only after every check passed. `send` refuses while it is false.
     private(set) var chatReady = false
+    /// The failure of the newest check, for the calm line when a check on a new connection fails.
+    private(set) var lastFailure: AgentCheckFailure?
+    /// The connection the check passed on. A request on any other connection runs the check again.
+    private var checkedConnection: Int?
+    /// The data statement the check passed with. A different one on a new connection turns Chat off.
+    private var checkedData: AgentDataStatement?
 
     init(transport: AgentTransport) {
         self.transport = transport
@@ -225,9 +235,32 @@ final class AgentClient {
 
     /// The capability check, steps 2 to 7. Step 1, the host key, happens in the SSH login.
     func check() async -> Result<AgentHello, AgentCheckFailure> {
+        let result = await runCheck()
+        switch result {
+        case .success(let hello):
+            lastFailure = nil
+            checkedData = hello.data
+        case .failure(let failure):
+            lastFailure = failure
+            chatReady = false
+            allowed = ["hello"]
+        }
+        return result
+    }
+
+    private func runCheck() async -> Result<AgentHello, AgentCheckFailure> {
         chatReady = false
         allowed = ["hello"]
         caps = .protocolCaps
+        checkedConnection = nil
+        let connection: Int
+        do {
+            connection = try await transport.connect()
+        } catch AgentError.offline(let message) {
+            return .failure(.noConnection(message))
+        } catch {
+            return .failure(.noConnection(AgentError.notAnswering))
+        }
         let hello: AgentHello
         do {
             hello = try await call(AgentHello.self, "hello")
@@ -255,6 +288,7 @@ final class AgentClient {
             allowed = ["hello"]
             return .failure(.down)
         }
+        checkedConnection = connection
         chatReady = true
         return .success(hello)
     }
@@ -266,14 +300,14 @@ final class AgentClient {
     }
 
     func conversations() async throws -> [AgentConversation] {
-        try requireChat()
+        try await requireChat()
         let convs = try await call(ConvsReply.self, "convs").convs
         guard convs.allSatisfy({ ($0.title?.count ?? 0) <= AgentWire.titleLength }) else { throw AgentError.malformed }
         return convs
     }
 
     func conversation(_ id: Int, after: Int = 0) async throws -> AgentConversationPage {
-        try requireChat()
+        try await requireChat()
         let page = try await call(AgentConversationPage.self, "conv", after > 0 ? [id, after] : [id])
         guard page.messages.count <= AgentWire.messagesPerPage else { throw AgentError.malformed }
         if let turn = page.turn { try AgentRequest.validate(turn) }
@@ -283,7 +317,7 @@ final class AgentClient {
     /// Sends the user's text. `conv` nil starts a new conversation. A quick-reply tap comes here too,
     /// as plain text: it is the user's message and never an approval.
     func send(_ text: String, conv: Int?) async throws -> AgentSent {
-        try requireChat()
+        try await requireChat()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw AgentError.emptyText }
         guard trimmed.count <= caps.textCap else { throw AgentError.textTooLong }
@@ -292,7 +326,7 @@ final class AgentClient {
     }
 
     func turn(_ id: Int) async throws -> AgentTurn? {
-        try requireChat()
+        try await requireChat()
         let turn = try await call(TurnReply.self, "turn", [id]).turn
         if let turn { try AgentRequest.validate(turn) }
         return turn
@@ -300,8 +334,31 @@ final class AgentClient {
 
     func close() { transport.close() }
 
-    private func requireChat() throws {
+    /// Chat must be on, and the connection must be the one the check passed on. A new connection
+    /// (after a drop or a timeout) runs hello and health again before any chat request. If the check
+    /// fails, or the data statement changed, Chat turns off and the request does not go out.
+    private func requireChat() async throws {
         guard chatReady else { throw AgentError.chatOff }
+        let connection: Int
+        do {
+            connection = try await transport.connect()
+        } catch let error as AgentError {
+            throw error
+        } catch {
+            throw AgentError.offline(AgentError.notAnswering)
+        }
+        guard connection != checkedConnection else { return }
+        let before = checkedData
+        guard case .success(let hello) = await check() else {
+            chatReady = false
+            allowed = ["hello"]
+            throw AgentError.chatOff
+        }
+        guard hello.data == before else {
+            chatReady = false
+            allowed = ["hello"]
+            throw AgentError.statementChanged
+        }
     }
 
     private func call<T: Decodable>(_ type: T.Type, _ verb: String, _ numbers: [Int] = [],
@@ -313,7 +370,7 @@ final class AgentClient {
         } catch let error as AgentError {
             throw error
         } catch {
-            throw AgentError.offline("The agent is not answering. Check that the Mac is on and try again.")
+            throw AgentError.offline(AgentError.notAnswering)
         }
         return try AgentRequest.parse(type, from: data, cap: caps.replyCap)
     }
@@ -327,6 +384,9 @@ final class AgentClient {
 final class SSHAgentTransport: AgentTransport {
     let host: Host
     private var client: SSHClient?
+    /// The number of the open connection. It goes up by one for each new connection.
+    private var connection = 0
+    private var closed = false
 
     /// The saved Mac with the agent's own user in place of the login user.
     static func host(for mac: Host, user: String) -> Host {
@@ -340,34 +400,85 @@ final class SSHAgentTransport: AgentTransport {
         host = Self.host(for: mac, user: user)
     }
 
-    func run(_ line: String, maxBytes: Int) async throws -> Data {
-        let client = try await connected()
-        do {
-            let output = try await withTimeout(20) { try await client.executeCommand(line, maxResponseSize: maxBytes) }
-            return Data(String(buffer: output).utf8)
-        } catch CitadelError.commandOutputTooLarge {
-            throw AgentError.tooLarge
-        } catch {
-            if error is TimedOut || !client.isConnected { close() }
-            throw AgentError.offline(SSHSession.message(for: error, host: host))
-        }
-    }
-
-    func close() {
+    deinit {
         let old = client
-        client = nil
         Task { try? await old?.close() }
     }
 
-    private func connected() async throws -> SSHClient {
-        if let client, client.isConnected { return client }
+    /// Opens a connection when there is none. Only this opens one: `run` never reconnects, so the
+    /// client always sees a new connection here and runs its check again first.
+    func connect() async throws -> Int {
+        guard !closed else { throw AgentError.offline(AgentError.notAnswering) }
+        if let client, client.isConnected { return connection }
+        drop()
         do {
             let client = try await SSHClient.connect(to: host, typed: nil)
+            guard !closed else {
+                try? await client.close()
+                throw AgentError.offline(AgentError.notAnswering)
+            }
             self.client = client
-            return client
+            connection += 1
+            return connection
+        } catch let error as AgentError {
+            throw error
         } catch {
             throw AgentError.offline(SSHSession.message(for: error, host: host))
         }
+    }
+
+    func run(_ line: String, maxBytes: Int) async throws -> Data {
+        guard !closed, let client, client.isConnected else { throw AgentError.offline(AgentError.notAnswering) }
+        do {
+            return try await withTimeout(20) { try await Self.read(client, line, maxBytes: maxBytes) }
+        } catch AgentError.tooLarge {
+            // Stop reading: the rest of the reply is never taken in.
+            drop()
+            throw AgentError.tooLarge
+        } catch {
+            if error is TimedOut || !client.isConnected { drop() }
+            throw AgentError.offline(SSHSession.message(for: error, host: host))
+        }
+    }
+
+    /// Reads standard output and standard error of one command. Each stream is capped at
+    /// `maxBytes`: past the cap the read stops and the reply is refused, never cut. Text on
+    /// standard error alone does not fail a good reply. A non-zero exit after a reply still
+    /// returns the reply, because the client reads the JSON object, not the status.
+    private nonisolated static func read(_ client: SSHClient, _ line: String, maxBytes: Int) async throws -> Data {
+        var out = Data()
+        var errBytes = 0
+        do {
+            let stream = try await client.executeCommandStream(line)
+            for try await chunk in stream {
+                switch chunk {
+                case .stdout(let buffer):
+                    guard out.count + buffer.readableBytes <= maxBytes else { throw AgentError.tooLarge }
+                    out.append(contentsOf: buffer.readableBytesView)
+                case .stderr(let buffer):
+                    errBytes += buffer.readableBytes
+                    guard errBytes <= maxBytes else { throw AgentError.tooLarge }
+                }
+            }
+        } catch AgentError.tooLarge {
+            throw AgentError.tooLarge
+        } catch {
+            if out.isEmpty { throw error }
+        }
+        return out
+    }
+
+    /// Closes the connection for good. A closed transport never connects again.
+    func close() {
+        closed = true
+        drop()
+    }
+
+    /// Ends the open connection. The next `connect` opens a new one, with a new number.
+    private func drop() {
+        let old = client
+        client = nil
+        Task { try? await old?.close() }
     }
 }
 
@@ -390,7 +501,8 @@ final class FakeAgentTransport: AgentTransport {
         ["id": 1, "role": "user", "text": "What is on the list for today?"],
         ["id": 2, "role": "assistant", "text": "Two things: water the plants and read the draft."],
     ]
-    private var turnDone = true
+    /// The fake has one connection that never drops.
+    func connect() async throws -> Int { 1 }
 
     func run(_ line: String, maxBytes: Int) async throws -> Data {
         let verb = line.split(separator: " ").first.map(String.init) ?? ""
@@ -411,8 +523,7 @@ final class FakeAgentTransport: AgentTransport {
         case "send":
             let next = messages.count + 1
             messages.append(["id": next, "role": "user", "text": Self.text(of: line)])
-            messages.append(["id": next + 1, "role": "assistant", "text": "Noted.",
-                             "card": ["title": "A card from the agent", "detail": "Shown as text only."]])
+            messages.append(["id": next + 1, "role": "assistant", "text": "Noted."])
             reply = ["ok": true, "conv": 1, "turn": 2, "message": next, "queued_behind": false]
         case "turn":
             reply = ["ok": true, "turn": ["id": 2, "conv_id": 1, "status": "done", "choices": ["Thanks"]]]

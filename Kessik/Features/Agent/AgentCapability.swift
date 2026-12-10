@@ -93,12 +93,45 @@ struct AgentHello: Decodable, Equatable {
 
     /// The name to show: the agent's own name, else a plain word.
     var shownName: String {
-        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = AgentText.shown(name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Agent" : trimmed
     }
 
     /// The caps that apply to this agent.
     var caps: AgentLimits { limits ?? .protocolCaps }
+}
+
+extension AgentHello {
+    private enum CodingKeys: String, CodingKey {
+        case `protocol`, version, name, groups, verbs, limits, data
+    }
+
+    /// A `data` object without a true or false `leaves_machine` or without a text `note` reads as
+    /// no data statement, so the check gives the data statement reason, not "not an agent".
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(protocol: try container.decodeIfPresent(String.self, forKey: .protocol),
+                  version: try container.decodeIfPresent(Int.self, forKey: .version),
+                  name: try container.decodeIfPresent(String.self, forKey: .name),
+                  groups: try container.decodeIfPresent([String].self, forKey: .groups),
+                  verbs: try container.decodeIfPresent([String].self, forKey: .verbs),
+                  limits: try container.decodeIfPresent(AgentLimits.self, forKey: .limits),
+                  data: try? container.decodeIfPresent(AgentDataStatement.self, forKey: .data))
+    }
+}
+
+/// Text from the agent, made safe to show: format characters (bidi overrides and isolates,
+/// invisible marks) are taken out, except the zero width joiner that emoji need.
+enum AgentText {
+    static func isFormat(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.generalCategory == .format
+    }
+
+    static func shown(_ text: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: text.unicodeScalars.filter { !isFormat($0) || $0.value == 0x200D })
+        return String(scalars)
+    }
 }
 
 /// The health line of the `health` verb.

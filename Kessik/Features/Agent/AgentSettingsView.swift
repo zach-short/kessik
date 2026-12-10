@@ -15,6 +15,9 @@ struct AgentSettingsView: View {
     @State private var result: Result<AgentHello, AgentCheckFailure>?
     @State private var client: AgentClient?
     @State private var confirmLeaves = false
+    /// The Mac and user the shown result is for. Turn on Chat saves these, never the fields.
+    @State private var checkedMacID: UUID?
+    @State private var checkedUser: String?
 
     private var macs: [Host] { AgentChatModel.macs(from: store.hosts) }
 
@@ -40,6 +43,20 @@ struct AgentSettingsView: View {
         .onAppear {
             if macID == nil { macID = store.activeMac?.id ?? macs.first?.id }
         }
+        // A change to the Mac or the user after a check clears the check.
+        .onChange(of: macID) { _, _ in clearCheck() }
+        .onChange(of: user) { _, _ in clearCheck() }
+        // A checked client that was not turned on is closed with the sheet.
+        .onDisappear { clearCheck() }
+    }
+
+    private func clearCheck() {
+        client?.close()
+        client = nil
+        result = nil
+        checkedMacID = nil
+        checkedUser = nil
+        confirmLeaves = false
     }
 
     // MARK: Add
@@ -122,7 +139,7 @@ struct AgentSettingsView: View {
             }
         } else {
             Section("Your data") {
-                Text(verbatim: config.seenNote)
+                Text(verbatim: AgentText.shown(config.seenNote))
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -145,7 +162,7 @@ struct AgentSettingsView: View {
 
     private func dataSection(_ data: AgentDataStatement) -> some View {
         Section {
-            Text(verbatim: data.note)
+            Text(verbatim: AgentText.shown(data.note))
                 .fixedSize(horizontal: false, vertical: true)
             Label(data.leavesMachine ? "This agent sends data off your Mac." : "This agent keeps your data on your Mac.",
                   systemImage: data.leavesMachine ? "exclamationmark.triangle" : "lock")
@@ -161,22 +178,31 @@ struct AgentSettingsView: View {
 
     private func runCheck() async {
         guard let mac = macs.first(where: { $0.id == macID }) else { return }
+        clearCheck()
         checking = true
-        result = nil
-        confirmLeaves = false
-        client?.close()
-        let client = AgentClient(transport: model.makeTransport(mac, agentUser))
+        let user = agentUser
+        let client = AgentClient(transport: model.makeTransport(mac, user))
         self.client = client
-        result = await client.check()
+        let checked = await client.check()
         checking = false
+        // The fields changed while the check ran: this result is for other values, so drop it.
+        guard self.client === client, macID == mac.id, agentUser == user else {
+            client.close()
+            return
+        }
+        checkedMacID = mac.id
+        checkedUser = user
+        result = checked
     }
 
     private func adopt(_ hello: AgentHello) async {
-        guard let macID, let client, let data = hello.data else { return }
-        let config = AgentConfig(macID: macID, user: agentUser, seenNote: data.note,
+        guard let checkedMacID, let checkedUser, let client, let data = hello.data,
+              checkedMacID == macID, checkedUser == agentUser else { return }
+        let config = AgentConfig(macID: checkedMacID, user: checkedUser, seenNote: data.note,
                                  confirmedLeaves: data.leavesMachine && confirmLeaves)
-        await model.adopt(config, client: client, hello: hello)
+        // The model owns the client from here, so the sheet must not close it.
         self.client = nil
+        await model.adopt(config, client: client, hello: hello)
         dismiss()
     }
 

@@ -148,19 +148,49 @@ final class AgentChatModel {
     }
 
     /// Sends the user's text, then follows the turn until it ends. A chip tap comes here as text.
-    func send(_ text: String) async {
-        guard phase == .ready, let client, !sending else { return }
+    /// The line shown while a turn runs, when the user tries to send again.
+    static let waitLine = "The agent is still answering. Your message is kept; send it when the answer is in."
+
+    /// True when a message can go out now. While a turn runs it cannot, and the view keeps the draft.
+    var canSend: Bool { phase == .ready && client != nil && !sending }
+
+    /// Sends the user's text, then follows the turn until it ends. A chip tap comes here as text.
+    /// It returns false, with a calm line, when the text did not go out, so the view keeps it.
+    @discardableResult
+    func send(_ text: String) async -> Bool {
+        guard canSend, let client else {
+            if sending { notice = Self.waitLine }
+            return false
+        }
         notice = nil
         sending = true
         defer { sending = false }
+        var sentOut = false
         do {
             let sent = try await client.send(text, conv: conv)
+            sentOut = true
             conv = sent.conv
             try await fetchNew()
             try await follow(turn: sent.turn)
             try await fetchNew()
         } catch {
-            notice = (error as? AgentError)?.errorDescription ?? AgentError.malformed.errorDescription
+            handle(error)
+        }
+        return sentOut
+    }
+
+    /// A failed request: one calm line. A check that failed on a new connection turns Chat off.
+    private func handle(_ error: Error) {
+        if error is CancellationError { return }
+        switch error as? AgentError {
+        case .chatOff?:
+            phase = .off(client?.lastFailure?.reason ?? "The agent did not pass the check again. Try again.")
+        case .statementChanged?:
+            phase = .off(AgentError.statementChanged.errorDescription ?? "")
+        case let known?:
+            notice = known.errorDescription
+        case nil:
+            notice = AgentError.malformed.errorDescription
         }
     }
 
@@ -172,7 +202,7 @@ final class AgentChatModel {
                 try await fetchNew()
             }
         } catch {
-            notice = (error as? AgentError)?.errorDescription
+            handle(error)
         }
     }
 
@@ -194,6 +224,7 @@ final class AgentChatModel {
     private func follow(turn id: Int) async throws {
         guard let client else { return }
         for _ in 0..<400 {
+            try Task.checkCancellation()
             guard let latest = try await client.turn(id) else { return }
             turn = latest
             if latest.finished {
@@ -211,6 +242,14 @@ struct AgentChatView: View {
     @State private var model = AgentChatModel()
     @State private var draft = ""
     @State private var settingsOpen = false
+    /// The message on its way out. Its send runs in a task tied to this view, so it is cancelled
+    /// when the view goes away.
+    @State private var outgoing: Outgoing?
+
+    struct Outgoing: Equatable {
+        var id = UUID()
+        var text: String
+    }
 
     var body: some View {
         Group {
@@ -221,6 +260,13 @@ struct AgentChatView: View {
             }
         }
         .task { await model.connect(hosts: store.hosts) }
+        .task(id: outgoing) {
+            guard let message = outgoing else { return }
+            let sent = await model.send(message.text)
+            // A message that did not go out goes back in the field, so nothing is lost.
+            if !sent && draft.isEmpty { draft = message.text }
+            if outgoing == message { outgoing = nil }
+        }
         .sheet(isPresented: $settingsOpen) {
             AgentSettingsView(model: model)
         }
@@ -291,13 +337,31 @@ struct AgentChatView: View {
                     withAnimation { proxy.scrollTo("footer", anchor: .bottom) }
                 }
             }
+            if outgoing != nil || model.sending {
+                Text(verbatim: AgentChatModel.waitLine)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.l)
+            }
             PillComposer(text: $draft, prompt: "Message \(model.hello?.shownName ?? "the agent")") { text in
-                draft = ""
-                Task { await model.send(text) }
+                submit(text)
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.bottom, Theme.Space.s)
         }
+    }
+
+    /// Sends the composer's text, or keeps it in the field while a turn runs. The composer empties
+    /// the field after this returns, so a kept text is put back on the next pass of the main queue.
+    private func submit(_ text: String) {
+        guard outgoing == nil, model.canSend else {
+            model.notice = AgentChatModel.waitLine
+            DispatchQueue.main.async { if draft.isEmpty { draft = text } }
+            return
+        }
+        outgoing = Outgoing(text: text)
     }
 
     private var header: some View {
@@ -308,10 +372,19 @@ struct AgentChatView: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { model.newChat() } label: { Image(systemName: "square.and.pencil") }
-                .accessibilityLabel("New chat")
-            Button { settingsOpen = true } label: { Image(systemName: "gearshape") }
-                .accessibilityLabel("Agent settings")
+            Button { model.newChat() } label: {
+                Image(systemName: "square.and.pencil")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(outgoing != nil || model.sending)
+            .accessibilityLabel("New chat")
+            Button { settingsOpen = true } label: {
+                Image(systemName: "gearshape")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Agent settings")
         }
         .font(.appBody)
         .foregroundStyle(Theme.textSecondary)
@@ -327,7 +400,7 @@ struct AgentChatView: View {
             let choices = model.latestChoices
             if !choices.isEmpty {
                 AgentReplyChips(choices: choices) { choice in
-                    Task { await model.send(choice) }
+                    if outgoing == nil && model.canSend { outgoing = Outgoing(text: choice) }
                 }
             }
             if let notice = model.notice {
@@ -355,7 +428,7 @@ struct AgentBubble: View {
             if message.role == .user {
                 HStack {
                     Spacer(minLength: 56)
-                    Text(verbatim: message.text)
+                    Text(verbatim: AgentText.shown(message.text))
                         .font(.appBody)
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
@@ -364,44 +437,14 @@ struct AgentBubble: View {
                         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                 }
             } else {
-                Text(verbatim: message.text)
+                Text(verbatim: AgentText.shown(message.text))
                     .font(.appBody)
                     .foregroundStyle(Theme.textPrimary)
                     .lineSpacing(2)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let card = message.card { AgentReadOnlyCard(card: card) }
         }
-    }
-}
-
-/// A card the agent sent, shown as text only. It has no button: this client approves nothing.
-struct AgentReadOnlyCard: View {
-    var card: AgentCard
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            if let title = card.title, !title.isEmpty {
-                Text(verbatim: title)
-                    .font(.appSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            if let detail = card.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Shown for reading only. Kessik does not act on cards from this agent.")
-                .font(.appCaption)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Space.m)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -428,6 +471,7 @@ struct AgentActivityPill: View {
 struct AgentReplyChips: View {
     var choices: [String]
     var onTap: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -444,12 +488,16 @@ struct AgentReplyChips: View {
                         .font(.appCaption)
                     Text(verbatim: choice)
                         .font(.appFootnote)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                        .multilineTextAlignment(.leading)
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
-                .overlay(Capsule().stroke(Theme.stroke))
+                .frame(minWidth: 44, minHeight: 44)
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Reply: \(choice)")

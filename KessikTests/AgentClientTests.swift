@@ -11,6 +11,13 @@ final class AgentClientTests: XCTestCase {
         var replies: [String: Data] = [:]
         var lines: [String] = []
         var failure: Error?
+        /// The number of the open connection. A test bumps it to act out a drop and a reconnect.
+        var connection = 1
+
+        func connect() async throws -> Int {
+            if let failure { throw failure }
+            return connection
+        }
 
         func run(_ line: String, maxBytes: Int) async throws -> Data {
             lines.append(line)
@@ -262,7 +269,7 @@ final class AgentClientTests: XCTestCase {
         }
     }
 
-    func testCardIsReadOnlyText() async throws {
+    func testCardIsIgnored() async throws {
         let (client, fake) = agent()
         fake.replies["conv"] = Self.json(["ok": true, "messages": [
             ["id": 1, "role": "assistant", "text": "Ready to publish.",
@@ -270,9 +277,86 @@ final class AgentClientTests: XCTestCase {
         ], "turn": NSNull()])
         _ = await client.check()
         let page = try await client.conversation(1)
-        let card = try XCTUnwrap(page.messages.first?.card)
-        XCTAssertEqual(card, AgentCard(title: "Publish the release", detail: "Level 3"))
-        XCTAssertEqual(fake.verbs, ["hello", "health", "conv"], "Reading a card calls nothing")
+        XCTAssertEqual(page.messages, [AgentMessage(id: 1, role: .assistant, text: "Ready to publish.", createdAt: nil)])
+        XCTAssertEqual(fake.verbs, ["hello", "health", "conv"], "A card calls nothing")
+    }
+
+    // MARK: A new connection runs the check again
+
+    func testReconnectRunsTheCheckAgainBeforeSending() async throws {
+        let (client, fake) = agent()
+        fake.replies["send"] = Self.json(["ok": true, "conv": 1, "turn": 2, "message": 3])
+        _ = await client.check()
+        _ = try await client.send("One", conv: 1)
+        XCTAssertEqual(fake.verbs, ["hello", "health", "send"])
+        fake.connection = 2
+        _ = try await client.send("Two", conv: 1)
+        XCTAssertEqual(fake.verbs, ["hello", "health", "send", "hello", "health", "send"])
+    }
+
+    func testReconnectToANewerAgentTurnsChatOff() async {
+        let (client, fake) = agent()
+        _ = await client.check()
+        fake.connection = 2
+        fake.replies["hello"] = Self.hello(version: 2)
+        do {
+            _ = try await client.send("Hello", conv: 1)
+            XCTFail()
+        } catch {
+            XCTAssertEqual(error as? AgentError, .chatOff)
+        }
+        XCTAssertEqual(client.lastFailure, .newerVersion)
+        XCTAssertFalse(client.chatReady)
+        XCTAssertFalse(fake.verbs.contains("send"))
+    }
+
+    func testReconnectWithChangedNoteTurnsChatOff() async {
+        let (client, fake) = agent()
+        _ = await client.check()
+        fake.connection = 2
+        fake.replies["hello"] = Self.hello(leaves: true, note: "Chats go to a hosted model.")
+        do {
+            _ = try await client.turn(1)
+            XCTFail()
+        } catch {
+            XCTAssertEqual(error as? AgentError, .statementChanged)
+        }
+        XCTAssertFalse(client.chatReady)
+        XCTAssertFalse(fake.verbs.contains("turn"))
+    }
+
+    func testModelTurnsOffWhenTheRecheckFails() async {
+        let defaults = UserDefaults(suiteName: "AgentClientTests-\(UUID().uuidString)")!
+        let mac = Host(name: "Test", hostname: "test.example", username: "me")
+        AgentConfig.save(AgentConfig(macID: mac.id, user: "agent", seenNote: "Chats stay on this machine.", confirmedLeaves: false), defaults)
+        let fake = FakeTransport()
+        fake.replies = ["hello": Self.hello(), "health": Self.healthOK, "convs": Self.json(["ok": true, "convs": []])]
+        let model = AgentChatModel(defaults: defaults) { _, _ in fake }
+        await model.connect(hosts: [mac])
+        XCTAssertEqual(model.phase, .ready)
+        fake.connection = 2
+        fake.replies["hello"] = Self.hello(version: 2)
+        let sent = await model.send("Hello")
+        XCTAssertFalse(sent, "The view keeps a message that did not go out")
+        XCTAssertEqual(model.phase, .off(AgentCheckFailure.newerVersion.reason))
+        XCTAssertFalse(fake.verbs.contains("send"))
+    }
+
+    // MARK: Text from the agent
+
+    func testDataWithoutLeavesMachineGivesTheDataReason() async {
+        let data = Self.json(["ok": true, "protocol": "kessik-agent", "version": 1, "groups": ["chat"],
+                              "verbs": AgentWire.chatVerbs, "data": ["note": "Stays here."]])
+        let (client, _) = agent(hello: data)
+        let checked = await client.check()
+        XCTAssertEqual(checked, .failure(.noDataStatement))
+    }
+
+    func testFormatCharactersAreRefusedInChoicesAndStrippedFromText() {
+        XCTAssertFalse(AgentRequest.validChoice("Yes\u{202E}on"))
+        XCTAssertFalse(AgentRequest.validChoice("Ok\u{2066}"))
+        XCTAssertTrue(AgentRequest.validChoice("Yes"))
+        XCTAssertEqual(AgentText.shown("pay\u{202E}evil\u{2069}\u{200B}"), "payevil")
     }
 
     func testChoicesAreTextOnlyAndCapped() async throws {
