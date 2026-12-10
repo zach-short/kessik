@@ -1,5 +1,7 @@
 # 4. Add the Zach-owned policy, preferences, recipes and approval key files to the library
 
+> **Claimed `IN FLIGHT` 2026-12-10.**
+
 *Opened 2026-12-10, out of design row 4 of the calm workflow design (`/Users/zachshort/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md`, section 10), by the Phase 2 board writer.*
 
 **Model: Light (Haiku 5.5). Lane B. Waits on nothing.**

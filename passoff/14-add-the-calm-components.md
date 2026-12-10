@@ -1,5 +1,7 @@
 # 14. Add the calm components
 
+> **Claimed `IN FLIGHT` 2026-12-10.**
+
 *Opened 2026-12-10, out of design row 14 of the calm workflow design (`/Users/zachshort/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md`, section 10), by the Phase 2 board writer.*
 
 **Model: Default (Opus 5.5). Lane D. Waits on nothing.**

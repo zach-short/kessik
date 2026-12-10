@@ -1,5 +1,7 @@
 # 3. Add the job settings template and job preamble to claude-home
 
+> **Claimed `IN FLIGHT` 2026-12-10.**
+
 *Opened 2026-12-10, out of design row 3 of the calm workflow design (`/Users/zachshort/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md`, section 10), by the Phase 2 board writer.*
 
 **Model: Mechanical (Sonnet 5.5); Deep review. Lane A. Waits on nothing.**
