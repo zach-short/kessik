@@ -98,11 +98,14 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Remote", value: remoteEnabled ? "On" : "Off")
                     }
+                    // The Assistant is Kessik Home only; the public edition does not compile it.
+                    #if KESSIK_HOME
                     NavigationLink {
                         TabSettings(title: "Assistant") { AssistantSection() }
                     } label: {
                         LabeledContent("Assistant", value: assistantEnabled ? "On" : "Off")
                     }
+                    #endif
                 }
 
                 SecuritySection()

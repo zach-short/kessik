@@ -10,9 +10,9 @@ import dnssd
 final class MacFinder {
     struct Found: Identifiable, Hashable {
         var id: String { name }
-        /// The Mac's computer name, such as "Zach's MacBook Pro".
+        /// The Mac's computer name, such as "Studio Mac mini".
         var name: String
-        /// Its local hostname, such as `Zachs-MacBook-Pro.local`. Nil until Bonjour resolves it.
+        /// Its local hostname, such as `mac-mini.local`. Nil until Bonjour resolves it.
         var hostname: String?
         var port = 22
     }
@@ -96,7 +96,7 @@ final class MacFinder {
         }
     }
 
-    /// The host and port a Bonjour SSH service points at, such as `Zachs-MacBook-Pro.local` and 22.
+    /// The host and port a Bonjour SSH service points at, such as `mac-mini.local` and 22.
     /// Network framework resolves only to IP addresses, which change. The `.local` name does not.
     nonisolated static func resolve(name: String, timeout: TimeInterval = 5) async -> (hostname: String, port: Int)? {
         let job = Resolve()

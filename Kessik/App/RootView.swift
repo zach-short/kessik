@@ -154,12 +154,3 @@ struct RootView: View {
         .environment(ConnectionState())
         .preferredColorScheme(.dark)
 }
-
-#if !KESSIK_HOME
-/// Settings names `AssistantSection` on its Tabs page. The public edition does not compile the
-/// Assistant, so this empty page stands in for it there until Settings hides that row behind
-/// `KESSIK_HOME` (Settings is not this file's to change).
-struct AssistantSection: View {
-    var body: some View { EmptyView() }
-}
-#endif

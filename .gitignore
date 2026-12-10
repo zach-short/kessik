@@ -5,3 +5,4 @@ build/
 *.xcodeproj/
 Config/Local.xcconfig
 .build/
+Config/personal-words.txt

@@ -86,10 +86,27 @@ targets:
       # imported by the site, so the app and kessik.com cannot disagree about a release.
       - path: release-notes.json
         buildPhase: resources
+    # Release: scans the built app with the personal words required. Other configurations: the
+    # check's self test and the generic scan of the public sources. See scripts/check-public.sh.
+    postBuildScripts:
+      - name: Check the public build
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/check-public.sh" --build-phase
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID)
         INFOPLIST_KEY_CFBundleDisplayName: Kessik
+        # The check reads the sources and the built app, outside the script sandbox.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        # The compiler writes source paths into the binary (the file name in a fatalError
+        # message). Mapping the checkout to /kessik keeps the home folder out of a Release build.
+        # Swift packages do not read target settings: scripts/archive.sh passes the same map on
+        # the command line, and a Release build made another way fails the check above.
+        Release:
+          OTHER_SWIFT_FLAGS: $(inherited) -file-prefix-map $(SRCROOT)=/kessik
+          OTHER_CFLAGS: $(inherited) -ffile-prefix-map=$(SRCROOT)=/kessik
   KessikHome:
     templates: [KessikApp]
     # Sets KESSIK_HOME, the bundle id <prefix>.kessik.home and the name on the home screen.

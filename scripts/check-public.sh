@@ -4,10 +4,14 @@
 #
 #   scripts/check-public.sh                  scan the sources the public target compiles
 #   scripts/check-public.sh --app PATH       ...and every file in a built public Kessik.app
+#   scripts/check-public.sh --require-words  fail unless the personal words file is there,
+#                                            readable and not empty (every real archive)
+#   scripts/check-public.sh --generic-only   skip the personal words on purpose (Debug builds)
 #   scripts/check-public.sh --wide           ...and the tests and scripts as well (report only:
 #                                            they are not in the public build)
-#   scripts/check-public.sh --self-test      plant a personal string in a copy and prove the
-#                                            check fails on it, then prove it passes without it
+#   scripts/check-public.sh --self-test      plant strings in synthetic copies and prove each
+#                                            one makes the check fail, and that a clean copy passes
+#   scripts/check-public.sh --build-phase    the run-script phase of the Kessik target (below)
 #
 # It exits 0 when the scan is clean, 1 on a hit, 2 on a usage or setup error.
 #
@@ -16,12 +20,18 @@
 #      home server, the job event spool, and a Tailscale name other than the documented examples.
 #   2. Personal words, one per line, in Config/personal-words.txt. That file must be git-ignored,
 #      and the check refuses to run while git would track it. KESSIK_PERSONAL_WORDS names another
-#      file (the self test uses this). Lines that start with # are comments. Words match without
-#      regard to case.
+#      file (the self test uses this). Lines that start with # are comments. A word matches
+#      anywhere, without regard to case: "zach" also catches "zachs-mini.local". A false hit
+#      fails safe.
 #
 # The public sources are Kessik/ without Kessik/Features/Assistant (the exclusion in project.yml),
-# Remote/Sources/RemoteWire and release-notes.json. With --app, a compiled file list in the build
-# folder is not needed: every file in the bundle is read with strings.
+# Remote/Sources/RemoteWire and release-notes.json. With --app, every file in the bundle is read
+# with strings, and a file that cannot be read is an error, not a pass.
+#
+# Build phase: in Release it scans the built app with --require-words. The setting
+# KESSIK_SKIP_PERSONAL_WORDS=YES (only `scripts/archive.sh --check-only` sets it, and only when
+# there is no words file) drops the words half and says so. In any other configuration it runs
+# the self test and the generic scan of the sources.
 
 set -euo pipefail
 
@@ -35,7 +45,7 @@ HOME_ONLY=("Kessik/Features/Assistant")
 #   /Users/<name>  a real home folder. /Users/me, /Users/you and similar placeholders pass, and so
 #                  does /Users/Shared alone; the home-agent pattern catches the path under it.
 #   ts.net         a Tailscale name whose tailnet is not one of the documented examples
-#                  (mac.tailnet.ts.net, my-mac.tailnet-name.ts.net).
+#                  (mac.tailnet.ts.net, my-mac.tailnet-name.ts.net, studio.example.ts.net).
 GENERIC=(
   '/Users/[A-Za-z0-9._-]+'
   'home-agent'
@@ -44,7 +54,7 @@ GENERIC=(
   '[A-Za-z0-9-]+\.ts\.net'
 )
 ALLOWED_USERS='^/Users/(me|you|user|username|name|example|Shared)$'
-ALLOWED_TAILNETS='^(tailnet|tailnet-name)\.ts\.net$'
+ALLOWED_TAILNETS='^(tailnet|tailnet-name|example)\.ts\.net$'
 # Exact strings that third-party packages compile in. They name their authors' machines, not the
 # owner's. Each entry says where it comes from.
 KNOWN_THIRD_PARTY=(
@@ -55,38 +65,58 @@ KNOWN_THIRD_PARTY=(
 # exclusion stopped working.
 HOME_SYMBOLS=('AssistantLink' 'AssistantView' 'JobStart' 'HandoffCardView')
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+die2() { printf 'check-public: %s\n' "$*" >&2; exit 2; }
 
-APP="" WIDE=0 SELFTEST=0
+APP="" WIDE=0 SELFTEST=0 REQUIRE_WORDS=0 GENERIC_ONLY=0 BUILD_PHASE=0
 while (( $# )); do
   case "$1" in
     --app) APP="${2:?--app needs a path}"; shift 2 ;;
     --wide) WIDE=1; shift ;;
+    --require-words) REQUIRE_WORDS=1; shift ;;
+    --generic-only) GENERIC_ONLY=1; shift ;;
     --self-test) SELFTEST=1; shift ;;
+    --build-phase) BUILD_PHASE=1; shift ;;
     -h|--help) usage ;;
     *) printf 'check-public: no option %s\n' "$1" >&2; usage ;;
   esac
 done
+(( REQUIRE_WORDS && GENERIC_ONLY )) && die2 "--require-words and --generic-only cannot be used together"
 
-# Reads the personal words into WORDS. A missing file is allowed (a fresh clone has none), but a
-# words file that git would commit is a setup error: the words would leave the Mac.
+# One temporary folder for the whole run, removed on exit.
+TMPD="$(mktemp -d)"
+trap 'chmod -R u+rwx "$TMPD" 2>/dev/null; rm -rf "$TMPD"' EXIT
+
+# Reads the personal words into WORDS. The file is read with cat into a variable, so a read
+# failure stops the run (a failure inside a process substitution would go unseen).
 WORDS=()
 load_words() {
-  local file="${KESSIK_PERSONAL_WORDS:-$ROOT/Config/personal-words.txt}" line
-  if [[ ! -f "$file" ]]; then
-    printf '    no personal words file (%s); generic patterns only\n' "$file"
+  local file="${KESSIK_PERSONAL_WORDS:-$ROOT/Config/personal-words.txt}" content line
+  if (( GENERIC_ONLY )); then
+    printf '    personal words SKIPPED (--generic-only): only the generic half ran\n'
+    return 0
+  fi
+  if [[ ! -e "$file" ]]; then
+    (( REQUIRE_WORDS )) && die2 "no personal words file at $file (--require-words)"
+    printf '    personal words SKIPPED: no file at %s. Only the generic half ran.\n' "$file"
     return 0
   fi
   if [[ -z "${KESSIK_PERSONAL_WORDS:-}" ]] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 \
      && ! git -C "$ROOT" check-ignore -q "$file"; then
-    printf 'check-public: %s is not git-ignored. Add "Config/personal-words.txt" to .gitignore first.\n' "$file" >&2
-    exit 2
+    die2 "$file is not git-ignored. Add \"Config/personal-words.txt\" to .gitignore first."
   fi
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ -f "$file" && -r "$file" ]] || die2 "cannot read the personal words file $file"
+  content="$(cat -- "$file")" || die2 "cannot read the personal words file $file"
+  while IFS= read -r line; do
     line="${line%%#*}"
     line="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
     [[ -n "$line" ]] && WORDS+=("$line")
-  done < <(sort -fu "$file")
+  done <<< "$content"
+  if (( ${#WORDS[@]} == 0 )); then
+    (( REQUIRE_WORDS )) && die2 "the personal words file $file holds no words (--require-words)"
+    printf '    personal words SKIPPED: %s holds no words. Only the generic half ran.\n' "$file"
+    return 0
+  fi
   printf '    %d personal words\n' "${#WORDS[@]}"
 }
 
@@ -112,32 +142,43 @@ known_third_party() {
 HITS=0
 report() { HITS=$((HITS + 1)); printf '    HIT  %s\n' "$1"; }
 
-# Scans text lines on stdin, labelled $1. Each line is "file:line:text" or plain text.
+# Scans text lines on stdin, labelled $1. Each line is "file:line:text" or "file: string".
+# Input comes by redirection, never from a pipe: a pipe runs this in a subshell and loses HITS.
+#
+# The input goes to a file, and bash only ever reads grep -o output ("line:match", short). Strings
+# of a Release binary hold lines of megabytes, and bash 3.2 crashed reading one (exit 133).
 scan_lines() {
-  local label="$1" text pattern match word
-  local all
-  all="$(cat)"
-  [[ -n "$all" ]] || return 0
+  local label="$1" pattern n match word last all="$TMPD/scan-$1" hits="$TMPD/hits-$1"
+  cat > "$all"
+  [[ -s "$all" ]] || return 0
   for pattern in "${GENERIC[@]}"; do
-    while IFS= read -r text; do
-      [[ -n "$text" ]] || continue
-      while IFS= read -r match; do
-        [[ -n "$match" ]] || continue
-        if [[ "$pattern" == '/Users/'* && "$match" =~ $ALLOWED_USERS ]]; then continue; fi
-        if [[ "$label" == app ]] && known_third_party "$match"; then continue; fi
-        # The pattern takes only the label before .ts.net, the tailnet's own name.
-        if [[ "$pattern" == *'ts\.net' && "$match" =~ $ALLOWED_TAILNETS ]]; then continue; fi
-        report "$label: '$match' in: ${text:0:160}"
-      done < <(printf '%s\n' "$text" | grep -oE "$pattern" || true)
-    done < <(printf '%s\n' "$all" | grep -E "$pattern" || true)
+    grep -noE -- "$pattern" "$all" > "$hits" || true
+    while IFS=: read -r n match; do
+      [[ -n "$match" ]] || continue
+      if [[ "$pattern" == '/Users/'* && "$match" =~ $ALLOWED_USERS ]]; then continue; fi
+      if [[ "$label" == app ]] && known_third_party "$match"; then continue; fi
+      # The pattern takes only the label before .ts.net, the tailnet's own name.
+      if [[ "$pattern" == *'ts\.net' && "$match" =~ $ALLOWED_TAILNETS ]]; then continue; fi
+      report "$label: '$match' in: $(context "$all" "$n")"
+    done < "$hits"
   done
   if (( ${#WORDS[@]} )); then
     for word in "${WORDS[@]}"; do
-      while IFS= read -r text; do
-        [[ -n "$text" ]] && report "$label: personal word '$word' in: ${text:0:160}"
-      done < <(printf '%s\n' "$all" | grep -iwF -- "$word" || true)
+      grep -noiF -- "$word" "$all" > "$hits" || true
+      last=""
+      while IFS=: read -r n match; do
+        [[ -n "$n" && "$n" != "$last" ]] || continue
+        last="$n"
+        report "$label: personal word '$word' in: $(context "$all" "$n")"
+      done < "$hits"
     done
   fi
+  return 0
+}
+
+# The first 160 characters of line $2 of file $1, for a report.
+context() {
+  awk -v n="$2" 'NR == n { print substr($0, 1, 160); exit }' "$1" | LC_ALL=C tr -cd '[:print:]'
 }
 
 # Prints "file:line:text" for every text file named on stdin. -I skips binary files here; the
@@ -150,29 +191,38 @@ text_lines() {
   done
 }
 
-# Prints "file: string" for every string in the app bundle.
-app_strings() {
-  local app="$1" file rel
+# Scans a built app. Every file must be readable, and the main executable must be there.
+scan_app() {
+  local app="$1" exe file rel sym found list out bad=0
+  [[ -d "$app" ]] || die2 "no app at $app"
+  printf '==> Scanning the built app %s\n' "$app"
+  [[ -r "$app/Info.plist" ]] || die2 "no readable Info.plist in $app"
+  exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist" 2>/dev/null)" \
+    || die2 "Info.plist in $app names no CFBundleExecutable"
+  [[ -n "$exe" && -f "$app/$exe" && -r "$app/$exe" ]] || die2 "the main executable $app/$exe is missing or unreadable"
+
   # Frameworks/ holds third-party code (Lottie), built elsewhere; its strings are not Kessik's.
   # Fonts and raster images are skipped: their bytes make chance words (a font held "ZACh").
+  list="$TMPD/files" out="$TMPD/strings"
+  find "$app" -path "$app/Frameworks" -prune -o -type f \
+    ! -iname '*.ttf' ! -iname '*.otf' ! -iname '*.png' ! -iname '*.jpg' ! -iname '*.jpeg' \
+    -print > "$list" 2>"$TMPD/find.err" || { cat "$TMPD/find.err" >&2; die2 "cannot list every file in $app"; }
+  : > "$out"
   while IFS= read -r file; do
     rel="${file#"$app"/}"
-    strings -a -n 6 "$file" 2>/dev/null | sed "s|^|$rel: |" || true
-  done < <(find "$app" -path "$app/Frameworks" -prune -o -type f \
-             ! -iname '*.ttf' ! -iname '*.otf' ! -iname '*.png' ! -iname '*.jpg' ! -iname '*.jpeg' -print)
-}
+    if [[ ! -r "$file" ]] || ! strings -a -n 6 "$file" > "$TMPD/one" 2>/dev/null; then
+      printf '    UNREADABLE  %s\n' "$rel" >&2
+      bad=1
+      continue
+    fi
+    sed "s|^|$rel: |" "$TMPD/one" >> "$out"
+  done < "$list"
+  (( bad )) && die2 "files in $app cannot be read, so the scan cannot pass"
 
-# Each scan reads its input by redirection, not from a pipe: a pipe runs scan_lines in a subshell,
-# and the hit count would be lost.
-scan_app() {
-  local app="$1" sym found
-  [[ -d "$app" ]] || { printf 'check-public: no app at %s\n' "$app" >&2; exit 2; }
-  printf '==> Scanning the built app %s\n' "$app"
-  scan_lines "app" < <(app_strings "$app")
+  scan_lines "app" < "$out"
   for sym in "${HOME_SYMBOLS[@]}"; do
-    found="$(find "$app" -path "$app/Frameworks" -prune -o -type f -print0 \
-      | xargs -0 grep -laF -- "$sym" 2>/dev/null | head -1 || true)"
-    [[ -n "$found" ]] && report "app: Kessik Home code '$sym' in ${found#"$app"/}"
+    found="$(grep -F -- "$sym" "$out" | head -1 | cut -d: -f1 || true)"
+    [[ -n "$found" ]] && report "app: Kessik Home code '$sym' in $found"
   done
   return 0
 }
@@ -196,41 +246,112 @@ run_check() {
   printf 'check-public: clean. The public build holds none of the deny list.\n'
 }
 
-# Copies the public sources to a temporary tree, plants a personal string, and runs the check on
-# the copy twice: it must fail with the plant and pass without it.
+# Makes a minimal app bundle at $1 whose executable holds the text $2.
+fake_app() {
+  mkdir -p "$1"
+  plutil -create xml1 "$1/Info.plist"
+  plutil -insert CFBundleExecutable -string Fake "$1/Info.plist"
+  printf '%s\n' "$2" > "$1/Fake"
+}
+
+# Runs the check under test (this script, or CHECK_PUBLIC_UNDER_TEST to prove an older copy
+# fails these cases) and compares its exit code with the one it must give.
+SELF_FAILS=0
+expect() {
+  local want="$1" what="$2" rc; shift 2
+  set +e
+  "$@" >/dev/null 2>&1
+  rc=$?
+  set -e
+  if (( rc == want )); then
+    printf '    ok    exit %d  %s\n' "$rc" "$what"
+  else
+    printf '    FAIL  exit %d, must be %d  %s\n' "$rc" "$want" "$what"
+    SELF_FAILS=$((SELF_FAILS + 1))
+  fi
+}
+
+# Builds synthetic source trees and apps in a temporary folder and checks every case.
 self_test() {
-  local words rc
-  SELFTEST_DIR="$(mktemp -d)"
-  trap 'rm -rf "$SELFTEST_DIR"' EXIT
-  local tmp="$SELFTEST_DIR"
+  local check="${CHECK_PUBLIC_UNDER_TEST:-$0}" tmp="$TMPD/self" words plant
   mkdir -p "$tmp/Kessik/App" "$tmp/Kessik/Features/Assistant" "$tmp/Remote/Sources/RemoteWire"
   printf 'let name = "Kessik"\n' > "$tmp/Kessik/App/Clean.swift"
   # Kessik Home only code may hold anything; the check must not read it.
-  printf 'let path = "/Users/Shared/home-agent"\n' > "$tmp/Kessik/Features/Assistant/Home.swift"
+  printf 'let path = "/Users/Shared/home-agent"\nlet who = "plantedperson"\n' \
+    > "$tmp/Kessik/Features/Assistant/Home.swift"
   printf 'enum Wire {}\n' > "$tmp/Remote/Sources/RemoteWire/Wire.swift"
   printf '{"versions":[]}\n' > "$tmp/release-notes.json"
   words="$tmp/words.txt"
   printf '# synthetic\nplantedperson\n' > "$words"
+  local run=(env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$words" "$check")
 
-  printf '==> Self test: a clean copy must pass\n'
-  if ! KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$words" "$0" >/dev/null; then
-    printf 'check-public: SELF TEST FAILED, the clean copy did not pass.\n' >&2; return 1
-  fi
-  local plant
-  for plant in 'let who = "PlantedPerson"' 'let host = "box.tail1234.ts.net"' \
-               'let dir = "/Users/somebody/Developer"' 'let spool = "job-event"'; do
+  printf '==> Self test (%s)\n' "$check"
+  expect 0 "a clean copy passes" "${run[@]}" --require-words
+  for plant in 'let who = "PlantedPerson"' 'let host = "plantedpersons-mini.local"' \
+               'let host = "box.tail1234.ts.net"' 'let dir = "/Users/somebody/Developer"' \
+               'let spool = "job-event"'; do
     printf '%s\n' "$plant" > "$tmp/Kessik/App/Planted.swift"
-    set +e
-    KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$words" "$0" >/dev/null 2>&1
-    rc=$?
-    set -e
-    if (( rc != 1 )); then
-      printf 'check-public: SELF TEST FAILED, exit %d on the plant %s\n' "$rc" "$plant" >&2; return 1
-    fi
-    printf '    fails as it must on: %s\n' "$plant"
+    expect 1 "fails on the plant $plant" "${run[@]}"
   done
   rm -f "$tmp/Kessik/App/Planted.swift"
+
+  # Personal words must not fail open.
+  expect 2 "--require-words with no words file" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/missing.txt" "$check" --require-words
+  printf '# only a comment\n\n' > "$tmp/empty.txt"
+  expect 2 "--require-words with a words file that holds no words" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/empty.txt" "$check" --require-words
+  printf 'plantedperson\n' > "$tmp/locked.txt"
+  chmod 000 "$tmp/locked.txt"
+  expect 2 "an unreadable words file" \
+    env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/locked.txt" "$check"
+  chmod 600 "$tmp/locked.txt"
+
+  # The app scan must not fail open either.
+  fake_app "$tmp/Clean.app" 'nothing personal here'
+  expect 0 "a clean app passes" "${run[@]}" --require-words --app "$tmp/Clean.app"
+  fake_app "$tmp/Planted.app" 'studio.tail9f2c.ts.net plantedperson'
+  expect 1 "fails on a plant in the app executable" "${run[@]}" --app "$tmp/Planted.app"
+  mkdir -p "$tmp/Empty.app"
+  expect 2 "an empty app folder" "${run[@]}" --app "$tmp/Empty.app"
+  fake_app "$tmp/Locked.app" 'nothing personal here'
+  printf 'secret\n' > "$tmp/Locked.app/data.bin"
+  chmod 000 "$tmp/Locked.app/data.bin"
+  expect 2 "an app with an unreadable file" "${run[@]}" --app "$tmp/Locked.app"
+  chmod 600 "$tmp/Locked.app/data.bin"
+
+  if (( SELF_FAILS )); then
+    printf 'check-public: SELF TEST FAILED, %d cases.\n' "$SELF_FAILS" >&2
+    return 1
+  fi
   printf 'check-public: self test passed.\n'
 }
 
-if (( SELFTEST )); then self_test; else run_check; fi
+# The run-script phase of the Kessik target. Xcode sets CONFIGURATION, TARGET_BUILD_DIR and
+# WRAPPER_NAME.
+build_phase() {
+  local started=$SECONDS
+  if [[ "${CONFIGURATION:-}" == Release ]]; then
+    APP="${TARGET_BUILD_DIR:?}/${WRAPPER_NAME:?}"
+    if [[ "${KESSIK_SKIP_PERSONAL_WORDS:-NO}" == YES ]]; then
+      printf 'warning: check-public: personal words SKIPPED (KESSIK_SKIP_PERSONAL_WORDS=YES). This build is not cleared for the store.\n'
+      GENERIC_ONLY=1
+    else
+      REQUIRE_WORDS=1
+    fi
+    run_check || return 1
+  else
+    self_test || return 1
+    GENERIC_ONLY=1
+    run_check || return 1
+  fi
+  printf 'check-public: build phase took %d s\n' $((SECONDS - started))
+}
+
+if (( BUILD_PHASE )); then
+  build_phase
+elif (( SELFTEST )); then
+  self_test
+else
+  run_check
+fi

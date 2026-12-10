@@ -15,7 +15,9 @@
 # The checks, in order: the newest entry in release-notes.json is the version in project.yml;
 # scripts/check-public.sh passes its self test and finds nothing in the public sources; the
 # archive has a real bundle id that is not a Kessik Home id, and the privacy manifest; and
-# check-public.sh finds nothing in the built app.
+# check-public.sh finds nothing in the built app. A real archive requires the personal words file
+# (Config/personal-words.txt); without it the archive stops. --check-only runs without it if it
+# must, and then says plainly that the words half was skipped.
 #
 # Signing values come from Config/Local.xcconfig (git-ignored).
 
@@ -65,8 +67,19 @@ fi
 echo "    version $VERSION has release notes"
 
 echo "==> Checking the public sources"
+# The words half of the check: required for a real archive. --check-only skips it, loudly, only
+# when there is no words file; the build phase of the Kessik target reads the same setting.
+WORDS_ARGS=(--require-words)
+SKIP_WORDS=()
+if (( CHECK_ONLY )) && [[ ! -e "$ROOT/Config/personal-words.txt" ]]; then
+  echo "    WARNING: no Config/personal-words.txt. The personal words half is SKIPPED in this check;"
+  echo "    only the generic half runs. A real archive refuses to run without the words file."
+  WORDS_ARGS=(--generic-only)
+  SKIP_WORDS=(KESSIK_SKIP_PERSONAL_WORDS=YES)
+fi
+
 scripts/check-public.sh --self-test
-scripts/check-public.sh || { echo "REFUSING TO SHIP: the public sources hold personal data (above)." >&2; exit 1; }
+scripts/check-public.sh "${WORDS_ARGS[@]}" || { echo "REFUSING TO SHIP: the public sources hold personal data (above)." >&2; exit 1; }
 
 echo "==> Regenerating the project"
 xcodegen generate --spec project.yml --project .
@@ -79,7 +92,7 @@ if (( CHECK_ONLY )); then
     -destination 'generic/platform=iOS Simulator' \
     -skipPackagePluginValidation -skipMacroValidation \
     -derivedDataPath build/check \
-    CODE_SIGNING_ALLOWED=NO "${PREFIX_MAP[@]}" \
+    CODE_SIGNING_ALLOWED=NO "${PREFIX_MAP[@]}" ${SKIP_WORDS[@]+"${SKIP_WORDS[@]}"} \
     build
   APP_DIR="$ROOT/build/check/Build/Products/Release-iphonesimulator/Kessik.app"
 else
@@ -117,11 +130,12 @@ if [[ ! -f "$APP_DIR/PrivacyInfo.xcprivacy" ]]; then
 fi
 echo "    privacy manifest present"
 
-scripts/check-public.sh --app "$APP_DIR" \
+scripts/check-public.sh "${WORDS_ARGS[@]}" --app "$APP_DIR" \
   || { echo "REFUSING TO SHIP: the built app holds personal data (above)." >&2; exit 1; }
 
 if (( CHECK_ONLY )); then
   echo "==> Checks passed. Nothing was archived or exported."
+  (( ${#SKIP_WORDS[@]} )) && echo "    The personal words half was SKIPPED (no Config/personal-words.txt)."
   exit 0
 fi
 
