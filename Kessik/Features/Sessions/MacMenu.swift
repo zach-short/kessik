@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The active Mac's name and status dot at the top of the Sessions tab. A tap opens the Mac
-/// menu: a plain shell without tmux, a shell on another host, the saved Macs to switch to,
-/// Refresh and Disconnect.
+/// The Mac menu at the top right of the Sessions page: use another Mac, the saved Macs to switch
+/// to, Refresh and Disconnect, and under a divider a plain shell without tmux. The state of the
+/// connection is the page sentence, so the menu holds no dot and no name.
 struct MacMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -13,9 +13,7 @@ struct MacMenu: View {
     var body: some View {
         Menu {
             Section {
-                Button("Open a shell", systemImage: "apple.terminal", action: onOpenShell)
-                    .disabled(!link.host.isSet)
-                Button("Connect to another host", systemImage: "network", action: onConnectOther)
+                Button("Use another Mac", systemImage: "network", action: onConnectOther)
             }
             if store.hosts.count > 1 {
                 Section("Mac") {
@@ -33,43 +31,21 @@ struct MacMenu: View {
                     Button("Disconnect", systemImage: "bolt.horizontal.circle") { link.disconnect() }
                 }
             }
-        } label: {
-            HStack(spacing: Theme.Space.s) {
-                StatusDot(status: status)
-                Text(name)
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.down")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
+            Section {
+                Button("Open a shell", systemImage: "apple.terminal", action: onOpenShell)
+                    .disabled(!link.host.isSet)
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name), \(stateText)")
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 32, height: 32)
+                .background(Theme.surfaceRaised, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Mac menu")
         }
         .accessibilityHint("Opens the Mac menu")
-    }
-
-    private var name: String { link.host.isSet ? link.host.name : "No Mac" }
-
-    private var status: Host.Status {
-        switch link.state {
-        case .connected: .online
-        case .failed: .unreachable
-        case .connecting, .needsPassword: .unknown
-        }
-    }
-
-    private var stateText: String {
-        switch link.state {
-        case .connected: "connected"
-        case .connecting: "connecting"
-        case .failed: "not reachable"
-        case .needsPassword: "not connected"
-        }
     }
 
     /// Picking a Mac makes the Sessions tab use it, as a tap in Settings > Macs does.
