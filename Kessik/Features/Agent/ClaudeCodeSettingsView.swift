@@ -11,7 +11,6 @@ struct ClaudeCodeSettingsView: View {
     @Environment(MacLink.self) private var activeLink
     @Environment(\.dismiss) private var dismiss
     var model: AgentChatModel
-    var defaults: UserDefaults = .standard
 
     @State private var macID: UUID?
     @State private var folder: String?
@@ -27,7 +26,7 @@ struct ClaudeCodeSettingsView: View {
     @State private var checked: ClaudeCodeChannel?
     @State private var confirmLeaves = false
 
-    private var channels: ClaudeCodeStore { ClaudeCodeStore(defaults: defaults) }
+    private var channels: ClaudeCodeStore { ClaudeCodeStore(defaults: model.defaults) }
     private var macs: [Host] { AgentChatModel.macs(from: store.hosts) }
     private var mac: Host? { macs.first { $0.id == macID } }
 
@@ -82,7 +81,7 @@ struct ClaudeCodeSettingsView: View {
 
     private var editsWarning: String {
         let place = (saved?.folder ?? folder).map { ($0 as NSString).lastPathComponent } ?? "this folder"
-        return "A message in this chat can then change files in \(place) without asking. Anything else that needs your permission is still refused, and you answer it at the Mac."
+        return "A message in this chat can then change files in \(place) without asking. It still cannot run commands, and any other request that needs your permission is refused."
     }
 
     private func load() {
@@ -147,7 +146,7 @@ struct ClaudeCodeSettingsView: View {
         } header: {
             Text("Permissions")
         } footer: {
-            Text("The chat cannot approve a permission request. When Claude Code asks for one, the chat shows it, and you answer it at the Mac.")
+            Text("The chat cannot approve a permission request. When Claude Code asks for one, the chat shows it as text. To allow it, run Claude Code at the Mac.")
         }
     }
 

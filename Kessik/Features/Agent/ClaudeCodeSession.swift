@@ -7,13 +7,16 @@ import Foundation
 
 /// The permission modes a chat may run Claude Code in. Only these two exist here: there is no case
 /// for a mode that skips permission checks, so no code path can build one. The raw values are the
-/// `--permission-mode` choices of the installed Claude Code (2.1.341 `claude --help`).
+/// `--permission-mode` choices of the installed Claude Code (2.1.341 `claude --help`). Every run of
+/// either mode also has `--restricted` (no tools that run commands or code), `--setting-sources user`
+/// and `--strict-mcp-config`, so the repository's own settings, hooks and MCP servers never load.
 enum ClaudeCodeMode: String, Codable, CaseIterable {
-    /// Plan mode: Claude Code reads the folder and talks about it. It cannot change files or run
-    /// commands.
+    /// Plan mode: Claude Code reads the folder and talks about it. It cannot change files in the folder
+    /// or run commands. It may write its plan to Claude Code's own plans folder.
     case readOnly = "plan"
-    /// Edits are accepted without a prompt. Anything else that would prompt is refused, because the
-    /// chat runs with `--permission-prompts none` and has no approve button.
+    /// Edits in the folder are accepted without a prompt. It cannot run commands. Anything else that
+    /// would prompt is refused, because the chat runs with `--permission-prompts none` and has no
+    /// approve button.
     case edits = "acceptEdits"
 
     /// The mode in plain words, for the settings.
@@ -27,16 +30,16 @@ enum ClaudeCodeMode: String, Codable, CaseIterable {
     var detail: String {
         switch self {
         case .readOnly:
-            "Claude Code can read the files in this folder and talk about them. It cannot change files or run commands."
+            "Claude Code can read the files in this folder and talk about them. It cannot change files in this folder or run commands. It may write its plan to its own plans folder on the Mac."
         case .edits:
-            "Claude Code can change files in this folder without asking. Anything else that needs your permission is refused, and you answer it at the Mac."
+            "Claude Code can change files in this folder without asking. It cannot run commands. Any other request that needs your permission is refused, and the chat cannot approve it."
         }
     }
 }
 
 /// The default permission mode of a chat channel.
 ///
-/// WAITS FOR THE OWNER'S CALL (item 76, "Ask before building"). Until Zach answers, the default is
+/// WAITS FOR THE OWNER'S CALL (item 76, "Ask before building"). Until the owner answers, the default is
 /// the read only mode, so a chat can read the repository and talk about it but cannot edit or run
 /// commands. Change the default here only, and only after the owner's call is answered. A user turns
 /// on editing for one channel in that channel's settings, after a plain confirmation.
@@ -58,6 +61,14 @@ struct ClaudeCodeChannel: Codable, Equatable {
     var sessionID: String?
     /// The permission mode of this channel.
     var mode: ClaudeCodeMode
+    /// The run on the Mac whose answer has not been read yet, and when it started. Kept here, not
+    /// only in the adapter, so a run goes on being followed after the chat comes back or reconnects,
+    /// and a second run on the same session never starts while it works.
+    var pendingRun: UUID?
+    var pendingStarted: Date?
+    /// A run whose answer was read. Its folder on the Mac is removed by the next command, so a lost
+    /// reply can still be read again until then.
+    var readRun: UUID?
 
     static let mainID = "main"
 

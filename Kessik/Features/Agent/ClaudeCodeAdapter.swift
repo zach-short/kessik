@@ -9,12 +9,16 @@ import Foundation
 // One message is one detached run of Claude Code in print mode on the Mac:
 //
 //     claude -p --output-format stream-json --verbose --permission-mode <plan|acceptEdits>
-//            --permission-prompts none [--resume <session uuid>] -- <message>
+//            --permission-prompts none --setting-sources user --strict-mcp-config --restricted
+//            [--resume <session uuid>] -- <message>
 //
-// Every value is a separate quoted argument. No user text reaches a shell unquoted. The adapter never
-// passes a flag that skips permission checks, and nothing here approves a permission request: one the
-// mode refuses shows in the chat as Kessik's own words, and the user answers it at the Mac. Kessik
-// never reads Claude Code's credentials; it learns "not signed in" only from the run's own result.
+// With `-p` Claude Code skips its folder trust question, so the repository's own settings, hooks and
+// MCP servers are never loaded (`--setting-sources user`, `--strict-mcp-config`), and `--restricted`
+// takes away the tools that run commands or code. The message goes to the Mac as base64 and is decoded
+// there into one argument after `--`. Every other value is a fixed form or a quoted value. No user text
+// reaches a shell unquoted. The adapter never passes a flag that skips permission checks, and nothing
+// here approves a permission request: one the mode refuses shows in the chat as Kessik's own words.
+// Kessik never reads Claude Code's credentials; it learns "not signed in" only from the run's result.
 
 /// Fixed lines the chat shows. The text of Claude Code's errors is never shown.
 enum ClaudeCodeLines {
@@ -29,15 +33,16 @@ enum ClaudeCodeLines {
     static let noSession = "Claude Code could not find the earlier session of this chat. Start a new chat."
     static let failed = "Claude Code could not answer that. Try again, or open the session at the Mac."
     static let lost = "Kessik lost track of this answer. Open the session at the Mac to see it."
+    static let timedOut = "Claude Code worked for 30 minutes without an answer, so Kessik stopped it. Try a smaller question."
     static let emptyAnswer = "Claude Code finished with no text."
 
     /// A permission request that the mode refused, in Kessik's words. The chat has no approve button.
     static func refused(tool: String?) -> String {
         if tool == "ExitPlanMode" {
-            return "Claude Code has a plan and asked to start on it. This chat is read only, so it did not start. Answer it at the Mac or in a terminal session."
+            return "Claude Code has a plan and asked to start on it. This chat is read only, so it did not start. To let it start, run Claude Code at the Mac or in a terminal session."
         }
         let name = tool ?? "a tool"
-        return "Claude Code asked to use \(name). The mode of this chat does not allow it, and the chat cannot approve it. Answer it at the Mac or in a terminal session."
+        return "Claude Code asked to use \(name). The mode of this chat does not allow it, and the chat cannot approve it. To allow it, run Claude Code at the Mac or in a terminal session."
     }
 }
 
@@ -50,11 +55,18 @@ enum ClaudeCodeCommand {
     static let noFolder = marker + "NO_FOLDER__"
     static let version = marker + "VERSION__"
     static let started = marker + "STARTED__"
+    static let busy = marker + "BUSY__"
     static let running = marker + "RUNNING__"
     static let done = marker + "DONE__"
+    static let timedOut = marker + "TIMEOUT__"
     static let signIn = marker + "SIGNIN__"
     static let result = marker + "RESULT__"
     static let gone = marker + "GONE__"
+
+    /// The longest a run may work on the Mac, in seconds. A watchdog on the Mac stops it after this.
+    static let runLimit = 30 * 60
+    /// Run folders older than this, in minutes, are removed by the next start.
+    static let folderLife = 24 * 60
 
     /// Runs a script in the Mac's own login shell, as `Tmux.startDetachedCommand` does, so `claude`
     /// is on the `PATH` the user set. The login shell hands the script to `sh`. Shell noise from the
@@ -73,55 +85,96 @@ enum ClaudeCodeCommand {
         """)
     }
 
-    /// The arguments of one run, in order. The message is the last argument, after `--`, so text that
-    /// starts with a dash is never read as an option.
-    static func arguments(mode: ClaudeCodeMode, sessionID: String?, text: String) -> [String] {
+    /// The fixed arguments of one run, in order, ending with `--`. The message follows as one argument.
+    static func arguments(mode: ClaudeCodeMode, sessionID: String?) -> [String] {
         var args = ["-p", "--output-format", "stream-json", "--verbose",
-                    "--permission-mode", mode.rawValue, "--permission-prompts", "none"]
+                    "--permission-mode", mode.rawValue, "--permission-prompts", "none",
+                    "--setting-sources", "user", "--strict-mcp-config", "--restricted"]
         if let session = sessionID.flatMap(ClaudeCodeChannel.validSession) {
             args += ["--resume", session]
         }
-        return args + ["--", text]
+        return args + ["--"]
     }
 
-    /// The private folder of one run on the Mac: the user's own temporary folder, never the repository.
-    private static func runFolder(_ run: UUID) -> String {
+    /// The message as base64: only letters, digits, `+`, `/` and `=`, so no length or character of the
+    /// text can break the command. The Mac decodes it into one argument.
+    static func encoded(_ text: String) -> String {
+        Data(text.utf8).base64EncodedString()
+    }
+
+    /// The folders of runs on the Mac: the user's own temporary folder, never the repository.
+    private static func runFolders(_ run: UUID) -> String {
         """
         base=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
         [ -n "$base" ] || base=/tmp
-        d="${base%/}/kessik-claude/\(run.uuidString.lowercased())"
+        root="${base%/}/kessik-claude"
+        d="$root/\(run.uuidString.lowercased())"
         """
     }
 
-    /// Starts one run in the background and returns at once. Claude Code writes its stream to the run
-    /// folder; the exit status goes to `status` when it ends.
-    static func start(folder: String, run: UUID, mode: ClaudeCodeMode, sessionID: String?, text: String) -> String {
-        let args = arguments(mode: mode, sessionID: sessionID, text: text).map(Tmux.quote).joined(separator: " ")
-        let child = #"d="$1"; shift; claude "$@" > "$d/out" 2> "$d/err" < /dev/null; echo "$?" > "$d/status""#
+    /// Removes the folder of a run whose answer was read on an earlier poll.
+    private static func forgetLine(_ forget: UUID?) -> String {
+        forget.map { #"rm -rf "$root/"# + $0.uuidString.lowercased() + #"""# } ?? ":"
+    }
+
+    /// What runs Claude Code on the Mac. It writes the stream to `out`, the exit status to `status`,
+    /// and stops a run after `runLimit` seconds, marking it with `timeout`.
+    static let child = """
+    d="$1"; shift
+    claude "$@" > "$d/out" 2> "$d/err" < /dev/null &
+    p=$!
+    ( sleep \(runLimit); [ -f "$d/status" ] || { : > "$d/timeout"; kill "$p"; } ) >/dev/null 2>&1 &
+    wait "$p"
+    echo "$?" > "$d/status"
+    """
+
+    /// Starts one run in the background and returns at once. A run of the same session that still
+    /// works on the Mac makes it answer busy, so one session never has two runs.
+    static func start(folder: String, run: UUID, mode: ClaudeCodeMode, sessionID: String?, text: String,
+                      forget: UUID? = nil) -> String {
+        let session = sessionID.flatMap(ClaudeCodeChannel.validSession)
+        let args = arguments(mode: mode, sessionID: session).map(Tmux.quote).joined(separator: " ")
+        let sameSession = session.map { session in
+            """
+            for f in $(find "$root" -mindepth 2 -maxdepth 2 -name session -mmin -\(runLimit / 60 + 1) 2>/dev/null); do
+              r=$(dirname "$f")
+              [ -f "$r/status" ] || [ "$(cat "$f")" != \(Tmux.quote(session)) ] || { echo \(busy); exit 0; }
+            done
+            """
+        } ?? ":"
+        let mark = session.map { #"printf '%s' "# + Tmux.quote($0) + #" > "$d/session""# } ?? ":"
         return wrap("""
         umask 077
-        \(runFolder(run))
+        \(runFolders(run))
+        \(forgetLine(forget))
+        find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +\(folderLife) -exec rm -rf {} + 2>/dev/null
         cd \(Tmux.quote(folder)) 2>/dev/null || { echo \(noFolder); exit 0; }
         command -v claude >/dev/null 2>&1 || { echo \(noClaude); exit 0; }
+        \(sameSession)
+        m=$(printf '%s' \(Tmux.quote(encoded(text))) | base64 -d 2>/dev/null) || exit 0
+        [ -n "$m" ] || exit 0
         mkdir -p "$d" || exit 0
-        nohup /bin/sh -c \(Tmux.quote(child)) sh "$d" \(args) >/dev/null 2>&1 &
+        \(mark)
+        nohup /bin/sh -c \(Tmux.quote(child)) sh "$d" \(args) "$m" >/dev/null 2>&1 &
         echo \(started)
         """)
     }
 
     /// Reads where a run is. While it runs: the newest tool name only. When it ended: the exit status,
-    /// a count of sign-in words in its error stream (never the text), and the one result line of the
-    /// stream. The run folder is removed after the result is read.
-    static func poll(run: UUID) -> String {
+    /// a timeout mark, a count of sign-in words in its error stream (never the text), and the one
+    /// result line of the stream. The run folder stays, so a lost reply can be read again; a later
+    /// command removes it (`forget`).
+    static func poll(run: UUID, forget: UUID? = nil) -> String {
         wrap("""
-        \(runFolder(run))
+        \(runFolders(run))
+        \(forgetLine(forget))
         [ -d "$d" ] || { echo \(gone); exit 0; }
         if [ -f "$d/status" ]; then
           echo "\(done) $(head -c 8 "$d/status" | tr -cd '0-9')"
+          [ -f "$d/timeout" ] && echo \(timedOut)
           echo "\(signIn) $(grep -ci -e 'log in' -e 'login' -e 'not logged' -e 'api key' -e 'authenticat' "$d/err" 2>/dev/null)"
           echo \(result)
           grep '"type":"result"' "$d/out" | tail -n 1
-          rm -rf "$d"
         else
           t=$(grep -o '"name":"[A-Za-z0-9_]*"' "$d/out" 2>/dev/null | tail -n 1 | cut -d '"' -f 4)
           echo "\(running) $t"
@@ -145,7 +198,7 @@ enum ClaudeCodePoll: Equatable {
     /// It runs. The activity is a label of the protocol's fixed set, never model text.
     case running(activity: String)
     case finished(ClaudeCodeOutcome)
-    /// The run folder is gone: the Mac restarted, or another poll read the result.
+    /// The run folder is gone: the Mac removed it, or it never started.
     case gone
 }
 
@@ -199,6 +252,7 @@ enum ClaudeCodeOutput {
         let lines = output.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         guard let start = lines.firstIndex(where: { $0.hasPrefix(ClaudeCodeCommand.result) }),
               let line = lines[(start + 1)...].first(where: { $0.hasPrefix("{") }) else {
+            if value(of: ClaudeCodeCommand.timedOut, in: output) != nil { return .finished(.failed(ClaudeCodeLines.timedOut)) }
             return .finished(.failed(signInWords > 0 ? ClaudeCodeLines.notSignedIn : ClaudeCodeLines.unreadable))
         }
         return .finished(outcome(resultLine: line))
@@ -240,8 +294,8 @@ enum ClaudeCodeOutput {
 final class ClaudeCodeAdapter: AgentTransport {
     /// The SSH layer: the saved Mac's own login, through item 75's transport.
     let shell: AgentTransport
-    /// The channel. It is read again from the store before each run, so a mode or a session the user
-    /// changed in the settings applies to the next message.
+    /// The channel. It is read again from the store before each run, so a mode, a session or a
+    /// running turn that changed elsewhere applies here too.
     private(set) var channel: ClaudeCodeChannel
     private let store: ClaudeCodeStore?
 
@@ -272,8 +326,8 @@ final class ClaudeCodeAdapter: AgentTransport {
     /// For tests.
     var now: () -> Date = Date.init
     var makeRun: () -> UUID = UUID.init
-    /// A run older than this no longer blocks a new message.
-    static let staleAfter: TimeInterval = 30 * 60
+    /// A run older than this no longer blocks a new message. The Mac stops it at the same age.
+    static let staleAfter = TimeInterval(ClaudeCodeCommand.runLimit)
     /// The cap on what a command on the Mac may print.
     static let shellCap = AgentWire.replyCap
 
@@ -281,15 +335,16 @@ final class ClaudeCodeAdapter: AgentTransport {
         self.shell = shell
         self.channel = channel
         self.store = store
-        if channel.sessionID != nil {
+        if channel.sessionID != nil || channel.pendingRun != nil {
             conv = nextConv
             nextConv += 1
         }
+        adoptPending()
     }
 
     /// The adapter for the saved main channel, when Chat is set to Claude Code on this Mac for this
-    /// user. Item 75's `AgentChatModel.liveTransport` calls this first (see the item 76 close-out).
-    static func live(mac: Host, user: String, defaults: UserDefaults = .standard) -> ClaudeCodeAdapter? {
+    /// user. `AgentChatModel.liveTransport` calls this first.
+    static func live(mac: Host, user: String, defaults: UserDefaults) -> ClaudeCodeAdapter? {
         let store = ClaudeCodeStore(defaults: defaults)
         guard let channel = store.channel(), channel.macID == mac.id, channel.user == user else { return nil }
         return ClaudeCodeAdapter(shell: SSHAgentTransport(mac: mac, user: user), channel: channel, store: store)
@@ -358,28 +413,32 @@ final class ClaudeCodeAdapter: AgentTransport {
         let asked = payload["conv"] as? Int
         if asked == nil && !(payload["conv"] is NSNull) { return Self.refusal("bad-request") }
         if let asked, asked != conv { return Self.refusal("not-found") }
-        // A run that has not ended blocks the next message. Look once: it may have ended meanwhile.
+        // A run that has not ended, here or saved by an earlier adapter, blocks the next message. Look
+        // once: it may have ended meanwhile.
+        reloadChannel()
+        adoptPending()
         if let busy = running, let turn = turns[busy] {
             if now().timeIntervalSince(turn.started) < Self.staleAfter {
                 _ = try? await poll(busy)
                 if running != nil { return Self.refusal("busy") }
             } else {
-                running = nil
-                turns[busy]?.status = "error"
+                end(busy, status: "error", read: true)
             }
         }
-        reloadChannel()
         if asked == nil {
             // A new chat is a new Claude Code session.
             channel.sessionID = nil
             updateStore { $0.sessionID = nil }
         }
         let run = makeRun()
+        let forget = channel.readRun
         let command = ClaudeCodeCommand.start(folder: channel.folder, run: run, mode: channel.mode,
-                                              sessionID: channel.sessionID, text: text)
+                                              sessionID: channel.sessionID, text: text, forget: forget)
         let output = try await shellRun(command)
+        if forget != nil { setRead(nil) }
         if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noFolder, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.noFolder) }
         if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noClaude, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.notInstalled) }
+        if ClaudeCodeOutput.value(of: ClaudeCodeCommand.busy, in: output) != nil { return Self.refusal("busy") }
         guard ClaudeCodeOutput.value(of: ClaudeCodeCommand.started, in: output) != nil else {
             throw AgentError.offline(ClaudeCodeLines.noStart)
         }
@@ -392,8 +451,15 @@ final class ClaudeCodeAdapter: AgentTransport {
         let message = take()
         messages.append(Message(id: message, role: "user", text: text))
         let turn = take()
-        turns[turn] = Turn(id: turn, conv: conv, status: "running", activity: "thinking", run: run, started: now())
+        let started = now()
+        turns[turn] = Turn(id: turn, conv: conv, status: "running", activity: "thinking", run: run, started: started)
         running = turn
+        channel.pendingRun = run
+        channel.pendingStarted = started
+        updateStore {
+            $0.pendingRun = run
+            $0.pendingStarted = started
+        }
         return ["ok": true, "conv": conv, "turn": turn, "message": message, "queued_behind": false]
     }
 
@@ -408,15 +474,17 @@ final class ClaudeCodeAdapter: AgentTransport {
     /// shows Kessik's words and not a general error.
     private func poll(_ id: Int) async throws {
         guard let turn = turns[id] else { return }
-        let output = try await shellRun(ClaudeCodeCommand.poll(run: turn.run))
+        let forget = channel.readRun == turn.run ? nil : channel.readRun
+        let output = try await shellRun(ClaudeCodeCommand.poll(run: turn.run, forget: forget))
+        if forget != nil { setRead(nil) }
         switch ClaudeCodeOutput.poll(output) {
         case .running(let activity):
             turns[id]?.activity = activity
         case .gone:
-            end(id, status: "error")
+            end(id, status: "error", read: false)
             throw AgentError.offline(ClaudeCodeLines.lost)
         case .finished(.failed(let line)):
-            end(id, status: "error")
+            end(id, status: "error", read: true)
             throw AgentError.offline(line)
         case .finished(.answer(let text, let session, let notes)):
             if let session {
@@ -430,16 +498,55 @@ final class ClaudeCodeAdapter: AgentTransport {
                 }
                 for note in notes { messages.append(Message(id: take(), role: "assistant", text: note)) }
             }
-            end(id, status: "done")
+            end(id, status: "done", read: true)
         }
     }
 
     // MARK: Helpers
 
-    private func end(_ id: Int, status: String) {
+    /// Follows a run that a saved channel says is still working, as a running turn of the current
+    /// conversation. A run older than the limit is stopped on the Mac, so it only gets forgotten.
+    private func adoptPending() {
+        guard running == nil, let run = channel.pendingRun, !turns.values.contains(where: { $0.run == run }) else { return }
+        let started = channel.pendingStarted ?? now()
+        guard now().timeIntervalSince(started) < Self.staleAfter else {
+            clearPending(read: run)
+            return
+        }
+        if conv == nil {
+            conv = nextConv
+            nextConv += 1
+        }
+        guard let conv else { return }
+        let turn = take()
+        turns[turn] = Turn(id: turn, conv: conv, status: "running", activity: "thinking", run: run, started: started)
+        running = turn
+    }
+
+    /// Ends a turn. `read` marks its run folder for removal by the next command.
+    private func end(_ id: Int, status: String, read: Bool) {
         turns[id]?.status = status
         turns[id]?.activity = nil
         if running == id { running = nil }
+        if let run = turns[id]?.run, channel.pendingRun == run || read {
+            clearPending(read: read ? run : nil)
+        }
+    }
+
+    private func clearPending(read: UUID?) {
+        channel.pendingRun = nil
+        channel.pendingStarted = nil
+        if let read { channel.readRun = read }
+        updateStore {
+            $0.pendingRun = nil
+            $0.pendingStarted = nil
+            if let read { $0.readRun = read }
+        }
+    }
+
+    private func setRead(_ run: UUID?) {
+        channel.readRun = run
+        updateStore { $0.readRun = run }
     }
 
     private func take() -> Int {
@@ -454,11 +561,14 @@ final class ClaudeCodeAdapter: AgentTransport {
         return text
     }
 
-    /// Takes the saved channel's mode and session, when the saved channel is still this one.
+    /// Takes the saved channel's mode, session and runs, when the saved channel is still this one.
     private func reloadChannel() {
         guard let saved = store?.channel(channel.id), saved.macID == channel.macID, saved.folder == channel.folder else { return }
         channel.mode = saved.mode
         channel.sessionID = saved.sessionID
+        channel.pendingRun = saved.pendingRun
+        channel.pendingStarted = saved.pendingStarted
+        channel.readRun = saved.readRun
     }
 
     private func updateStore(_ change: (inout ClaudeCodeChannel) -> Void) {
