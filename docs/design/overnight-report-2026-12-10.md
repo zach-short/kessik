@@ -51,7 +51,7 @@ Held: kessik-36, the sudo broker (branch `row-36-build` at e899a00, not merged).
 
 Do not run `make bridge-install` yet. Section 3 says why.
 
-The phone install was tried once at the end of the run, as ordered, and it failed before the build: Xcode has no account signed in ("No Accounts"), and no development provisioning profile exists for `com.zachshort.kessik.home`. To fix: open Xcode, Settings, Accounts, and sign in with the Apple ID of the developer team; register the bundle id `com.zachshort.kessik.home` (Xcode does this when automatic signing is on and the account is signed in); then run `./scripts/kessik phone`. The log is `build/last-phone.log`.
+The phone install was tried once at the end of the run, as ordered, and it failed before the build: Xcode had no account signed in. After Zach signed in, `./scripts/kessik phone` built, signed, installed and launched Kessik Home (build 202612101435) at 2026-12-10 09:36 EST.
 
 ## 3. What Zach must run or review
 
