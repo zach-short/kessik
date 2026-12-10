@@ -163,6 +163,10 @@ Zach approved all of these. Write each one as a board row with its tier, files, 
 17. Search over chats, jobs, facts and boards.
 18. MacBook as a second worker, with the power rule in 4.5, and "Continue on Mac" for a running job.
 
+### 4.7 The Fable review: read it before Phase 1
+
+Read `docs/design/fable-review-2026-12-10.md` in full before you design. Zach approved it. Where it and this brief disagree, the review wins. Most important: topics with taint and a clean-room writer for cloud-bound text (A1, A2), one Zach-side bridge that accepts only indexes and references (A4, A10), no model ever approves a permission prompt (A5), fixed action kinds with floors and Enclave-signed level 4 (A6, A7), Kessik as the sudo broker (A11), the merges in A13, and new features B1 to B13. Its ranked top 5 sets the build order for the job loop.
+
 ## 5. Phase 2: board rows
 
 Turn every "Build tonight" and "Board row" item into rows:
