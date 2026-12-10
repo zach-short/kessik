@@ -35,11 +35,15 @@ APP_NAME="Kessik.app"
 # CoreDevice identifier. They are different strings for the same phone.
 phone_udid() {
   xcrun xctrace list devices 2>/dev/null | grep 'iPhone' | grep -v 'Simulator' \
-    | grep -oE '\([0-9A-Fa-f-]{25,}\)$' | tr -d '()' | head -1
+    | grep -oE '\([0-9A-Fa-f-]{25,}\)$' | tr -d '()' | head -1 || true
 }
+# Older devicectl lists the phone as "available" with a CoreDevice UUID; Xcode 27 lists it as
+# "connected" with its UDID. devicectl --device takes either. "|| true" keeps a miss from ending
+# the script under pipefail before die can say why.
 phone_device() {
-  xcrun devicectl list devices 2>/dev/null | grep 'available' \
-    | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1
+  xcrun devicectl list devices 2>/dev/null | grep 'physical' | grep -E 'available|connected' \
+    | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|[0-9A-F]{8}-[0-9A-F]{16}' \
+    | head -1 || true
 }
 
 # The build log is kept so a failed run can be read later without scrolling. A background run
