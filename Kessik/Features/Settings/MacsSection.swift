@@ -49,15 +49,9 @@ struct MacsSection: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Theme.accent)
                         .opacity(active ? 1 : 0)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(host.name)
-                            .foregroundStyle(Theme.textPrimary)
-                        Text(host.address)
-                            .font(Theme.mono)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    Text(host.name)
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
@@ -80,7 +74,7 @@ struct MacsSection: View {
 
     private var footer: String {
         if store.hosts.count > 1, link.state == .connected {
-            return "Picking another Mac disconnects from \(link.host.hostname)."
+            return "Picking another Mac disconnects the current one."
         }
         return "The Sessions tab uses the checked Mac."
     }
@@ -111,11 +105,13 @@ struct MacsSection: View {
 private struct MacFormSheet: View {
     var editing: Host?
     @Environment(\.dismiss) private var dismiss
+    @State private var canSave = false
+    @State private var saveSignal = 0
 
     var body: some View {
         NavigationStack {
             Form {
-                MacForm(editing: editing) { dismiss() }
+                MacForm(editing: editing, inlineSave: false, canSave: $canSave, saveSignal: saveSignal) { dismiss() }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -124,6 +120,10 @@ private struct MacFormSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { saveSignal += 1 }
+                        .disabled(!canSave)
                 }
             }
         }
@@ -136,7 +136,21 @@ private struct MacFormSheet: View {
 /// The Mac's terminal colors are here too, and override the colors in Settings > Appearance.
 private struct MacForm: View {
     var editing: Host?
+    /// True where the form sits in Settings with no Mac saved; a sheet has Save in its toolbar.
+    var inlineSave = true
+    @Binding var canSave: Bool
+    /// A sheet bumps this number to ask the form to save.
+    var saveSignal = 0
     var onSaved: () -> Void = {}
+
+    init(editing: Host?, inlineSave: Bool = true, canSave: Binding<Bool> = .constant(false),
+         saveSignal: Int = 0, onSaved: @escaping () -> Void = {}) {
+        self.editing = editing
+        self.inlineSave = inlineSave
+        self._canSave = canSave
+        self.saveSignal = saveSignal
+        self.onSaved = onSaved
+    }
 
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -165,32 +179,42 @@ private struct MacForm: View {
             Button("Find Macs on this Wi-Fi", systemImage: "wifi") { finding = true }
                 .sheet(isPresented: $finding) { MacFinderSheet(onPick: fill) }
             field("Name", prompt: "Mac", text: $name)
-            field("Hostname", prompt: "mac.tailnet.ts.net", text: $hostname, keyboard: .URL)
+            field("Address", prompt: "mac.tailnet.ts.net", text: $hostname, keyboard: .URL)
                 // Not on a single key typed or deleted, or the field would be cut to the host while
                 // the line is still being typed. A paste, even over a longer selection, or Return parses.
                 .onChange(of: hostname) { old, new in
                     if abs(new.count - old.count) != 1 { paste(SSHLine.parse(new)) }
                 }
                 .onSubmit { paste(SSHLine.parse(hostname)) }
-            field("Port", prompt: "22", text: $port, keyboard: .numberPad)
-            field("Username", prompt: "whoami on the Mac", text: $username)
-            Picker("Terminal colors", selection: $paletteID) {
-                Text("Same as app").tag(String?.none)
-                ForEach(palettes) { palette in
-                    Text(palette.name).tag(Optional(palette.id))
+            field("User", prompt: "whoami on the Mac", text: $username)
+            DisclosureGroup("Advanced") {
+                field("Port", prompt: "22", text: $port, keyboard: .numberPad)
+                JumpHostFields(draft: $jump, hasSavedPassword: jumpPasswordSaved)
+                field("Start command", prompt: "claude --remote-control", text: $startCommand)
+                Picker("Terminal colors", selection: $paletteID) {
+                    Text("Same as app").tag(String?.none)
+                    ForEach(palettes) { palette in
+                        Text(palette.name).tag(Optional(palette.id))
+                    }
                 }
             }
-            field("Start command", prompt: "claude --remote-control", text: $startCommand)
-            JumpHostFields(draft: $jump, hasSavedPassword: jumpPasswordSaved)
-            Button("Save") { save() }
-                .disabled(draft == nil || !changed)
+            if inlineSave {
+                Button("Save") { save() }
+                    .buttonStyle(.calmPrimary)
+                    .listRowBackground(Color.clear)
+                    .disabled(!saveable)
+            }
         } header: {
             Text("Mac")
         } footer: {
             Text(LocalizedStringKey(footer))
         }
         .onAppear(perform: load)
+        .onChange(of: saveable, initial: true) { _, new in canSave = new }
+        .onChange(of: saveSignal) { if saveable { save() } }
     }
+
+    private var saveable: Bool { draft != nil && changed }
 
     /// Bonjour gives the name, hostname and port. The username stays as typed.
     private func fill(_ mac: MacFinder.Found) {

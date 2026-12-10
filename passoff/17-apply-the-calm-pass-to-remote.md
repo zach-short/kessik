@@ -92,3 +92,16 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 17`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Built by Sonnet 5.5 on row-17-build. Only `Kessik/Features/Remote/RemoteView.swift` changed.
+
+- The page now uses `PageHeader` with one sentence from one `PageState`. Not connected: "Not connected. Log in on Sessions to use the remote." with one filled button, Open Sessions. The pad, the segment and all buttons are hidden until the remote is connected.
+- Other states: no Mac (Open Settings), connecting (spinner), failed (Try again, no raw error), and the Accessibility hint as the sentence when the Mac is not yet trusted.
+- Power and keyboard moved into the header trailing slot, shown only when connected. The status dot and the old Notice are removed.
+- Gate: xcodegen, then xcodebuild test: 247 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, the known one).
+- Screenshots (not connected state): /private/tmp/claude-503/s/573776725330/scratchpad/shots/row-17/remote-default.png and remote-ax5.png. Both show no clipped text, one state, one accent button, no hostname.
+- Owed: the connected state (pad with toolbar buttons) was not screenshotted, because the simulator has no reachable Mac. No new unit test was added, since a test file is outside the files this row owns.
+
+Sign-off, 2026-12-10: built by Sonnet 5.5 on row-17-build; not audited: Mechanical, no trigger.
