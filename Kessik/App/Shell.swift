@@ -1,10 +1,13 @@
 import Combine
 import SwiftUI
 
-// The floating shell (design 5.1, answer 1, item 60). Round top buttons, a floating pill tab bar
-// and a drawer, drawn over the pages with the parts of item 59. The system tab bar is not used:
-// item 59 found that the iOS 26 tab API does not fit (the app deploys to iOS 17, and a search
-// role tab is a tab, not a button that opens a sheet).
+// The floating shell (design 5.1, answer 1, item 60). Round top buttons, the tab bar and a
+// drawer, drawn over the pages with the parts of item 59. iOS 26 and later use the system tab
+// bar (items 81 and 82); iOS 17 and 18 keep the floating `PillTabBar`.
+//
+// Item 84: the top buttons are one layer over the pages, so content scrolls under them and fades
+// at the top edge. A tab change moves (fade and a small scale), the bottom bar follows the
+// keyboard's own curve, and the shell sheets use system detents and a Close button.
 
 /// The tabs of the pill bar, per edition.
 ///
@@ -74,6 +77,20 @@ enum ShellTab: String, CaseIterable, Identifiable {
         #else
         false
         #endif
+    }
+
+    /// Whether this tab's page can push a page of its own. The drawer's edge swipe stays off on a
+    /// tab that can push until the page reports that it is at its root (`shellPagePushed`), so the
+    /// left edge keeps its swipe to go back.
+    var pushesPages: Bool {
+        switch self {
+        #if KESSIK_HOME
+        case .chat, .work: true
+        case .tasks: false
+        #else
+        case .chat, .sessions, .remote: false
+        #endif
+        }
     }
 
     /// The tab that a send from `tab` lands on: always Chat.
@@ -189,13 +206,48 @@ enum ShellRoute: Equatable {
 }
 
 /// The sheets the shell opens.
-enum ShellSheet: String, Identifiable {
+enum ShellSheet: String, CaseIterable, Identifiable {
     case sessions, settings, remote, connection, macs, guides, quickConnect
     #if KESSIK_HOME
     case drafts, aboutMe, health, capabilities
     #endif
 
     var id: String { rawValue }
+
+    /// The heights the sheet stops at (item 84, finding T6). Sessions opens half way and lets the
+    /// page behind take touches; Health and Connection open short; the rest open full height.
+    /// Quick connect keeps the detents of its own view.
+    var detents: Set<PresentationDetent> {
+        switch self {
+        case .sessions: [.medium, .large]
+        case .connection: [.height(320), .large]
+        case .quickConnect: [.medium, .large]
+        #if KESSIK_HOME
+        case .health: [.height(320), .large]
+        #endif
+        default: [.large]
+        }
+    }
+
+    /// Every sheet shows the system drag indicator: a swipe down closes it, and no sheet has a
+    /// Done or Close button (the owner's feedback, 2026-12-10).
+    var dragIndicator: Visibility { .visible }
+
+    /// Whether the page behind takes touches while the sheet is at its medium height.
+    var allowsBackgroundInteraction: Bool { self == .sessions }
+
+    /// Whether the shell draws the sheet's navigation bar, with its title and the Close button.
+    /// The other sheets own a `NavigationStack` (Settings, Sessions, Capabilities, Health) or a
+    /// sheet layout (Connection, Quick connect) of their own.
+    var shellOwnsNavigation: Bool {
+        switch self {
+        case .remote, .macs, .guides: true
+        #if KESSIK_HOME
+        case .drafts, .aboutMe: true
+        #endif
+        default: false
+        }
+    }
 }
 
 /// What a link to an old place opens in the new shell: a tab or a sheet.
@@ -256,12 +308,79 @@ enum ShellStatusTone: Equatable {
         }
     }
 
+    /// The state label (item 84, finding C1).
     var spoken: String {
         switch self {
-        case .online: "Mac connected"
-        case .waitsForYou: "Mac waits for you"
+        case .online: "Connected to your Mac"
+        case .waitsForYou: "Needs you"
         case .offline: "Mac offline"
         }
+    }
+
+    /// What VoiceOver reads on the status button: the connection in words. A login is named, so
+    /// the owner knows what the Mac needs.
+    static func spoken(_ status: ConnectionStatus) -> String {
+        switch status {
+        case .needsLogin: "Your Mac needs a login"
+        case .connecting: "Connecting to your Mac"
+        default: ShellStatusTone(status).spoken
+        }
+    }
+}
+
+/// What the always visible chrome holds, per edition. Item 95 makes Kessik Home chat-first: it
+/// sets the two Kessik Home values to false and opens Sessions from a drawer place instead.
+enum ShellChrome {
+    #if KESSIK_HOME
+    /// The round Sessions button beside the tab bar (iOS 17 and 18; the system bar has none).
+    static let sessionsButton = true
+    /// The Macs button in the top right capsule.
+    static let macsButton = true
+    #else
+    static let sessionsButton = false
+    static let macsButton = false
+    #endif
+}
+
+/// How a tab change moves on iOS 17 and 18 (item 84, finding M1). iOS 26 and later use the system
+/// tab bar, which moves on its own.
+enum ShellTabMotion {
+    /// The scale of a page that is not selected. Reduce Motion keeps every page at 1.
+    static let hiddenScale: CGFloat = 0.985
+
+    static func scale(selected: Bool, reduceMotion: Bool) -> CGFloat {
+        selected || reduceMotion ? 1 : hiddenScale
+    }
+
+    static func opacity(selected: Bool) -> Double { selected ? 1 : 0 }
+
+    static func animation(reduceMotion: Bool) -> Animation {
+        reduceMotion ? Theme.Motion.fade : .snappy(duration: 0.22)
+    }
+}
+
+/// The keyboard's own motion, read from its notification (item 84, finding N8), so the bottom bar
+/// leaves and comes back with the keyboard and not a frame after it.
+enum KeyboardMotion {
+    /// The animation for a keyboard that moves for `duration` seconds with the `UIView`
+    /// animation curve `curve`. The keyboard uses a private curve (7); a timing curve close to it
+    /// stands in for it. Nil when the keyboard does not animate.
+    static func animation(duration: Double, curve: Int?) -> Animation? {
+        guard duration > 0 else { return nil }
+        switch curve {
+        case UIView.AnimationCurve.easeInOut.rawValue: return .easeInOut(duration: duration)
+        case UIView.AnimationCurve.easeIn.rawValue: return .easeIn(duration: duration)
+        case UIView.AnimationCurve.easeOut.rawValue: return .easeOut(duration: duration)
+        case UIView.AnimationCurve.linear.rawValue: return .linear(duration: duration)
+        default: return .timingCurve(0.38, 0.7, 0.125, 1, duration: duration)
+        }
+    }
+
+    static func animation(_ note: Notification) -> Animation? {
+        let info = note.userInfo
+        let duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
+        let curve = (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue
+        return animation(duration: duration, curve: curve)
     }
 }
 
@@ -271,13 +390,21 @@ struct Shell: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(ConnectionState.self) private var connection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var assistantEnabled: Bool
     var remoteEnabled: Bool
+    /// True when any channel has unread messages: the menu button carries a dot. Item 63 brings
+    /// the channels and passes this in.
+    var unreadChannels = false
 
     @State private var tab = ShellTab.start
     /// Tabs opened once stay alive, so a tab keeps its scroll and navigation when the user comes back.
     @State private var opened: Set<ShellTab> = [ShellTab.start]
     @State private var drawerOpen = false
+    /// 0 closed to 1 open, written by the drawer as it moves. The pages scale with it.
+    @State private var drawerProgress: CGFloat = 0
+    /// Per tab, whether its page shows a pushed page, as the page reports it.
+    @State private var pushed: [ShellTab: Bool] = [:]
     @State private var sheet: ShellSheet?
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
@@ -295,6 +422,10 @@ struct Shell: View {
     #endif
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
+
+    /// True when the selected tab shows its root page. A tab that can push and has not reported
+    /// counts as pushed, so the left edge keeps its swipe to go back.
+    private var isRootPage: Bool { !(pushed[tab] ?? tab.pushesPages) }
 
     /// On iOS 26 and later the tabs are the system tab bar (item 82); before that, `PillTabBar`.
     private var usesSystemTabBar: Bool {
@@ -315,13 +446,15 @@ struct Shell: View {
             ZStack {
                 ForEach(tabs) { item in
                     if opened.contains(item) {
-                        page(item)
-                            .opacity(item == tab ? 1 : 0)
+                        trackedPage(item)
+                            .opacity(ShellTabMotion.opacity(selected: item == tab))
+                            .scaleEffect(ShellTabMotion.scale(selected: item == tab, reduceMotion: reduceMotion))
                             .allowsHitTesting(item == tab)
                             .accessibilityHidden(item != tab)
                     }
                 }
             }
+            .animation(ShellTabMotion.animation(reduceMotion: reduceMotion), value: tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -345,7 +478,7 @@ struct Shell: View {
         TabView(selection: $tab) {
             ForEach(tabs) { item in
                 Tab(value: item) {
-                    page(item)
+                    trackedPage(item)
                 } label: {
                     // Icon only. The name is the VoiceOver label.
                     Image(systemName: item.symbol)
@@ -357,57 +490,75 @@ struct Shell: View {
     }
 
     var body: some View {
-        // The top bar sits above the pages, not over them: every page keeps its own header,
-        // and a page header under glass would show through it.
-        VStack(spacing: 0) {
-            topBar
-            pages
-        }
-        .background(Theme.background.ignoresSafeArea())
-        // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
-        // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
-        // text field (Drafts, About me), so two fields never stack.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            #if KESSIK_HOME
-            if usesSystemTabBar, typing, showsComposer {
-                sharedComposer
-                    .onChange(of: typingFocus) { _, now in if !now { typing = false } }
-                    .task { typingFocus = true }
-            }
-            #endif
-            if !usesSystemTabBar {
-                VStack(spacing: Theme.Space.xs) {
-                    #if KESSIK_HOME
-                    if showsComposer { sharedComposer }
-                    #endif
-                    if !keyboardShown { bottomBar.transition(.opacity) }
+        // One top layer: the round buttons float over the pages, which scroll under them and
+        // fade at the top edge (item 84, finding L1).
+        pages
+            .contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .modifier(ShellTopLayer { topBar })
+            // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays
+            // and rides the keyboard; it steps aside only on a page pushed from Chat that has its
+            // own text field (Drafts, About me), so two fields never stack.
+            .modifier(ShellBottomLayer(fades: !usesSystemTabBar) { bottomLayer })
+            .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
+                         anchor: .trailing)
+            .background(Theme.background.ignoresSafeArea())
+            .overlay {
+                // The drawer passes touches through itself while it is closed, except the edge strip.
+                Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: isRootPage, progress: $drawerProgress) {
+                    open(ShellDestination.of($0))
                 }
             }
-        }
-        .overlay {
-            Drawer(isOpen: $drawerOpen, places: places) { open(ShellDestination.of($0)) }
-                .allowsHitTesting(drawerOpen)
-        }
-        .sheet(item: $sheet, onDismiss: sheetClosed) { item in
-            sheetContent(item)
-        }
-        .fullScreenCover(item: $shellHost) { host in TerminalScreen(host: host) }
-        .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
+            .sheet(item: $sheet, onDismiss: sheetClosed) { item in
+                sheetContent(item)
+                    .modifier(ShellSheetPresentation(sheet: item) { sheet = nil })
+            }
+            .fullScreenCover(item: $shellHost) { host in TerminalScreen(host: host) }
+            .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
+            #if KESSIK_HOME
+            .environment(outbox)
+            #endif
+            .sensoryFeedback(.selection, trigger: tab)
+            .onChange(of: tab) { _, now in opened.insert(now) }
+            .onChange(of: remoteEnabled) { _, _ in
+                if let fixed = PillTabBar<ShellTab, EmptyView>.resolve(tab, in: pillTabs), fixed != tab { tab = ShellTab.start }
+            }
+            // The bar leaves and comes back on the keyboard's own curve and duration.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                withAnimation(KeyboardMotion.animation(note)) { keyboardShown = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+                withAnimation(KeyboardMotion.animation(note)) { keyboardShown = false }
+            }
+    }
+
+    /// What sits at the bottom: on iOS 26 only the chat box while the user types (the system tab
+    /// bar holds the rest); before that, the chat box and the pill bar.
+    @ViewBuilder
+    private var bottomLayer: some View {
         #if KESSIK_HOME
-        .environment(outbox)
+        if usesSystemTabBar, typing, showsComposer {
+            sharedComposer
+                .onChange(of: typingFocus) { _, now in if !now { typing = false } }
+                .task { typingFocus = true }
+        }
         #endif
-        .sensoryFeedback(.selection, trigger: tab)
-        .animation(.snappy, value: keyboardShown)
-        .onChange(of: tab) { _, now in opened.insert(now) }
-        .onChange(of: remoteEnabled) { _, _ in
-            if let fixed = PillTabBar<ShellTab, EmptyView>.resolve(tab, in: pillTabs), fixed != tab { tab = ShellTab.start }
+        if !usesSystemTabBar {
+            VStack(spacing: Theme.Space.xs) {
+                #if KESSIK_HOME
+                if showsComposer { sharedComposer }
+                #endif
+                if !keyboardShown { bottomBar.transition(.opacity) }
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardShown = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardShown = false
-        }
+    }
+
+    /// A tab's page, which reports whether it shows a pushed page.
+    private func trackedPage(_ item: ShellTab) -> some View {
+        page(item)
+            .onPreferenceChange(ShellPagePushedKey.self) { value in
+                if let value { pushed[item] = value }
+            }
     }
 
     // MARK: Routing
@@ -472,7 +623,13 @@ struct Shell: View {
     private func route(_ route: ShellRoute) -> some View {
         switch route {
         case .jobsList:
-            NavigationStack { JobsView() }
+            // The shell owns this stack, so its root reports a push: the root leaves on a push and
+            // comes back on the way back.
+            NavigationStack {
+                JobsView()
+                    .onAppear { pushed[.work] = false }
+                    .onDisappear { if tab == .work { pushed[.work] = true } }
+            }
         case .tasksNotice:
             CalmState(.empty("Your tasks will show here, with the board rows beside them.", nil))
                 .frame(maxHeight: .infinity)
@@ -524,11 +681,15 @@ struct Shell: View {
                     FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu") {
                         drawerOpen = true
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if unreadChannels { UnreadDot() }
+                    }
+                    .accessibilityValue(unreadChannels ? "Unread messages" : "")
                     .accessibilitySortPriority(3)
                     Spacer(minLength: Theme.Space.s)
                     FloatingCapsule {
                         #if KESSIK_HOME
-                        route(ShellRoute.macsButton)
+                        if ShellChrome.macsButton { route(ShellRoute.macsButton) }
                         #endif
                         FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
                                        inCapsule: true) { present(.settings) }
@@ -536,7 +697,7 @@ struct Shell: View {
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
                 }
-                FloatingButton(accessibilityLabel: "Connection, \(tone.spoken)") {
+                FloatingButton(accessibilityLabel: "Connection, \(ShellStatusTone.spoken(connection.status))") {
                     perform(ShellRoute.statusButton)
                 } label: {
                     StatusMark(tint: tone.color)
@@ -593,8 +754,10 @@ struct Shell: View {
         ShellGlassGroup {
             PillTabBar(tabs: pillTabs, selection: $tab) {
                 #if KESSIK_HOME
-                FloatingButton(systemImage: "terminal", accessibilityLabel: "Sessions") {
-                    perform(ShellRoute.sessionsButton)
+                if ShellChrome.sessionsButton {
+                    FloatingButton(systemImage: "terminal", accessibilityLabel: "Sessions") {
+                        perform(ShellRoute.sessionsButton)
+                    }
                 }
                 #endif
             }
@@ -603,42 +766,31 @@ struct Shell: View {
 
     // MARK: Sheets
 
+    /// A sheet's page. The shell draws the system navigation bar and the title for the pages that
+    /// have no stack of their own. No sheet has a Done or Close button: a swipe down closes it.
     @ViewBuilder
     private func sheetContent(_ item: ShellSheet) -> some View {
         switch item {
         case .sessions:
-            ShellSheetFrame(close: { sheet = nil }) {
-                if remoteEnabled {
-                    Button { present(.remote) } label: {
-                        Label("Remote", systemImage: "av.remote")
-                            .frame(minHeight: FloatingButtonMetrics.diameter)
-                            .contentShape(Rectangle())
-                    }
-                }
-            } content: {
-                SessionsView()
-            }
+            // Remote is a drawer place, so the sheet needs no Remote button of its own.
+            SessionsView()
+                .environment(\.pageHeaderTitle, .inline)
         case .settings:
-            ShellSheetFrame(close: { sheet = nil }) { SettingsView() }
+            SettingsView()
         case .remote:
-            ShellSheetFrame(close: { sheet = nil }) { RemoteView() }
+            ShellSheetStack(title: "Remote") { RemoteView().environment(\.pageHeaderTitle, .hidden) }
         case .connection:
-            ConnectionDetail { sheet = nil } onOpenSessions: {
+            ConnectionDetail {
                 open(ShellDestination.of(.sessions, remoteOn: remoteEnabled))
             }
-            .presentationDetents([.medium, .large])
         case .macs:
-            ShellSheetFrame(close: { sheet = nil }) {
-                NavigationStack {
-                    Form { MacsSection() }
-                        .scrollContentBackground(.hidden)
-                        .background(Theme.background)
-                        .navigationTitle("Macs")
-                        .navigationBarTitleDisplayMode(.inline)
-                }
+            ShellSheetStack(title: "Macs") {
+                Form { MacsSection() }
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.background)
             }
         case .guides:
-            ShellSheetFrame(close: { sheet = nil }) { GuidesList() }
+            ShellSheetStack(title: "Guides") { GuidesList() }
         case .quickConnect:
             QuickConnectSheet { host in
                 quickHost = host
@@ -646,16 +798,14 @@ struct Shell: View {
             }
         #if KESSIK_HOME
         case .drafts:
-            ShellSheetFrame(close: { sheet = nil }) { NavigationStack { DraftsView() } }
+            ShellSheetStack { DraftsView() }
         case .aboutMe:
-            ShellSheetFrame(close: { sheet = nil }) { NavigationStack { FactsView() } }
+            ShellSheetStack { FactsView() }
         case .health:
             HealthSheet()
         case .capabilities:
-            ShellSheetFrame(close: { sheet = nil }) {
-                CapabilitiesView {
-                    open(ShellDestination.of(.sessions, remoteOn: remoteEnabled))
-                }
+            CapabilitiesView {
+                open(ShellDestination.of(.sessions, remoteOn: remoteEnabled))
             }
         #endif
         }
@@ -697,6 +847,147 @@ private struct ShellGlassGroup<Content: View>: View {
     }
 }
 
+/// What a tab's page reports: true while it shows a pushed page. Nil when the page does not say.
+struct ShellPagePushedKey: PreferenceKey {
+    static var defaultValue: Bool? { nil }
+
+    static func reduce(value: inout Bool?, nextValue: () -> Bool?) {
+        if let next = nextValue() { value = (value ?? false) || next }
+    }
+}
+
+extension View {
+    /// Tells the shell whether this tab page shows a pushed page, so the drawer's edge swipe is on
+    /// only at the root and the left edge keeps its swipe to go back on a pushed page. A page with
+    /// its own `NavigationStack(path:)` puts `.shellPagePushed(!path.isEmpty)` on the stack.
+    func shellPagePushed(_ pushed: Bool) -> some View {
+        preference(key: ShellPagePushedKey.self, value: pushed)
+    }
+}
+
+/// The one top layer: the round buttons float over the pages. iOS 26: a safe area bar with the
+/// soft scroll edge effect. iOS 17 and 18: a safe area inset over the page color, which fades to
+/// clear over 24 pt under the buttons.
+private struct ShellTopLayer<Bar: View>: ViewModifier {
+    @ViewBuilder var bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .safeAreaBar(edge: .top, spacing: 0) { bar() }
+        } else {
+            content
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    bar().background(alignment: .top) { EdgeFade(edge: .top) }
+                }
+        }
+    }
+}
+
+/// The bottom layer. iOS 26: a safe area bar, so the list fades under it. iOS 17 and 18: a safe
+/// area inset with a 24 pt fade above the bar, so the last row does not rest under the pill.
+private struct ShellBottomLayer<Bar: View>: ViewModifier {
+    var fades: Bool
+    @ViewBuilder var bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0) { bar() }
+        } else {
+            content
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bar().background(alignment: .bottom) { if fades { EdgeFade(edge: .bottom) } }
+                }
+        }
+    }
+}
+
+/// The page color behind a bar, fading to clear over 24 pt on the side of the page (iOS 17 and 18).
+private struct EdgeFade: View {
+    var edge: VerticalEdge
+    static let height: CGFloat = 24
+
+    var body: some View {
+        let fade = LinearGradient(colors: [Theme.background, Theme.background.opacity(0)],
+                                  startPoint: edge == .top ? .top : .bottom,
+                                  endPoint: edge == .top ? .bottom : .top)
+            .frame(height: Self.height)
+        VStack(spacing: 0) {
+            if edge == .bottom { fade }
+            Theme.background
+            if edge == .top { fade }
+        }
+        .padding(edge == .top ? .bottom : .top, -Self.height)
+        .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The presentation of every shell sheet (item 84, finding T6, and the owner's feedback of
+/// 2026-12-10): its detents, the visible drag indicator (a swipe down closes every sheet, and no
+/// sheet has a Done or Close button), the page color and the sheet radius. VoiceOver closes the
+/// sheet with the escape gesture.
+private struct ShellSheetPresentation: ViewModifier {
+    var sheet: ShellSheet
+    var close: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityAction(.escape, close)
+            .presentationDetents(sheet.detents)
+            .presentationDragIndicator(sheet.dragIndicator)
+            .presentationBackgroundInteraction(sheet.allowsBackgroundInteraction
+                                               ? .enabled(upThrough: .medium) : .automatic)
+            .presentationBackground(Theme.background)
+            .presentationCornerRadius(Theme.Radius.sheet)
+    }
+}
+
+/// A sheet page in the system navigation bar with an inline title (item 84, finding N3). No
+/// Close or Done: a swipe down closes the sheet.
+private struct ShellSheetStack<Content: View>: View {
+    var title: String?
+    @ViewBuilder var content: () -> Content
+
+    init(title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        NavigationStack {
+            titled.navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder
+    private var titled: some View {
+        if let title {
+            content().navigationTitle(title)
+        } else {
+            content()
+        }
+    }
+}
+
+/// The dot on the menu button while a channel has unread messages.
+private struct UnreadDot: View {
+    static let size: CGFloat = 8
+
+    var body: some View {
+        Circle()
+            .fill(Theme.accent)
+            .frame(width: Self.size, height: Self.size)
+            .offset(x: -Theme.Space.s, y: Theme.Space.s)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The Kessik mark in the status button, with a ring in the tint of the connection state.
 private struct StatusMark: View {
     var tint: Color
@@ -713,87 +1004,56 @@ private struct StatusMark: View {
     }
 }
 
-/// A sheet with a slim bar: an optional leading control and Done. The page under it keeps its
-/// own title.
-private struct ShellSheetFrame<Leading: View, Content: View>: View {
-    var close: () -> Void
-    @ViewBuilder var leading: () -> Leading
-    @ViewBuilder var content: () -> Content
-
-    init(close: @escaping () -> Void, @ViewBuilder leading: @escaping () -> Leading,
-         @ViewBuilder content: @escaping () -> Content) {
-        self.close = close
-        self.leading = leading
-        self.content = content
-    }
-
-    var body: some View {
-        content()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack {
-                    leading()
-                    Spacer(minLength: Theme.Space.s)
-                    Button(action: close) {
-                        Text("Done")
-                            .fontWeight(.semibold)
-                            .frame(minWidth: FloatingButtonMetrics.diameter,
-                                   minHeight: FloatingButtonMetrics.diameter)
-                            .contentShape(Rectangle())
-                    }
-                }
-                .font(.appBody)
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.top, Theme.Space.xs)
-                .background(Theme.background)
-            }
-            .background(Theme.background)
-    }
-}
-
-extension ShellSheetFrame where Leading == EmptyView {
-    init(close: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
-        self.init(close: close, leading: { EmptyView() }, content: content)
-    }
-}
-
 /// The middle status button opens this until item 71: the one connection sentence, and a way to
-/// the Sessions screen when the Mac does not answer.
-private struct ConnectionDetail: View {
+/// the Sessions screen when the Mac does not answer. No Done button: a swipe down closes it.
+struct ConnectionDetail: View {
     @Environment(ConnectionState.self) private var connection
-    var onClose: () -> Void
     var onOpenSessions: () -> Void
 
+    /// The sentence of the sheet (item 84, finding C3).
+    static func sentence(_ status: ConnectionStatus) -> String {
+        status.sentence ?? "Connected to your Mac"
+    }
+
     var body: some View {
-        let problem = connection.status.isProblem
-        SheetScaffold(title: "Connection",
-                      context: connection.status.sentence ?? "The Mac answers.",
-                      primary: problem ? CalmAction("Open Sessions", run: onOpenSessions)
-                                       : CalmAction("Done", run: onClose),
-                      secondary: problem ? CalmAction("Done", run: onClose) : nil) {
-            EmptyView()
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Text("Connection")
+                    .font(.appTitle2.weight(.bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(verbatim: Self.sentence(connection.status))
+                    .font(.appBody)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if connection.status.isProblem {
+                    CalmActionButton(CalmAction("Open Sessions", run: onOpenSessions))
+                        .padding(.top, Theme.Space.s)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Space.l)
+            .padding(.top, Theme.Space.m)
         }
+        .background(Theme.background)
     }
 }
 
-/// Every guide, for the drawer. Settings keeps its own list.
+/// Every guide, for the drawer. Settings keeps its own list. The sheet's stack holds the bar.
 private struct GuidesList: View {
     var body: some View {
-        NavigationStack {
-            List(Guide.all) { guide in
-                NavigationLink {
-                    // No guide step opens Remote, so every "Open Sessions" and "Open Settings"
-                    // button shows here.
-                    GuideView(guide: guide, from: .remote)
-                } label: {
-                    Label(guide.title, systemImage: guide.symbol)
-                }
+        List(Guide.all) { guide in
+            NavigationLink {
+                // No guide step opens Remote, so every "Open Sessions" and "Open Settings"
+                // button shows here.
+                GuideView(guide: guide, from: .remote)
+            } label: {
+                Label(guide.title, systemImage: guide.symbol)
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle("Guides")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
     }
 }
 

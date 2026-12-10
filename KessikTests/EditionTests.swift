@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Kessik
 
@@ -129,6 +131,94 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(ShellStatusTone(.needsLogin), .waitsForYou)
         XCTAssertEqual(ShellStatusTone(.phoneOffline), .offline)
         XCTAssertEqual(ShellStatusTone(.macNotAnswering), .offline)
+    }
+
+    /// Item 84: the status button still opens a sheet in both editions, and that sheet has detents.
+    func testTheStatusButtonRouteResolvesToASheetInBothEditions() throws {
+        let sheet = try XCTUnwrap(ShellRoute.statusButton.opens)
+        XCTAssertFalse(sheet.detents.isEmpty)
+        XCTAssertTrue(sheet.detents.contains(.large))
+    }
+
+    /// Item 84, finding M1: the motion of a tab change shows exactly the selected tab and never
+    /// picks a tab of its own. Reduce Motion keeps the scale at 1, so only the opacity changes.
+    func testTheTabTransitionShowsOnlyTheSelectedTab() {
+        for selected in ShellTab.allCases {
+            let shown = ShellTab.allCases.filter { ShellTabMotion.opacity(selected: $0 == selected) == 1 }
+            XCTAssertEqual(shown, [selected])
+            for tab in ShellTab.allCases {
+                XCTAssertEqual(ShellTabMotion.scale(selected: tab == selected, reduceMotion: true), 1)
+                XCTAssertEqual(ShellTabMotion.scale(selected: tab == selected, reduceMotion: false),
+                               tab == selected ? 1 : ShellTabMotion.hiddenScale)
+            }
+        }
+        XCTAssertLessThan(ShellTabMotion.hiddenScale, 1)
+    }
+
+    /// Item 84, finding N8: the bar moves with the keyboard's own duration and curve.
+    func testTheBarFollowsTheKeyboardMotion() {
+        XCTAssertNil(KeyboardMotion.animation(duration: 0, curve: 7))
+        XCTAssertNotNil(KeyboardMotion.animation(duration: 0.25, curve: 7))
+        XCTAssertNotNil(KeyboardMotion.animation(duration: 0.25, curve: nil))
+        let note = Notification(name: UIResponder.keyboardWillShowNotification, object: nil, userInfo: [
+            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: 0.25),
+            UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7),
+        ])
+        XCTAssertNotNil(KeyboardMotion.animation(note))
+        XCTAssertNil(KeyboardMotion.animation(Notification(name: UIResponder.keyboardWillHideNotification)))
+    }
+
+    /// Item 84, finding T6, and the owner's feedback of 2026-12-10: each sheet stops at its own
+    /// heights, and every sheet shows the drag indicator, because a swipe down is the only close.
+    func testEachSheetHasItsDetentsAndTheDragIndicator() {
+        XCTAssertEqual(ShellSheet.sessions.detents, [.medium, .large])
+        XCTAssertTrue(ShellSheet.sessions.allowsBackgroundInteraction)
+        XCTAssertEqual(ShellSheet.connection.detents, [.height(320), .large])
+        for sheet in [ShellSheet.settings, .macs, .guides, .remote] {
+            XCTAssertEqual(sheet.detents, [.large], sheet.rawValue)
+            XCTAssertFalse(sheet.allowsBackgroundInteraction, sheet.rawValue)
+        }
+        #if KESSIK_HOME
+        XCTAssertEqual(ShellSheet.health.detents, [.height(320), .large])
+        XCTAssertTrue(ShellSheet.drafts.shellOwnsNavigation)
+        XCTAssertTrue(ShellSheet.aboutMe.shellOwnsNavigation)
+        #endif
+        for sheet in ShellSheet.allCases {
+            XCTAssertEqual(sheet.dragIndicator, .visible, sheet.rawValue)
+            XCTAssertFalse(sheet.detents.isEmpty, sheet.rawValue)
+        }
+    }
+
+    /// Large titles are only for tab roots. A sheet header is smaller or leaves the title to the bar.
+    func testPageHeadersInSheetsDoNotUseTheLargeTitle() {
+        XCTAssertTrue(PageHeaderTitle.large.showsTitle)
+        XCTAssertTrue(PageHeaderTitle.inline.showsTitle)
+        XCTAssertFalse(PageHeaderTitle.hidden.showsTitle)
+        // An inline header leaves room under the sheet's top edge, so nothing is cut off.
+        XCTAssertGreaterThan(PageHeaderTitle.inline.topPadding, PageHeaderTitle.large.topPadding)
+    }
+
+    /// Item 84, findings C1 and C3: the connection copy.
+    func testTheConnectionCopy() {
+        XCTAssertEqual(ShellStatusTone.online.spoken, "Connected to your Mac")
+        XCTAssertEqual(ShellStatusTone.waitsForYou.spoken, "Needs you")
+        XCTAssertEqual(ShellStatusTone.spoken(.needsLogin), "Your Mac needs a login")
+        XCTAssertEqual(ShellStatusTone.spoken(.connected), "Connected to your Mac")
+        XCTAssertEqual(ConnectionDetail.sentence(.connected), "Connected to your Mac")
+    }
+
+    /// The drawer's edge swipe stays off on a tab that can push until the page says it is at its
+    /// root, so the left edge keeps its swipe to go back.
+    func testOnlyTabsThatPushNeedAPushReport() {
+        #if KESSIK_HOME
+        XCTAssertTrue(ShellTab.chat.pushesPages)
+        XCTAssertTrue(ShellTab.work.pushesPages)
+        XCTAssertFalse(ShellTab.tasks.pushesPages)
+        #else
+        for tab in ShellTab.allCases { XCTAssertFalse(tab.pushesPages, tab.rawValue) }
+        XCTAssertFalse(ShellChrome.sessionsButton)
+        XCTAssertFalse(ShellChrome.macsButton)
+        #endif
     }
 
     func testEachEditionHasItsOwnBundleIdAndName() throws {

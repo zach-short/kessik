@@ -1,9 +1,41 @@
 import SwiftUI
 
+/// How a `PageHeader` draws its title. Large titles are only for tab roots (item 84, finding N3):
+/// a sheet that shows a page asks for `.inline`, or for `.hidden` when the sheet's navigation bar
+/// already shows the title.
+enum PageHeaderTitle: Equatable {
+    case large, inline, hidden
+
+    var font: Font {
+        switch self {
+        case .large: .appLargeTitle.weight(.bold)
+        case .inline, .hidden: .appTitle3
+        }
+    }
+
+    var showsTitle: Bool { self != .hidden }
+
+    /// The space above the title. A sheet's own top inset and drag indicator sit above it, so an
+    /// inline header adds the most room and nothing at the top of the sheet is cut off.
+    var topPadding: CGFloat {
+        switch self {
+        case .large: Theme.Space.s
+        case .inline: Theme.Space.l
+        case .hidden: 0
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// How the page headers below draw their title. Tab pages keep the default, `.large`.
+    @Entry var pageHeaderTitle: PageHeaderTitle = .large
+}
+
 /// The top of a page: a large title, then one plain sentence that states the page ("2 jobs run.
 /// One waits for you."). Status lives in that sentence, never in a dot, badge or banner beside
 /// the title. `trailing` holds a menu or a toolbar-style button, if the page needs one.
 struct PageHeader<Trailing: View>: View {
+    @Environment(\.pageHeaderTitle) private var titleStyle
     var title: String
     var status: Text
     @ViewBuilder var trailing: () -> Trailing
@@ -17,11 +49,13 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-                Text(title)
-                    .font(.appLargeTitle.weight(.bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                if titleStyle.showsTitle {
+                    Text(title)
+                        .font(titleStyle.font)
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Spacer(minLength: 0)
                 trailing()
             }
@@ -32,7 +66,7 @@ struct PageHeader<Trailing: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.l)
-        .padding(.top, Theme.Space.s)
+        .padding(.top, titleStyle.topPadding)
         .padding(.bottom, Theme.Space.m)
     }
 }
