@@ -112,6 +112,12 @@ Job loop and assistant:
 - A card that can start an existing board row ("build row 12 in kessik") with the row's own model, instead of free text.
 - Stop and resume a job from the phone.
 
+Clean-up (Zach asked for this; build it tonight):
+- Chats no longer in use: a chat with no message for 7 days moves to an Archived list (one tap restores it); swipe to archive or delete in Recent chats; a delete keeps the facts the chat saved. Decide whether the main orchestrator chat ever archives.
+- Finished jobs: a `job-N` tmux session that ended or has been idle and finished for a day is closed, and its card shows "Finished" with its summary. Never close a job that waits for Zach.
+- Old cards: proposed cards that Zach never approved expire after 3 days with a quiet line in the chat.
+- The server keeps the data small: archived chats and finished jobs older than 90 days are pruned by the agent's own store, with a test.
+
 Kessik app:
 - A Live Activity or a notification for a running job, so Zach does not need Telegram for job state (check what an app without a push server can do; local notifications from a background refresh may be enough, or not).
 - Home-screen widget or App Shortcuts ("Ask the assistant", "Open the latest job").
