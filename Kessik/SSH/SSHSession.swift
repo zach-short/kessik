@@ -309,6 +309,18 @@ final class SSHSession {
         return "Connection failed: \(text)"
     }
 
+    /// The same message with the Mac's hostname and address replaced by "Mac", and a raw error
+    /// tail replaced by one sentence. Pages outside Edit Mac show this form (design 6.1, rule 8).
+    static func calm(_ text: String, host: Host) -> String {
+        if text.hasPrefix("Connection failed:") { return "Could not connect to Mac." }
+        var result = text
+        for name in [host.address, host.hostname] where !name.isEmpty {
+            result = result.replacingOccurrences(of: "`\(name)`", with: "Mac")
+            result = result.replacingOccurrences(of: name, with: "Mac")
+        }
+        return result
+    }
+
     private static func notFound(_ host: Host) -> String {
         "\(host.hostname) was not found. " + reachHint(host, else: "Check the hostname, and check that Tailscale is running on this phone.")
     }
