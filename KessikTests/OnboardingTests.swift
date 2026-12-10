@@ -1,9 +1,11 @@
 import XCTest
 import Citadel
+import NIOCore
 @testable import Kessik
 
 /// First-run onboarding and the connect step flow (design 7, 6.2 and 6.3). Synthetic data only.
 /// This file runs in both test bundles, because onboarding must work in both editions.
+@MainActor
 final class OnboardingTests: XCTestCase {
     // MARK: Gate
 
@@ -138,22 +140,79 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: Key check
 
+    private let mac = Host(name: "Mac", hostname: "mac-mini.local", username: "me")
+
     func testARefusedKeyMeansTheKeyIsNotOnTheMac() {
         let refused = SSHClientError.allAuthenticationOptionsFailed
-        XCTAssertEqual(KeyCheck.classify(refused, keyOnly: true), .keyMissing)
-        XCTAssertEqual(KeyCheck.classify(refused, keyOnly: false), .refused)
+        XCTAssertEqual(KeyCheck.classify(refused, host: mac, keyOnly: true), .keyMissing)
+        XCTAssertEqual(KeyCheck.classify(refused, host: mac, keyOnly: false), .refused)
         XCTAssertEqual(KeyCheck.keyMissing.sentence, "The Mac answered, but the key is not on it yet. Tap Add key.")
     }
 
     func testOtherLoginErrorsMapToOneCalmSentence() {
-        XCTAssertEqual(KeyCheck.classify(LoginGate.Failure.canceled, keyOnly: true), .unlockFailed)
-        XCTAssertEqual(KeyCheck.classify(TOFUHostKeyValidator.Mismatch(host: "mac-mini.local"), keyOnly: false),
+        XCTAssertEqual(KeyCheck.classify(LoginGate.Failure.canceled, host: mac, keyOnly: true), .unlockFailed)
+        XCTAssertEqual(KeyCheck.classify(TOFUHostKeyValidator.Mismatch(host: "mac-mini.local"), host: mac, keyOnly: false),
                        .hostKeyChanged)
-        XCTAssertEqual(KeyCheck.classify(URLError(.timedOut), keyOnly: false), .noAnswer)
+    }
+
+    func testAKeyThePhoneCannotMakeSaysSo() {
+        XCTAssertEqual(KeyCheck.classify(KeyCheck.KeyNotMade(), host: mac, keyOnly: false), .keyNotMade)
+        XCTAssertTrue(KeyCheck.keyNotMade.sentence.contains("could not make a key"))
+    }
+
+    func testAFailedInstallCommandSaysSo() {
+        XCTAssertEqual(KeyCheck.classify(KeyCheck.InstallFailed(), host: mac, keyOnly: false), .installFailed)
+        XCTAssertTrue(KeyCheck.installFailed.sentence.contains("adding the key failed"))
+    }
+
+    func testRemoteLoginOffSaysTurnItOn() {
+        let check = KeyCheck.classify(IOError(errnoCode: ECONNREFUSED, reason: "connect"), host: mac, keyOnly: false)
+        XCTAssertTrue(check.sentence.contains("Turn on Remote Login"), check.sentence)
+        XCTAssertFalse(check.sentence.contains("mac-mini.local"), check.sentence)
+    }
+
+    func testANameThatDoesNotResolveSaysNotFound() {
+        struct Lookup: Error, CustomStringConvertible { var description = "unknownHost" }
+        let check = KeyCheck.classify(Lookup(), host: mac, keyOnly: false)
+        XCTAssertTrue(check.sentence.contains("was not found"), check.sentence)
+        XCTAssertFalse(check.sentence.contains("mac-mini.local"), check.sentence)
+    }
+
+    func testAnUnknownErrorIsOneCalmSentenceWithNoRawText() {
+        struct Odd: Error, CustomStringConvertible { var description = "Odd(code: 7, host: mac-mini.local)" }
+        let check = KeyCheck.classify(Odd(), host: mac, keyOnly: false)
+        XCTAssertFalse(check.sentence.contains("Odd("), check.sentence)
+        XCTAssertFalse(check.sentence.contains("mac-mini.local"), check.sentence)
+    }
+
+    // MARK: Password and saved Macs
+
+    func testAddingTheKeyNeverSavesThePassword() async {
+        let host = Host(name: "Mac", hostname: "onboarding-test.example.ts.net", username: "tester")
+        SavedPassword.remove(for: host)
+        defer { SavedPassword.remove(for: host) }
+        for result in [KeyCheck.works, .keyMissing] {
+            let check = await OnboardingFlow.addKey(to: host, typed: "synthetic-password",
+                                                    install: { _, _ in }, check: { _ in result })
+            XCTAssertEqual(check, result)
+            XCTAssertNil(SavedPassword.get(for: host))
+        }
+    }
+
+    func testSetupAgainReusesTheSavedMac() {
+        let saved = Host(name: "mac-mini", hostname: "mac-mini.local", username: "me")
+        let other = Host(name: "studio", hostname: "studio.example.ts.net", username: "me")
+        let again = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2222, username: "me")
+        let reused = MacDraft.reusing(again, from: [other, saved])
+        XCTAssertEqual(reused.id, saved.id)
+        XCTAssertEqual(reused.port, 2222)
+        let otherUser = Host(name: "mac-mini", hostname: "mac-mini.local", username: "guest")
+        XCTAssertEqual(MacDraft.reusing(otherUser, from: [saved]).id, otherUser.id)
     }
 
     func testKeyCheckSentencesHoldNoAddressOrRawError() {
-        let all: [KeyCheck] = [.works, .keyMissing, .refused, .unlockFailed, .hostKeyChanged, .noAnswer]
+        let all: [KeyCheck] = [.works, .keyMissing, .refused, .unlockFailed, .hostKeyChanged,
+                               .keyNotMade, .installFailed]
         for check in all {
             let text = check.sentence
             XCTAssertFalse(text.contains(".local"), text)

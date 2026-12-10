@@ -117,3 +117,12 @@ What is owed: the key-works and key-missing states need a reachable Mac, so they
 Done when: `xcodegen generate`, then the Kessik test run: KessikTests 256 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, exit 65), KessikHomeTests 48 tests, 0 failures.
 
 New files: `Kessik/Components/StepFlow.swift`, `Kessik/Components/StepProgress.swift`, `Kessik/Features/Onboarding/OnboardingFlow.swift`, `KessikTests/OnboardingTests.swift`.
+
+Fix round 1, 2026-12-10 (audit findings):
+
+- B1: onboarding and the connect flow never save the Mac password. The key replaces it (design 7). `OnboardingFlow.addKey` holds the install and the key check behind seams; `testAddingTheKeyNeverSavesThePassword` failed first and now passes.
+- N1: `KeyCheck.classify` maps a key the phone cannot make, a failed install command, and every other error through `SSHSession.message` then `SSHSession.calm`, so Remote Login off and an unknown name each get their own calm sentence. The `noAnswer` case is gone.
+- N2: "Open Sessions" on Done, opened from About > Guides, closes the guide and switches to the Sessions tab.
+- N3: running setup again reuses the saved Mac with the same hostname and user name (`MacDraft.reusing`), so it does not add a second Mac.
+
+Gate after the fixes: KessikTests 263 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests 55 tests, 0 failures.

@@ -62,6 +62,16 @@ struct MacDraft: Equatable {
                     hostname: hostname, port: port, username: user)
     }
 
+    /// The Mac to save for `host`. A saved Mac with the same hostname and user name is used
+    /// again, so running setup again does not add a second Mac; it takes the new port.
+    static func reusing(_ host: Host, from saved: [Host]) -> Host {
+        guard var match = saved.first(where: {
+            $0.hostname.caseInsensitiveCompare(host.hostname) == .orderedSame && $0.username == host.username
+        }) else { return host }
+        match.port = host.port
+        return match
+    }
+
     /// The first label of a hostname, such as "mac-mini" for `mac-mini.local`. An IP address
     /// gives the plain word "Mac", so a list never shows an address as a name.
     static func shortName(for hostname: String) -> String {
@@ -100,8 +110,17 @@ enum KeyCheck: Equatable {
     case unlockFailed
     /// The Mac sent a different host key than the one saved for it.
     case hostKeyChanged
-    /// Nothing answered at that address.
-    case noAnswer
+    /// The phone could not make its key, for example Face ID is not set up.
+    case keyNotMade
+    /// The Mac took the password, but the command that adds the key failed.
+    case installFailed
+    /// Any other failure, as the calm sentence Sessions shows for it (no hostname, no raw error).
+    case other(String)
+
+    /// Thrown when the phone cannot make its key.
+    struct KeyNotMade: Error {}
+    /// Thrown when the command that adds the key exits with an error.
+    struct InstallFailed: Error {}
 
     var sentence: String {
         switch self {
@@ -110,17 +129,21 @@ enum KeyCheck: Equatable {
         case .refused: "The Mac refused the login. Check the user name and the password."
         case .unlockFailed: "Face ID did not unlock the key. Try again."
         case .hostKeyChanged: "The Mac sent a new host key, so Kessik stopped the login."
-        case .noAnswer: "Mac did not answer. It can be asleep or off the network."
+        case .keyNotMade: "Kessik could not make a key on this phone. Check that Face ID is set up, then try again."
+        case .installFailed: "The Mac took the password, but adding the key failed. Try again."
+        case .other(let text): text
         }
     }
 
     /// Maps a login error. `keyOnly` is true for the live check, where a refused login means the
     /// key is not on the Mac; with a password it means the user name or password is wrong.
-    static func classify(_ error: Error, keyOnly: Bool) -> KeyCheck {
+    @MainActor static func classify(_ error: Error, host: Host, keyOnly: Bool) -> KeyCheck {
         if case SSHClientError.allAuthenticationOptionsFailed = error { return keyOnly ? .keyMissing : .refused }
         if error is LoginGate.Failure { return .unlockFailed }
         if error is TOFUHostKeyValidator.Mismatch { return .hostKeyChanged }
-        return .noAnswer
+        if error is KeyNotMade { return .keyNotMade }
+        if error is InstallFailed { return .installFailed }
+        return .other(SSHSession.calm(SSHSession.message(for: error, host: host), host: host))
     }
 }
 
@@ -129,10 +152,12 @@ enum KeyCheck: Equatable {
 struct OnboardingFlow: View {
     /// Called when the flow ends, by Done or by Close.
     var onFinish: () -> Void
+    /// Called instead of `onFinish` by "Open Sessions" on Done, when the flow opens over a page
+    /// that is not Sessions (About > Guides). Nil means the Sessions tab is already under the flow.
+    var onOpenSessions: (() -> Void)? = nil
 
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
-    @AppStorage(SettingsKey.rememberPasswords) private var remember = true
     @State private var index = 0
     @State private var draft = MacDraft()
     @State private var enteringAddress = false
@@ -145,7 +170,7 @@ struct OnboardingFlow: View {
     private let eyebrow = "Set up Kessik"
 
     var body: some View {
-        StepFlow(steps: steps, index: $index, onClose: onFinish)
+        StepFlow(steps: steps, index: $index, onClose: { finish(openSessions: false) })
             .onChange(of: index) { _, _ in check = check == .works ? check : nil }
     }
 
@@ -173,7 +198,7 @@ struct OnboardingFlow: View {
                 loginFields
             },
             FlowStep(id: "done", eyebrow: eyebrow, question: "Done.", sentence: doneSentence,
-                     primary: CalmAction("Open Sessions") { finish() }),
+                     primary: CalmAction("Open Sessions") { finish(openSessions: true) }),
         ]
     }
 
@@ -233,23 +258,44 @@ struct OnboardingFlow: View {
         defer { busy = false }
         check = nil
         let typed = password.isEmpty ? nil : password
-        do {
-            let kind = LoginKeyKind.current
-            let line = try PhoneKey.publicLine(kind) ?? PhoneKey.generate(kind)
-            let client = try await SSHClient.connect(to: host, typed: typed)
-            defer { Task { try? await client.close() } }
-            _ = try await withTimeout(20) { try await client.executeCommand(DeviceKey.installCommand(for: line)) }
-            if let typed, remember { SavedPassword.save(typed, for: host) }
-        } catch {
-            check = KeyCheck.classify(error, keyOnly: false)
-            return
-        }
-        let result = await Self.checkKey(on: host)
+        let result = await Self.addKey(to: host, typed: typed)
         check = result
         guard result == .works else { return }
         password = ""
         save(host)
         go(.done)
+    }
+
+    /// Adds the phone's key to the Mac with one password login, then checks a login with the key
+    /// alone. The password is used once and never saved: the key replaces it (design 7).
+    /// `install` and `check` are seams for tests.
+    static func addKey(to host: Host, typed: String?,
+                       install: (Host, String?) async throws -> Void = installKey,
+                       check: (Host) async -> KeyCheck = checkKey) async -> KeyCheck {
+        do {
+            try await install(host, typed)
+        } catch {
+            return KeyCheck.classify(error, host: host, keyOnly: false)
+        }
+        return await check(host)
+    }
+
+    /// Makes the key if the phone has none, logs in with the typed password and adds the key.
+    static func installKey(on host: Host, typed: String?) async throws {
+        let kind = LoginKeyKind.current
+        let line: String
+        do {
+            line = try PhoneKey.publicLine(kind) ?? PhoneKey.generate(kind)
+        } catch {
+            throw KeyCheck.KeyNotMade()
+        }
+        let client = try await SSHClient.connect(to: host, typed: typed)
+        defer { Task { try? await client.close() } }
+        do {
+            _ = try await withTimeout(20) { try await client.executeCommand(DeviceKey.installCommand(for: line)) }
+        } catch is SSHClient.CommandFailed {
+            throw KeyCheck.InstallFailed()
+        }
     }
 
     /// One login with the key alone: no typed and no saved password.
@@ -261,7 +307,7 @@ struct OnboardingFlow: View {
             try? await client.close()
             return .works
         } catch {
-            return KeyCheck.classify(error, keyOnly: true)
+            return KeyCheck.classify(error, host: host, keyOnly: true)
         }
     }
 
@@ -272,14 +318,15 @@ struct OnboardingFlow: View {
     }
 
     private func save(_ host: Host) {
+        let host = MacDraft.reusing(host, from: store.hosts)
         store.saveMac(host, activate: true)
         link.use(host)
         saved = host
     }
 
-    private func finish() {
+    private func finish(openSessions: Bool) {
         if saved != nil { link.connectSavedOnce() }
-        onFinish()
+        if openSessions, let onOpenSessions { onOpenSessions() } else { onFinish() }
     }
 }
 
@@ -367,7 +414,8 @@ struct ConnectFlow: View {
     }
 
     private func save() {
-        guard let host = draft.host else { return }
+        guard let draftHost = draft.host else { return }
+        let host = MacDraft.reusing(draftHost, from: store.hosts)
         store.saveMac(host, activate: true)
         link.use(host)
         onClose()

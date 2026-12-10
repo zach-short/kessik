@@ -260,7 +260,12 @@ struct GuideView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $running) { flow in
             switch flow {
-            case .firstRun: OnboardingFlow { running = nil }
+            case .firstRun:
+                OnboardingFlow(onFinish: { running = nil }, onOpenSessions: {
+                    running = nil
+                    dismiss()
+                    showTab(.sessions)
+                })
             case .connect: ConnectFlow { running = nil }
             }
         }
