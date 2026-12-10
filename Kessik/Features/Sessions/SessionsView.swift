@@ -17,15 +17,14 @@ struct ReadySession: Identifiable {
     var alreadyRunning: Bool
 }
 
+/// The host of the Sessions sheet: the public Sessions tab and the Kessik Home sheet both show
+/// this. It owns the actions (start, attach, archive, restore, the terminals and the step flow
+/// that adds a Mac) and hands the drawing to `SessionsSheet`.
 struct SessionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
-    @Environment(ConnectionState.self) private var connection
-    @State private var home: String?
-    @State private var tmuxMissing = false
+    @State private var model = SessionsModel()
     @State private var showTmuxHelp = false
-    @State private var loadError: String?
-    @State private var loading = false
     @State private var showPicker = false
     @State private var launch: SessionLaunch?
     /// The folder name of a session that is starting in the background.
@@ -35,7 +34,6 @@ struct SessionsView: View {
     /// shows when the terminal closes, if the session is still running.
     @State private var readyAfterTerminal: ReadySession?
     @State private var startError: String?
-    @State private var archived: [ArchivedSession] = []
     @State private var showArchived = false
     /// The text of the toast at the bottom, and the session its Undo brings back.
     @State private var toast: String?
@@ -46,31 +44,22 @@ struct SessionsView: View {
     @State private var quickConnect = false
     /// The host typed in Connect to another host. Its shell opens after the sheet closes.
     @State private var quickHost: Host?
-    /// The connect step flow, opened by Add Mac on the empty page (design 6.2).
+    /// The connect step flow, opened by Add a Mac (the same flow as Settings and the empty page).
     @State private var addingMac = false
+
+    /// Item 63's channel filter. Nil lists every session.
+    var channel: ((TmuxSession) -> Bool)?
+
+    init(channel: ((TmuxSession) -> Bool)? = nil) {
+        self.channel = channel
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    PageHeader(title: "Sessions", state: headerState) {
-                        MacMenu {
-                            shellHost = link.host
-                        } onConnectOther: {
-                            quickConnect = true
-                        } onRefresh: {
-                            Task { await refresh() }
-                        }
-                    }
-                    .padding(.horizontal, -Theme.Space.l)
-                    if link.host.isSet, link.state == .connected {
-                        connectedContent
-                    } else {
-                        ConnectCard(link: link) { addingMac = true }
-                    }
-                }
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.bottom, Theme.Space.xl)
+                SessionsSheet(model: model, actions: actions, channel: channel)
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.bottom, Theme.Space.xl)
             }
             .refreshable { await refresh() }
             .background(Theme.background)
@@ -84,7 +73,7 @@ struct SessionsView: View {
                 .presentationDetents([.medium, .large])
             }
             .task(id: link.state) {
-                if link.state == .connected { await refresh() }
+                await refresh()
             }
             .sheet(isPresented: $showPicker) {
                 FolderPicker(link: link, sessions: store.sessions) { path in
@@ -138,7 +127,7 @@ struct SessionsView: View {
                 Text(startError ?? "")
             }
             .sheet(isPresented: $showArchived) {
-                ArchivedSessionsView(link: link, archived: $archived) { session in
+                ArchivedSessionsView(link: link, archived: Binding(get: { model.archived }, set: { model.archived = $0 })) { session in
                     Task { await restore(session) }
                 }
             }
@@ -148,7 +137,7 @@ struct SessionsView: View {
                         Text(toast)
                             .font(.appSubheadline.weight(.medium))
                             .foregroundStyle(Theme.textPrimary)
-                        if let name = undoName, let session = archived.first(where: { $0.name == name }) {
+                        if let name = undoName, let session = model.archived.first(where: { $0.name == name }) {
                             Button("Undo") { Task { await restore(session) } }
                                 .font(.appSubheadline.weight(.semibold))
                                 .foregroundStyle(Theme.accent)
@@ -177,105 +166,55 @@ struct SessionsView: View {
         }
     }
 
-    /// The header sentence. With no Mac saved there is no connection to report, so the page says
-    /// that it has no Mac (design 6.2) in place of the connection sentence.
-    private var headerState: PageState {
-        link.host.isSet ? connection.pageState(ready: pageState) : pageState
-    }
-
-    /// The one sentence under the title while the Mac answers. It is one state at a time, picked
-    /// in the order loading, tmux missing, error, empty, ready.
-    private var pageState: PageState {
-        if !link.host.isSet {
-            return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac") { addingMac = true })
-        }
-        let count = store.sessions.count
-        return PageState.pick(
-            loading: loading && count == 0, loadingText: "Loading sessions...",
-            failed: tmuxMissing || loadError != nil,
-            errorText: tmuxMissing ? "Mac needs one more tool." : "Could not list sessions. Pull to try again.",
-            errorAction: tmuxMissing ? CalmAction("Show how", role: .plain) { showTmuxHelp = true } : nil,
-            isEmpty: count == 0, emptyText: "No sessions on Mac. Start one to run Claude.",
-            readyText: "\(count) session\(count == 1 ? "" : "s") on Mac.")
-    }
-
-    @ViewBuilder
-    private var connectedContent: some View {
-        if tmuxMissing {
-            CalmActionButton(CalmAction("Show how", role: .plain) { showTmuxHelp = true })
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
-        CalmCard(header: CardHeaderRow(icon: "terminal", title: "Sessions",
-                                       subtitle: store.sessions.isEmpty ? nil : "Tap one to open it")) {
-            ForEach(store.sessions) { session in
-                let attach = { launch = SessionLaunch(command: Tmux.attachCommand(session.name), title: session.name, tmuxName: session.name) }
-                SwipeToDelete {
-                    Task { await archive(session) }
-                } onTap: {
-                    attach()
-                } content: {
-                    SessionRow(session: session, onAttach: attach) {
-                        Task { await archive(session) }
-                    }
-                }
-            }
-            NewClaudeSessionButton { showPicker = true }
-        }
-
-        if !archived.isEmpty {
-            Button { showArchived = true } label: {
-                HStack {
-                    Label("Archived sessions", systemImage: "archivebox")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    Text("\(archived.count)")
-                        .font(.appCaption)
-                        .foregroundStyle(Theme.textTertiary)
-                    Image(systemName: "chevron.right")
-                        .font(.appCaption.weight(.semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .padding(.horizontal, Theme.Space.l)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-
-        let commands = store.snippets(.command)
-        if !commands.isEmpty {
-            CalmCard(header: CardHeaderRow(icon: "bolt", title: "Snippets", subtitle: "Saved commands")) {
-                ForEach(commands) { snippet in
-                    SnippetRow(snippet: snippet) { pendingSnippet = snippet }
-                }
-            }
-        }
-
-        TailscaleOffer()
+    private var actions: SessionsActions {
+        SessionsActions(
+            attach: { entry in Task { await attach(entry) } },
+            archive: { entry in Task { await archive(entry) } },
+            restore: { session in Task { await restore(session) } },
+            newSession: { host in Task { await newSession(on: host) } },
+            addMac: { addingMac = true },
+            openShell: { shellHost = link.host },
+            otherHost: { quickConnect = true },
+            showTmuxHelp: { showTmuxHelp = true },
+            showArchived: { showArchived = true },
+            runSnippet: { pendingSnippet = $0 },
+            refresh: { await refresh() })
     }
 
     private func refresh() async {
-        guard link.state == .connected else { return }
-        loading = true
-        defer { loading = false }
-        do {
-            let (home, result) = Tmux.parseList(try await link.run(Tmux.listCommand))
-            self.home = home
-            loadError = nil
-            switch result {
-            case .noTmux:
-                tmuxMissing = true
-                store.sessions = []
-            case .sessions(let sessions):
-                tmuxMissing = false
-                store.sessions = sessions
-            }
-            archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
-        } catch {
-            loadError = SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host)
+        await model.refresh(store: store, link: link)
+    }
+
+    private func notReached(_ name: String) -> String {
+        "\(name) did not answer. Open it in Computers and log in, then try again."
+    }
+
+    /// Makes a saved Mac the active one and logs in, because attach, archive and the folder list
+    /// run over the one shared link. False when the Mac does not answer.
+    private func activate(_ id: UUID) async -> Bool {
+        if link.host.id != id {
+            guard let host = store.hosts.first(where: { $0.id == id }) else { return false }
+            store.useMac(host)
+            link.use(store.activeMac ?? .unset)
         }
+        guard (try? await link.ensureConnected()) != nil else { return false }
+        return true
+    }
+
+    /// Opens the folder picker. A Mac that is not the active one becomes it first.
+    private func newSession(on host: Host?) async {
+        if let host {
+            guard await activate(host.id) else { startError = notReached(host.name); return }
+        } else {
+            guard (try? await link.ensureConnected()) != nil else { startError = notReached(link.host.name); return }
+        }
+        showPicker = true
+    }
+
+    private func attach(_ entry: SessionEntry) async {
+        guard await activate(entry.macID) else { startError = notReached(entry.macName); return }
+        let name = entry.session.name
+        launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
     }
 
     /// Starts Claude in a tmux session on the Mac without attaching to it, then offers the Claude app or
@@ -319,8 +258,15 @@ struct SessionsView: View {
 
     /// Archives at once, with no question: the Mac saves the folder and Claude's session id, then
     /// ends the session. The toast can undo it, and Archived sessions can bring it back later.
-    private func archive(_ session: TmuxSession) async {
-        withAnimation { store.sessions.removeAll { $0.id == session.id } }
+    private func archive(_ entry: SessionEntry) async {
+        let session = entry.session
+        withAnimation {
+            store.sessions.removeAll { $0.id == session.id }
+            if case .sessions(var list) = model.results[entry.macID]?.outcome {
+                list.removeAll { $0.id == session.id }
+                model.results[entry.macID]?.outcome = .sessions(list)
+            }
+        }
         do {
             let output = try await link.run(Tmux.archiveCommand(session.name))
             guard output.contains(Tmux.archivedMarker) else { throw ArchiveFailure() }
@@ -446,17 +392,6 @@ struct ConnectCard: View {
     }
 }
 
-/// The one filled button of the sessions card: the way into a new Claude session.
-struct NewClaudeSessionButton: View {
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) { Text("New Claude session") }
-            .buttonStyle(.calmPrimary)
-            .padding(Theme.Space.l)
-    }
-}
-
 /// A saved command. A command is code, so its subtitle keeps the mono font (design 6.3). Tapping it asks first, then runs it in a new terminal on the Mac.
 struct SnippetRow: View {
     var snippet: Snippet
@@ -471,40 +406,6 @@ struct SnippetRow: View {
             }
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// One tmux session on the Mac, a row of the sessions card. Its path is a path, so the subtitle
-/// keeps the mono font (design 6.3). It slides to show the kill button.
-struct SessionRow: View {
-    var session: TmuxSession
-    var onAttach: () -> Void = {}
-    var onKill: () -> Void = {}
-
-    var body: some View {
-        ListRow(session.name,
-                subtitle: "\(session.path) · \(session.windows) window\(session.windows == 1 ? "" : "s")",
-                icon: Tmux.origin(of: session.name) == "assistant" ? "sparkles" : "terminal",
-                monoSubtitle: true, monoTitle: true) {
-            VStack(alignment: .trailing, spacing: Theme.Space.xs) {
-                Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                    .font(.appCaption)
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                if session.attached {
-                    Text("attached")
-                        .font(.appCaption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                }
-            }
-        }
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        // A tap gesture, not a Button: a Button still fires when a swipe ends, which opened the session.
-        .contextMenu {
-            Button("Attach", systemImage: "arrow.right.circle", action: onAttach)
-            Button("Archive", systemImage: "archivebox", role: .destructive, action: onKill)
-        }
     }
 }
 

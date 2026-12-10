@@ -94,3 +94,43 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots with two Macs, one offline; Add a Mac reuses the step flow without changing `OnboardingFlow.swift`.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Mechanical (Sonnet 5.5), the tier the item names, on branch `row-62-build`. Not merged and not pushed: the board runner lands it.
+
+### What changed and why
+
+- `Kessik/Features/Sessions/SessionRow.swift` (new). The row: an icon well (a small accent spinner for Working, a warning icon for Needs input, a terminal for Shells), the title (the session name, or the job title) and one muted line such as "Stopped 7 min ago · Mini". "Ready for review" is a capsule under the title of a Your turn row. `SessionEntry` and `EarlierEntry` key each row by Mac id and session name, not by the whole value (item 61 note 5). `SessionJobProviding` and the `sessionJobs` environment value are the optional provider: the public edition leaves it nil and shows no badge. Nothing fills it yet. A later Home-only change reads the bridge jobs and sets it.
+- `Kessik/Features/Sessions/SessionsSheet.swift` (new). `SessionGrouping.make` (pure, tested) puts the sessions of every saved Mac in Needs input, Working, Your turn (unknown state goes here, no badge), Shells and Earlier (archived sessions of the active Mac, at most 5, and the last known sessions of a Mac that does not answer, marked "Mac not reachable"). `SessionsModel` reads each saved Mac in turn: the active Mac over the shared link, any other Mac over its own login (key or saved password only, 15 s login and 15 s per command) that closes after the read. A Mac that fails is "<name> did not answer." in muted text, never an error. The header sentence is "6 sessions on 2 Macs. 1 needs you." The New session pill opens the folder picker; with more than one saved Mac it is a menu of Macs. `SessionsSheet` takes an optional `channel` filter for item 63 (nil lists every session). The refresh button is at the right of the header. Close at the left comes from the shell's sheet frame (Shell.swift `ShellSheetFrame`); the public tab has none.
+- `Kessik/Features/Sessions/ComputersCard.swift` (new). One row per saved Mac: name, "Checked 2 min ago", one state line ("Reachable", "Asleep or off the network", "Tailscale is off on this phone"). A tap opens Edit Mac. Under the card: "Checked just now · Check again". Then Remote (opens `RemoteView`), Open a shell and Connect to another host (both moved here from the old Mac menu), and the Add a Mac pill, which opens `ConnectFlow` unchanged (it ends where it ended before: it saves the Mac and makes it active). "Tailscale is off on this phone" shows when the Mac did not answer, it is saved by a `.ts.net` name or a 100.64.0.0/10 address, and no `utun` interface of this phone holds a tailnet address.
+- `Kessik/Features/Sessions/SessionsView.swift`. Now only the host: it keeps every action (start, attach, archive with undo, restore, terminals, the tmux help, the step flow, snippets) and draws `SessionsSheet`. `SessionsView()` keeps its no-argument form, so Shell.swift needs no change to compile. A tap on a session of a Mac that is not the active one makes that Mac active first, then attaches. Removed: the old `SessionRow`, `NewClaudeSessionButton` and the use of `MacMenu`.
+- `Kessik/Features/Settings/MacsSection.swift` (not on the item list): one word, `private struct MacFormSheet` became `struct MacFormSheet`, so the Computers tap opens the same Edit Mac sheet. Row 20 owns the file and is COMMITTED, not in flight.
+- `KessikTests/SessionsSheetTests.swift` (new, not on the item list): 10 tests, synthetic data only: the groups and the sentence across two Macs, two Macs with the same session name, a row id that ignores state, a Mac that does not answer, the Earlier limit, the channel filter and the job provider, a Mac with no tmux, "2 need you", the lines and ages, the state lines of Computers.
+
+### Shell.swift line needed (item 71 owns the file; the board runner applies it)
+
+In `ShellRoute`, change
+
+`static let macsButton = ShellRoute.macMenu`
+
+to
+
+`static let macsButton = ShellRoute.sessionsSheet`
+
+The route fallback in `route(_:)` then draws the "Macs" button and performs the Sessions sheet, which holds Computers (this closes finding N3 of item 60). `ShellMacsMenu` and `ShellRoute.macMenu` become unused and can go with `MacMenu.swift` in a later clean-up. `KessikTests/EditionTests.swift` lines 99 and 101 assert `macsButton == .macMenu` and `opens == nil`; they change to `.sessionsSheet` and `.sessions` with that line. `MacMenu.swift` is no longer used by `SessionsView`; it was not deleted (not on the item list).
+
+### Gate
+
+- `xcodegen generate`, then `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17'`: exit 65, KessikTests "Executed 352 tests, with 1 failure", the one failure `ImageUploadTests.testOtherImagesBecomeJPEG`; KessikHomeTests "Executed 115 tests, with 1 test skipped and 0 failures".
+- `xcodebuild build -scheme 'Kessik Home'`: exit 0, BUILD SUCCEEDED.
+- `scripts/check-public.sh`: exit 0, clean (the personal words half was skipped, no `Config/personal-words.txt`).
+
+### Still owed
+
+- Screenshots (two Macs, one offline, default size and AX5, both editions) were not taken. They need two saved Macs and a live SSH login; no test Mac is set up in the simulator and no personal address belongs in this repository. Zach checks them on the phone.
+- Not verified on a live Mac: the read of a second Mac (its own login, the 15 s timeouts), a tap that switches the active Mac before attach, and the tailnet test of the phone.
+- Archive from a row works only for sessions on the active Mac (the swipe and the menu). On another Mac the row offers Attach only.
+- The Earlier list shows archived sessions of the active Mac only; other Macs' archives are not read (one command each, per the item).
+- Home edition: the job provider is empty until a later change fills `sessionJobs` from the bridge, so no "Ready for review" badge and no job title show yet.
+- Apply the Shell.swift line and the two test lines above after items 62 and 71 land.
