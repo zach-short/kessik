@@ -7,30 +7,47 @@ import { email } from '../site';
     <header class="rise">
       <div class="eyebrow coral">Legal</div>
       <h1 class="display">Privacy policy</h1>
-      <p class="lede">Effective October 16, 2026</p>
+      <p class="lede">Effective December 10, 2026</p>
     </header>
     <div class="prose rise" style="--d: .08s">
       <p>
-        Kessik is an iPhone app that connects to Macs you own over SSH. The developer, Zach Short,
-        does not run a server for the app. Kessik collects no personal data, and the developer receives
-        none.
+        Kessik is an iPhone app that connects to computers you own over SSH. The developer does not run
+        a server for the app. Kessik collects no personal data, and the developer receives none.
       </p>
 
       <h2>What the app stores on your phone</h2>
       <ul>
-        <li>The name, hostname, port and username of each Mac you add.</li>
+        <li>The name, hostname, port and username of each computer you add.</li>
         <li>Your settings, including the key bar layout, the Face ID setting, and your snippets and replies.</li>
         <li>Terminal color themes you import, and fonts you add from Files.</li>
         <li>Your SSH private key, and the passwords you choose to save. These go in the iPhone Keychain. A setting turns off saved passwords, and another asks for Face ID or your passcode before each login reads them.</li>
-        <li>The host key of each Mac you connect to, so the app can detect a change.</li>
+        <li>The host key of each computer you connect to, so the app can detect a change.</li>
       </ul>
-      <p>This data stays on your phone. Deleting the app removes it.</p>
+      <p>
+        This data stays on your phone. Keychain items are marked for this device only: they do not
+        sync to iCloud. Deleting the app removes the settings it stores, but iOS can keep Keychain items
+        after you delete an app. To be sure they are gone, remove each saved password, key and host
+        inside the app first. Because the developer holds
+        no copy, the developer has nothing to delete or return.
+      </p>
 
       <h2>What the app sends</h2>
       <p>
-        Kessik sends data only to the Macs you add, over an encrypted SSH connection. This includes the
-        commands you type and the photos you choose to send to a Mac. The developer cannot see this
-        traffic. If you use Tailscale, Tailscale carries the connection under its own privacy policy.
+        Kessik sends data only to the computers you add, over an encrypted SSH connection. This includes
+        the commands you type and the photos and files you choose to send. The developer cannot see
+        this traffic. If you reach your computer through a service such as Tailscale, that service
+        carries the connection under its own privacy policy.
+      </p>
+      <p>
+        If you use Preview a port, Kessik forwards a port of your computer to your phone through the
+        same SSH connection and opens it in your phone's browser at an address on the phone itself.
+        If you tap Open Claude, the app opens the claude.ai/code address in the Claude app or your
+        browser. That app or site then follows its own privacy policy.
+      </p>
+      <p>
+        If you copy text from the terminal, it goes to the iOS clipboard, which other apps can read
+        under the rules of iOS. If you dictate with the keyboard microphone, iOS handles the speech
+        under Apple's terms. Kessik does not receive the audio.
       </p>
       <p>
         When you export your snippets, Kessik makes a file that holds only each snippet's label, text
@@ -39,15 +56,22 @@ import { email } from '../site';
 
       <h2>Permissions</h2>
       <ul>
-        <li><strong>Local network.</strong> The app searches your Wi-Fi for Macs that have Remote Login on, using Bonjour. The results stay on the phone.</li>
+        <li><strong>Local network.</strong> The app searches your Wi-Fi for computers that have Remote Login on, using Bonjour, and connects to the computers you add. The results stay on the phone.</li>
         <li><strong>Face ID.</strong> Used only if you turn on Require Face ID to log in. It unlocks your SSH key and saved passwords before a login. Apple does the check, and the app never sees your face data.</li>
-        <li><strong>Photos.</strong> The app reads a photo only when you pick it to send to your Mac.</li>
+        <li><strong>Photos and files.</strong> The app reads a photo or file only when you pick it to send to your computer, or when you import a key, theme, font or snippet file.</li>
       </ul>
+
+      <h2>Kessik Remote</h2>
+      <p>
+        Kessik Remote is a separate helper app for your Mac. It listens only on the Mac itself, so
+        nothing on your network can reach it. Your phone connects to it through your SSH connection.
+        It sends nothing to the developer.
+      </p>
 
       <h2>Analytics, advertising and third parties</h2>
       <p>
-        Kessik has no analytics, no advertising, no tracking and no third-party services built in. It
-        does not sell or share data.
+        Kessik has no analytics, no crash reporting, no advertising, no tracking and no third-party
+        services built in. It does not sell or share data.
       </p>
 
       <h2>Children</h2>
