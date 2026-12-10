@@ -106,6 +106,31 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(feed.state(.facts).0.kind, .ready, "old data stays when a refresh fails")
     }
 
+    func testACardThatAppearsAgainSoonDoesNotFetchButPullToRefreshDoes() async {
+        let feed = ChatCardFeed()
+        var calls = 0
+        let fetch: ChatCardFeed.Fetch = { _ in calls += 1; return .jobs([]) }
+        await feed.load(.jobs, using: fetch)
+        XCTAssertEqual(calls, 1)
+        await feed.load(.jobs, using: fetch)
+        XCTAssertEqual(calls, 1, "a card that appears again within 45 s keeps its data")
+        await feed.load(.jobs, now: Date.now.addingTimeInterval(ChatCardFeed.freshFor + 1), using: fetch)
+        XCTAssertEqual(calls, 2, "an older card fetches again when it appears")
+        await feed.reload([.jobs], using: fetch)
+        XCTAssertEqual(calls, 3, "pull to refresh always fetches")
+        await feed.load(.jobs, force: true, using: fetch)
+        XCTAssertEqual(calls, 4, "Try again always fetches")
+    }
+
+    func testTheStarterWaitsForAnOldChatToLoad() {
+        XCTAssertTrue(ChatView.showsStarter(isEmpty: true, thinking: false, convID: nil, loaded: false), "a new chat shows it at once")
+        XCTAssertFalse(ChatView.showsStarter(isEmpty: true, thinking: false, convID: 7, loaded: false),
+                       "an old chat that has not loaded shows no chips, so a chip never sends into it by mistake")
+        XCTAssertTrue(ChatView.showsStarter(isEmpty: true, thinking: false, convID: 7, loaded: true))
+        XCTAssertFalse(ChatView.showsStarter(isEmpty: false, thinking: false, convID: 7, loaded: true))
+        XCTAssertFalse(ChatView.showsStarter(isEmpty: true, thinking: true, convID: nil, loaded: true))
+    }
+
     /// Draws each card kind. Set TEST_RUNNER_CHAT_CARD_RENDER_DIR to keep the pictures.
     func testRenderEachCardKind() throws {
         let feed = ChatCardFeed()

@@ -207,10 +207,15 @@ final class ChatCardFeed {
 
     func entry(_ kind: ChatCardKind) -> Entry { entries[kind] ?? Entry() }
 
-    /// Fetches one card unless a fetch of it runs now.
-    func load(_ kind: ChatCardKind, using fetch: Fetch) async {
+    /// A card that appears again within this time keeps its data and does not fetch.
+    static let freshFor: TimeInterval = 45
+
+    /// Fetches one card unless a fetch of it runs now. Without `force` (a card that appears), a
+    /// card checked less than `freshFor` ago is not fetched again; pull to refresh and Try again force.
+    func load(_ kind: ChatCardKind, force: Bool = false, now: Date = .now, using fetch: Fetch) async {
         var e = entry(kind)
         guard !e.loading else { return }
+        if !force, let checked = e.checked, now.timeIntervalSince(checked) < Self.freshFor { return }
         e.loading = true
         entries[kind] = e
         do {
@@ -231,7 +236,7 @@ final class ChatCardFeed {
 
     /// Fetches every card the chat shows, one after the other on the one login.
     func reload(_ kinds: [ChatCardKind], using fetch: Fetch) async {
-        for kind in kinds { await load(kind, using: fetch) }
+        for kind in kinds { await load(kind, force: true, using: fetch) }
     }
 
     /// Puts data in place without a fetch (previews and tests).
@@ -266,10 +271,19 @@ struct ChatCardView: View {
     var openHealth: () -> Void = {}
 
     var body: some View {
-        let shown = feed.state(kind, retry: CalmAction("Try again", role: .plain) { reload() })
+        // Once a minute, so "Checked just now" turns into the time it was checked.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            card(now: context.date)
+        }
+        .accessibilityElement(children: .contain)
+        .task { await feed.load(kind, using: fetch) }
+    }
+
+    private func card(now: Date) -> some View {
+        let shown = feed.state(kind, retry: CalmAction("Try again", role: .plain) { reload() }, now: now)
         let state = shown.0
         let content = shown.1
-        CalmCard(header: CardHeaderRow(icon: kind.icon, title: kind.title, subtitle: note(state))) {
+        return CalmCard(header: CardHeaderRow(icon: kind.icon, title: kind.title, subtitle: note(state))) {
             switch state.kind {
             case .loading:
                 ForEach(0..<3, id: \.self) { ChatCardSkeletonRow(index: $0) }
@@ -280,8 +294,6 @@ struct ChatCardView: View {
             }
             if state.kind == .ready || state.kind == .empty { seeAll }
         }
-        .accessibilityElement(children: .contain)
-        .task { await feed.load(kind, using: fetch) }
     }
 
     private func note(_ state: PageState) -> String? {
@@ -289,7 +301,7 @@ struct ChatCardView: View {
     }
 
     private func reload() {
-        Task { await feed.load(kind, using: fetch) }
+        Task { await feed.load(kind, force: true, using: fetch) }
     }
 
     @ViewBuilder
@@ -327,29 +339,41 @@ struct ChatCardView: View {
 struct ChatCardRowView: View {
     var row: ChatCardRow
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// At accessibility sizes the chip goes under the text, and the text wraps in full.
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Space.m) {
+        HStack(alignment: stacked ? .firstTextBaseline : .center, spacing: Theme.Space.m) {
             Circle()
                 .fill(Self.color(row.tone))
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title)
-                    .font(.appSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if !row.line.isEmpty {
-                    Text(row.line)
-                        .font(.appFootnote)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
+                : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.appSubheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(stacked ? nil : 1)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: stacked)
+                    if !row.line.isEmpty {
+                        Text(row.line)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(stacked ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: stacked)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            switch row.status {
-            case .job(let status): JobStatus(status: status)
-            case .label(let text, let icon, let tone): Chip(text: text, icon: icon, color: Self.chipColor(tone))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                switch row.status {
+                case .job(let status): JobStatus(status: status)
+                case .label(let text, let icon, let tone): Chip(text: text, icon: icon, color: Self.chipColor(tone))
+                }
             }
         }
         .padding(.horizontal, Theme.Space.l)
@@ -415,18 +439,26 @@ struct ChatCardSkeletonRow: View {
 struct ChatStarterChips: View {
     var send: (String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One column at accessibility sizes, where a chip's text may take two lines.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s), count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Space.s), GridItem(.flexible(), spacing: Theme.Space.s)],
-                  spacing: Theme.Space.s) {
+        LazyVGrid(columns: columns, spacing: Theme.Space.s) {
             ForEach(ChatCardKind.allCases, id: \.self) { kind in
                 Button { send(kind.starter) } label: {
                     Label(kind.starter, systemImage: kind.icon)
                         .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .padding(.horizontal, Theme.Space.m)
+                        .padding(.vertical, Theme.Space.xs)
                         .background(Theme.surface, in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.cardStroke))
                         .contentShape(Capsule())

@@ -21,18 +21,29 @@ struct ChatView: View {
     /// The data of the cards that replies name. Fetched with read verbs, never through the model.
     @State private var cards = ChatCardFeed()
     @State private var showHealth = false
+    /// True once this chat's messages came back (a new chat has none to wait for).
+    @State private var loaded: Bool
+    /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
+    @State private var pollTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     init(target: ChatTarget) {
         self.target = target
         _convID = State(initialValue: target.convID)
+        _loaded = State(initialValue: target.convID == nil)
+    }
+
+    /// The starter shows only in an empty chat. An old chat shows nothing until its messages
+    /// came, so a chip never sends into it by mistake.
+    static func showsStarter(isEmpty: Bool, thinking: Bool, convID: Int?, loaded: Bool) -> Bool {
+        isEmpty && !thinking && (convID == nil || loaded)
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if messages.isEmpty, !thinking { starter }
+                    if Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                     ForEach(messages) { message in
                         row(message).id(message.id)
                     }
@@ -64,6 +75,7 @@ struct ChatView: View {
             await sendPending()
             await load()
         }
+        .onDisappear { pollTask?.cancel() }
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
         }
@@ -161,9 +173,9 @@ struct ChatView: View {
     /// Pull to refresh: new messages (unless a reply is coming, which polls already) and every
     /// card on screen.
     private func refresh() async {
-        if !thinking { await load() }
         let kinds = ChatCardKind.allCases.filter { kind in messages.contains { $0.cardKind == kind } }
         await cards.reload(kinds, using: fetchCard)
+        if !thinking { await load(pollInline: false) }
     }
 
     /// The data of one card, from its read verb. Nil when no Mac is chosen.
@@ -181,13 +193,24 @@ struct ChatView: View {
         }
     }
 
-    private func load() async {
+    /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
+    /// its own task, so the refresh ends at once.
+    private func load(pollInline: Bool = true) async {
         guard let mac = store.activeMac, let convID else { return }
         do {
             let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID])
             messages = r.messages
-            if r.turn?.isRunning == true { thinking = true; await poll(mac: mac, conv: convID) }
+            loaded = true
             error = nil
+            if r.turn?.isRunning == true {
+                thinking = true
+                if pollInline {
+                    await poll(mac: mac, conv: convID)
+                } else {
+                    pollTask?.cancel()
+                    pollTask = Task { await poll(mac: mac, conv: convID) }
+                }
+            }
         } catch {
             self.error = describe(error, mac)
         }
