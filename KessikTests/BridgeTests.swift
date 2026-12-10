@@ -100,12 +100,37 @@ final class BridgeTests: XCTestCase {
     // MARK: signed approvals
 
     func testLevelPicksTheKey() throws {
-        XCTAssertEqual(try Approval.use(for: "breaker-off", level: 3), .tap)
-        XCTAssertEqual(try Approval.use(for: "permission-allow", level: 1), .tap)
+        // Item 56: level 3 asks for Face ID, so it signs with the biometric key.
+        XCTAssertEqual(try Approval.use(for: "breaker-off", level: 3), .biometric)
+        XCTAssertEqual(try Approval.use(for: "permission-allow", level: 3), .biometric)
+        XCTAssertEqual(try Approval.use(for: "release", level: 3), .biometric)
+        // A kind whose floor is 4 still picks the biometric key, at any level asked.
         XCTAssertEqual(try Approval.use(for: "release", level: 4), .biometric)
         XCTAssertEqual(try Approval.use(for: "send-message", level: 1), .biometric)
         XCTAssertThrowsError(try Approval.use(for: "rm-rf", level: 3))
         XCTAssertThrowsError(try Approval.use(for: "release", level: 5))
+        XCTAssertThrowsError(try Approval.use(for: "release", level: 0))
+    }
+
+    func testFaceIDStartsAtLevel3AndTapStaysBelowIt() {
+        XCTAssertEqual(Approval.faceIDLevel, 3)
+        XCTAssertEqual(Approval.use(atLevel: 1), .tap)
+        XCTAssertEqual(Approval.use(atLevel: 2), .tap)
+        XCTAssertEqual(Approval.use(atLevel: 3), .biometric)
+        XCTAssertEqual(Approval.use(atLevel: 4), .biometric)
+        XCTAssertEqual(Approval.Use.allCases, [.tap, .biometric])
+    }
+
+    /// Levels 1 and 2 are not signed as such: a signature always carries level 3 or more, as on the
+    /// bridge. So no kind at any level reaches the tap key, and every approval asks for Face ID.
+    func testEverySignatureAsksForFaceID() throws {
+        XCTAssertLessThanOrEqual(Approval.faceIDLevel, Approval.signedLevel)
+        for (kind, floor) in Approval.floors {
+            for level in 1...4 {
+                XCTAssertEqual(try Approval.signedLevel(for: kind, level: level), max(floor, level, 3), "\(kind) \(level)")
+                XCTAssertEqual(try Approval.use(for: kind, level: level), .biometric, "\(kind) \(level)")
+            }
+        }
     }
 
     func testHostIDComesFromIoreg() {
@@ -165,7 +190,7 @@ final class BridgeTests: XCTestCase {
             used = use
             return try tap.signature(for: message).rawRepresentation
         }
-        XCTAssertEqual(used, .tap)
+        XCTAssertEqual(used, .biometric)
         XCTAssertEqual(Set(payload.keys), ["kind", "target", "nonce", "time", "sig"])
         XCTAssertEqual(payload["time"] as? Int, 1_765_400_000)
         let sig = try XCTUnwrap(payload["sig"] as? String)

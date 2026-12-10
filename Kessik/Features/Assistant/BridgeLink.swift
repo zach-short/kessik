@@ -44,13 +44,14 @@ struct BridgeLink: PreferenceBridge {
         _ = try await call(Bridge.PreferenceID.self, "prefs-del", payload: ["id": id])
     }
 
-    /// Turns the breaker off with one signed tap (level 3).
+    /// Turns the breaker off with a signature at level 3, so Face ID runs first.
     func breakerOff() async throws {
         let payload = try await signed(kind: "breaker-off", target: "breaker", level: 3, reason: "Turn the breaker off")
         _ = try await call(AssistantReply.Empty.self, "breaker", "off", payload: payload)
     }
 
-    /// A signed payload for one action on this Mac. Level 4 asks for Face ID.
+    /// A signed payload for one action on this Mac. Every signature carries level 3 or more, so the
+    /// key is `biometric` and `ApprovalKey.unlock` asks for Face ID before the signature.
     func signed(kind: String, target: String, level: Int, reason: String) async throws -> [String: Any] {
         let host = try await hostID()
         let use = try Approval.use(for: kind, level: level)
@@ -77,8 +78,9 @@ struct BridgeLink: PreferenceBridge {
 }
 
 /// The approval keys: two P-256 keys made in the Secure Enclave, apart from the SSH login key, so a
-/// login key that leaks or is replaced never signs an approval. `tap` signs with no prompt (level 3);
-/// `biometric` needs Face ID as it is set up now (`.biometryCurrentSet`, level 3 and 4). The private
+/// login key that leaks or is replaced never signs an approval. `tap` signs with no prompt, only below
+/// `Approval.faceIDLevel`, so no signature picks it today; `biometric` needs Face ID as it is set up
+/// now (`.biometryCurrentSet`, level 3 and 4). The private
 /// keys never leave the Enclave; the Keychain holds only each key's handle for this phone. Kessik
 /// shows the public lines; Zach adds them to `approval-keys.txt` in his library himself.
 enum ApprovalKey {
@@ -114,7 +116,7 @@ enum ApprovalKey {
         guard isAvailable else { throw Failure(errorDescription: "This iPhone has no Secure Enclave, so it cannot sign approvals.") }
         var error: NSError?
         guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            throw Failure(errorDescription: "Set up Face ID on this iPhone first. Level 4 approvals need it.")
+            throw Failure(errorDescription: "Set up Face ID on this iPhone first. Level 3 and 4 approvals need it.")
         }
         var made: [(Approval.Use, SecureEnclave.P256.Signing.PrivateKey)] = []
         for use in Approval.Use.allCases {
