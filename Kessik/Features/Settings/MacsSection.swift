@@ -91,7 +91,7 @@ struct MacsSection: View {
 }
 
 /// Adds or edits one Mac on its own screen.
-private struct MacFormSheet: View {
+struct MacFormSheet: View {
     var editing: Host?
     @Environment(\.dismiss) private var dismiss
     @State private var canSave = false

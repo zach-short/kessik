@@ -96,9 +96,9 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(ShellRoute.tasks, .tasksNotice)
         XCTAssertEqual(ShellRoute.sessionsButton, .sessionsSheet)
         XCTAssertEqual(ShellRoute.sessionsButton.opens, .sessions)
-        XCTAssertEqual(ShellRoute.macsButton, .macMenu)
+        XCTAssertEqual(ShellRoute.macsButton, .sessionsSheet)
         // The Mac menu and the tab pages draw in place and open no sheet.
-        XCTAssertNil(ShellRoute.macsButton.opens)
+        XCTAssertEqual(ShellRoute.macsButton.opens, .sessions)
         XCTAssertNil(ShellRoute.work.opens)
         XCTAssertNil(ShellRoute.tasks.opens)
         #else

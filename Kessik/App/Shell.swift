@@ -143,7 +143,7 @@ enum ShellRoute: Equatable {
     /// The round Sessions button: today's Sessions screen as a sheet, until item 62.
     static let sessionsButton = ShellRoute.sessionsSheet
     /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
-    static let macsButton = ShellRoute.macMenu
+    static let macsButton = ShellRoute.sessionsSheet
     /// The middle status button: "What the assistant can do" (item 71).
     static let statusButton = ShellRoute.capabilities
     #else
