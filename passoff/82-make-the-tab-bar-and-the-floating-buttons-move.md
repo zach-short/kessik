@@ -115,3 +115,5 @@ Still owed:
 - `PillComposer(text:isFocused:)` with `ChatOutbox.wantsFocus`: `wantsFocus` is not on main, so skipped.
 - The chat box has its own glass inside the accessory's glass on iOS 26. It needs a look once the assistant is on, and belongs with item 83 or 84.
 - Only one screenshot (default text size, Reduce Motion off, assistant off) was taken. The simulator was shared and another app took the screen. No AX5 or Reduce Motion captures, and the iOS 17 and 18 bar was not run.
+
+Minimize behavior chosen: `.tabBarMinimizeBehavior(.onScrollDown)`. The system bar collapses on scroll down and expands on scroll up or a tap on the collapsed bar. It has no timer, so a tap meant for the chat box cannot land on a tab after a delay. The collapse was not exercised by hand in the simulator.

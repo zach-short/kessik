@@ -343,7 +343,7 @@ struct Shell: View {
                 }
             }
         }
-        .tabBarMinimizeBehavior(.never)
+        .tabBarMinimizeBehavior(.onScrollDown)
     }
 
     var body: some View {
