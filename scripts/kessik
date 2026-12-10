@@ -45,8 +45,11 @@ phone_udid() {
 # Older devicectl lists the phone as "available" with a CoreDevice UUID; Xcode 27 lists it as
 # "connected" with its UDID. devicectl --device takes either. "|| true" keeps a miss from ending
 # the script under pipefail before die can say why.
+# Older devicectl has no Reality column and lists only real devices, so simulators are left out
+# by name here, not picked by "physical". "unavailable" also contains "available": drop it first.
 phone_device() {
-  xcrun devicectl list devices 2>/dev/null | grep 'physical' | grep -E 'available|connected' \
+  xcrun devicectl list devices 2>/dev/null | grep -v 'simulated' | grep -v 'unavailable' \
+    | grep -E 'available|connected' \
     | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|[0-9A-F]{8}-[0-9A-F]{16}' \
     | head -1 || true
 }
@@ -76,7 +79,8 @@ cmd_phone() {
   Plug it in, unlock it, tap Trust, and check with:  xcrun xctrace list devices"
   dev="$(phone_device)"
   [[ -n "$dev" ]] || die "xcodebuild can see the phone but devicectl calls it unavailable.
-  Unlock it, or unplug and replug it, then check:  xcrun devicectl list devices"
+  Unlock it, or unplug and replug it. devicectl lists:
+$(xcrun devicectl list devices 2>&1 | grep -v 'simulated' | sed 's/^/    /')"
 
   [[ -f Config/Local.xcconfig ]] || die "Config/Local.xcconfig is missing. Run: ./scripts/kessik setup"
   if command -v xcodegen >/dev/null; then cmd_gen >/dev/null; fi
