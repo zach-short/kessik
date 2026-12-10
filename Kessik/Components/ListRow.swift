@@ -71,6 +71,7 @@ struct ListRow<Trailing: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, Theme.Space.s)
             trailing()
         }
         .padding(.vertical, Theme.Space.m)

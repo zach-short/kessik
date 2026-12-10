@@ -14,6 +14,11 @@ struct CalmAction {
         self.role = role
         self.run = run
     }
+
+    /// The labeled form, as the design writes it.
+    init(title: String, role: Role = .primary, run: @escaping () -> Void) {
+        self.init(title, role: role, run: run)
+    }
 }
 
 /// The one state of a page. A page is in exactly one of these at a time, so it never shows a
