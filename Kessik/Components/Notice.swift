@@ -24,7 +24,7 @@ struct Notice: View {
         switch tone {
         case .info: Theme.textSecondary
         case .warning: Theme.warning
-        case .error: Theme.accent
+        case .error: Theme.danger
         }
     }
 

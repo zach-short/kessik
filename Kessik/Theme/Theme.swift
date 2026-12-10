@@ -7,15 +7,22 @@ import UIKit
 enum Theme {
     static let uiBackground = adaptive(light: gray(0.965), dark: rgb(0.047, 0.047, 0.055))
     static let background = Color(uiColor: uiBackground)
-    static let surface = Color(uiColor: adaptive(light: black(0.04), dark: white(0.045)))
-    static let uiSurfaceRaised = adaptive(light: black(0.07), dark: white(0.08))
+    static let surface = Color(uiColor: adaptive(light: black(0.04), dark: white(0.06)))
+    static let uiSurfaceRaised = adaptive(light: black(0.07), dark: white(0.10))
     static let surfaceRaised = Color(uiColor: uiSurfaceRaised)
     static let stroke = Color(uiColor: adaptive(light: black(0.1), dark: white(0.08)))
+    /// The hairline on a card. Light mode only: in dark mode the raised fill is the edge.
+    static let cardStroke = Color(uiColor: adaptive(light: black(0.1), dark: .clear))
 
     static let uiTextPrimary = adaptive(light: black(0.9), dark: white(0.94))
     static let textPrimary = Color(uiColor: uiTextPrimary)
-    static let textSecondary = Color(uiColor: adaptive(light: black(0.56), dark: white(0.55)))
-    static let textTertiary = Color(uiColor: adaptive(light: black(0.38), dark: white(0.35)))
+    static let uiTextSecondary = adaptive(light: black(0.64), dark: white(0.62))
+    static let textSecondary = Color(uiColor: uiTextSecondary)
+    /// Real text in a quiet role (times, hints, empty lines). At least 4.5 to 1 on `background`.
+    static let uiTextTertiary = adaptive(light: black(0.58), dark: white(0.50))
+    static let textTertiary = Color(uiColor: uiTextTertiary)
+    /// Marks that are not text: chevrons, unselected rings, separators. The old tertiary value.
+    static let textQuaternary = Color(uiColor: adaptive(light: black(0.38), dark: white(0.35)))
 
     /// Text in the terminal. A little softer than `uiTextPrimary`, as on the dark theme.
     static let uiTerminalText = adaptive(light: gray(0.1), dark: gray(0.92))
@@ -24,14 +31,34 @@ enum Theme {
     static let accent = Color(uiColor: uiAccent)
     static let online = Color(uiColor: adaptive(light: rgb(0.1, 0.6, 0.32), dark: rgb(0.24, 0.86, 0.52)))
     static let warning = Color(uiColor: adaptive(light: rgb(0.8, 0.5, 0.0), dark: rgb(1.0, 0.76, 0.28)))
+    /// Errors. Orange-red, apart from the accent red of the primary button (item 81).
+    static let danger = Color(uiColor: adaptive(light: rgb(0.80, 0.30, 0.05), dark: rgb(1.0, 0.55, 0.30)))
     static let offline = Color(uiColor: adaptive(light: black(0.3), dark: white(0.3)))
     /// The dim layer behind a drawer or another panel that slides over the screen.
     static let scrim = Color(uiColor: adaptive(light: black(0.25), dark: black(0.55)))
 
-    /// Cards, fields, tiles and bubbles. Pills, chips and buttons are capsules.
-    static let corner: CGFloat = 14
-    /// Icon wells and other small rounded squares.
-    static let cornerSmall: CGFloat = 10
+    /// The four corner radii, all drawn with `style: .continuous`. Pills and buttons use `Capsule`.
+    /// The inner radius of a nested shape is the outer radius minus the padding, floor 8. On
+    /// iOS 26 a nested shape can use `ConcentricRectangle()` with `.containerShape(...)` on the
+    /// card instead; that is not applied yet.
+    enum Radius {
+        static let chip: CGFloat = 8
+        static let control: CGFloat = 12
+        /// Cards, fields, tiles and bubbles.
+        static let card: CGFloat = 20
+        static let sheet: CGFloat = 28
+    }
+    /// Old names, kept so no other file breaks.
+    static let corner: CGFloat = Radius.card
+    static let cornerSmall: CGFloat = Radius.control
+
+    /// The motion scale. Use these in place of a bare `withAnimation { }`.
+    enum Motion {
+        static let quick = Animation.snappy(duration: 0.2)
+        static let standard = Animation.snappy(duration: 0.3)
+        static let settle = Animation.spring(duration: 0.45, bounce: 0.18)
+        static let fade = Animation.easeOut(duration: 0.18)
+    }
 
     /// The one spacing scale. Screen margin and card padding are `l`, the gap between cards is
     /// `m`, the gap between sections is `xl`.
@@ -90,18 +117,21 @@ struct CardBackground: ViewModifier {
     var tint: Color?
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
         content
             .background {
                 shape.fill(Theme.surface)
                 if let tint { shape.fill(tint.opacity(0.06)) }
             }
-            .overlay(shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Theme.stroke))
+            .overlay(shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Theme.cardStroke))
     }
 }
 
 extension View {
     func card(tint: Color? = nil) -> some View { modifier(CardBackground(tint: tint)) }
+
+    /// The shadow of a floating part on iOS 17 and 18. On iOS 26 the glass effect has its own.
+    func floatingShadow() -> some View { shadow(color: .black.opacity(0.28), radius: 16, y: 6) }
 }
 
 /// The one filled button: an accent capsule with the label in white. A card or a sheet holds at
@@ -119,8 +149,8 @@ struct CalmPrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, Theme.Space.l)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(isEnabled ? Theme.accent : Theme.surfaceRaised, in: Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
+            .pressed(configuration.isPressed)
     }
 }
 
@@ -138,8 +168,8 @@ struct CalmPlainButtonStyle: ButtonStyle {
             .padding(.vertical, Theme.Space.s)
             .padding(.horizontal, Theme.Space.l)
             .frame(minHeight: 44)
-            .opacity(configuration.isPressed ? 0.5 : 1)
             .contentShape(Rectangle())
+            .pressed(configuration.isPressed, scale: 0.98)
     }
 }
 
@@ -193,15 +223,17 @@ enum AppFont {
 }
 
 extension Font {
-    static var appLargeTitle: Font { AppFont.font(.largeTitle) }
-    static var appTitle: Font { AppFont.font(.title) }
-    static var appTitle2: Font { AppFont.font(.title2) }
-    static var appTitle3: Font { AppFont.font(.title3) }
+    // Outfit for titles and headlines. The system face for text. Bold for titles, semibold for
+    // row titles and buttons, regular for the rest.
+    static var appLargeTitle: Font { AppFont.font(.largeTitle).weight(.bold) }
+    static var appTitle: Font { AppFont.font(.title).weight(.bold) }
+    static var appTitle2: Font { AppFont.font(.title2).weight(.bold) }
+    static var appTitle3: Font { AppFont.font(.title3).weight(.semibold) }
     static var appHeadline: Font { AppFont.font(.headline).weight(.semibold) }
-    static var appSubheadline: Font { AppFont.font(.subheadline) }
-    static var appBody: Font { AppFont.font(.body) }
-    static var appCallout: Font { AppFont.font(.callout) }
-    static var appFootnote: Font { AppFont.font(.footnote) }
-    static var appCaption: Font { AppFont.font(.caption) }
-    static var appCaption2: Font { AppFont.font(.caption2) }
+    static var appSubheadline: Font { .subheadline }
+    static var appBody: Font { .body }
+    static var appCallout: Font { .callout }
+    static var appFootnote: Font { .footnote }
+    static var appCaption: Font { .caption }
+    static var appCaption2: Font { .caption2 }
 }

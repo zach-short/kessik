@@ -228,7 +228,7 @@ private struct CapabilityRow: View {
             }
             Image(systemName: "chevron.right")
                 .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(Theme.textQuaternary)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, Theme.Space.m)
