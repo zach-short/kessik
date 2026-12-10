@@ -7,12 +7,17 @@ import Security
 /// that the Sessions tab keeps open, never over the assistant's own login: the assistant's user must
 /// not reach the bridge. It logs in with the key or the saved password only; it never asks for a
 /// password and never saves one.
+/// The three preference calls About me makes. BridgeLink is the real one; tests use a fake.
 @MainActor
-struct BridgeLink {
-    let link: MacLink
+protocol PreferenceBridge {
+    func preferences() async throws -> Bridge.Shared
+    func share(_ text: String) async throws -> String
+    func unshare(_ id: String) async throws
+}
 
-    /// The Mac's host id for each login, read once: it goes into every signed message.
-    private static var hostIDs: [String: String] = [:]
+@MainActor
+struct BridgeLink: PreferenceBridge {
+    let link: MacLink
 
     /// Runs one bridge verb and decodes its reply. `T` is the reply's own fields.
     func call<T: Decodable>(_ type: T.Type, _ verb: String, _ word: String? = nil,
@@ -56,15 +61,13 @@ struct BridgeLink {
         }
     }
 
+    /// The id the Mac reports, checked against the pin for this saved Mac (`Approval.HostPin`).
     private func hostID() async throws -> String {
-        let key = "\(link.host.username)@\(link.host.hostname):\(link.host.port)"
-        if let id = Self.hostIDs[key] { return id }
         _ = try await link.ensureConnected()
         guard let id = Approval.hostID(fromIoreg: try await link.run(Approval.hostCommand)) else {
             throw Approval.Invalid(reason: "the Mac did not give its host id")
         }
-        Self.hostIDs[key] = id
-        return id
+        return try Approval.HostPin().check(id, for: link.host.id)
     }
 
     /// One calm sentence for an error: no hostname, address or raw text.

@@ -1,5 +1,118 @@
 import SwiftUI
 
+/// The sharing rules of About me, apart from the view so they test with a fake bridge.
+/// - Only Zach's tap calls `prefs-add`. Editing a fact never shares its new text.
+/// - After a call whose result is unknown (it threw), the list is read again before any other call,
+///   so the switch shows the truth and a second `prefs-add` never follows an unknown first one.
+/// - `message` is the calm sentence of the last sharing problem. Reading the list never clears it;
+///   the next share or unshare that works does.
+@MainActor
+@Observable
+final class FactSharing {
+    static let mayStillBeShared = "The old text may still be shared with Claude. Check the Claude section when it shows again."
+    static let unreadable = "Shared facts cannot be read now. Pull to try again."
+    static let needsLogin = "Log in on Sessions to share facts with Claude."
+
+    /// The shareable preferences, or nil while unknown (`note` says why).
+    private(set) var shared: Bridge.Shared?
+    private(set) var note: String?
+    private(set) var message: String?
+    /// Texts and preference ids with a call in flight.
+    private(set) var busy: Set<String> = []
+    @ObservationIgnored var describe: (Error) -> String = { $0.localizedDescription }
+
+    var prefs: [Bridge.Preference]? {
+        if case .list(let list) = shared { return list }
+        return nil
+    }
+
+    func preference(for fact: Assistant.Fact) -> Bridge.Preference? {
+        prefs.flatMap { Bridge.preference(for: fact, in: $0) }
+    }
+
+    /// For screenshots on a simulator with no Mac (Debug builds only).
+    func show(_ list: [Bridge.Preference]) {
+        shared = .list(list)
+        note = nil
+    }
+
+    func load(via bridge: PreferenceBridge) async {
+        do {
+            let result = try await bridge.preferences()
+            if result == .unreadable {
+                shared = nil
+                note = Self.unreadable
+            } else {
+                shared = result
+                note = nil
+            }
+        } catch is MacLink.NeedsLogin {
+            shared = nil
+            note = Self.needsLogin
+        } catch {
+            shared = nil
+            note = describe(error)
+        }
+    }
+
+    /// Shares the fact's text. Only while the list is known and no call for this text runs.
+    func share(_ fact: Assistant.Fact, via bridge: PreferenceBridge) async {
+        guard let list = prefs, let text = Bridge.shareableText(fact.text), !busy.contains(text),
+              !list.contains(where: { $0.text == text }) else { return }
+        busy.insert(text)
+        defer { busy.remove(text) }
+        do {
+            let id = try await bridge.share(text)
+            if case .list(let now) = shared { shared = .list(now + [Bridge.Preference(id: id, text: text)]) }
+            message = nil
+        } catch {
+            message = describe(error)
+            await reload(via: bridge)
+        }
+    }
+
+    /// Stops sharing one line. False when the bridge refused or the result is unknown; the list is
+    /// then read again, so a line that is still shared keeps its switch on.
+    @discardableResult
+    func unshare(_ pref: Bridge.Preference, via bridge: PreferenceBridge) async -> Bool {
+        guard !busy.contains(pref.id) else { return false }
+        busy.insert(pref.id)
+        defer { busy.remove(pref.id) }
+        do {
+            try await bridge.unshare(pref.id)
+            if case .list(let list) = shared { shared = .list(list.filter { $0.id != pref.id }) }
+            message = nil
+            return true
+        } catch {
+            message = describe(error)
+            await reload(via: bridge)
+            return false
+        }
+    }
+
+    /// After a fact was edited (`newText`) or deleted (`newText` nil): its old line stops being shared,
+    /// unless another fact still has that text. The new text is never shared here. When the list is
+    /// unknown, the person is told that the old line may still be shared.
+    func afterChange(old: Assistant.Fact, newText: String?, remaining: [Assistant.Fact], via bridge: PreferenceBridge) async {
+        let changed = newText.map { Bridge.shareableText($0) != Bridge.shareableText(old.text) } ?? true
+        guard changed else { return }
+        guard prefs != nil else {
+            message = Self.mayStillBeShared
+            return
+        }
+        guard let pref = preference(for: old),
+              !remaining.contains(where: { Bridge.shareableText($0.text) == pref.text }) else { return }
+        await unshare(pref, via: bridge)
+    }
+
+    /// Hides the switches until the list is read again.
+    private func reload(via bridge: PreferenceBridge) async {
+        shared = nil
+        note = nil
+        await load(via: bridge)
+    }
+}
+
 /// "About me": every fact the assistant keeps, grouped by topic. Add, edit and delete them here.
 /// They live only on the Mac, and only the local model reads them, except the facts Zach shares
 /// with Claude: the "Share with Claude" switch copies a fact's text to the shareable preferences
@@ -13,11 +126,7 @@ struct FactsView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var editing: FactDraft?
-    /// The shareable preferences, or nil while they are unknown (`sharingNote` says why).
-    @State private var shared: Bridge.Shared?
-    @State private var sharingNote: String?
-    /// Texts and preference ids with a bridge call in flight.
-    @State private var busy: Set<String> = []
+    @State private var sharing = FactSharing()
     @State private var confirmShare: Assistant.Fact?
     @State private var showKey = false
 
@@ -27,14 +136,11 @@ struct FactsView: View {
         var topic: String
     }
 
+    private var bridge: BridgeLink { BridgeLink(link: link) }
+
     private var topics: [(String, [Assistant.Fact])] {
         Dictionary(grouping: facts) { $0.topic.isEmpty ? "General" : $0.topic.capitalized }
             .sorted { $0.key < $1.key }
-    }
-
-    private var prefs: [Bridge.Preference]? {
-        if case .list(let list) = shared { return list }
-        return nil
     }
 
     private var sentence: String {
@@ -45,9 +151,9 @@ struct FactsView: View {
     var body: some View {
         List {
             Group {
-                if let error {
+                if let problem = error ?? sharing.message {
                     Section {
-                        Text(verbatim: error)
+                        Text(verbatim: problem)
                             .font(.footnote)
                             .foregroundStyle(Theme.warning)
                     }
@@ -92,14 +198,14 @@ struct FactsView: View {
         .confirmationDialog("Share this fact with Claude?", isPresented: Binding(
             get: { confirmShare != nil }, set: { if !$0 { confirmShare = nil } }
         ), titleVisibility: .visible, presenting: confirmShare) { fact in
-            Button("Share with Claude") { Task { await share(fact) } }
+            Button("Share with Claude") { Task { await sharing.share(fact, via: bridge) } }
         } message: { _ in
             Text("Claude reads shared facts when it answers a question for you. You can stop sharing at any time.")
         }
     }
 
     private func row(_ fact: Assistant.Fact) -> some View {
-        let pref = prefs.flatMap { Bridge.preference(for: fact, in: $0) }
+        let pref = sharing.preference(for: fact)
         let text = Bridge.shareableText(fact.text)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Button { editing = FactDraft(id: fact.id, text: fact.text, topic: fact.topic) } label: {
@@ -107,25 +213,26 @@ struct FactsView: View {
                     Text(verbatim: fact.text)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: subtitle(fact, shared: pref != nil, shareable: text != nil))
+                    Text(verbatim: subtitle(fact, shareable: text != nil))
                         .font(.caption)
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if prefs != nil, let text {
+            if sharing.prefs != nil, let text {
+                // One line says the state: "Shared with Claude" when on, "Share with Claude" when off.
                 Toggle(isOn: Binding(
                     get: { pref != nil },
                     set: { on in
-                        if on { confirmShare = fact } else if let pref { Task { await unshare(pref) } }
+                        if on { confirmShare = fact } else if let pref { Task { await sharing.unshare(pref, via: bridge) } }
                     }
                 )) {
-                    Text("Share with Claude")
+                    Text(pref != nil ? "Shared with Claude" : "Share with Claude")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                .disabled(busy.contains(text) || pref.map { busy.contains($0.id) } == true)
+                .disabled(sharing.busy.contains(text) || pref.map { sharing.busy.contains($0.id) } == true)
             }
         }
         .swipeActions {
@@ -133,9 +240,8 @@ struct FactsView: View {
         }
     }
 
-    private func subtitle(_ fact: Assistant.Fact, shared: Bool, shareable: Bool) -> String {
-        if shared { return "Shared with Claude" }
-        if prefs != nil, !shareable { return "Shorten it to one line to share it with Claude" }
+    private func subtitle(_ fact: Assistant.Fact, shareable: Bool) -> String {
+        if sharing.prefs != nil, !shareable { return "Shorten it to one line to share it with Claude" }
         let when = Assistant.shortTime(fact.updatedAt)
         return fact.source == "chat" ? "From a chat · \(when)" : "Added by you · \(when)"
     }
@@ -143,18 +249,18 @@ struct FactsView: View {
     /// Shared lines that match no fact, the sharing state when it is unknown, and the approval key.
     @ViewBuilder private var claudeSection: some View {
         Section {
-            if let prefs {
+            if let prefs = sharing.prefs {
                 ForEach(Bridge.unmatched(prefs, facts: facts), id: \.id) { pref in
-                    Toggle(isOn: Binding(get: { true }, set: { if !$0 { Task { await unshare(pref) } } })) {
+                    Toggle(isOn: Binding(get: { true }, set: { if !$0 { Task { await sharing.unshare(pref, via: bridge) } } })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: pref.text).foregroundStyle(Theme.textPrimary)
                             Text("Shared, not in About me").font(.caption).foregroundStyle(Theme.textTertiary)
                         }
                     }
-                    .disabled(busy.contains(pref.id))
+                    .disabled(sharing.busy.contains(pref.id))
                 }
-            } else if let sharingNote {
-                Text(verbatim: sharingNote)
+            } else if let note = sharing.note {
+                Text(verbatim: note)
                     .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -190,13 +296,14 @@ struct FactsView: View {
                 Assistant.Fact(id: 2, text: "Likes short replies with the answer first", topic: "work", source: "chat", updatedAt: t),
                 Assistant.Fact(id: 3, text: "My gym closes at 10 pm", topic: "home", source: "manual", updatedAt: t),
             ]
-            shared = .list([Bridge.Preference(id: "p1", text: "Prefers SwiftUI over UIKit"),
-                            Bridge.Preference(id: "p2", text: "Uses metric units")])
+            sharing.show([Bridge.Preference(id: "p1", text: "Prefers SwiftUI over UIKit"),
+                          Bridge.Preference(id: "p2", text: "Uses metric units")])
             loaded = true
             return
         }
         #endif
         guard let mac = store.activeMac else { return }
+        sharing.describe = { BridgeLink.message(for: $0, host: mac) }
         do {
             facts = try await assistant.call(AssistantReply.Facts.self, to: mac, user: user, "facts").facts
             error = nil
@@ -204,76 +311,21 @@ struct FactsView: View {
             self.error = BridgeLink.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
-        await loadShared(mac: mac)
-    }
-
-    private func loadShared(mac: Host) async {
-        do {
-            let result = try await BridgeLink(link: link).preferences()
-            shared = result
-            sharingNote = nil
-            if result == .unreadable {
-                shared = nil
-                sharingNote = "Shared facts cannot be read now. Pull to try again."
-            }
-        } catch is MacLink.NeedsLogin {
-            shared = nil
-            sharingNote = "Log in on Sessions to share facts with Claude."
-        } catch {
-            shared = nil
-            sharingNote = BridgeLink.message(for: error, host: mac)
-        }
-    }
-
-    private func share(_ fact: Assistant.Fact) async {
-        guard let mac = store.activeMac, let text = Bridge.shareableText(fact.text) else { return }
-        busy.insert(text)
-        defer { busy.remove(text) }
-        do {
-            let id = try await BridgeLink(link: link).share(text)
-            if case .list(var list) = shared {
-                list.append(Bridge.Preference(id: id, text: text))
-                shared = .list(list)
-            }
-            error = nil
-        } catch {
-            self.error = BridgeLink.message(for: error, host: mac)
-        }
-    }
-
-    private func unshare(_ pref: Bridge.Preference) async {
-        guard let mac = store.activeMac else { return }
-        busy.insert(pref.id)
-        defer { busy.remove(pref.id) }
-        do {
-            try await BridgeLink(link: link).unshare(pref.id)
-            if case .list(let list) = shared { shared = .list(list.filter { $0.id != pref.id }) }
-            error = nil
-        } catch {
-            self.error = BridgeLink.message(for: error, host: mac)
-        }
-    }
-
-    /// After a shared fact changes or goes, its old text stops being shared, so Claude never reads
-    /// a line that About me no longer shows. Sharing the new text is Zach's own tap.
-    private func unshareStale(_ pref: Bridge.Preference?, keeping remaining: [Assistant.Fact]) async {
-        guard let pref, !remaining.contains(where: { Bridge.shareableText($0.text) == pref.text }) else { return }
-        await unshare(pref)
+        await sharing.load(via: bridge)
     }
 
     private func save(_ draft: FactDraft) async {
         guard let mac = store.activeMac else { return }
         let payload: [String: Any] = ["text": draft.text, "topic": draft.topic]
         let old = draft.id.flatMap { id in facts.first { $0.id == id } }
-        let oldPref = old.flatMap { fact in prefs.flatMap { Bridge.preference(for: fact, in: $0) } }
         do {
             if let id = draft.id {
                 _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "fact-edit", [id], payload: payload)
             } else {
                 _ = try await assistant.call(AssistantReply.Added.self, to: mac, user: user, "fact-add", payload: payload)
             }
-            if let oldPref, Bridge.shareableText(draft.text) != oldPref.text {
-                await unshareStale(oldPref, keeping: facts.filter { $0.id != draft.id })
+            if let old {
+                await sharing.afterChange(old: old, newText: draft.text, remaining: facts.filter { $0.id != old.id }, via: bridge)
             }
             await load()
         } catch {
@@ -283,11 +335,10 @@ struct FactsView: View {
 
     private func delete(_ fact: Assistant.Fact) async {
         guard let mac = store.activeMac else { return }
-        let pref = prefs.flatMap { Bridge.preference(for: fact, in: $0) }
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "fact-del", [fact.id])
             facts.removeAll { $0.id == fact.id }
-            await unshareStale(pref, keeping: facts)
+            await sharing.afterChange(old: fact, newText: nil, remaining: facts, via: bridge)
         } catch {
             self.error = BridgeLink.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
@@ -329,12 +380,15 @@ struct FactEditSheet: View {
 }
 
 /// Makes the approval keys once and shows the lines Zach adds to `approval-keys.txt` himself.
-/// Kessik never writes the library file: a key is trusted only after Zach pushes it.
+/// Kessik never writes the library file: a key is trusted only after Zach pushes it. When the Mac
+/// reported a new host id, the sheet also offers to trust it, with one tap.
 struct ApprovalKeySheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppStore.self) private var store
     @State private var lines: [String]? = ApprovalKey.lines()
     @State private var note: String?
     @State private var confirmNew = false
+    @State private var pending: String?
 
     var body: some View {
         Group {
@@ -351,19 +405,43 @@ struct ApprovalKeySheet: View {
                               secondary: CalmAction("Make new keys", role: .plain) { confirmNew = true }) {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         InsetQuote(text: lines.joined(separator: "\n"), mono: true)
+                        pinNotice
                         noteText
                     }
                 }
             } else {
                 SheetScaffold(title: "Approval key",
                               context: "Kessik signs the approvals that need you with keys made on this iPhone. They are apart from your login key.",
-                              primary: CalmAction("Make keys") { make() }) { noteText }
+                              primary: CalmAction("Make keys") { make() }) {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        pinNotice
+                        noteText
+                    }
+                }
             }
         }
+        .onAppear { pending = store.activeMac.flatMap { Approval.HostPin().pending(for: $0.id) } }
         .confirmationDialog("Make new keys?", isPresented: $confirmNew, titleVisibility: .visible) {
             Button("Make new keys", role: .destructive) { make() }
         } message: {
             Text("The old keys stop working. Replace the lines in approval-keys.txt with the new ones.")
+        }
+    }
+
+    @ViewBuilder private var pinNotice: some View {
+        if pending != nil, let mac = store.activeMac {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Text("This Mac reports a new id. Trust it only if you reset or replaced the Mac.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Trust this Mac's new id") {
+                    Approval.HostPin().trustPending(for: mac.id)
+                    pending = nil
+                    note = "Kessik signs for this Mac again."
+                }
+                .buttonStyle(.calmPlain)
+            }
         }
     }
 

@@ -225,6 +225,29 @@ final class BridgeTests: XCTestCase {
         sig: "TyboT2ezgUs1uSnmBlJa9aDnOcOKbCcLJXYy-7G46-IZfNGTKzRLb1NGNDboC_haV7ACOC2s3vv-rq3h6qPyQQ"
     )
 
+    func testHostPinPinsAtFirstUseAndRefusesAChangedID() throws {
+        let suite = "BridgeTests.pin.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pin = Approval.HostPin(defaults: defaults)
+        let mac = UUID(), other = UUID()
+        let changed = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F0"
+        XCTAssertEqual(try pin.check(host, for: mac), host)
+        XCTAssertEqual(pin.pinned(for: mac), host)
+        XCTAssertEqual(try pin.check(host, for: mac), host)
+        XCTAssertThrowsError(try pin.check(changed, for: mac)) { XCTAssertTrue($0 is Approval.HostPin.Changed) }
+        XCTAssertEqual(pin.pinned(for: mac), host)
+        XCTAssertEqual(pin.pending(for: mac), changed)
+        XCTAssertThrowsError(try pin.check(changed, for: mac))
+        // Another saved Mac has its own pin.
+        XCTAssertEqual(try pin.check(changed, for: other), changed)
+        // The person's tap trusts the new id.
+        pin.trustPending(for: mac)
+        XCTAssertNil(pin.pending(for: mac))
+        XCTAssertEqual(try pin.check(changed, for: mac), changed)
+        XCTAssertThrowsError(try pin.check(host, for: mac))
+    }
+
     private func subtract(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: a.count)
         var borrow = 0
@@ -235,5 +258,137 @@ final class BridgeTests: XCTestCase {
             out[i] = UInt8(d)
         }
         return out
+    }
+}
+
+/// The sharing rules of About me (FactSharing) against a fake bridge. Synthetic data only.
+@MainActor
+final class FactSharingTests: XCTestCase {
+    struct Refused: Error {}
+
+    final class FakeBridge: PreferenceBridge {
+        var list: Bridge.Shared = .list([])
+        var listFails = false
+        var addFails = false
+        var delFails = false
+        var calls: [String] = []
+
+        func preferences() async throws -> Bridge.Shared {
+            calls.append("list")
+            if listFails { throw Refused() }
+            return list
+        }
+
+        func share(_ text: String) async throws -> String {
+            calls.append("add \(text)")
+            if addFails { throw Refused() }
+            return "p9"
+        }
+
+        func unshare(_ id: String) async throws {
+            calls.append("del \(id)")
+            if delFails { throw Refused() }
+        }
+    }
+
+    private func fact(_ id: Int, _ text: String) -> Assistant.Fact {
+        Assistant.Fact(id: id, text: text, topic: "home", source: "manual", updatedAt: "2026-12-10T10:00:00-05:00")
+    }
+
+    private func loaded(_ prefs: [Bridge.Preference]) async -> (FactSharing, FakeBridge) {
+        let bridge = FakeBridge()
+        bridge.list = .list(prefs)
+        let sharing = FactSharing()
+        sharing.describe = { _ in "Could not change the shared facts." }
+        await sharing.load(via: bridge)
+        bridge.calls = []
+        return (sharing, bridge)
+    }
+
+    func testEditingNeverSharesTheNewText() async {
+        let old = fact(1, "Prefers tea")
+        let (sharing, bridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
+        await sharing.afterChange(old: old, newText: "Prefers green tea", remaining: [], via: bridge)
+        XCTAssertEqual(bridge.calls, ["del p1"])
+        XCTAssertFalse(bridge.calls.contains { $0.hasPrefix("add") })
+        XCTAssertEqual(sharing.prefs, [])
+        // An unshared fact that is edited calls nothing.
+        bridge.calls = []
+        await sharing.afterChange(old: fact(2, "Walks at 7 am"), newText: "Walks at 8 am", remaining: [], via: bridge)
+        XCTAssertEqual(bridge.calls, [])
+        // Only spaces changed: the line stays shared.
+        let (same, sameBridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
+        await same.afterChange(old: old, newText: " Prefers tea ", remaining: [], via: sameBridge)
+        XCTAssertEqual(sameBridge.calls, [])
+    }
+
+    func testFailedUnshareKeepsTheSwitchOn() async throws {
+        let shared = fact(1, "Prefers tea")
+        let (sharing, bridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
+        bridge.delFails = true
+        let pref = try XCTUnwrap(sharing.preference(for: shared))
+        let worked = await sharing.unshare(pref, via: bridge)
+        XCTAssertFalse(worked)
+        XCTAssertEqual(bridge.calls, ["del p1", "list"])
+        XCTAssertNotNil(sharing.preference(for: shared), "the switch reads the list again and stays on")
+        XCTAssertEqual(sharing.message, "Could not change the shared facts.")
+    }
+
+    func testFailedShareReadsTheListAgainAndSendsNoSecondAdd() async {
+        let tea = fact(1, "Prefers tea")
+        let (sharing, bridge) = await loaded([])
+        bridge.addFails = true
+        // The add worked on the Mac, but its reply was lost.
+        bridge.list = .list([Bridge.Preference(id: "p4", text: "Prefers tea")])
+        await sharing.share(tea, via: bridge)
+        XCTAssertEqual(bridge.calls, ["add Prefers tea", "list"])
+        XCTAssertEqual(sharing.preference(for: tea)?.id, "p4", "the switch shows the truth")
+        // A second tap does not add the line twice.
+        await sharing.share(tea, via: bridge)
+        XCTAssertEqual(bridge.calls, ["add Prefers tea", "list"])
+        // While the list is unknown, nothing is shared.
+        bridge.listFails = true
+        await sharing.load(via: bridge)
+        bridge.calls = []
+        await sharing.share(fact(2, "Walks at 7 am"), via: bridge)
+        XCTAssertEqual(bridge.calls, [])
+    }
+
+    func testFailedStaleUnshareKeepsItsMessageAfterALoad() async {
+        let old = fact(1, "Prefers tea")
+        let (sharing, bridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
+        bridge.delFails = true
+        await sharing.afterChange(old: old, newText: nil, remaining: [], via: bridge)
+        XCTAssertEqual(sharing.message, "Could not change the shared facts.")
+        await sharing.load(via: bridge)
+        XCTAssertEqual(sharing.message, "Could not change the shared facts.")
+        // The next unshare that works clears it.
+        bridge.delFails = false
+        await sharing.unshare(Bridge.Preference(id: "p1", text: "Prefers tea"), via: bridge)
+        XCTAssertNil(sharing.message)
+    }
+
+    func testUnknownListTellsThatTheOldLineMayStillBeShared() async {
+        let bridge = FakeBridge()
+        bridge.list = .unreadable
+        let sharing = FactSharing()
+        await sharing.load(via: bridge)
+        XCTAssertNil(sharing.prefs)
+        XCTAssertEqual(sharing.note, FactSharing.unreadable)
+        bridge.calls = []
+        await sharing.afterChange(old: fact(1, "Prefers tea"), newText: nil, remaining: [], via: bridge)
+        XCTAssertEqual(sharing.message, FactSharing.mayStillBeShared)
+        XCTAssertEqual(bridge.calls, [])
+        // An edit that keeps the text says nothing.
+        let quiet = FactSharing()
+        await quiet.load(via: bridge)
+        await quiet.afterChange(old: fact(1, "Prefers tea"), newText: "Prefers tea", remaining: [], via: bridge)
+        XCTAssertNil(quiet.message)
+    }
+
+    func testAnotherFactWithTheSameTextKeepsTheLineShared() async {
+        let (sharing, bridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
+        await sharing.afterChange(old: fact(1, "Prefers tea"), newText: nil, remaining: [fact(2, "Prefers tea")], via: bridge)
+        XCTAssertEqual(bridge.calls, [])
     }
 }

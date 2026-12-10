@@ -402,6 +402,50 @@ enum Approval {
         return "\(use.rawValue) ecdsa-sha2-nistp256 \(blob.base64EncodedString()) \(comment)"
     }
 
+    /// The Mac's host id, pinned on the phone at first use for each saved Mac. A signature names the
+    /// host it acts on, so a Mac (or anything on the admin login) that reports another id gets no
+    /// signature until the person trusts the new id in the Approval key sheet.
+    struct HostPin {
+        struct Changed: LocalizedError {
+            var errorDescription: String? {
+                "This Mac reports a new id, so Kessik did not sign. If you reset or replaced the Mac, trust it again in About me, Approval key."
+            }
+        }
+
+        var defaults: UserDefaults = .standard
+
+        private func key(_ mac: UUID) -> String { "approvalHostPin.\(mac.uuidString)" }
+        private func pendingKey(_ mac: UUID) -> String { "approvalHostPending.\(mac.uuidString)" }
+
+        func pinned(for mac: UUID) -> String? { defaults.string(forKey: key(mac)) }
+
+        /// The new id a Mac reported that differs from the pin, until the person trusts it.
+        func pending(for mac: UUID) -> String? { defaults.string(forKey: pendingKey(mac)) }
+
+        /// The id to sign for: the pin, made now when there is none. Throws `Changed` and keeps the
+        /// reported id as pending when it differs from the pin.
+        func check(_ reported: String, for mac: UUID) throws -> String {
+            guard let pinned = pinned(for: mac) else {
+                defaults.set(reported, forKey: key(mac))
+                defaults.removeObject(forKey: pendingKey(mac))
+                return reported
+            }
+            guard pinned == reported else {
+                defaults.set(reported, forKey: pendingKey(mac))
+                throw Changed()
+            }
+            defaults.removeObject(forKey: pendingKey(mac))
+            return pinned
+        }
+
+        /// The person's tap: the pending id becomes the pin.
+        func trustPending(for mac: UUID) {
+            guard let id = pending(for: mac) else { return }
+            defaults.set(id, forKey: key(mac))
+            defaults.removeObject(forKey: pendingKey(mac))
+        }
+    }
+
     private static func subtract(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: a.count)
         var borrow = 0
