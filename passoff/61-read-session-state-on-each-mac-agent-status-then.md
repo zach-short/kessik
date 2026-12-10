@@ -91,3 +91,35 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 The design's gate for this row: the Kessik gate, and parser tests with fixture files for busy, waiting, done, missing file, a link and an oversized file. No screenshots are needed (no screen changes); say so in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Default (Opus 5.5), the tier the item names, on branch `row-61-build`. Not merged and not pushed: the board runner lands it.
+
+### What changed and why
+
+- `Kessik/SSH/SessionState.swift` (new). The state model: `SessionState` (needsInput, working, yourTurn, shell, unknown), `SessionStateSource` (agentStatus, pane, none) and `SessionStatus`, which also holds `jobTitle` and `readyForReview` as empty fields for item 62. `AgentStatus` parses one agent-status file: at most 16 KB, a link is refused (`O_NOFOLLOW`), anything but a plain file is refused, only busy, waiting and done are accepted, unknown keys are ignored, and a wrong type on any key but `state` drops that key, not the file. `SessionStateReader` parses the command output, joins it to the tmux sessions, and reads one Mac: a failure gives `MacSessions.Outcome.notReachable` with a fixed reason ("did not answer"), never the error text, which can hold an address. The result names the Mac by its saved name only.
+- `Kessik/SSH/Tmux.swift`. Two commands. `sessionStateCommand` lists the sessions, every pane (pid, active flag, foreground command), the Claude session id of each pane pid from `~/.claude/sessions/<pid>.json` (the archive method), and each agent-status file as base64, at most 200 files, each cut at 16 KB plus one byte so the app can tell an oversized file. `paneScreenCommand` reads the visible screen of each session's active pane, the last 32 KB, and runs only when the first command reports no agent-status folder. Both scripts are read-only and hold no interpolation. The `tmux ls` line parser moved into `Tmux.session(fromListLine:home:)` so both lists share it; `parseList` behaves as before.
+- `Kessik/Models/Models.swift`. `TmuxSession` gains `status: SessionStatus = .unknown`. The default keeps every existing initializer and the archive code unchanged.
+- `KessikTests/SessionStateTests.swift` (new), 20 tests, synthetic data only. Fixture files written to a temporary folder: busy, waiting, done, a missing file, a link, an oversized file, a folder. Also: bad state words, unknown keys and bad types, session id checks, the join, hostile command lines, no tmux, the pane fallback with a menu and without, a Mac that does not answer, and that the pane command runs only without agent-status.
+
+### The join
+
+A session's panes are matched to agent-status files in two ways: the pane pid's Claude session id names the file, or the pane pid is in the file's `pids` list. The second way is needed: on the live Mac, Claude often runs under a shell or a helper, so the pane pid is a parent of the Claude pid and `~/.claude/sessions/<pane pid>.json` does not exist; agent-status lists the Claude pid and its parents. When a session has more than one matched pane, the state that most needs a person wins (needs input, then working, then your turn). A Claude pane with no file is unknown; a pane that is not Claude is a shell. In the fallback, a Claude Code menu (`ClaudeMenu`, the same test as `ScreenWatch`) or the folder trust question is Needs input; any other Claude pane is Your turn with no badge, as the design says; a pane that is not Claude is a shell.
+
+### Not verified now verified
+
+- agent-status on the Mac mini: verified, read-only. Every running Claude process (5 of 5) had a status file, matched by its pid in `pids`, and every `~/.claude/sessions` file of a live process named a session id with a status file. Real files hold `session`, `state`, `time` (seconds since 1970), `cwd`, `pids` (the Claude pid and two parents) and `agent`. Stale files of ended sessions stay in the folder; the join from live panes ignores them.
+- The pane fallback: verified on a throwaway tmux server with a temporary HOME and its own socket folder, not on a real Claude session (the rules for this build forbid reading the owner's tmux sessions, and a real `claude` needs a login). Both scripts ran under `/bin/sh` on macOS. The state command skipped a link, sent an oversized file at 16385 bytes, and reported the folder marker; with the folder gone it reported the no-folder marker. The pane command returned the menu lines of a pane that drew a numbered menu with an "Esc to cancel" hint, and the prompt of a shell pane. The server was killed after the check.
+- agent-status on the MacBook: still not verified. The tailnet name did not resolve from the mini, and the tailnet address failed host key verification. Adding a host key is a change on this Mac's SSH configuration, so the check stopped there.
+
+### Gate
+
+`xcodegen generate`, then `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation`: exit 65, 317 tests, 1 failure, `ImageUploadTests.testOtherImagesBecomeJPEG` only. All 20 `SessionStateTests` pass. No screenshots: no screen changed.
+
+### Still owed
+
+- The MacBook check: from a machine that knows its host key, run read-only: does `~/.cache/agent-status` exist, and does each live Claude process have a file with its pid in `pids`. If files are missing, the fix is a claude-home row, not this one.
+- The fallback on a real Claude Code session: one look at `tmux capture-pane -p` while a real permission menu is open, to confirm the menu test matches it as it matches the live terminal.
+- Item 62 calls `SessionStateReader.read(mac:run:)` once per saved Mac, sets `jobTitle` and `readyForReview` from the bridge, and draws the groups. Nothing calls the reader yet.
+- A possible follow-up, not built because the design says otherwise: in the fallback, Claude Code shows "esc to interrupt" while it works, which could mark Working instead of Your turn.

@@ -204,16 +204,83 @@ enum Tmux {
         var lines = output.split(separator: "\n")
         let home = lines.isEmpty ? nil : String(lines.removeFirst())
         if output.contains(noTmuxMarker) { return (home, .noTmux) }
-        let sessions = lines.compactMap { line -> TmuxSession? in
-            let f = line.split(separator: ":", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
-            guard f.count == 5, let windows = Int(f[0]), let attached = Int(f[1]), let created = TimeInterval(f[2]) else {
-                return nil
-            }
-            return TmuxSession(name: f[3], path: tilde(f[4], home: home), windows: windows,
-                               attached: attached > 0, created: Date(timeIntervalSince1970: created))
-        }
+        let sessions = lines.compactMap { session(fromListLine: $0, home: home) }
         return (home, .sessions(sessions.sorted { $0.created > $1.created }))
     }
+
+    /// One line of `tmux ls` in the `listCommand` format, or nil.
+    static func session(fromListLine line: Substring, home: String?) -> TmuxSession? {
+        let f = line.split(separator: ":", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
+        guard f.count == 5, let windows = Int(f[0]), let attached = Int(f[1]), let created = TimeInterval(f[2]) else {
+            return nil
+        }
+        return TmuxSession(name: f[3], path: tilde(f[4], home: home), windows: windows,
+                           attached: attached > 0, created: Date(timeIntervalSince1970: created))
+    }
+
+    // MARK: Session state
+    //
+    // Design 5.6 of docs/design/duet-gap-2026-12-10.md. Two commands, read by `SessionStateReader`.
+    // The first lists the sessions, their panes, the Claude session id of each pane, and the
+    // agent-status files. The second, sent only to a Mac with no agent-status folder, reads the
+    // screen of each session's active pane. Every line from the Mac is hostile text: names are
+    // checked here and again in the app, file contents travel as base64 and are capped twice, and
+    // nothing read from a file becomes a command or a path. The scripts hold no interpolation, so
+    // each reads the same on every Mac.
+
+    static let agentStatusMarker = "__KESSIK_AGENT_STATUS__"
+    static let noAgentStatusMarker = "__KESSIK_NO_AGENT_STATUS__"
+
+    /// Line 1 is $HOME, or the no-tmux marker follows it. Then, by first letter:
+    /// `L` a session in the `listCommand` format; `P` a pane, as `<window active><pane active>:
+    /// <pane pid>:<session name>:<command>`; `C <pane pid> <session id>` from Claude Code's own
+    /// ~/.claude/sessions/<pid>.json; one of the two agent-status markers; and `F <session id>
+    /// <base64>` for each agent-status file, at most 200, each cut at 16 KB plus one byte so the
+    /// app can tell an oversized file. A link or anything but a plain file is skipped.
+    static let sessionStateScript = #"""
+        echo "$HOME"
+        command -v tmux >/dev/null 2>&1 || { echo __SSHTERM_NO_TMUX__; exit 0; }
+        tmux ls -F 'L #{session_windows}:#{session_attached}:#{session_created}:#{session_name}:#{session_path}' 2>/dev/null
+        tmux list-panes -a -F 'P #{window_active}#{pane_active}:#{pane_pid}:#{session_name}:#{pane_current_command}' 2>/dev/null
+        for p in $(tmux list-panes -a -F '#{pane_pid}' 2>/dev/null); do
+          case "$p" in ''|*[!0-9]*) continue;; esac
+          s="$HOME/.claude/sessions/$p.json"
+          [ -f "$s" ] && [ ! -L "$s" ] || continue
+          sid=$(head -c 16384 "$s" | tr -d '\n' | sed -n 's/.*"sessionId"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z_-]*\)".*/\1/p')
+          [ -n "$sid" ] && echo "C $p $sid"
+        done
+        d="$HOME/.cache/agent-status"
+        if [ -d "$d" ] && [ ! -L "$d" ]; then
+          echo __KESSIK_AGENT_STATUS__
+          n=0
+          for f in "$d"/*.json; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            b=${f##*/}
+            case "$b" in *[!A-Za-z0-9_.-]*) continue;; esac
+            n=$((n+1)); [ $n -le 200 ] || break
+            echo "F ${b%.json} $(head -c 16385 "$f" | base64 | tr -d '\n')"
+          done
+        else
+          echo __KESSIK_NO_AGENT_STATUS__
+        fi
+        true
+        """#
+    static let sessionStateCommand = pathPrefix + "/bin/sh -c " + quote(sessionStateScript)
+
+    /// `K <pane pid> <base64>` for the active pane of each session's active window: the last 32 KB
+    /// of its visible screen. Only for a Mac with no agent-status folder.
+    static let paneScreenScript = #"""
+        command -v tmux >/dev/null 2>&1 || exit 0
+        tmux list-panes -a -F '#{window_active}#{pane_active} #{pane_id} #{pane_pid}' 2>/dev/null | while read -r a id p; do
+          [ "$a" = 11 ] || continue
+          case "$id" in %[0-9]*) ;; *) continue;; esac
+          case "$id" in %*[!0-9]*) continue;; esac
+          case "$p" in ''|*[!0-9]*) continue;; esac
+          echo "K $p $(tmux capture-pane -p -t "$id" 2>/dev/null | tail -c 32768 | base64 | tr -d '\n')"
+        done
+        true
+        """#
+    static let paneScreenCommand = pathPrefix + "/bin/sh -c " + quote(paneScreenScript)
 
     struct Projects {
         var home: String
