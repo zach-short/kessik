@@ -152,6 +152,7 @@ targets:
           - DetachedStartTests.swift
           - EditionTests.swift
           - OnboardingTests.swift
+          - SetupFlowTests.swift
     dependencies:
       - target: KessikHome
     settings:

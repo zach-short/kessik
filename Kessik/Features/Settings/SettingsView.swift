@@ -37,6 +37,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.cursorBlink) private var cursorBlink = CursorShape.defaultBlink
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
+    @State private var setup: TabSetup?
 
     var body: some View {
         NavigationStack {
@@ -85,7 +86,7 @@ struct SettingsView: View {
                     Text("Default terminal colors follow the theme. Haptics play on the key bar and reply chips.")
                 }
 
-                Section("Tabs") {
+                Section {
                     NavigationLink {
                         TabSettings(title: "Remote") { RemoteSection() }
                     } label: {
@@ -94,11 +95,23 @@ struct SettingsView: View {
                     // The Assistant is Kessik Home only; the public edition does not compile it.
                     #if KESSIK_HOME
                     NavigationLink {
-                        TabSettings(title: "Assistant") { AssistantSection() }
+                        TabSettings(title: "Assistant") {
+                            AssistantSection()
+                            Section {
+                                SetupRow(title: "Set up the Assistant") { setup = .assistant }
+                            } footer: {
+                                Text("What the assistant needs on the Mac, and a check that names what is missing.")
+                            }
+                        }
                     } label: {
                         LabeledContent("Assistant", value: assistantEnabled ? "On" : "Off")
                     }
                     #endif
+                    SetupRow(title: "Use away from home") { setup = .tailscale }
+                } header: {
+                    Text("Tabs")
+                } footer: {
+                    Text("Use away from home sets up Tailscale, so this phone reaches the Mac from any network.")
                 }
 
                 SecuritySection()
@@ -135,6 +148,102 @@ struct SettingsView: View {
             .background(Theme.background)
             .navigationTitle("Settings")
         }
+        .tabSetupCover($setup)
+    }
+}
+
+/// The setup flows for the optional parts (design 7). Settings > Tabs, About > Guides and the
+/// Remote tab open them. The Assistant flow is Kessik Home only.
+enum TabSetup: String, Identifiable, CaseIterable {
+    #if KESSIK_HOME
+    case remote, assistant, tailscale
+    #else
+    case remote, tailscale
+    #endif
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .remote: "Set up Remote"
+        #if KESSIK_HOME
+        case .assistant: "Set up the Assistant"
+        #endif
+        case .tailscale: "Use away from home"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .remote: "av.remote"
+        #if KESSIK_HOME
+        case .assistant: "bubble.left.and.text.bubble.right"
+        #endif
+        case .tailscale: "network"
+        }
+    }
+}
+
+extension View {
+    /// Shows the setup flow in `setup` over the whole screen, and clears it when the flow closes.
+    func tabSetupCover(_ setup: Binding<TabSetup?>) -> some View {
+        fullScreenCover(item: setup) { flow in
+            TabSetupFlow(setup: flow) { setup.wrappedValue = nil }
+        }
+    }
+}
+
+/// The flow for one `TabSetup`.
+struct TabSetupFlow: View {
+    var setup: TabSetup
+    var onClose: () -> Void
+
+    @Environment(RemoteLink.self) private var remote
+
+    var body: some View {
+        switch setup {
+        case .remote:
+            // The check leaves the remote connected. The Remote tab connects it again when it shows.
+            RemoteSetupFlow {
+                remote.disconnect()
+                onClose()
+            }
+        #if KESSIK_HOME
+        case .assistant: AssistantSetupFlow(onClose: onClose)
+        #endif
+        case .tailscale: TailscaleSetupFlow(onClose: onClose)
+        }
+    }
+}
+
+/// A Settings row that opens a setup flow: a title, an optional icon (as the other rows of its
+/// list have) and a chevron.
+struct SetupRow: View {
+    var title: String
+    var icon: String? = nil
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.m) {
+                if let icon {
+                    Label {
+                        Text(title).foregroundStyle(Theme.textPrimary)
+                    } icon: {
+                        Image(systemName: icon).foregroundStyle(Theme.accent)
+                    }
+                } else {
+                    Text(title).foregroundStyle(Theme.textPrimary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -152,16 +261,29 @@ private struct TabSettings<Content: View>: View {
     }
 }
 
-/// Settings > Guides: every guide. The Sessions help buttons open the same guides in a sheet.
+/// Settings > Guides: every guide, then the setup flows for the optional parts. The Sessions help
+/// buttons open the same guides in a sheet.
 private struct GuideList: View {
+    @State private var setup: TabSetup?
+
     var body: some View {
-        List(Guide.all) { guide in
-            NavigationLink {
-                GuideView(guide: guide, from: .settings)
-            } label: {
-                Label(guide.title, systemImage: guide.symbol)
+        List {
+            Section {
+                ForEach(Guide.all) { guide in
+                    NavigationLink {
+                        GuideView(guide: guide, from: .settings)
+                    } label: {
+                        Label(guide.title, systemImage: guide.symbol)
+                    }
+                }
+            }
+            Section("Set up") {
+                ForEach(TabSetup.allCases) { flow in
+                    SetupRow(title: flow.title, icon: flow.symbol) { setup = flow }
+                }
             }
         }
+        .tabSetupCover($setup)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle("Guides")
@@ -207,5 +329,6 @@ private extension Bundle {
     SettingsView()
         .environment(AppStore.preview)
         .environment(MacLink(host: AppStore.preview.hosts[0]))
+        .environment(RemoteLink())
         .preferredColorScheme(.dark)
 }

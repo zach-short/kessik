@@ -28,6 +28,8 @@ struct RemoteView: View {
     @State private var taps = 0
     /// True after the first touch on the pad. The pad hint hides from then on.
     @State private var touched = false
+    /// True while the Remote setup flow is open.
+    @State private var settingUp = false
 
     var body: some View {
         VStack(spacing: Theme.Space.m) {
@@ -35,6 +37,10 @@ struct RemoteView: View {
                 if remote.isConnected { toolbarButtons }
             }
             if remote.isConnected {
+                // The Mac ignores the remote until Accessibility is on: one plain way to the flow.
+                if case .connected(trusted: false) = remote.state {
+                    CalmActionButton(CalmAction("Set up", role: .plain) { settingUp = true })
+                }
                 controls.padding(.horizontal, Theme.Space.l)
             } else {
                 // The header holds the one sentence, so the body holds only the action or a spinner.
@@ -70,6 +76,15 @@ struct RemoteView: View {
         .onDisappear {
             typing = false
             remote.disconnect()
+        }
+        .fullScreenCover(isPresented: $settingUp) {
+            RemoteSetupFlow { settingUp = false }
+        }
+        // The flow's check connects the remote. After it, connect once more if it did not.
+        .onChange(of: settingUp) { _, open in
+            if !open, link.state == .connected, !remote.isConnected {
+                Task { await remote.connect(through: link) }
+            }
         }
     }
 
@@ -157,7 +172,12 @@ struct RemoteView: View {
         if link.state == .connecting || remote.state == .connecting {
             return .loading("Connecting to Mac...")
         }
-        if case .failed = remote.state, link.state == .connected {
+        if case .failed(let message) = remote.state, link.state == .connected {
+            // Kessik Remote was never opened on this Mac: the tab is not set up yet.
+            if message == RemoteLink.notInstalled {
+                return .empty("Remote is not set up on this Mac yet.",
+                              CalmAction("Set up") { settingUp = true })
+            }
             return .error("The remote did not connect. Check that Kessik Remote runs on the Mac.",
                           CalmAction("Try again") { Task { await remote.connect(through: link) } })
         }
@@ -264,9 +284,11 @@ private struct RemoteButtonView: View {
     }
 }
 
-/// Settings > Remote: turns the tab on.
+/// Settings > Tabs > Remote: turns the tab on, and opens the setup flow.
 struct RemoteSection: View {
+    @Environment(RemoteLink.self) private var remote
     @AppStorage(SettingsKey.remoteEnabled) private var enabled = false
+    @State private var settingUp = false
 
     var body: some View {
         Section {
@@ -274,7 +296,19 @@ struct RemoteSection: View {
         } header: {
             Text("Remote")
         } footer: {
-            Text("A remote control for a Mac that is connected to a TV or monitor: a trackpad, arrow keys, volume and playback. It needs Kessik Remote on the Mac. Run `scripts/kessik remote` in the Kessik folder on the Mac, then allow Kessik Remote in System Settings > Privacy & Security > Accessibility.")
+            Text("A remote control for a Mac that is connected to a TV or monitor: a trackpad, arrow keys, volume and playback. It needs Kessik Remote on the Mac.")
+        }
+        Section {
+            SetupRow(title: "Set up Remote") { settingUp = true }
+        } footer: {
+            Text("Install Kessik Remote, allow it on the Mac, and check that it answers.")
+        }
+        .fullScreenCover(isPresented: $settingUp) {
+            RemoteSetupFlow {
+                // The check leaves the remote connected. The Remote tab connects it again when it shows.
+                remote.disconnect()
+                settingUp = false
+            }
         }
     }
 }
