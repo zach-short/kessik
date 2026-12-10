@@ -90,3 +90,32 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done 2026-12-10 by Sonnet 5.5 on branch `row-85-build`. Item 81 answered (keep the drawer, make it interactive); item 80 tokens used (`Theme.Motion.settle` and `fade`, `Theme.Radius.sheet`, `RowPressStyle`).
+
+What changed in `Kessik/Components/Drawer.swift`:
+
+- One drag in both directions. The panel is always laid out and `live` (0 to 1) follows the finger. On lift, `predictedEndTranslation` picks open or closed (past half), and the panel settles with `Theme.Motion.settle` (`Theme.Motion.fade` with Reduce Motion).
+- A 20 pt edge strip on the left opens the drawer. It exists only while closed and only when `edgeSwipe` is true, so a pushed page keeps swipe-to-go-back.
+- The scrim opacity follows progress. A soft impact haptic fires when the drawer opens or closes.
+- New `progress: Binding<CGFloat>` (0 to 1) and `Drawer.pageScale(progress:reduceMotion:)` (0.97 at open, 1 with Reduce Motion), for the shell to scale the page behind.
+- Raised panel: `Theme.surface` over `Theme.background`, `UnevenRoundedRectangle` trailing radii `Theme.Radius.sheet` (28), shadow 0.35 black, radius 24, x 8, fading in with progress.
+- Divider is a hairline (`1 / displayScale`). I did not use `Hairline()` because it adds a leading inset of 16 pt inside a panel that already has padding.
+- Place rows use `.rowPress`. VoiceOver focus now moves to the title from an `isOpen` change, since the panel is no longer created on open.
+- Tests added in `KessikTests/FloatingChromeTests.swift`: `fraction`, `settlesOpen`, `pageScale`, `edgeWidth`.
+
+Still owed: the Shell.swift hook (below), a simulator pass for motion and feel, back-swipe check on a pushed tab, and screenshots at default and AX5 with Reduce Motion off and on. I did not take these: the edge strip and the page scale only work after the hook.
+
+Shell.swift hook (exact change, row 82 owns that file):
+
+```swift
+@State private var drawerProgress: CGFloat = 0
+// on the VStack that holds topBar and the pages, before .background(Theme.background...):
+.scaleEffect(Drawer<ShellDestinationID, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion), anchor: .trailing)
+// the overlay becomes (remove .allowsHitTesting(drawerOpen); the drawer passes touches through itself):
+Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: <true only on a root page>, progress: $drawerProgress) { open(ShellDestination.of($0)) }
+```
+
+`reduceMotion` is `@Environment(\.accessibilityReduceMotion)`. `edgeSwipe` must be false when the selected tab has a pushed page; Shell needs a signal for that (for example each tab's NavigationPath count). Without the hook the drawer still works from the button and the close drag.

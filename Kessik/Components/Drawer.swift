@@ -15,10 +15,13 @@ struct DrawerPlace<ID: Hashable>: Identifiable {
     }
 }
 
-/// The drawer: a panel that slides over from the left, with a dim backdrop. The app mark and name
-/// at the top, then a first section slot (Channels in Kessik Home), then a divider and the places
-/// given as data. A tap on the backdrop, a swipe to the left or a pick closes it. It is a
-/// container only: it knows no feature. Put it in an overlay over the whole screen.
+/// The drawer: a raised panel that follows the finger. It opens with a swipe in from the left edge
+/// (on a root page only), closes with a swipe to the left or a tap on the dim backdrop, and settles
+/// on a spring. The backdrop dims in step with the panel, and `progress` (0 closed, 1 open) lets
+/// the page behind scale a little for depth. The app mark and name sit at the top, then a first
+/// section slot (Channels in Kessik Home), then a hairline and the places given as data. It is a
+/// container only: it knows no feature. Put it in an overlay over the whole screen. It passes
+/// touches through everywhere except its own edge strip while it is closed.
 struct Drawer<ID: Hashable, FirstSection: View>: View {
     @Binding var isOpen: Bool
     var title: String
@@ -26,8 +29,13 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
     var onSelect: (ID) -> Void
     var hasFirstSection: Bool
     @ViewBuilder var firstSection: () -> FirstSection
+    /// False on a pushed page, where the left edge belongs to the swipe-to-go-back gesture.
+    var edgeSwipe: Bool
+    /// 0 closed to 1 open, written as the panel moves. The shell scales the page behind with it.
+    @Binding var progress: CGFloat
 
     init(isOpen: Binding<Bool>, title: String = "Kessik", places: [DrawerPlace<ID>],
+         edgeSwipe: Bool = true, progress: Binding<CGFloat> = .constant(0),
          onSelect: @escaping (ID) -> Void, @ViewBuilder firstSection: @escaping () -> FirstSection) {
         _isOpen = isOpen
         self.title = title
@@ -35,18 +43,31 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         self.onSelect = onSelect
         self.hasFirstSection = true
         self.firstSection = firstSection
+        self.edgeSwipe = edgeSwipe
+        _progress = progress
     }
 
-    @GestureState private var drag: CGFloat = 0
+    /// How far open the panel is while a finger moves it (0 to 1). Nil when no drag is running.
+    @State private var live: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     /// VoiceOver focus moves to the title when the drawer opens.
     @AccessibilityFocusState private var titleFocused: Bool
 
     /// The widest the panel gets, and the share of a narrow screen it takes.
     static var maxWidth: CGFloat { 320 }
     static var widthShare: CGFloat { 0.84 }
+    /// The strip at the left edge that starts the open swipe.
+    static var edgeWidth: CGFloat { 20 }
+    /// The scale of the page behind when the drawer is fully open. Reduce Motion keeps it at 1.
+    static var pageScaleOpen: CGFloat { 0.97 }
 
     static func width(in container: CGFloat) -> CGFloat { min(maxWidth, container * widthShare) }
+
+    /// The scale of the page behind at `progress`.
+    static func pageScale(progress: CGFloat, reduceMotion: Bool) -> CGFloat {
+        reduceMotion ? 1 : 1 - (1 - pageScaleOpen) * min(max(progress, 0), 1)
+    }
 
     /// A swipe to the left closes the drawer when it travels, or is flung, past a third of the
     /// panel. A swipe to the right does nothing.
@@ -55,8 +76,19 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         return translation < limit || predictedEnd < limit
     }
 
-    /// The close swipe acts only when it travels more across than down, so the panel still
-    /// scrolls.
+    /// How far open the panel is, 0 to 1, for a drag that began at `start` (0 closed, 1 open) and
+    /// moved `translation` points.
+    static func fraction(start: CGFloat, translation: CGFloat, width: CGFloat) -> CGFloat {
+        guard width > 0 else { return start }
+        return min(max(start + translation / width, 0), 1)
+    }
+
+    /// Where the panel settles when the finger lifts: open when the predicted end is past half.
+    static func settlesOpen(start: CGFloat, predictedEnd: CGFloat, width: CGFloat) -> Bool {
+        fraction(start: start, translation: predictedEnd, width: width) > 0.5
+    }
+
+    /// The drag acts only when it travels more across than down, so the panel still scrolls.
     static func isHorizontal(_ translation: CGSize) -> Bool { abs(translation.width) > abs(translation.height) }
 
     func close() { isOpen = false }
@@ -67,44 +99,85 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         onSelect(id)
     }
 
+    private var settle: Animation { reduceMotion ? Theme.Motion.fade : Theme.Motion.settle }
+    private var shown: CGFloat { live ?? (isOpen ? 1 : 0) }
+
     var body: some View {
         GeometryReader { proxy in
             let width = Self.width(in: proxy.size.width)
+            let visible = shown > 0
             ZStack(alignment: .leading) {
-                if isOpen {
-                    Theme.scrim
-                        .ignoresSafeArea()
-                        .onTapGesture { close() }
-                        .accessibilityLabel("Close the menu")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { close() }
-                        .transition(.opacity)
-                    panel
-                        .frame(width: width)
+                Theme.scrim
+                    .ignoresSafeArea()
+                    .opacity(shown)
+                    .allowsHitTesting(visible)
+                    .onTapGesture { close() }
+                    .gesture(drag(start: 1, width: width))
+                    .accessibilityLabel("Close the menu")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { close() }
+                    .accessibilityHidden(!isOpen)
+                panel
+                    .frame(width: width)
+                    .frame(maxHeight: .infinity)
+                    .background {
+                        let shape = UnevenRoundedRectangle(bottomTrailingRadius: Theme.Radius.sheet,
+                                                           topTrailingRadius: Theme.Radius.sheet,
+                                                           style: .continuous)
+                        shape.fill(Theme.background)
+                            .overlay(shape.fill(Theme.surface))
+                            .shadow(color: .black.opacity(0.35 * shown), radius: 24, x: 8)
+                            .ignoresSafeArea()
+                    }
+                    .offset(x: -width * (1 - shown))
+                    .allowsHitTesting(visible)
+                    .simultaneousGesture(drag(start: 1, width: width))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { close() }
+                    .accessibilityHidden(!isOpen)
+                if edgeSwipe, !isOpen {
+                    Color.clear
+                        .frame(width: Self.edgeWidth)
                         .frame(maxHeight: .infinity)
-                        .background(Theme.background.ignoresSafeArea())
-                        .offset(x: min(drag, 0))
-                        .simultaneousGesture(swipe(width: width))
-                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
-                        .accessibilityElement(children: .contain)
-                        .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { close() }
+                        .contentShape(Rectangle())
+                        .gesture(drag(start: 0, width: width))
+                        .accessibilityHidden(true)
                 }
             }
-            // With Reduce Motion the panel fades in place instead of sliding.
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isOpen)
+            .animation(settle, value: isOpen)
+            .onChange(of: shown) { _, now in
+                if live != nil { progress = now }
+            }
+            .onChange(of: isOpen) { _, now in
+                withAnimation(settle) { progress = now ? 1 : 0 }
+                guard now else { return }
+                // After the slide-in, so VoiceOver lands on the drawer and not on the screen under it.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    titleFocused = true
+                }
+            }
         }
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: isOpen)
     }
 
-    private func swipe(width: CGFloat) -> some Gesture {
+    /// One drag for both directions. `start` is how open the panel is where the drag begins: 1 on
+    /// the panel and the backdrop, 0 on the edge strip.
+    private func drag(start: CGFloat, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
-            .updating($drag) { value, state, _ in
-                state = Self.isHorizontal(value.translation) ? value.translation.width : 0
+            .onChanged { value in
+                guard Self.isHorizontal(value.translation) || live != nil else { return }
+                live = Self.fraction(start: start, translation: value.translation.width, width: width)
             }
             .onEnded { value in
-                if Self.isHorizontal(value.translation), Self.closes(translation: value.translation.width,
-                               predictedEnd: value.predictedEndTranslation.width, width: width) {
-                    close()
+                guard live != nil else { return }
+                let open = Self.settlesOpen(start: start, predictedEnd: value.predictedEndTranslation.width,
+                                            width: width)
+                withAnimation(settle) {
+                    isOpen = open
+                    live = nil
+                    progress = open ? 1 : 0
                 }
             }
     }
@@ -115,7 +188,7 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
                 header
                 if hasFirstSection {
                     firstSection()
-                    Rectangle().fill(Theme.stroke).frame(height: 1)
+                    Rectangle().fill(Theme.stroke).frame(height: 1 / displayScale).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(places) { place in
@@ -128,11 +201,6 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .modifier(DrawerTopEdge())
-        .task {
-            // After the slide-in, so VoiceOver lands on the drawer and not on the screen under it.
-            try? await Task.sleep(for: .milliseconds(350))
-            titleFocused = true
-        }
     }
 
     private var header: some View {
@@ -154,8 +222,10 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
 extension Drawer where FirstSection == EmptyView {
     /// A drawer with only the places, as in the public edition, which has no channels.
     init(isOpen: Binding<Bool>, title: String = "Kessik", places: [DrawerPlace<ID>],
+         edgeSwipe: Bool = true, progress: Binding<CGFloat> = .constant(0),
          onSelect: @escaping (ID) -> Void) {
-        self.init(isOpen: isOpen, title: title, places: places, onSelect: onSelect) { EmptyView() }
+        self.init(isOpen: isOpen, title: title, places: places, edgeSwipe: edgeSwipe, progress: progress,
+                  onSelect: onSelect) { EmptyView() }
         hasFirstSection = false
     }
 }
@@ -195,7 +265,7 @@ private struct DrawerPlaceRow<ID: Hashable>: View {
             .frame(minHeight: FloatingButtonMetrics.diameter)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
         .accessibilityLabel(place.label)
         .accessibilityValue(place.badge?.accessibilityText ?? "")
     }
