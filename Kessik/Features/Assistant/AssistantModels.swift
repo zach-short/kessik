@@ -97,8 +97,33 @@ enum Assistant {
         var body: String
         var event: [String: String]?
         var review: Review?
+        /// Zach's own name for the account, or "" when he has not named it.
+        var accountName: String?
 
         var isEvent: Bool { kind == "propose_event" }
+        /// Zach's name for the account when he gave one, else the key, such as outlook_b.
+        var accountLabel: String? {
+            if let name = accountName, !name.isEmpty { return name }
+            return account
+        }
+    }
+
+    /// What the mail loop learned about one sender from a review note.
+    struct SenderNote: Decodable, Identifiable, Equatable {
+        var id: Int
+        var sender: String
+        var text: String
+        /// The class Zach said was wrong for this sender, if he said so.
+        var wrongClass: String?
+        var createdAt: String
+    }
+
+    /// One signed-in mail account on the Mac.
+    struct MailAccount: Decodable, Identifiable, Equatable {
+        var id: String
+        var name: String
+        /// The sign-in address, when the Mac can read it. Empty for Gmail.
+        var address: String
     }
 
     struct Health: Decodable, Equatable {
@@ -157,7 +182,7 @@ enum AssistantRequest {
     }
 
     static let verbs: Set<String> = [
-        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "facts", "fact-add", "fact-edit", "fact-del",
+        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest",
     ]

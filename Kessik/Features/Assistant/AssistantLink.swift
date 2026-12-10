@@ -125,6 +125,9 @@ enum AssistantReply {
     struct Approved: Decodable { var job: Assistant.JobSpec }
     struct Jobs: Decodable { var jobs: [Assistant.Job] }
     struct Drafts: Decodable { var drafts: [Assistant.Draft] }
+    struct Learned: Decodable { var learned: Assistant.SenderNote? }
+    struct SenderNotes: Decodable { var notes: [Assistant.SenderNote] }
+    struct Accounts: Decodable { var accounts: [Assistant.MailAccount] }
     struct HealthReply: Decodable { var health: Assistant.Health }
     struct Digest: Decodable { var sent: Bool; var output: String }
     struct Empty: Decodable {}

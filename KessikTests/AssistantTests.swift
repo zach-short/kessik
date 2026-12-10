@@ -47,6 +47,15 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(try AssistantRequest.line("job-archive", [2, 3, 4, 5]), "job-archive 2 3 4 5")
         XCTAssertEqual(try AssistantRequest.line("job-restore", [5]), "job-restore 5")
         XCTAssertEqual(try AssistantRequest.line("archived-jobs"), "archived-jobs")
+        XCTAssertEqual(try AssistantRequest.line("sender-notes"), "sender-notes")
+        XCTAssertEqual(try AssistantRequest.line("sender-note-del", [3]), "sender-note-del 3")
+        XCTAssertEqual(try AssistantRequest.line("accounts"), "accounts")
+        let learned = try AssistantLink.decode(AssistantReply.Learned.self, from:
+            #"{"ok": true, "learned": {"id": 1, "sender": "dad@example.com", "text": "This is my dad. Start with Hey Dad", "wrong_class": null, "shadow_id": 4, "created_at": "2026-12-10T13:00:00-05:00"}}"#)
+        XCTAssertEqual(learned.learned?.sender, "dad@example.com")
+        XCTAssertTrue(DraftsView.learnedText(learned.learned!).contains("Hey Dad"))
+        let none = try AssistantLink.decode(AssistantReply.Learned.self, from: #"{"ok": true, "learned": null}"#)
+        XCTAssertNil(none.learned)
         let reply = try AssistantLink.decode(AssistantReply.Convs.self, from:
             #"{"ok": true, "convs": [{"id": 4, "title": "Mail", "updated_at": "2026-12-10T10:00:00-05:00", "deleted_at": "2026-12-10T12:00:00-05:00", "last": null}]}"#)
         XCTAssertEqual(reply.convs.first?.deletedAt, "2026-12-10T12:00:00-05:00")

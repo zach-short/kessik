@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The mail loop's shadow drafts: what it would have saved in your mailbox. Mark each one good or bad;
-/// the marks stay on the Mac and become test data for the mail router and the draft prompt.
+/// The mail loop's shadow drafts: what it would have saved in your mailbox. Mark each one good or bad.
+/// A note on a review becomes a note about that sender, which the router and the drafter read for
+/// every later email from them; drafts marked good become examples of Zach's voice.
 struct DraftsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -10,6 +11,8 @@ struct DraftsView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var open: Assistant.Draft?
+    /// The note the last review saved, shown at the top so Zach sees what the loop took from it.
+    @State private var learned: Assistant.SenderNote?
 
     private var toReview: Int { drafts.filter { $0.review == nil }.count }
 
@@ -17,6 +20,9 @@ struct DraftsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 if let error { Notice.failure(error) }
+                if let learned {
+                    Notice(Self.learnedText(learned), icon: "brain", tone: .info)
+                }
                 if loaded {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("\(toReview)")
@@ -54,6 +60,14 @@ struct DraftsView: View {
         }
         .background(Theme.background)
         .navigationTitle("Shadow drafts")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    NavigationLink { SenderNotesView() } label: { Label("What it learned", systemImage: "brain") }
+                    NavigationLink { MailAccountsView() } label: { Label("Name accounts", systemImage: "tray.2") }
+                }
+            }
+        }
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $open) { draft in
@@ -80,8 +94,134 @@ struct DraftsView: View {
         var payload: [String: Any] = ["verdict": verdict, "note": note]
         payload["class_ok"] = classOK.map { $0 as Any } ?? NSNull()
         do {
-            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "draft-mark", [draft.id], payload: payload)
+            let reply = try await assistant.call(AssistantReply.Learned.self, to: mac, user: user, "draft-mark", [draft.id], payload: payload)
+            withAnimation { learned = reply.learned }
             await load()
+        } catch {
+            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
+    }
+}
+
+extension DraftsView {
+    static func learnedText(_ note: Assistant.SenderNote) -> String {
+        var parts: [String] = []
+        if !note.text.isEmpty { parts.append(note.text) }
+        if let cls = note.wrongClass { parts.append("Not \(cls).") }
+        return "Saved for \(note.sender): " + parts.joined(separator: " ") + " Later drafts for this sender use it."
+    }
+}
+
+/// What the mail loop learned, one note per sender per review. A swipe deletes a note, and the loop
+/// stops using it on the next email.
+struct SenderNotesView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(AssistantLink.self) private var assistant
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var notes: [Assistant.SenderNote] = []
+    @State private var loaded = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let error { Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning) }
+            if loaded, notes.isEmpty, error == nil {
+                Text("Nothing yet. Write a note when you review a draft, such as \"This is my dad. Start with Hey Dad.\"")
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(notes) { note in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(note.sender).font(.appSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    if !note.text.isEmpty { Text(note.text).font(.appSubheadline).foregroundStyle(Theme.textSecondary) }
+                    if let cls = note.wrongClass {
+                        Text("Not \(cls)").font(.appCaption).foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .listRowBackground(Theme.surface)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { Task { await delete(note) } } label: { Label("Delete", systemImage: "trash") }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("What it learned")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let mac = store.activeMac else { return }
+        do {
+            notes = try await assistant.call(AssistantReply.SenderNotes.self, to: mac, user: user, "sender-notes").notes
+            error = nil
+        } catch {
+            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
+        loaded = true
+    }
+
+    private func delete(_ note: Assistant.SenderNote) async {
+        guard let mac = store.activeMac else { return }
+        withAnimation { notes.removeAll { $0.id == note.id } }
+        _ = try? await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "sender-note-del", [note.id])
+        await load()
+    }
+}
+
+/// Zach's own names for his mail accounts. The name shows on every draft in place of the key.
+struct MailAccountsView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(AssistantLink.self) private var assistant
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var accounts: [Assistant.MailAccount] = []
+    @State private var names: [String: String] = [:]
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            if let error { Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning) }
+            ForEach(accounts) { account in
+                Section {
+                    TextField("Name, such as Work", text: Binding(
+                        get: { names[account.id] ?? account.name },
+                        set: { names[account.id] = $0 }))
+                        .submitLabel(.done)
+                        .onSubmit { Task { await save(account) } }
+                } header: {
+                    Text(account.address.isEmpty ? account.id : "\(account.id) · \(account.address)")
+                }
+                .listRowBackground(Theme.surface)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Name accounts")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .onDisappear {
+            let changed = accounts.filter { names[$0.id] != nil && names[$0.id] != $0.name }
+            Task { for account in changed { await save(account) } }
+        }
+    }
+
+    private func load() async {
+        guard let mac = store.activeMac else { return }
+        do {
+            accounts = try await assistant.call(AssistantReply.Accounts.self, to: mac, user: user, "accounts").accounts
+            error = nil
+        } catch {
+            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
+    }
+
+    private func save(_ account: Assistant.MailAccount) async {
+        guard let mac = store.activeMac, let name = names[account.id] else { return }
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "account-name",
+                                         payload: ["account": account.id, "name": name])
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
@@ -166,7 +306,7 @@ struct DraftReviewSheet: View {
                             .font(.appFootnote)
                             .foregroundStyle(Theme.textSecondary)
                         ChipRow {
-                            if let account = draft.account { Chip(text: account, icon: "tray") }
+                            if let account = draft.accountLabel { Chip(text: account, icon: "tray") }
                             if let cls = draft.classification { Chip(text: cls, icon: "tag") }
                         }
                         .padding(.top, Theme.Space.xs)
