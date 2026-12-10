@@ -10,6 +10,8 @@ struct KessikApp: App {
     @State private var remote = RemoteLink()
     @State private var connection = ConnectionState()
     @State private var showSplash = true
+    @State private var showOnboarding = false
+    @AppStorage(SettingsKey.onboardingDone) private var onboardingDone = false
     @AppStorage(SettingsKey.appearance) private var appearance = AppAppearance.dark
 
     init() {
@@ -25,6 +27,7 @@ struct KessikApp: App {
                 if showSplash {
                     SplashView {
                         withAnimation(.easeOut(duration: 0.35)) { showSplash = false }
+                        startOnboarding()
                     }
                     .transition(.opacity)
                     .zIndex(1)
@@ -40,6 +43,25 @@ struct KessikApp: App {
             .preferredColorScheme(appearance.colorScheme)
             .tint(Theme.accent)
             .onChange(of: store.snippets) { _, snippets in SavedSnippets.save(snippets) }
+            // First run (design 7): four steps, Close on each. It ends on Sessions, the first tab.
+            .fullScreenCover(isPresented: $showOnboarding) {
+                OnboardingFlow {
+                    onboardingDone = true
+                    showOnboarding = false
+                }
+                .environment(store)
+                .environment(link)
+                .preferredColorScheme(appearance.colorScheme)
+                .tint(Theme.accent)
+            }
         }
+    }
+
+    /// Shows the first-run flow once, on a phone with no Mac saved. A phone that already has a Mac,
+    /// such as one updated from an older build, is marked done and never sees it.
+    private func startOnboarding() {
+        let hasMacs = !store.hosts.isEmpty
+        if hasMacs { onboardingDone = true }
+        showOnboarding = OnboardingGate.shouldShow(done: onboardingDone, hasMacs: hasMacs)
     }
 }
