@@ -133,3 +133,27 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Opus 5.5 (the assigned Default tier), on branch `row-91-build`. Not merged into main and not pushed; the board runner lands it.
+
+What changed and why. The owner asked for small animated agent icons to pick from per channel, with moods that show state. This row ships the component alone; no other file changed.
+
+- `Kessik/App/AgentMood.swift`: the nine cases (the eight states of the table, with voice split into listening and speaking), their VoiceOver labels, which states announce, and `AgentMood.resolve(AgentSignals)`, a pure function over plain values in the order voice, not connected, error (held 4 s), waiting for you, working, connecting, warming up, idle. `AgentSignals.Link(ConnectionStatus)` maps the app-wide status. The callers in Home and in the public edition map their own types; the doc comment says how.
+- `Kessik/Components/AgentMark.swift`: `AgentMark(style:state:level:size:...)`. A state sets a target posture vector (mouth, eyes, focus, sag, alert, look, lean, lift and the color) that animates with `.spring(duration: 0.5, bounce: 0.25)` through `Animatable`. A 30 Hz `TimelineView` adds the loops: breath, blink (4 to 7 s gaps), look, the 0.9 s busy phase, two hops every 3 s, the 6 s droop, and one 0.35 s shake on error. It pauses when the mark is not active, off screen, the scene is not active, or Reduce Motion is on. Reduce Motion: still poses, a 0.2 s cross-fade, and three dots under the working mark. Differentiate Without Color: a "!" badge on waiting and error. One accessibility element with the label; an announcement only on a change to waiting or error; haptics only to waiting (`.warning`) and from not connected to connected (`.success`). Line width is `max(1.5, size * 0.09)` with round caps. The `away` purple, the error orange-red and a copy of the working blue are private constants in `AgentMarkColor`, because `Theme.swift` belongs to item 80 and `JobLook` is Home only. A later row moves them into `Theme`.
+- `Kessik/Components/AgentMarkStyles.swift`: the five original marks (Prompt, Orb, Pulse, Orbit, Pixel), each one type with one `draw(in:size:pose:)` method, and `AgentMarkStyle.forRepo` with the same stable hash as `RepoLook`.
+- `Kessik/Components/AgentMarkPicker.swift`: `AgentMarkPicker` (a 96 pt live preview in the channel color over a scrolling row of five 56 pt wells that play their idle loop; a tap selects with `.sensoryFeedback(.selection)`; a touch and hold plays that mark through the other states), `AgentMarkPicker.Stored` for one channel, and `AgentMarkStore` (`UserDefaults` key `agentMark.<channel id>`, `agentMark.default` for Everything and the public edition). A channel color can sit beside it under its own key later; this row does not build it.
+- `KessikTests/AgentMarkTests.swift`: 16 tests. Every state from its own signal, the full priority order pair by pair, the 4 s error hold, the labels, the announcements, the haptics, the loops (still pose, breath range, blink gaps, one shake), storage that survives a new defaults object (a relaunch), the repo hash, and a render of every mark in every state.
+
+Small choices the brief left open: the point values of the table (hop 4 pt, lift 2 pt, shake 4 pt) are for a 28 pt mark and scale with the size, so a 160 pt mark moves in proportion. The hop spring is drawn as a decaying arc. The waiting lean is 6 degrees clockwise (toward content on the right).
+
+Gate. `xcodegen generate` picked the new files up with no change to `project.yml`. `xcodebuild test -scheme Kessik`: exit 65, "Executed 410 tests, with 1 failure", the one failure `ImageUploadTests.testOtherImagesBecomeJPEG`; KessikHomeTests "Executed 118 tests, with 1 test skipped and 0 failures". `xcodebuild build -scheme 'Kessik Home'`: exit 0. `scripts/check-public.sh`: clean, exit 0 (generic half only: there is no `Config/personal-words.txt` in the worktree or in the main checkout).
+
+Renders, saved by the test run with `TEST_RUNNER_KESSIK_SHOT_DIR` (outside the repository): every mark in every state, dark and light, moving and still (Reduce Motion), plus 20, 28 and 160 pt and the badge: `agentmarks-{dark,light}-{moving,still}.png`; the picker at the default size and at AX5 in both modes: `agentmark-picker-{dark,light}-{default,ax5}.png`.
+
+Still owed.
+- The hookups, one line each, by their rows: the top button (84), the chat (86, 87), the drawer and the channel sheets with `AgentMarkPicker.Stored` (63), voice mode with `level` (70), the capabilities header (90).
+- No simulator screen shows the mark until a hookup row lands, so motion and feel are checked only in the renders and by the tests. The first hookup row looks at it live.
+- Moving `AgentMarkColor.away`, `.danger` and `.working` into `Theme` (items 80 and 89).
+- At AX5 the picker row scrolls sideways; the fifth well is off screen until the person scrolls.
