@@ -102,3 +102,5 @@ What changed and why:
 What is now fixed: the page claims no data collection, no analytics and no crash reporting, which holds while the code sends nothing to the developer.
 
 Still owed (Zach): deploy the page, enter its URL (design 8.7 step 6); decide the keyword trademark question, France and the encryption answer, and the demo mode (row 26); confirm the effective date. `terms.astro` still names the developer in full; it is outside this item's files.
+
+Sign-off, 2026-12-10: built by Sonnet 5.5 on branch row-27-build. Not audited: Mechanical, no trigger. Orchestrator decision: trademark keywords removed (reversal: restore them). Open for Zach: effective date, host removal claim, crash reporting, demo note, encryption answer. terms.astro still names the developer (outside this row).
