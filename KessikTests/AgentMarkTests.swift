@@ -103,15 +103,48 @@ final class AgentMarkTests: XCTestCase {
         XCTAssertEqual(AgentMood.allCases.filter(\.announces), [.waiting, .error])
     }
 
+    /// Plays a run of states through `AgentMark.buzz`, as the view does, and returns each haptic.
+    private func buzzes(_ moods: [AgentMood]) -> [AgentMark.Buzz?] {
+        var lostLink = moods.first == .notConnected
+        var out: [AgentMark.Buzz?] = []
+        for (old, new) in zip(moods, moods.dropFirst()) {
+            let result = AgentMark.buzz(from: old, to: new, lostLink: lostLink)
+            lostLink = result.lostLink
+            out.append(result.buzz)
+        }
+        return out
+    }
+
     func testHapticsGoWithTwoChangesOnly() {
-        XCTAssertEqual(AgentMark.haptic(from: .working, to: .waiting), .warning)
-        XCTAssertEqual(AgentMark.haptic(from: .notConnected, to: .idle), .success)
-        XCTAssertEqual(AgentMark.haptic(from: .notConnected, to: .warmingUp), .success)
-        XCTAssertNil(AgentMark.haptic(from: .idle, to: .working))
-        XCTAssertNil(AgentMark.haptic(from: .working, to: .idle))
-        XCTAssertNil(AgentMark.haptic(from: .idle, to: .notConnected))
-        XCTAssertNil(AgentMark.haptic(from: .notConnected, to: .connecting))
-        XCTAssertNil(AgentMark.haptic(from: .waiting, to: .waiting))
+        XCTAssertEqual(buzzes([.working, .waiting]), [.warning])
+        XCTAssertEqual(buzzes([.notConnected, .idle]), [.success])
+        XCTAssertEqual(buzzes([.notConnected, .warmingUp]), [.success])
+        XCTAssertEqual(buzzes([.idle, .working, .idle]), [nil, nil])
+        XCTAssertEqual(buzzes([.idle, .notConnected]), [nil])
+        XCTAssertEqual(buzzes([.waiting, .waiting]), [nil])
+    }
+
+    func testReconnectHapticFiresThroughConnecting() {
+        // Not connected, then connecting, then connected: the success comes on connected, once.
+        XCTAssertEqual(buzzes([.notConnected, .connecting, .idle, .working, .idle]), [nil, .success, nil, nil])
+        XCTAssertEqual(buzzes([.idle, .notConnected, .connecting, .connecting, .warmingUp]), [nil, nil, nil, .success])
+        // A needed login between keeps the lost link; the success waits for connected.
+        XCTAssertEqual(buzzes([.notConnected, .waiting, .connecting, .idle]), [.warning, nil, .success])
+        // Connecting alone, with no lost link before it, is quiet.
+        XCTAssertEqual(buzzes([.connecting, .idle]), [nil])
+    }
+
+    func testErrorHoldEndsAndTheMarkResolvesAgain() {
+        let signals = AgentSignals(working: true, errorAt: now, now: now)
+        XCTAssertEqual(AgentMark.resolve(signals, clock: now), .error)
+        let end = AgentMark.errorHoldEnds(signals)
+        XCTAssertEqual(end, now.addingTimeInterval(4))
+        // At the moment the view's task wakes, the same signals resolve to the next state.
+        XCTAssertEqual(AgentMark.resolve(signals, clock: now.addingTimeInterval(4.05)), .working)
+        // The clock never moves the signals back in time.
+        XCTAssertEqual(AgentMark.resolve(signals, clock: now.addingTimeInterval(-10)), .error)
+        XCTAssertNil(AgentMark.errorHoldEnds(AgentSignals(now: now)))
+        XCTAssertNil(AgentMark.errorHoldEnds(nil))
     }
 
     // MARK: Loops
@@ -159,6 +192,36 @@ final class AgentMarkTests: XCTestCase {
         XCTAssertEqual(after.shake, 0)
     }
 
+    func testPixelLooksWhileConnecting() throws {
+        // The look cycle is 1.2 s: at 0.3 s the eyes are right, at 0.9 s left, at 0 s centered.
+        func image(at time: TimeInterval) throws -> Data {
+            let frame = AgentMarkFrame(style: .pixel, mood: .connecting,
+                                       vector: AgentPoseVector(.connecting, color: .white, in: EnvironmentValues()),
+                                       level: 0, size: 40, time: time, sinceChange: 10, animated: true, badge: false)
+            return try XCTUnwrap(ImageRenderer(content: frame).uiImage?.pngData())
+        }
+        let right = try image(at: 0.3)
+        let left = try image(at: 0.9)
+        let center = try image(at: 0)
+        XCTAssertNotEqual(right, left)
+        XCTAssertNotEqual(right, center)
+        XCTAssertNotEqual(left, center)
+    }
+
+    func testStateColorsResolveFromTheColorSchemeAlone() {
+        // The mark builds an environment that holds only the color scheme; the adaptive colors
+        // must still differ between dark and light in it.
+        var dark = EnvironmentValues()
+        dark.colorScheme = .dark
+        var light = EnvironmentValues()
+        light.colorScheme = .light
+        for mood in [AgentMood.idle, .notConnected, .error, .working] {
+            let color = AgentMarkColor.color(for: mood, channel: Theme.accent)
+            XCTAssertNotEqual(AgentPoseVector(mood, color: color, in: dark),
+                              AgentPoseVector(mood, color: color, in: light), "\(mood)")
+        }
+    }
+
     // MARK: Storage
 
     func testStoredChoiceSurvivesARelaunch() throws {
@@ -171,10 +234,30 @@ final class AgentMarkTests: XCTestCase {
         // A new defaults object for the same suite reads what the store wrote, as a relaunch does.
         let second = try XCTUnwrap(UserDefaults(suiteName: suite))
         XCTAssertEqual(second.string(forKey: "agentMark.channel-7"), "orbit")
-        XCTAssertEqual(second.string(forKey: "agentMark.default"), "pixel")
+        XCTAssertEqual(second.string(forKey: "agentMark:everything"), "pixel")
         XCTAssertEqual(AgentMarkStore.style(for: "channel-7", defaults: second), .orbit)
         XCTAssertEqual(AgentMarkStore.style(for: nil, defaults: second), .pixel)
         XCTAssertEqual(AgentMarkStore.style(for: "", defaults: second), .pixel)
+    }
+
+    func testEverythingKeyIsReservedAndTheOldKeyIsReadOnce() throws {
+        let suite = "AgentMarkTests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        // A channel whose id is "default" or "everything" cannot take Everything's key.
+        XCTAssertNotEqual(AgentMarkStore.key(for: "default"), AgentMarkStore.key(for: nil))
+        XCTAssertNotEqual(AgentMarkStore.key(for: "everything"), AgentMarkStore.key(for: nil))
+        XCTAssertNotEqual(AgentMarkStore.key(for: ":everything"), AgentMarkStore.key(for: nil))
+
+        // A choice stored under the first key moves to the new key on the first read.
+        defaults.set("orbit", forKey: "agentMark.default")
+        XCTAssertEqual(AgentMarkStore.style(for: nil, defaults: defaults), .orbit)
+        XCTAssertEqual(defaults.string(forKey: "agentMark:everything"), "orbit")
+        XCTAssertNil(defaults.string(forKey: "agentMark.default"))
+        // A later choice wins, and the old key is not read again.
+        AgentMarkStore.set(.pulse, for: nil, defaults: defaults)
+        defaults.set("orb", forKey: "agentMark.default")
+        XCTAssertEqual(AgentMarkStore.style(for: nil, defaults: defaults), .pulse)
     }
 
     func testDefaultsWithNothingStored() throws {

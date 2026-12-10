@@ -326,7 +326,8 @@ struct PixelMark: AgentMarkDrawing {
         } }
 
         // The eyes. Not connected drops the right eye one row. Error draws two "x" shapes.
-        let look = (pose.lookX * 0.45).rounded()
+        // Connecting: the eyes look left and right by whole cells.
+        let look = pose.lookX.rounded()
         let eyeRow: CGFloat = 1
         let eyes: [(CGFloat, CGFloat)] = [(1 + look, eyeRow), (3 + look, eyeRow + (pose.sag > 0.5 ? 1 : 0))]
         for (col, row) in eyes {

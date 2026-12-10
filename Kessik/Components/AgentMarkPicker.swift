@@ -2,11 +2,14 @@ import SwiftUI
 
 /// The phone's record of which mark each channel uses (polish audit 7.5). The choice is cosmetic
 /// and only the phone draws it, so it has no server field. Key `agentMark.<channel id>` holds the
-/// style's raw value; `agentMark.default` is Everything and the public edition's one agent. A later
+/// style's raw value; `agentMark:everything` is Everything and the public edition's one agent. A later
 /// channel color can sit beside it under its own key for the same channel id.
 enum AgentMarkStore {
     static let prefix = "agentMark."
-    static let defaultKey = "agentMark.default"
+    /// Everything's key. It has no "." after "agentMark", so no channel id can take it.
+    static let defaultKey = "agentMark:everything"
+    /// The key Everything used first. Read once, moved to `defaultKey`, then removed.
+    static let legacyDefaultKey = "agentMark.default"
 
     /// The key for a channel. `nil` is Everything and the public edition's agent.
     static func key(for channelID: String?) -> String {
@@ -17,6 +20,11 @@ enum AgentMarkStore {
     /// The stored mark, else a stable one from the repo name for a project channel, else Prompt.
     static func style(for channelID: String?, repo: String? = nil,
                       defaults: UserDefaults = .standard) -> AgentMarkStyle {
+        if channelID?.isEmpty ?? true, defaults.string(forKey: defaultKey) == nil,
+           let old = defaults.string(forKey: legacyDefaultKey) {
+            defaults.set(old, forKey: defaultKey)
+            defaults.removeObject(forKey: legacyDefaultKey)
+        }
         if let raw = defaults.string(forKey: key(for: channelID)), let style = AgentMarkStyle(rawValue: raw) {
             return style
         }
@@ -51,11 +59,12 @@ struct AgentMarkPicker: View {
         VStack(spacing: Theme.Space.l) {
             AgentMark(style: held ?? selection, state: held == nil ? .idle : heldMood,
                       size: previewSize, channelColor: tint,
-                      colorOverride: held == nil ? tint : nil, announces: false)
+                      colorOverride: held == nil ? tint : nil)
                 .accessibilityHidden(true)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.m) {
+                // Lazy, so a well scrolled off screen disappears and its loop pauses.
+                LazyHStack(spacing: Theme.Space.m) {
                     ForEach(AgentMarkStyle.allCases) { style in
                         well(style)
                     }
@@ -75,7 +84,7 @@ struct AgentMarkPicker: View {
         } label: {
             VStack(spacing: Theme.Space.xs) {
                 AgentMark(style: style, state: held == style ? heldMood : .idle, size: 34,
-                          channelColor: tint, colorOverride: held == style ? nil : tint, announces: false)
+                          channelColor: tint, colorOverride: held == style ? nil : tint)
                     .frame(width: 56, height: 56)
                     .background(Circle().fill(Theme.surfaceRaised))
                     .overlay(Circle().strokeBorder(selected ? tint : Theme.stroke, lineWidth: selected ? 2 : 1))
@@ -154,6 +163,8 @@ extension AgentMarkPicker {
                         AgentMarkStore.set(new, for: channelID, defaults: defaults)
                     }),
                 tint: tint)
+            .onChange(of: channelID) { selection = nil }
+            .onChange(of: repo) { selection = nil }
         }
     }
 }

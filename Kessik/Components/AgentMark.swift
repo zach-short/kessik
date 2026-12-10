@@ -8,38 +8,111 @@ import UIKit
 ///
 /// Reduce Motion: no loops, no hops and no shake. Each state shows its still pose, a state change
 /// cross-fades over 0.2 s, and the working state adds three dots under the mark.
+///
+/// For the hookup rows: give the mark `signals` where you have them, so it ends the error state by
+/// itself 4 s after `errorAt`. Set `isPrimary` on exactly one mark on screen (the top button, or the
+/// voice mode mark): only that mark posts VoiceOver announcements and plays haptics. Set `isActive`
+/// false on marks that are not the selected one (drawer rows, older messages).
 struct AgentMark: View {
     var style: AgentMarkStyle
-    var state: AgentMood
     /// The voice level from 0 to 1: the microphone while listening, the speech while speaking.
     var level: CGFloat?
-    var size: CGFloat = 28
+    var size: CGFloat
     /// The channel color. The voice states use it.
-    var channelColor: Color = Theme.accent
+    var channelColor: Color
     /// Draws every state in this color. The picker uses it to show the mark in the channel color.
     var colorOverride: Color?
     /// The short text of what the agent does now. Only the working label reads it.
     var activity: String?
-    /// False for a mark that is not the selected one (a drawer row, an older message). It then
-    /// draws its still pose and costs no animation time.
-    var isActive = true
-    /// Posts a VoiceOver announcement on a change to waiting or error. Set false where several
-    /// marks show the same state, so the person hears it once.
-    var announces = true
+    /// False for a mark that is not the selected one. It then draws its still pose and costs no
+    /// animation time.
+    var isActive: Bool
+    /// The one mark on screen that speaks and buzzes: a VoiceOver announcement on a change to
+    /// waiting or error, and the two haptics. False by default, so a second mark stays quiet.
+    var isPrimary: Bool
+
+    private var fixedState: AgentMood
+    private var signals: AgentSignals?
+
+    /// A mark in a state the caller resolved.
+    init(style: AgentMarkStyle, state: AgentMood, level: CGFloat? = nil, size: CGFloat = 28,
+         channelColor: Color = Theme.accent, colorOverride: Color? = nil, activity: String? = nil,
+         isActive: Bool = true, isPrimary: Bool = false) {
+        self.style = style
+        self.fixedState = state
+        self.level = level
+        self.size = size
+        self.channelColor = channelColor
+        self.colorOverride = colorOverride
+        self.activity = activity
+        self.isActive = isActive
+        self.isPrimary = isPrimary
+    }
+
+    /// A mark that resolves its own state from the signals, and redraws when an error's 4 s end.
+    init(style: AgentMarkStyle, signals: AgentSignals, level: CGFloat? = nil, size: CGFloat = 28,
+         channelColor: Color = Theme.accent, colorOverride: Color? = nil, activity: String? = nil,
+         isActive: Bool = true, isPrimary: Bool = false) {
+        self.init(style: style, state: AgentMood.resolve(signals), level: level, size: size,
+                  channelColor: channelColor, colorOverride: colorOverride, activity: activity,
+                  isActive: isActive, isPrimary: isPrimary)
+        self.signals = signals
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
     @State private var onScreen = false
     @State private var changedAt = Date()
+    @State private var shakeOver = false
+    /// Moves forward when an error's hold ends, so `state` resolves again.
+    @State private var clock = Date()
+    @State private var lostLink = false
+    @State private var buzzCount = 0
+    @State private var buzz: Buzz = .success
+
+    var state: AgentMood {
+        guard let signals else { return fixedState }
+        return AgentMark.resolve(signals, clock: clock)
+    }
+
+    /// The state at `clock`: the signals' own time, or later once an error hold has ended.
+    static func resolve(_ signals: AgentSignals, clock: Date) -> AgentMood {
+        var at = signals
+        at.now = max(signals.now, clock)
+        return AgentMood.resolve(at)
+    }
+
+    /// When the mark must resolve again because an error's hold ends. `nil` when no error shows.
+    static func errorHoldEnds(_ signals: AgentSignals?) -> Date? {
+        guard let errorAt = signals?.errorAt else { return nil }
+        return errorAt.addingTimeInterval(AgentMood.errorHold)
+    }
+
+    /// The state has a loop to draw now. Voice follows the level, which redraws the mark by itself;
+    /// an error moves only for its one shake.
+    private var hasLoop: Bool {
+        switch state {
+        case .listening, .speaking: false
+        case .error: !shakeOver
+        default: true
+        }
+    }
 
     private var runs: Bool {
-        isActive && onScreen && scenePhase == .active && !reduceMotion
+        isActive && onScreen && scenePhase == .active && !reduceMotion && hasLoop
     }
 
     private var color: Color {
         colorOverride ?? AgentMarkColor.color(for: state, channel: channelColor)
+    }
+
+    /// Only the color scheme, which is all the state colors depend on.
+    private var colorEnvironment: EnvironmentValues {
+        var environment = EnvironmentValues()
+        environment.colorScheme = colorScheme
+        return environment
     }
 
     var body: some View {
@@ -53,16 +126,44 @@ struct AgentMark: View {
         .frame(width: size, height: size)
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.25),
                    value: state)
-        .onAppear { onScreen = true }
+        .onAppear {
+            onScreen = true
+            if state == .notConnected { lostLink = true }
+        }
         .onDisappear { onScreen = false }
-        .onChange(of: state) { _, new in
+        .onChange(of: state) { old, new in
             changedAt = Date()
-            if announces, new.announces {
+            shakeOver = new != .error
+            let result = AgentMark.buzz(from: old, to: new, lostLink: lostLink)
+            lostLink = result.lostLink
+            guard isPrimary else { return }
+            if new.announces {
                 AccessibilityNotification.Announcement(new.label(activity: activity)).post()
             }
+            if let kind = result.buzz {
+                buzz = kind
+                buzzCount += 1
+            }
         }
-        .sensoryFeedback(trigger: state) { old, new in
-            AgentMark.haptic(from: old, to: new)
+        .task(id: changedAt) {
+            // The error shakes once, then the timeline stops.
+            guard state == .error else {
+                shakeOver = true
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { shakeOver = true }
+        }
+        .task(id: signals?.errorAt) {
+            // Redraw when the error's hold ends, so the error never stays.
+            guard let end = AgentMark.errorHoldEnds(signals) else { return }
+            let wait = end.timeIntervalSinceNow
+            guard wait > 0 else { return }
+            try? await Task.sleep(for: .seconds(wait + 0.05))
+            if !Task.isCancelled { clock = Date() }
+        }
+        .sensoryFeedback(trigger: buzzCount) { _, _ in
+            buzz == .warning ? .warning : .success
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.label(activity: activity))
@@ -73,7 +174,7 @@ struct AgentMark: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !runs)) { timeline in
             AgentMarkFrame(
                 style: style, mood: state,
-                vector: AgentPoseVector(state, color: color, in: environment),
+                vector: AgentPoseVector(state, color: color, in: colorEnvironment),
                 level: level ?? 0, size: size,
                 time: runs ? timeline.date.timeIntervalSinceReferenceDate : 0,
                 sinceChange: runs ? timeline.date.timeIntervalSince(changedAt) : 10,
@@ -84,16 +185,24 @@ struct AgentMark: View {
     private var still: some View {
         AgentMarkFrame(
             style: style, mood: state,
-            vector: AgentPoseVector(state, color: color, in: environment),
+            vector: AgentPoseVector(state, color: color, in: colorEnvironment),
             level: level ?? 0, size: size, time: 0, sinceChange: 10,
             animated: false, badge: withoutColor, workingDots: true)
     }
 
-    /// A haptic goes with two changes only: to waiting for you, and from not connected to connected.
-    static func haptic(from old: AgentMood, to new: AgentMood) -> SensoryFeedback? {
-        if new == .waiting, old != .waiting { return .warning }
-        if old == .notConnected, new == .idle || new == .warmingUp { return .success }
-        return nil
+    enum Buzz: Equatable {
+        case warning
+        case success
+    }
+
+    /// A haptic goes with two changes only: to waiting for you, and to the first connected state
+    /// after not connected, even when connecting came between. `lostLink` carries "the link was
+    /// lost" from one change to the next.
+    static func buzz(from old: AgentMood, to new: AgentMood, lostLink: Bool) -> (buzz: Buzz?, lostLink: Bool) {
+        if new == .notConnected { return (nil, true) }
+        if new == .waiting, old != .waiting { return (.warning, lostLink) }
+        if lostLink, new == .idle || new == .warmingUp || new == .working { return (.success, false) }
+        return (nil, lostLink)
     }
 }
 
