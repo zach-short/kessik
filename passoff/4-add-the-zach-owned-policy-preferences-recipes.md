@@ -98,3 +98,11 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 4`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Built by Haiku 5.5 (Light) on branch `row-4-build` in a worktree of the library; landed on the library `main` at b06eb65 by fast-forward and pushed to `origin`. Not audited: Light, no trigger (6 files, 4 new, no number claimed). The orchestrator checked that `agent-policy.json` has `auto.start`, `auto.answers` and `auto.schedules` all false.
+
+- New files: `agent-policy.json` (the 14 kinds of design 2.7 with own, shared, team and floor levels; every auto switch false), `preferences-shareable.md` (empty), `job-recipes.json` (`{"recipes": []}`), `approval-keys.txt` (empty).
+- `README.md` names each new file. `projects.md:71` now says home-server is git.
+- Left owed: Zach reads `agent-policy.json` before any switch turns on. The builder read design sections 2.5 and 1 only by reference.
