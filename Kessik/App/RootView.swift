@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Which of the two builds this is (design 8.1). One codebase makes both.
 ///
-/// - Kessik: the public app. Chat (a setup card until item 75), Sessions, Terminal, Remote and
+/// - Kessik: the public app. Chat (the agent chat from item 75), Sessions, Terminal, Remote and
 ///   Settings. It does not compile the Assistant, jobs or the home agent client (project.yml
 ///   leaves them out of its sources).
 /// - Kessik Home: the owner's personal app. Everything in Kessik plus the Assistant, compiled only when the
