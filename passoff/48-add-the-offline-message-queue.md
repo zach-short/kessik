@@ -90,3 +90,13 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 48`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, section 4 (the owner's "do better" list: an offline state that is clear and lets the owner queue a message).
+
+- Offline state: when the shared connection state (item 15) says the mini cannot be reached, a one-line notice sits above the composer: `wifi.slash`, "Offline. Messages wait here and send when the Mac mini answers." The composer stays usable. The notice leaves with `Theme.Motion.fade` when the link is back.
+- A queued message shows at once as the owner's bubble at `.opacity(0.7)` with a small `clock` glyph and "Waiting to send" under it (`.appCaption`, `Theme.textTertiary`).
+- On reconnect the queue sends in order, one at a time, each exactly once, to the topic it was typed in; the bubble then becomes a normal bubble with `Theme.Motion.settle`. A message whose topic is gone stays in the queue with "Could not send. Tap to try again." and is never sent to another topic.
+- The queue survives an app restart (the `OutboxStore` file in the app's own container, with message text only for queued messages, deleted once sent). A long press on a queued bubble offers "Delete" (no confirm, inline Undo for 8 s).
+- Item 86 builds the optimistic send for the online case; keep one pending-id scheme for both, so a message is never sent twice.

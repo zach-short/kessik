@@ -96,3 +96,11 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; a test that no spoken input changes a card; a simulator run of three turns. Zach checks voice mode on a real phone.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 4 and 5.
+
+- No floating card after a call (the owner's "do better" item). When voice mode ends, one line goes into the chat stream of the same topic: a `waveform` icon, "Voice conversation, 17 s". Nothing floats over the chat or any other tab. Check every element of voice mode at AX5 on every tab.
+- **Owner's call E** (design section 7): voice mode runs inline over the chat instead of the full-screen view above. Inline means: the agent mark at 32 to 44 pt centered above the composer with a level line through it; the composer shortens; the mic becomes a mute circle and the voice button becomes an end circle (`xmark`); the chat stays readable, so a card that waits for a tap is in view. The recommendation is inline. Build the full-screen view only if the owner says so.
+- Mute: the mute circle inverts and a caption under the mark says "Muted. The assistant cannot hear you." (`.appCaption`, `Theme.textSecondary`).
