@@ -142,3 +142,13 @@ Still owed:
 - Found while testing: bash 3.2 crashed (exit 133) on the very long string lines of an unmapped Release binary. The scan now reads only short `grep -o` output.
 - Self test: 13 cases. The same cases run against the first version of the script fail 6 times (compound word, unreadable words file, clean copy and clean app under `--require-words`, empty app, unreadable app file), and that version gave exit 0 with an empty or missing words file.
 - Gates: `xcodebuild test -scheme Kessik` exit 65, 225 tests with 1 failure (`testOtherImagesBecomeJPEG`) and 30 tests with 0 failures; the build phase passed inside it. `Kessik Home` builds. `scripts/archive.sh --check-only` with a temporary words file (tonight's words plus a synthetic one) passed; with a planted `plantedpersons-mini.local` it refused, and the Release build phase failed with source and binary hits. The plant and the words file are deleted.
+
+### Fixes at land, 2026-12-10 (audit 2, N7 to N10)
+
+- N7: a leading UTF-8 byte order mark in the words file is dropped. A words file with NUL bytes (UTF-16) or bytes that are not UTF-8 exits 2.
+- N8: a symlink inside the app bundle or inside the public source folders exits 2, because `find -type f` would skip it.
+- N9: the app scan reads strings of 4 characters, or of the shortest personal word if that is shorter.
+- N10: Frameworks/ is scanned too (the clean Release app still scans in about 1.6 s). Fonts and raster images (png, jpg) are still skipped, in the app and in the sources: they hold compressed glyph or pixel data, which cannot carry readable text, and their bytes make chance matches (a font held "ZACh"). Any other public source file that grep calls binary, such as a UTF-16 Swift file, exits 2 instead of being skipped.
+- Self test: 21 cases. The 8 new cases all fail against the round 1 script.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-22-build. Audited by Opus 5.5 twice: audit 1 blocking (the words half failed open), fixed in round 1; audit 2 no blocking finding. N7 to N10 of audit 2 fixed at land with no further audit. Files changed outside the row's list, accepted by the orchestrator in round 1: .gitignore, Kessik/Features/Settings/SettingsView.swift, Kessik/Models/SSHLine.swift, Kessik/SSH/MacFinder.swift (comments only). Store builds must go through scripts/archive.sh. Zach creates the bundle ids com.zachshort.kessik and com.zachshort.kessik.home and the Config/personal-words.txt file.
