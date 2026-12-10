@@ -111,7 +111,7 @@ struct RemoteView: View {
                 press(.action(.power))
             } label: {
                 Image(systemName: "power")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .background(Theme.surface, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.stroke))
@@ -137,7 +137,7 @@ struct RemoteView: View {
                 typing.toggle()
             } label: {
                 Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .background(Theme.surface, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.stroke))
@@ -265,7 +265,7 @@ private struct RemoteButtonView: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
