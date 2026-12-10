@@ -45,10 +45,12 @@ enum SessionGrouping {
     /// `results` holds the last answer of each Mac, `lastKnown` the sessions each Mac had when it
     /// last answered: a Mac that does not answer shows those in Earlier. `archived` belongs to the
     /// active Mac. A session with no known state goes to Your turn. `channel` is item 63's filter;
-    /// nil keeps every session.
+    /// nil keeps every session. `starting` holds the rows of sessions this phone is starting: each
+    /// goes to the top of Working until a check finds the real session, which takes its place.
     static func make(macs: [Host], results: [UUID: MacSessions], lastKnown: [UUID: [TmuxSession]],
                      archived: [ArchivedSession], activeID: UUID?, gated: Set<UUID> = [], loggedOut: Set<UUID> = [],
-                     jobs: (any SessionJobProviding)?, channel: ((TmuxSession) -> Bool)?) -> SessionGroups {
+                     jobs: (any SessionJobProviding)?, channel: ((TmuxSession) -> Bool)?,
+                     starting: [SessionEntry] = []) -> SessionGroups {
         var groups = SessionGroups()
         var away: [EarlierEntry] = []
         for host in macs {
@@ -84,6 +86,86 @@ enum SessionGrouping {
                 .map { EarlierEntry(macID: active.id, macName: active.name, kind: .archived($0)) }
         }
         groups.earlier += away
+        let live = Set((groups.needsInput + groups.working + groups.yourTurn + groups.shells).map(\.id))
+        let saved = Set(macs.map(\.id))
+        let pending = starting.filter { !live.contains($0.id) && saved.contains($0.macID) }
+        groups.working.insert(contentsOf: pending, at: 0)
+        return groups
+    }
+}
+
+/// When the Needs input group gains a session while the sheet is open, the phone gives the
+/// warning haptic. Pass 0 is the first check, which finds what was there before, so it is quiet.
+struct NeedsInputSignal: Equatable {
+    var pass: Int
+    var ids: Set<String>
+
+    static func shouldWarn(old: NeedsInputSignal, new: NeedsInputSignal) -> Bool {
+        old.pass > 0 && !new.ids.subtracting(old.ids).isEmpty
+    }
+}
+
+// MARK: The stored summary
+
+/// The last sessions of each saved Mac, kept on the phone so the sheet has something to show
+/// before the first check of a launch lands. Names and states only: no folder, no time and no
+/// text from a session.
+struct StoredSessions: Codable, Equatable {
+    struct Item: Codable, Equatable {
+        var name: String
+        var state: String
+    }
+
+    struct Mac: Codable, Equatable {
+        var id: UUID
+        var sessions: [Item]
+    }
+
+    var macs: [Mac] = []
+
+    static let key = "sessions.lastSummary"
+
+    var isEmpty: Bool { macs.allSatisfy(\.sessions.isEmpty) }
+
+    init(macs: [Mac] = []) { self.macs = macs }
+
+    /// The summary of `lastKnown`, in the order of the saved Macs.
+    init(lastKnown: [UUID: [TmuxSession]], macs hosts: [Host]) {
+        macs = hosts.compactMap { host in
+            lastKnown[host.id].map { list in
+                Mac(id: host.id, sessions: list.map { Item(name: $0.name, state: $0.status.state.rawValue) })
+            }
+        }
+    }
+
+    static func load(from defaults: UserDefaults?) -> StoredSessions? {
+        guard let data = defaults?.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(StoredSessions.self, from: data)
+    }
+
+    func save(to defaults: UserDefaults?) {
+        guard let defaults, let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: Self.key)
+    }
+
+    /// The groups to draw dimmed, for the Macs that are still saved. Every row is marked stored.
+    func groups(macs hosts: [Host], channel: ((TmuxSession) -> Bool)?) -> SessionGroups {
+        var results: [UUID: MacSessions] = [:]
+        for mac in macs {
+            guard let host = hosts.first(where: { $0.id == mac.id }) else { continue }
+            let list = mac.sessions.map { item in
+                TmuxSession(name: item.name, path: "", windows: 1, attached: false, created: .distantPast,
+                            status: SessionStatus(state: SessionState(rawValue: item.state) ?? .unknown, source: .none))
+            }
+            results[host.id] = MacSessions(id: host.id, macName: host.name, outcome: .sessions(list))
+        }
+        var groups = SessionGrouping.make(macs: hosts, results: results, lastKnown: [:], archived: [],
+                                          activeID: nil, jobs: nil, channel: channel)
+        func mark(_ list: [SessionEntry]) -> [SessionEntry] { list.map { var entry = $0; entry.stored = true; return entry } }
+        groups.needsInput = mark(groups.needsInput)
+        groups.working = mark(groups.working)
+        groups.yourTurn = mark(groups.yourTurn)
+        groups.shells = mark(groups.shells)
         return groups
     }
 }
@@ -115,6 +197,22 @@ final class SessionsModel {
     var refreshing = false
     var loaded = false
     var checkedAt: Date?
+    /// The summary from the last launch, drawn dimmed until the first check lands.
+    var stored: StoredSessions?
+    /// The rows of sessions this phone is starting, until a check finds them.
+    var starting: [SessionEntry] = []
+    /// Goes up each time a check finds a session that was starting. The sheet gives a haptic.
+    var startedLive = 0
+    /// Goes up at the end of each refresh.
+    var passes = 0
+
+    /// Where the summary is kept. Nil keeps nothing.
+    @ObservationIgnored let defaults: UserDefaults?
+
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        stored = StoredSessions.load(from: defaults)
+    }
 
     /// The most time one Mac gets to log in, and again to answer each command.
     static let loginSeconds = 15.0
@@ -151,6 +249,36 @@ final class SessionsModel {
         } while again
         refreshing = false
         loaded = true
+        passes += 1
+    }
+
+    // MARK: Starting
+
+    /// Adds the row of a session that starts now, at the top of Working.
+    @discardableResult
+    func beginStart(name: String, path: String, on host: Host) -> SessionEntry {
+        let session = TmuxSession(name: name, path: path, windows: 1, attached: false, created: .now,
+                                  status: SessionStatus(state: .working, source: .none))
+        var entry = SessionEntry(macID: host.id, macName: host.name, session: session)
+        entry.starting = true
+        starting.removeAll { $0.id == entry.id }
+        starting.append(entry)
+        return entry
+    }
+
+    /// Takes the starting row away: the start failed, or the check after it is done.
+    func endStart(_ id: String) {
+        starting.removeAll { $0.id == id }
+    }
+
+    /// A starting row whose session a check has found gives its place to the real row.
+    func settleStarts() {
+        let before = starting.count
+        starting.removeAll { entry in
+            guard case .sessions(let list) = results[entry.macID]?.outcome else { return false }
+            return list.contains { $0.name == entry.session.name }
+        }
+        startedLive += before - starting.count
     }
 
     private func check(store: AppStore, link: MacLink, full: Bool) async {
@@ -223,6 +351,12 @@ final class SessionsModel {
             reach[host.id] = MacReach.of(answered: answered, host: host, phoneTailscaleUp: phoneTailscale)
         }
         checkedAt = .now
+        settleStarts()
+        let summary = StoredSessions(lastKnown: lastKnown, macs: macs)
+        if summary != stored {
+            stored = summary
+            summary.save(to: defaults)
+        }
     }
 
     /// The active Mac has no login now: a failed login is "did not answer", any other state is
@@ -298,13 +432,20 @@ struct SessionsActions {
     var showArchived: () -> Void
     var runSnippet: (Snippet) -> Void
     var refresh: () async -> Void
+    /// The last lines of a session's screen, for the menu preview. Nil when it cannot be read.
+    var preview: (SessionEntry) async -> String? = { _ in nil }
 }
 
+/// The sheet is one system list: the header, the state groups, Earlier, Snippets and Computers
+/// are its sections. Rows use the system highlight and the system swipe: a full swipe to the
+/// left archives (active Mac only), a swipe to the right opens.
 struct SessionsSheet: View {
     var model: SessionsModel
     var actions: SessionsActions
     /// Item 63's channel filter. Nil lists every session.
     var channel: ((TmuxSession) -> Bool)?
+    /// The namespace of the zoom from a row into its terminal. Nil draws no zoom.
+    var zoom: Namespace.ID?
 
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -312,66 +453,58 @@ struct SessionsSheet: View {
     @Environment(\.sessionJobs) private var jobs
     @State private var editing: Host?
     @State private var showRemote = false
+    /// Goes up at each archive from a swipe or the menu, for the haptic.
+    @State private var archives = 0
 
     private var groups: SessionGroups {
         SessionGrouping.make(macs: store.hosts, results: model.results, lastKnown: model.lastKnown,
-                             archived: model.archived, activeID: link.host.id, gated: model.gated, loggedOut: model.loggedOut, jobs: jobs, channel: channel)
+                             archived: model.archived, activeID: link.host.id, gated: model.gated, loggedOut: model.loggedOut,
+                             jobs: jobs, channel: channel, starting: model.starting)
+    }
+
+    /// The stored summary, while the first check has not landed.
+    private var storedGroups: SessionGroups? {
+        guard !model.loaded, let stored = model.stored, !stored.isEmpty else { return nil }
+        let groups = stored.groups(macs: store.hosts, channel: channel)
+        return groups.liveCount > 0 ? groups : nil
     }
 
     var body: some View {
-        let groups = groups
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            PageHeader(title: "Sessions", state: headerState(groups)) {
-                Button { Task { await actions.refresh() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.surfaceRaised, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(model.refreshing)
-                .accessibilityLabel("Refresh")
-            }
-            .padding(.horizontal, -Theme.Space.l)
-
-            if store.hosts.isEmpty && !link.host.isSet {
-                ConnectCard(link: link) { actions.addMac() }
-            } else {
-                if link.host.isSet, link.state != .connected {
-                    ConnectCard(link: link) { actions.addMac() }
-                }
-                if model.tmuxMissing {
-                    CalmActionButton(CalmAction("Show how", role: .plain, run: actions.showTmuxHelp))
+        let live = groups
+        let stored = storedGroups
+        let shown = stored ?? live
+        List {
+            Section {
+                PageHeader(title: "Sessions", state: headerState(live, stored: stored != nil))
+                    .padding(.horizontal, -Theme.Space.l)
+                    .pageRow()
+                if store.hosts.isEmpty && !link.host.isSet {
+                    ConnectCard(link: link) { actions.addMac() }.pageRow()
+                } else {
+                    if link.host.isSet, link.state != .connected {
+                        ConnectCard(link: link) { actions.addMac() }.pageRow()
+                    }
+                    if model.tmuxMissing {
+                        CalmActionButton(CalmAction("Show how", role: .plain, run: actions.showTmuxHelp))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .pageRow()
+                    }
+                    newSessionButton
+                        .padding(.horizontal, Theme.Space.l)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .pageRow()
+                    if !model.loaded && stored == nil && link.host.isSet {
+                        SkeletonRows(count: 3).pageRow()
+                    }
                 }
-                newSessionButton
-                    .padding(.horizontal, Theme.Space.l)
-                groupCard("Needs input", groups.needsInput)
-                groupCard("Working", groups.working)
-                groupCard("Your turn", groups.yourTurn)
-                groupCard("Shells", groups.shells)
-                earlierCard(groups)
-                ForEach(groups.didNotAnswer, id: \.self) { name in
-                    Text("\(name) did not answer.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textTertiary)
-                        .padding(.horizontal, Theme.Space.l)
-                }
-                ForEach(groups.needFaceID, id: \.self) { name in
-                    Text("\(name): open it to check, Face ID is on.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textTertiary)
-                        .padding(.horizontal, Theme.Space.l)
-                }
-                ForEach(groups.notLoggedIn, id: \.self) { name in
-                    Text("\(name) is not logged in.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textTertiary)
-                        .padding(.horizontal, Theme.Space.l)
-                }
-                snippetsCard
+            }
+            if !(store.hosts.isEmpty && !link.host.isSet) {
+                groupSection("Needs input", shown.needsInput, stale: stored != nil)
+                groupSection("Working", shown.working, stale: stored != nil)
+                groupSection("Your turn", shown.yourTurn, stale: stored != nil)
+                groupSection("Shells", shown.shells, stale: stored != nil)
+                earlierSection(live)
+                snippetsSection
                 ComputersCard(macs: store.hosts, activeID: link.host.isSet ? link.host.id : nil,
                               reach: model.reach, checked: model.checked, checkedAt: model.checkedAt,
                               checking: model.refreshing,
@@ -381,8 +514,19 @@ struct SessionsSheet: View {
                               onShell: actions.openShell,
                               onOtherHost: actions.otherHost,
                               onAddMac: actions.addMac)
-                TailscaleOffer()
+                Section {
+                    TailscaleOffer().pageRow()
+                }
             }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .sensoryFeedback(.impact(weight: .medium), trigger: archives)
+        .sensoryFeedback(.success, trigger: model.startedLive)
+        .sensoryFeedback(trigger: NeedsInputSignal(pass: model.passes, ids: Set(live.needsInput.map(\.id)))) { old, new in
+            NeedsInputSignal.shouldWarn(old: old, new: new) ? .warning : nil
         }
         .sheet(item: $editing) { host in MacFormSheet(editing: host) }
         .sheet(isPresented: $showRemote) { RemoteView() }
@@ -391,11 +535,11 @@ struct SessionsSheet: View {
     // MARK: Header
 
     /// The one sentence under the title, in the order: no Mac, loading, no Mac answered, ready.
-    private func headerState(_ groups: SessionGroups) -> PageState {
+    private func headerState(_ groups: SessionGroups, stored: Bool) -> PageState {
         if store.hosts.isEmpty && !link.host.isSet {
             return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac", run: actions.addMac))
         }
-        if !model.loaded { return .loading("Loading sessions...") }
+        if !model.loaded { return .loading(stored ? "Checking the last known sessions..." : "Loading sessions...") }
         if model.tmuxMissing, groups.macCount == 1 { return .error("Mac needs one more tool.", nil) }
         if groups.macCount == 0 {
             return connection.pageState(ready: .error("No Mac answered. Check again.", nil))
@@ -426,78 +570,139 @@ struct SessionsSheet: View {
     // MARK: Groups
 
     @ViewBuilder
-    private func groupCard(_ title: String, _ entries: [SessionEntry]) -> some View {
+    private func groupSection(_ title: String, _ entries: [SessionEntry], stale: Bool) -> some View {
         if !entries.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                SectionLabel(title).padding(.horizontal, Theme.Space.l)
-                CalmCard {
-                    ForEach(entries) { entry in
-                        row(entry)
-                    }
+            Section {
+                ForEach(entries) { entry in
+                    row(entry)
+                        .opacity(stale ? 0.6 : 1)
+                        .disabled(stale)
                 }
+            } header: {
+                SectionLabel(title).textCase(nil)
             }
         }
     }
 
     @ViewBuilder
     private func row(_ entry: SessionEntry) -> some View {
-        let canArchive = entry.macID == link.host.id
-        let attach = { actions.attach(entry) }
-        if canArchive {
-            SwipeToDelete {
-                actions.archive(entry)
-            } onTap: {
-                attach()
-            } content: {
-                SessionRow(entry: entry, onAttach: attach) { actions.archive(entry) }
-            }
+        if entry.starting || entry.stored {
+            SessionRow(entry: entry)
+                .accessibilityElement(children: .combine)
+                .sessionListRow()
         } else {
-            SessionRow(entry: entry, onAttach: attach, onArchive: nil)
-                .onTapGesture(perform: attach)
-        }
-    }
-
-    @ViewBuilder
-    private func earlierCard(_ groups: SessionGroups) -> some View {
-        if !groups.earlier.isEmpty || !model.archived.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                SectionLabel("Earlier").padding(.horizontal, Theme.Space.l)
-                CalmCard {
-                    ForEach(groups.earlier) { entry in
-                        switch entry.kind {
-                        case .archived(let session):
-                            Button { actions.restore(session) } label: { EarlierRow(entry: entry) }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Restores the session")
-                        case .unreachable:
-                            EarlierRow(entry: entry)
-                        }
-                    }
-                    if model.archived.count > SessionGrouping.earlierArchivedLimit {
-                        Button(action: actions.showArchived) {
-                            ListRow("Archived sessions", subtitle: "\(model.archived.count) in all", icon: "archivebox") {
-                                Image(systemName: "chevron.right")
-                                    .font(.appFootnote.weight(.semibold))
-                                    .foregroundStyle(Theme.textQuaternary)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
+            let canArchive = entry.macID == link.host.id
+            let attach = { actions.attach(entry) }
+            let archive = {
+                archives += 1
+                actions.archive(entry)
+            }
+            Button(action: attach) {
+                SessionRow(entry: entry, onAttach: attach, onArchive: canArchive ? archive : nil) {
+                    await actions.preview(entry)
                 }
             }
+            .zoomSource(id: entry.id, in: zoom)
+            .sessionListRow()
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if canArchive {
+                    Button(role: .destructive, action: archive) {
+                        Label("Archive", systemImage: "archivebox")
+                    }
+                    .tint(Theme.danger)
+                }
+            }
+            .swipeActions(edge: .leading) {
+                Button(action: attach) {
+                    Label("Open", systemImage: "arrow.right.circle")
+                }
+                .tint(Theme.online)
+            }
         }
     }
 
     @ViewBuilder
-    private var snippetsCard: some View {
+    private func earlierSection(_ groups: SessionGroups) -> some View {
+        if !groups.earlier.isEmpty || !model.archived.isEmpty {
+            Section {
+                ForEach(groups.earlier) { entry in
+                    switch entry.kind {
+                    case .archived(let session):
+                        Button { actions.restore(session) } label: { EarlierRow(entry: entry) }
+                            .accessibilityHint("Restores the session")
+                            .sessionListRow()
+                    case .unreachable:
+                        EarlierRow(entry: entry).sessionListRow()
+                    }
+                }
+                if model.archived.count > SessionGrouping.earlierArchivedLimit {
+                    Button(action: actions.showArchived) {
+                        ListRow("Archived sessions", subtitle: "\(model.archived.count) in all", icon: "archivebox") {
+                            Image(systemName: "chevron.right")
+                                .font(.appFootnote.weight(.semibold))
+                                .foregroundStyle(Theme.textQuaternary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .sessionListRow()
+                }
+            } header: {
+                SectionLabel("Earlier").textCase(nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var snippetsSection: some View {
         let commands = store.snippets(.command)
         if !commands.isEmpty {
-            CalmCard(header: CardHeaderRow(icon: "bolt", title: "Snippets", subtitle: "Saved commands")) {
+            Section {
                 ForEach(commands) { snippet in
                     SnippetRow(snippet: snippet) { actions.runSnippet(snippet) }
+                        .sessionListRow()
                 }
+            } header: {
+                SectionLabel("Snippets").textCase(nil)
             }
+        }
+    }
+}
+
+// MARK: List rows
+
+extension View {
+    /// A row of a group: the card surface, and no inset, because the row draws its own padding.
+    func sessionListRow() -> some View {
+        self
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Theme.surface)
+    }
+
+    /// Content that sits on the page, not in a card: no background, no inset and no separator.
+    func pageRow() -> some View {
+        self
+            .listRowInsets(EdgeInsets(top: Theme.Space.xs, leading: 0, bottom: Theme.Space.xs, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    /// The source of the zoom into a session's terminal (iOS 18). Nil draws no zoom.
+    @ViewBuilder
+    func zoomSource(id: String, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let namespace {
+            matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    /// The end of the zoom from a row (iOS 18). Nil, or no source, draws the plain cover.
+    @ViewBuilder
+    func zoomDestination(id: String?, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let namespace, let id {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
         }
     }
 }

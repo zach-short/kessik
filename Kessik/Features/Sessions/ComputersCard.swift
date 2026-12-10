@@ -114,35 +114,43 @@ struct ComputersCard: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Two sections of the Sessions list: the Macs and their tools, then the check line and Add a
+    /// Mac on the page. Each Mac is one row with its state as the subtitle; a Mac that did not
+    /// answer, is not logged in or waits for Face ID says so there, not in a line of its own.
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            SectionLabel("Computers")
-                .padding(.horizontal, Theme.Space.l)
-            CalmCard {
+        Group {
+            Section {
                 ForEach(macs) { host in
                     Button { onEdit(host) } label: { macRow(host) }
-                        .buttonStyle(.plain)
                         .accessibilityHint("Opens Edit Mac")
+                        .sessionListRow()
                 }
                 if activeID != nil {
                     Button(action: onRemote) {
                         ListRow("Remote", subtitle: "Use the active Mac as a trackpad", icon: "av.remote") { chevron }
                     }
-                    .buttonStyle(.plain)
+                    .sessionListRow()
                     Button(action: onShell) {
                         ListRow("Open a shell", subtitle: "A plain terminal on the active Mac", icon: "apple.terminal") { chevron }
                     }
-                    .buttonStyle(.plain)
+                    .sessionListRow()
                 }
                 Button(action: onOtherHost) {
                     ListRow("Connect to another host", subtitle: "One time, without saving it", icon: "network") { chevron }
                 }
-                .buttonStyle(.plain)
+                .sessionListRow()
+            } header: {
+                SectionLabel("Computers").textCase(nil)
             }
-            checkedLine
-                .padding(.horizontal, Theme.Space.l)
-            SessionPillButton(title: "Add a Mac", systemImage: "plus", action: onAddMac)
-                .padding(.horizontal, Theme.Space.l)
+            Section {
+                checkedLine
+                    .padding(.horizontal, Theme.Space.l)
+                    .pageRow()
+                SessionPillButton(title: "Add a Mac", systemImage: "plus", action: onAddMac)
+                    .padding(.horizontal, Theme.Space.l)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .pageRow()
+            }
         }
     }
 
@@ -174,14 +182,16 @@ struct ComputersCard: View {
                             .foregroundStyle(Theme.accent)
                     }
                 }
-                Text(checkedText(host))
-                    .font(.appSubheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 Text(state?.line ?? "Not checked yet")
                     .font(.appSubheadline)
                     .foregroundStyle(state == .reachable ? Theme.online : Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if checked[host.id] != nil {
+                    Text(checkedText(host))
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             chevron
@@ -208,6 +218,7 @@ struct ComputersCard: View {
                 .foregroundStyle(Theme.textSecondary)
             if !typeSize.isAccessibilitySize { Text("·").foregroundStyle(Theme.textQuaternary).accessibilityHidden(true) }
             Button("Check again", action: onCheckAgain)
+                .buttonStyle(.borderless)
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: 44)

@@ -37,6 +37,11 @@ struct SessionEntry: Identifiable, Hashable {
     var macName: String
     var session: TmuxSession
     var job: SessionJob?
+    /// A session this phone asked the Mac to start that no check has seen yet. The row shows at
+    /// once and the next refresh replaces it with the real one.
+    var starting = false
+    /// A row drawn from the stored summary before the first check of this launch lands.
+    var stored = false
 
     var id: String { "\(macID.uuidString)/\(session.id)" }
     var state: SessionState { session.status.state }
@@ -87,6 +92,8 @@ enum SessionAge {
 enum SessionLine {
     static func text(for entry: SessionEntry, now: Date = .now) -> String {
         let session = entry.session
+        if entry.starting { return "Starting · \(entry.macName)" }
+        if entry.stored { return "\(storedWord(entry.state)) · \(entry.macName)" }
         let changed = session.status.changed
         let lead: String
         switch entry.state {
@@ -102,6 +109,16 @@ enum SessionLine {
             lead = "Started \(SessionAge.text(session.created, now: now))"
         }
         return "\(lead) · \(entry.macName)"
+    }
+
+    /// The stored summary keeps no dates, so a stored row names its last known state only.
+    private static func storedWord(_ state: SessionState) -> String {
+        switch state {
+        case .needsInput: "Needs input"
+        case .working: "Working"
+        case .yourTurn, .unknown: "Your turn"
+        case .shell: "Shell"
+        }
     }
 
     static func text(for entry: EarlierEntry, now: Date = .now) -> String {
@@ -167,44 +184,118 @@ private struct SessionRowBody<Icon: View>: View {
     }
 }
 
-/// One live tmux session, a row of a state group. A tap opens it; the menu archives it where the
-/// Mac is the active one. The title is the session name (mono) or the job's title.
+/// One live tmux session, a row of a state group. The sheet wraps it in a list button, so a tap
+/// opens it with the system highlight. The menu opens it, and archives it where the Mac is the
+/// active one; the menu preview shows the last lines of the session's screen. The title is the
+/// session name (mono) or the job's title. A starting or a stored row has no menu.
 struct SessionRow: View {
     var entry: SessionEntry
     var onAttach: () -> Void = {}
     /// Nil on a Mac that is not the active one: archive runs over the active link only.
     var onArchive: (() -> Void)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Reads the last lines of the session's screen for the menu preview. Nil shows the folder.
+    var loadPreview: (() async -> String?)?
 
     var body: some View {
+        if entry.starting || entry.stored {
+            content
+        } else {
+            content
+                .contextMenu {
+                    Button("Open", systemImage: "arrow.right.circle", action: onAttach)
+                    if let onArchive {
+                        Button("Archive", systemImage: "archivebox", role: .destructive, action: onArchive)
+                    }
+                } preview: {
+                    SessionPreview(entry: entry, load: loadPreview)
+                }
+        }
+    }
+
+    private var content: some View {
         SessionRowBody(title: entry.title, line: SessionLine.text(for: entry),
                        monoTitle: entry.job == nil,
                        badge: entry.state == .yourTurn && entry.readyForReview ? "Ready for review" : nil) {
-            switch entry.state {
-            case .working:
-                if reduceMotion {
-                    Image(systemName: "arrow.triangle.2.circlepath").font(.appBody.weight(.semibold)).foregroundStyle(Theme.accent)
-                } else {
-                    ProgressView().controlSize(.small).tint(Theme.accent)
+            if entry.starting {
+                ProgressView().controlSize(.small).tint(Theme.accent)
+            } else {
+                switch entry.state {
+                case .working:
+                    WorkingSymbol()
+                case .needsInput:
+                    Image(systemName: "questionmark.bubble.fill").font(.appBody.weight(.semibold)).foregroundStyle(Theme.warning)
+                case .yourTurn, .unknown:
+                    Image(systemName: entry.readyForReview ? "checkmark.circle.fill" : "sparkles")
+                        .font(.appBody.weight(.semibold))
+                        .foregroundStyle(entry.readyForReview ? Theme.online : Theme.textSecondary)
+                case .shell:
+                    Image(systemName: "terminal").font(.appBody.weight(.semibold)).foregroundStyle(Theme.textSecondary)
                 }
-            case .needsInput:
-                Image(systemName: "questionmark.bubble.fill").font(.appBody.weight(.semibold)).foregroundStyle(Theme.warning)
-            case .yourTurn, .unknown:
-                Image(systemName: entry.readyForReview ? "checkmark.circle.fill" : "sparkles")
-                    .font(.appBody.weight(.semibold))
-                    .foregroundStyle(entry.readyForReview ? Theme.online : Theme.textSecondary)
-            case .shell:
-                Image(systemName: "terminal").font(.appBody.weight(.semibold)).foregroundStyle(Theme.textSecondary)
             }
         }
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        .contextMenu {
-            Button("Attach", systemImage: "arrow.right.circle", action: onAttach)
-            if let onArchive {
-                Button("Archive", systemImage: "archivebox", role: .destructive, action: onArchive)
+    }
+}
+
+/// The icon of a Working row: a turning symbol on iOS 18, the system spinner on iOS 17, and a
+/// still symbol with Reduce Motion on.
+struct WorkingSymbol: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let symbol = Image(systemName: "arrow.triangle.2.circlepath")
+            .font(.appBody.weight(.semibold))
+            .foregroundStyle(Theme.accent)
+        if reduceMotion {
+            symbol
+        } else if #available(iOS 18.0, *) {
+            symbol.symbolEffect(.rotate, options: .repeat(.continuous))
+        } else {
+            ProgressView().controlSize(.small).tint(Theme.accent)
+        }
+    }
+}
+
+/// The preview of a session's menu: the title, its line, then the last lines of its screen, or
+/// the folder when the screen cannot be read (a Mac that is not the active one).
+struct SessionPreview: View {
+    var entry: SessionEntry
+    var load: (() async -> String?)?
+    @State private var screen: String?
+    @State private var reading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(entry.title)
+                .font(MonoFont.current.font(.body).weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+            Text(SessionLine.text(for: entry))
+                .font(.appSubheadline)
+                .foregroundStyle(Theme.textSecondary)
+            Divider()
+            if let screen, !screen.isEmpty {
+                Text(verbatim: screen)
+                    .font(MonoFont.current.font(.caption))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(14)
+            } else if reading, load != nil {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 60)
+            } else {
+                Text(verbatim: entry.session.path)
+                    .font(MonoFont.current.font(.caption))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
             }
         }
-        .accessibilityAddTraits(.isButton)
+        .padding(Theme.Space.l)
+        .frame(width: 320, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.background)
+        .task {
+            guard let load else { reading = false; return }
+            screen = await load()
+            reading = false
+        }
     }
 }
 
