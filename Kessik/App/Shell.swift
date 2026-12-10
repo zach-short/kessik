@@ -10,7 +10,8 @@ import SwiftUI
 ///
 /// - Kessik Home: Chat, Tasks and Work (answer 1).
 /// - Kessik: Chat, Sessions and Remote (the owner's call of item 60). Remote shows only while
-///   Settings turns it on. Chat shows a setup card until an agent can connect (item 75).
+///   Settings turns it on. Chat is the agent chat of item 75 (AgentChatView), which shows a
+///   setup card until an agent passes the capability check.
 enum ShellTab: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
     case chat, tasks, work
@@ -47,7 +48,7 @@ enum ShellTab: String, CaseIterable, Identifiable {
     }
 
     /// The tab the app opens on. The public edition opens on Sessions, so a fresh install looks
-    /// as it did before the new shell; its Chat has only the setup card until item 75.
+    /// as it did before the new shell; its Chat shows a setup card until an agent is added.
     static var start: ShellTab {
         #if KESSIK_HOME
         .chat
@@ -355,7 +356,7 @@ struct Shell: View {
         case .tasks: assistantGate { route(ShellRoute.tasks) }
         case .work: assistantGate { route(ShellRoute.work) }
         #else
-        case .chat: ChatSetupCard()
+        case .chat: AgentChatView()
         case .sessions: SessionsView()
         case .remote: RemoteView()
         #endif
@@ -698,28 +699,6 @@ private struct ShellMacsMenu: View {
             store.useMac(host)
             link.use(store.activeMac ?? .unset)
         }
-    }
-}
-#else
-/// The public Chat tab until an agent can connect (item 75): one short setup card.
-private struct ChatSetupCard: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text("Chat with an agent")
-                .font(.appHeadline)
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("No agent is connected. Chat works with an agent that runs on your own Mac, so nothing leaves your Macs.")
-                .font(.appBody)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Space.l)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .padding(Theme.Space.l)
-        .frame(maxHeight: .infinity)
     }
 }
 #endif
