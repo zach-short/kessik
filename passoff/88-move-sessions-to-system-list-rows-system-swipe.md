@@ -144,3 +144,15 @@ The sheet still never starts a login of the active Mac, other Macs are not read 
 - Not verified on a device: that the connect card's two buttons in one list row each take their own tap, and the look of the toast over the shell's floating tab bar.
 - Pull to refresh still ends at once while another check runs (item 62 open note), so its haptic can come early.
 - Open from item 62, unchanged: N7 Remote twice in Home, N8 a tap on another Mac's row closes the old Mac's terminals.
+
+### Fix round 1, 2026-12-10
+
+- B1, fixed: a check no longer replaces the stored summary. `StoredSessions.merging(answered:macs:)` puts in only the Macs that answered in the pass. A Mac that was not read, was skipped for Face ID or did not answer keeps its stored entry, and a Mac that is no longer saved goes. The dimmed rows now end on `SessionsModel.showsLive`, which turns on after a full pass or when the active Mac answers, not on `loaded`. A light pass while the link is down keeps them; the header then says "Last known sessions. Log in to update them." The Needs input haptic counts passes only once `showsLive` is on, so the first live list is quiet. Tests: a cold model with a saved summary keeps the summary and the dimmed rows after a light pass while not connected; a full pass ends the dimmed rows and keeps a Mac that did not answer; the merge replaces only Macs that answered. `testRefreshStoresTheSummary` is replaced; no test fills `lastKnown` by hand.
+- N2, fixed: a session that starts before the first check shows its Starting row at the top of Working over the stored rows, at full strength.
+- N4, fixed: VoiceOver reads a stored row as "<name>, last known: <state> · <Mac>".
+- N5, fixed: when the Mac answers started or already running and no check settled the row, the success haptic still plays once.
+- N1 and N3: open, as the audit reported them.
+
+Gate after the fixes: `xcodebuild test -scheme Kessik`, exit 65, KessikTests "Executed 413 tests, with 1 failure" (only `ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests "Executed 129 tests, with 1 test skipped and 0 failures".
+
+Audited by Opus 5.5: B1 fixed, N2, N4, N5 fixed, N1 and N3 open. Signed off 2026-12-10.
