@@ -107,7 +107,7 @@ What changed:
 
 - `Kessik/Components/PillTabBar.swift` (iOS 17 and 18 custom bar): one selected pill slides between tabs (`matchedGeometryEffect`, `.snappy(duration: 0.28, extraBounce: 0.12)`), the icon takes the fill variant, a bounce and a replace transition, the pill sits at the leading margin and the round button at the trailing margin, and a `bottomGap` input (default 8) sets the gap above the home indicator. The bar now owns its own horizontal and bottom padding. Press uses `PressStyle`. With Reduce Motion on, the change fades and the bounce and replace effects are off.
 - `Kessik/Components/FloatingButton.swift`: `PressStyle(scale: 0.92)` replaces the opacity press; iOS 17 and 18 surface uses `.regularMaterial` with the shadow `black 0.28, radius 16, y 6`; on iOS 26 the round buttons and `FloatingCapsule` use `.glassEffect(.regular.interactive(), ...)` for the system press; `.imageScale(.large)` on the icons.
-- `Kessik/App/Shell.swift` (minimal, beyond the bar, because the owner chose the system bar in item 81): on iOS 26 and later the pages are a system `TabView` with icon only `Tab` items (name kept as the VoiceOver label), `.tabBarMinimizeBehavior(.never)`, and the shared chat box in `.tabViewBottomAccessory` (`isEnabled` on 26.1 and later, an empty accessory when hidden on 26.0). On iOS 17 and 18 nothing changes except that the bar's own padding replaced the two padding lines in `bottomBar`. The ChatOutbox send path (item 77) is untouched.
+- `Kessik/App/Shell.swift` (minimal, beyond the bar, because the owner chose the system bar in item 81): on iOS 26 and later the pages are a system `TabView` with icon only `Tab` items (name kept as the VoiceOver label), `.tabBarMinimizeBehavior(.onScrollDown)`, and the shared chat box in `.tabViewBottomAccessory` (`isEnabled` on 26.1 and later, an empty accessory when hidden on 26.0). On iOS 17 and 18 nothing changes except that the bar's own padding replaced the two padding lines in `bottomBar`. The ChatOutbox send path (item 77) is untouched.
 
 Still owed:
 
@@ -117,3 +117,15 @@ Still owed:
 - Only one screenshot (default text size, Reduce Motion off, assistant off) was taken. The simulator was shared and another app took the screen. No AX5 or Reduce Motion captures, and the iOS 17 and 18 bar was not run.
 
 Minimize behavior chosen: `.tabBarMinimizeBehavior(.onScrollDown)`. The system bar collapses on scroll down and expands on scroll up or a tap on the collapsed bar. It has no timer, so a tap meant for the chat box cannot land on a tab after a delay. The collapse was not exercised by hand in the simulator.
+
+Audit follow-up (2026-12-10):
+
+- N1: confirmed on iOS 27.2 that the system accessory sat under the keyboard. Fixed: when the box takes focus on iOS 26, the accessory steps aside and the same box (same draft) shows in a bottom inset that rides the keyboard. Checked in the simulator: the box sits above the keyboard with the cursor in it.
+- N2: in the accessory the box is one line (`inAccessory`); the outbox notice floats above the accessory as a small line.
+- N3: `PillComposer` has a new `inAccessory` input (default false) that drops its own surface and padding. This touches `PillComposer.swift` (item 83, done).
+- N4: with Reduce Motion on, `PillTabBar` draws the pill without `matchedGeometryEffect`, so it fades and does not slide.
+- N5: `Shell.swift` was edited by the owner's call in item 81 (system bar); item 84 still owns the larger shell rebuild.
+- N6: the close-out text now says `.onScrollDown`.
+- N7: check the double haptic (shell `.sensoryFeedback(.selection)` and the system bar) on a device.
+
+Audited by Opus 5.5 (non-blocking), N1 checked, N2 to N4 and N6 fixed. Signed off 2026-12-10.
