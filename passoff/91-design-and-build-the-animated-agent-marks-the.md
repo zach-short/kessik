@@ -157,3 +157,5 @@ Still owed.
 - No simulator screen shows the mark until a hookup row lands, so motion and feel are checked only in the renders and by the tests. The first hookup row looks at it live.
 - Moving `AgentMarkColor.away`, `.danger` and `.working` into `Theme` (items 80 and 89).
 - At AX5 the picker row scrolls sideways; the fifth well is off screen until the person scrolls.
+
+Sign-off, 2026-12-10: builder Opus 5.5, auditor Opus 5.5 (separate worktree), branch row-91-build, relay passes 0, fix rounds 0. Fixed after the audit: error hold redraw, reconnect haptic through connecting, one primary mark speaks and buzzes, quiet picker, idle timeline stops, off-screen wells pause, Pixel looks while connecting, reserved Everything key, picker reloads per channel. Open: no screen shows a mark until the hookup rows (63, 70, 84, 86, 87, 90); the spring, haptics and VoiceOver are not checked on a device; colors move to Theme later (all open).
