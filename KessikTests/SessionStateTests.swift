@@ -174,6 +174,23 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(sessions.first { $0.name == "shell" }?.status, SessionStatus(state: .shell, source: .pane))
     }
 
+    func testFallbackShellPaneBesideAClaudePaneIsNotNeedsInput() {
+        // The nested session's active pane 400 is a shell showing a numbered list; pane 410 runs Claude.
+        let snapshot = SessionStateReader.parse(stateOutput(folder: false))
+        let sessions = SessionStateReader.join(snapshot, screens: SessionStateReader.parseScreens("K 400 " + b64(menuScreen)))
+        XCTAssertEqual(sessions.first { $0.name == "nested" }?.status, .unknown)
+    }
+
+    func testAReusedPidInAShellPaneTakesNoOldState() {
+        // An old ~/.claude/sessions file names pane 300's pid, but pane 300 now runs a shell.
+        let output = stateOutput(folder: true, files: ["F sid-x " + b64(#"{"state":"waiting","pids":[300]}"#)])
+            .replacingOccurrences(of: "C 200 sid-b", with: "C 200 sid-b\nC 300 sid-x")
+        let snapshot = SessionStateReader.parse(output)
+        XCTAssertEqual(snapshot.claudeIDs[300], "sid-x")
+        XCTAssertNotNil(snapshot.statusFiles?["sid-x"])
+        XCTAssertEqual(SessionStateReader.join(snapshot, screens: nil).first { $0.name == "shell" }?.status, .unknown)
+    }
+
     func testAClaudePaneWithoutAFileIsUnknown() {
         let sessions = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true)), screens: nil)
         XCTAssertEqual(sessions.first { $0.name == "waits" }?.status, .unknown)

@@ -273,11 +273,11 @@ enum SessionStateReader {
         let claude = panes.contains { snapshot.claudeIDs[$0.pid] != nil || looksLikeClaude($0.command) }
         if let files = snapshot.statusFiles {
             let found = panes.compactMap { pane -> AgentStatus? in
+                // Both ways need the pane's foreground process to be Claude, so a shell left in an
+                // old file's parent list, or a new shell that reuses an old pid, takes no state.
+                guard looksLikeClaude(pane.command) else { return nil }
                 if let id = snapshot.claudeIDs[pane.pid], let file = files[id] { return file }
                 // Claude under a shell: the pane pid is a parent, and agent-status lists the parents.
-                // Only when the pane's foreground process is Claude, so a shell left in an old
-                // file's parent list after Claude ended does not take that file's state.
-                guard looksLikeClaude(pane.command) else { return nil }
                 return files.values.filter { $0.pids.contains(pane.pid) }
                     .max { ($0.changed ?? .distantPast) < ($1.changed ?? .distantPast) }
             }
@@ -290,8 +290,11 @@ enum SessionStateReader {
         guard let pane = panes.first, let screen = screens?[pane.pid] else {
             return claude ? .unknown : SessionStatus(state: .shell, source: .none)
         }
-        // A shell that prints a numbered list is not a Claude menu.
-        guard claude else { return SessionStatus(state: .shell, source: .pane) }
+        // Claude is decided for the pane whose screen was read: a shell that prints a numbered list
+        // is not a Claude menu, even when another pane of the session runs Claude.
+        guard looksLikeClaude(pane.command) || snapshot.claudeIDs[pane.pid] != nil else {
+            return claude ? .unknown : SessionStatus(state: .shell, source: .pane)
+        }
         if showsQuestion(screen) { return SessionStatus(state: .needsInput, source: .pane) }
         return SessionStatus(state: .yourTurn, source: .pane)
     }
