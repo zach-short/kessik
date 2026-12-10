@@ -196,6 +196,14 @@ App Store readiness (audit tonight; record the steps Zach must do):
 - The Assistant depends on Zach's home-server. Decide whether the public app shows it at all: hidden until a server answers, or shown with "Needs a home server" and a link to setup docs. Recommend one; do not publish home-server tonight.
 - Things only Zach can do, for the morning report: the Apple Developer Program account, the App Store Connect record and bundle id (today `bundleIdPrefix: com.example` and `$(SSHTERM_BUNDLE_ID)`), signing, the privacy policy page, App Store screenshots and text, and the TestFlight upload. Write them as a numbered checklist with what each one needs.
 
+### 4.10 Two editions: the public app and Zach's app
+
+Zach wants the public app to serve anyone, while his own install stays made for him, even if that means two versions of Kessik. Compare these and recommend one:
+- (a) One app. Every Zach-specific part (the Assistant, jobs, boards, the bridge) appears only when a Mac answers for it, so a stranger never sees it and Zach gets it at once.
+- (b) One codebase, two build flavors in `project.yml`: "Kessik" for the App Store, and "Kessik Home" for Zach, with its own bundle id, installed by `./scripts/kessik phone`. A compile-time flag keeps Zach-only code out of the public binary. Both can sit on the phone at once.
+- (c) Two codebases. Reject unless the evidence is strong: the two would drift.
+The starting recommendation is (b) with the discovery of (a) inside it: shared code and design, the public flavor ships only parts that work for anyone, and the personal flavor adds Zach's parts and defaults. Nothing personal (names, hosts, repository names, sample facts) may be in the public flavor: add a test or a build check that fails if it is. The calm design, onboarding and shared components are the same in both. Make `./scripts/kessik phone` build the personal flavor, and add a script target for an App Store archive of the public flavor. Record the bundle ids Zach must create.
+
 ## 5. Phase 2: board rows
 
 Turn every "Build tonight" and "Board row" item into rows:
