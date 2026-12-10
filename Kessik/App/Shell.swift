@@ -282,6 +282,10 @@ struct Shell: View {
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
     @State private var keyboardShown = false
+    /// iOS 26: the system accessory sits under the keyboard, so while the user types the chat box
+    /// moves into a bottom inset that rides the keyboard (same draft, so no text is lost).
+    @State private var typing = false
+    @State private var typingFocus = false
     /// A plain shell from the Mac menu, and the host typed in Use another Mac.
     @State private var shellHost: Host?
     @State private var quickHost: Host?
@@ -326,7 +330,13 @@ struct Shell: View {
     private var systemTabs: some View {
         systemTabView
         #if KESSIK_HOME
-            .modifier(ComposerAccessory(shown: showsComposer) { sharedComposer })
+            .modifier(ComposerAccessory(shown: showsComposer && !typing) { composerBox(inAccessory: true) })
+            .overlay(alignment: .bottom) {
+                composerNotice
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.bottom, 110)
+                    .allowsHitTesting(false)
+            }
         #endif
     }
 
@@ -358,6 +368,13 @@ struct Shell: View {
         // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
         // text field (Drafts, About me), so two fields never stack.
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            #if KESSIK_HOME
+            if usesSystemTabBar, typing, showsComposer {
+                sharedComposer
+                    .onChange(of: typingFocus) { _, now in if !now { typing = false } }
+                    .task { typingFocus = true }
+            }
+            #endif
             if !usesSystemTabBar {
                 VStack(spacing: Theme.Space.xs) {
                     #if KESSIK_HOME
@@ -537,26 +554,38 @@ struct Shell: View {
     /// hands the text to the open chat. It is one view, so typed text stays when the tab changes.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
-            if let notice = outbox.notice {
-                Text(verbatim: notice)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Space.s)
-                    .task(id: outbox.noticeID) {
-                        try? await Task.sleep(for: .seconds(4))
-                        if outbox.notice == notice { outbox.notice = nil }
-                    }
-            }
-            ShellGlassGroup {
-                PillComposer(text: $outbox.draft) { text in
-                    tab = ShellTab.tabAfterSend(from: tab)
-                    outbox.submit(text)
-                }
-            }
+            composerNotice
+            ShellGlassGroup { composerBox(inAccessory: false) }
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
+    }
+
+    private func composerBox(inAccessory: Bool) -> some View {
+        let focus: Binding<Bool>? = usesSystemTabBar
+            ? (inAccessory ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
+            : nil
+        return PillComposer(text: $outbox.draft, isFocused: focus, inAccessory: inAccessory) { text in
+            tab = ShellTab.tabAfterSend(from: tab)
+            outbox.submit(text)
+        }
+    }
+
+    /// The line that says a send waited or failed. On iOS 26 it floats above the accessory, so the
+    /// accessory stays one line high.
+    @ViewBuilder
+    private var composerNotice: some View {
+        if let notice = outbox.notice {
+            Text(verbatim: notice)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.s)
+                .task(id: outbox.noticeID) {
+                    try? await Task.sleep(for: .seconds(4))
+                    if outbox.notice == notice { outbox.notice = nil }
+                }
+        }
     }
     #endif
 

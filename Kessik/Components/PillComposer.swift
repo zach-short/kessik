@@ -15,6 +15,9 @@ struct PillComposer: View {
     /// Optional focus hook: set it to true to put the cursor in the box (a starter sample tap
     /// does this). The box sets it back to false when it loses focus.
     var isFocused: Binding<Bool>?
+    /// True inside the iOS 26 tab bar accessory, which draws the glass and the padding itself:
+    /// the box then has no surface of its own and stays one line high.
+    var inAccessory = false
 
     @FocusState private var fieldFocused: Bool
     @State private var sentCount = 0
@@ -22,10 +25,11 @@ struct PillComposer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(text: Binding<String>, prompt: String = "Message", isFocused: Binding<Bool>? = nil,
-         onAdd: (() -> Void)? = nil, onMic: (() -> Void)? = nil, onVoice: (() -> Void)? = nil,
+         inAccessory: Bool = false, onAdd: (() -> Void)? = nil, onMic: (() -> Void)? = nil, onVoice: (() -> Void)? = nil,
          onSend: @escaping (String) -> Void) {
         _text = text
         self.isFocused = isFocused
+        self.inAccessory = inAccessory
         self.prompt = prompt
         self.onAdd = onAdd
         self.onMic = onMic
@@ -115,7 +119,7 @@ struct PillComposer: View {
             TextField(prompt, text: $text, axis: .vertical)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1...Self.maxLines)
+                .lineLimit(1...(inAccessory ? 1 : Self.maxLines))
                 .padding(.vertical, Theme.Space.m)
                 .padding(.leading, onAdd == nil ? Theme.Space.m : 0)
                 .frame(minHeight: FloatingButtonMetrics.diameter)
@@ -123,14 +127,27 @@ struct PillComposer: View {
             if let onMic { iconButton(.mic, action: onMic) }
             trailingButton
         }
-        .padding(Theme.Space.xs)
-        .floatingSurface(in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        .modifier(ComposerSurface(inAccessory: inAccessory))
         .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
         .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
             if wanted != fieldFocused { fieldFocused = wanted }
         }
         .onChange(of: fieldFocused) { _, now in
             if let isFocused, isFocused.wrappedValue != now { isFocused.wrappedValue = now }
+        }
+    }
+
+    private struct ComposerSurface: ViewModifier {
+        var inAccessory: Bool
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if inAccessory {
+                content
+            } else {
+                content.padding(Theme.Space.xs)
+                    .floatingSurface(in: RoundedRectangle(cornerRadius: PillComposer.corner, style: .continuous))
+            }
         }
     }
 

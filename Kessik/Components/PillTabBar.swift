@@ -45,7 +45,6 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
             HStack(spacing: 0) {
                 ForEach(tabs) { tab in
                     PillTabButton(tab: tab, selected: tab.id == selection, space: selectionSpace) {
-                        // Reduce Motion: the pill and the icon change with a fade, not a slide.
                         withAnimation(reduceMotion ? Theme.Motion.fade : .snappy(duration: 0.28, extraBounce: 0.12)) {
                             select(tab.id)
                         }
@@ -108,9 +107,14 @@ private struct PillTabButton<ID: Hashable>: View {
             .frame(maxWidth: .infinity, minHeight: PillTabBar<ID, EmptyView>.minTarget)
             .background {
                 // One pill, drawn in the selected tab, that slides between tabs.
+                // Reduce Motion: no matched geometry, so the pill fades in place and does not slide.
                 if selected {
-                    Capsule().fill(Theme.surfaceRaised)
-                        .matchedGeometryEffect(id: "selection", in: space)
+                    if reduceMotion {
+                        Capsule().fill(Theme.surfaceRaised).transition(.opacity)
+                    } else {
+                        Capsule().fill(Theme.surfaceRaised)
+                            .matchedGeometryEffect(id: "selection", in: space)
+                    }
                 }
             }
             .contentShape(Capsule())
