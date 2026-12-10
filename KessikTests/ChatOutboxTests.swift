@@ -2,6 +2,7 @@ import XCTest
 @testable import Kessik
 
 /// The hand-off from the shell's chat box to a chat (Kessik Home only).
+@MainActor
 final class ChatOutboxTests: XCTestCase {
     private let macA = UUID()
     private let macB = UUID()
@@ -67,5 +68,22 @@ final class ChatOutboxTests: XCTestCase {
         XCTAssertTrue(AssistantRoute.facts.hidesSharedBox)
         XCTAssertFalse(AssistantRoute.chat(ChatTarget(convID: nil, mac: nil)).hidesSharedBox)
         XCTAssertFalse(AssistantRoute.jobs.hidesSharedBox)
+    }
+
+    func testASecondSendNeverReplacesAWaitingOne() {
+        let outbox = ChatOutbox()
+        outbox.submit("First")
+        outbox.submit("Second")
+        XCTAssertEqual(outbox.pending?.text, "First")
+        XCTAssertEqual(outbox.draft, "Second")
+        XCTAssertEqual(outbox.notice, ChatOutbox.waitNotice)
+    }
+
+    func testARepeatedNoticeGetsANewID() {
+        let outbox = ChatOutbox()
+        outbox.bounce("A")
+        let first = outbox.noticeID
+        outbox.bounce("B", notice: ChatOutbox.waitNotice)
+        XCTAssertNotEqual(first, outbox.noticeID)
     }
 }

@@ -9,6 +9,8 @@ struct ChatView: View {
     @Environment(ChatOutbox.self) private var outbox
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     let target: ChatTarget
+    /// True while a delete of this chat runs; sends to it bounce.
+    @State private var closing = false
     @State var convID: Int?
     @State private var messages: [Assistant.Message] = []
     @State private var thinking = false
@@ -124,6 +126,10 @@ struct ChatView: View {
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
         guard let body = outbox.take(for: target.instance) else { return }
+        if closing {
+            outbox.bounce(body, notice: ChatOutbox.deletingNotice)
+            return
+        }
         if thinking {
             outbox.bounce(body)
             return
@@ -153,7 +159,7 @@ struct ChatView: View {
 
     private func send(_ body: String) async {
         guard let mac = store.activeMac else {
-            outbox.restore(body)
+            outbox.restore(body, notice: ChatOutbox.noMacNotice)
             return
         }
         thinking = true
@@ -257,10 +263,12 @@ struct ChatView: View {
 
     private func deleteChat() async {
         guard let mac = store.activeMac, let convID else { return }
+        closing = true
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "delete-conv", [convID])
             dismiss()
         } catch {
+            closing = false
             self.error = describe(error, mac)
         }
     }

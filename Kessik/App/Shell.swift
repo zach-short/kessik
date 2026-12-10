@@ -497,7 +497,7 @@ struct Shell: View {
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Theme.Space.s)
-                    .task(id: notice) {
+                    .task(id: outbox.noticeID) {
                         try? await Task.sleep(for: .seconds(4))
                         if outbox.notice == notice { outbox.notice = nil }
                     }

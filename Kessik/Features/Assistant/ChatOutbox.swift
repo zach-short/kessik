@@ -22,9 +22,12 @@ struct PendingSend: Equatable {
 /// its draft. A send becomes a `PendingSend`. The Assistant page aims it at the chat on top of its
 /// own path, or at a new chat it pushes. Only that screen takes it, and it never outlives one
 /// hand-off: whatever is not taken goes back into the box.
+@MainActor
 @Observable
 final class ChatOutbox {
     static let waitNotice = "Wait for the reply to finish."
+    static let deletingNotice = "This chat is being deleted."
+    static let noMacNotice = "Choose a Mac first."
     static let lostNotice = "The message did not reach a chat. It is back in the box."
 
     /// What is typed in the chat box. It lives here, so a tab change does not lose it.
@@ -32,11 +35,18 @@ final class ChatOutbox {
     var pending: PendingSend?
     /// A short line shown above the box.
     var notice: String?
+    /// New for every notice, so a repeated line restarts its timer.
+    var noticeID = UUID()
     /// True while a page pushed from Chat has its own text field, so the box steps aside.
     var boxHidden = false
 
     /// The box sends a message.
+    /// It never replaces a send that waits: the new text goes back into the box.
     func submit(_ text: String) {
+        if pending != nil {
+            restore(text, notice: Self.waitNotice)
+            return
+        }
         notice = nil
         pending = PendingSend(text: text)
     }
@@ -68,11 +78,12 @@ final class ChatOutbox {
     func restore(_ text: String, notice: String? = nil) {
         draft = draft.isEmpty ? text : text + "\n" + draft
         self.notice = notice
+        noticeID = UUID()
     }
 
     /// A chat that cannot send now (a reply is running) gives the text back with a short line.
-    func bounce(_ text: String) {
-        restore(text, notice: Self.waitNotice)
+    func bounce(_ text: String, notice: String = ChatOutbox.waitNotice) {
+        restore(text, notice: notice)
     }
 
     /// Ends a hand-off that nothing took: the text goes back into the box.
