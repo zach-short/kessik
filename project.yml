@@ -131,6 +131,7 @@ targets:
         # Tests of Kessik Home only code. They run in KessikHomeTests.
         excludes:
           - AssistantTests.swift
+          - BridgeTests.swift
           - DetachedStartTests.swift
     dependencies:
       - target: Kessik
@@ -149,6 +150,7 @@ targets:
       - path: KessikTests
         includes:
           - AssistantTests.swift
+          - BridgeTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift
           - OnboardingTests.swift

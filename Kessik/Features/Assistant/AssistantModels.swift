@@ -175,3 +175,253 @@ enum AssistantRequest {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+
+/// The bridge on the Mac (design 2.4): the program that acts for Zach. Kessik Home runs its CLI over
+/// the admin login. These are the plain values and lines, so they test without the app.
+enum Bridge {
+    struct BadArgument: LocalizedError {
+        var errorDescription: String? { "The app built a bad bridge request." }
+    }
+
+    /// The bridge answered with `{"ok": false, ...}`. `detail` is the bridge's own text: it is kept
+    /// for tests and never shown, because it can hold paths and git output.
+    struct Refused: LocalizedError {
+        var detail: String
+        var errorDescription: String? { "The bridge on Mac did not make the change. Try again later." }
+    }
+
+    /// No JSON line came back: the bridge is not installed for the admin user.
+    struct NotInstalled: LocalizedError {
+        var errorDescription: String? { "The bridge is not set up on Mac." }
+    }
+
+    /// One shareable preference, a line `- p<n>: <text>` in the library.
+    struct Preference: Decodable, Equatable, Hashable {
+        var id: String
+        var text: String
+    }
+
+    /// What `export/preferences.json` says. The bridge writes `{"unreadable": true}` when the
+    /// library file cannot be read or parsed; anything that is not a clean list reads the same way.
+    enum Shared: Equatable {
+        case list([Preference])
+        case unreadable
+    }
+
+    static let program = #""$HOME"/Services/home-bridge/bin/bridge"#
+    static let preferencesFile = "/Users/Shared/home-agent/export/preferences.json"
+    static let verbs: Set<String> = ["status", "export", "breaker", "prefs-add", "prefs-del"]
+    /// The words a verb may take before its payload, such as `breaker off`.
+    static let words: Set<String> = ["on", "off"]
+    static let preferenceMax = 200
+    static let preferenceID = #"^p[1-9][0-9]{0,5}$"#
+
+    /// `<verb> [<word>] [<base64url JSON>]`. Nothing in it can reach a shell: the verb and word come
+    /// from fixed sets, and the payload is base64url.
+    static func line(_ verb: String, _ word: String? = nil, payload: [String: Any]? = nil) throws -> String {
+        guard verbs.contains(verb), word.map(words.contains) ?? true else { throw BadArgument() }
+        var parts = [verb]
+        if let word { parts.append(word) }
+        if let payload {
+            let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+            parts.append(AssistantRequest.base64url(data))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// The command the admin login runs. The bridge exits 1 when it refuses; `|| true` keeps its
+    /// JSON line, so the reason reaches `decode` instead of a bare exit code.
+    static func command(_ line: String) -> String {
+        "\(program) \(line) || true"
+    }
+
+    /// Reads the preferences export, at most 64 KiB. A missing file prints nothing.
+    static let readPreferencesCommand = "head -c 65536 \(preferencesFile) 2>/dev/null || true"
+
+    /// The bridge's reply: the last line that starts with `{`, `{"ok": true, ...}` or
+    /// `{"ok": false, "error": "..."}`.
+    static func decode<T: Decodable>(_ type: T.Type, from output: String) throws -> T {
+        guard let line = output.split(separator: "\n").last(where: { $0.hasPrefix("{") }), let data = line.data(using: .utf8),
+              let envelope = try? JSONDecoder().decode(AssistantEnvelope.self, from: data) else {
+            throw NotInstalled()
+        }
+        guard envelope.ok else { throw Refused(detail: envelope.error ?? "") }
+        return try Assistant.decoder().decode(type, from: data)
+    }
+
+    struct PreferenceID: Decodable { var id: String }
+    struct Status: Decodable { var bridge: String }
+
+    /// The export as Kessik reads it. Only a JSON list of `{id, text}` with valid ids and text is a
+    /// list; the unreadable marker, an empty output, or anything else is `.unreadable`.
+    static func parsePreferences(_ output: String) -> Shared {
+        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("["), let data = text.data(using: .utf8),
+              let items = try? JSONDecoder().decode([Preference].self, from: data) else { return .unreadable }
+        var seen = Set<String>()
+        for item in items {
+            guard item.id.range(of: preferenceID, options: .regularExpression) != nil, seen.insert(item.id).inserted,
+                  shareableText(item.text) == item.text else { return .unreadable }
+        }
+        return .list(items)
+    }
+
+    /// The text the bridge would accept for a fact: one line of 1 to 200 printable characters after
+    /// trimming (the bridge's own rule, bridge/owned.py). Nil when the fact cannot be shared as it is.
+    static func shareableText(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scalars = trimmed.unicodeScalars
+        guard !scalars.isEmpty, scalars.count <= preferenceMax else { return nil }
+        for scalar in scalars {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned:
+                return nil
+            case .spaceSeparator where scalar != " ":
+                return nil
+            default:
+                continue
+            }
+        }
+        return trimmed
+    }
+
+    /// The preference that shares this fact: the one whose text is the fact's text.
+    static func preference(for fact: Assistant.Fact, in prefs: [Preference]) -> Preference? {
+        guard let text = shareableText(fact.text) else { return nil }
+        return prefs.first { $0.text == text }
+    }
+
+    /// Preferences that match no fact, such as one whose fact was deleted in a chat. About me lists
+    /// them, so Zach can see and stop everything that is shared.
+    static func unmatched(_ prefs: [Preference], facts: [Assistant.Fact]) -> [Preference] {
+        let texts = Set(facts.compactMap { shareableText($0.text) })
+        return prefs.filter { !texts.contains($0.text) }
+    }
+}
+
+/// Zach's signed approvals (design 2.4, 2.7, review A6; the format is home-server item 105,
+/// bridge/signature.py). Plain values and bytes; the Secure Enclave keys live in BridgeLink.swift.
+enum Approval {
+    struct Invalid: LocalizedError {
+        var reason: String
+        var errorDescription: String? { "The app could not sign this: \(reason)." }
+    }
+
+    /// `tap` signs level 3 with one tap; `biometric` asks for Face ID and signs level 3 and 4.
+    enum Use: String, CaseIterable {
+        case tap
+        case biometric
+    }
+
+    static let magic = "kessik-approval-v1"
+    static let signedLevel = 3
+    static let biometricLevel = 4
+    /// The floors of the agent kinds and the fixed levels of Zach's own actions, as in
+    /// bridge/kinds.py. The bridge holds the list that counts; this copy picks the key.
+    static let floors: [String: Int] = [
+        "start-reference": 1, "start-freetext": 2, "plan": 2, "answer-choice": 1, "retry": 2, "stop": 1,
+        "close-session": 1, "revert": 2, "release": 3, "upload": 3, "fill-credential": 4, "send-message": 4,
+        "delete": 4, "spend": 4, "permission-allow": 3, "permission-deny": 3, "breaker-off": 3,
+    ]
+    static let target = #"^[A-Za-z0-9._:/@+-]{1,200}$"#
+    static let nonce = #"^[A-Za-z0-9_-]{16,64}$"#
+    static let host = #"^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$"#
+    /// Reads the Mac's IOPlatformUUID over the admin login.
+    static let hostCommand = "/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice"
+
+    /// P-256 group order n and n / 2 (rounded down), big-endian.
+    static let order: [UInt8] = hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+    static let halfOrder: [UInt8] = hex("7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")
+
+    /// The key a level needs: at level 4 (or a kind whose floor is 4) only the biometric key;
+    /// below that the tap key. The level is never taken below the kind's floor or level 3.
+    static func use(for kind: String, level: Int) throws -> Use {
+        guard let floor = floors[kind] else { throw Invalid(reason: "unknown kind") }
+        guard (1...4).contains(level) else { throw Invalid(reason: "level is not 1 to 4") }
+        return max(floor, level, signedLevel) >= biometricLevel ? .biometric : .tap
+    }
+
+    /// The IOPlatformUUID from `ioreg` output, or nil.
+    static func hostID(fromIoreg output: String) -> String? {
+        guard let match = output.range(of: #""IOPlatformUUID" = "[^"]*""#, options: .regularExpression) else { return nil }
+        let value = output[match].split(separator: "\"").last.map(String.init) ?? ""
+        return value.range(of: host, options: .regularExpression) != nil ? value : nil
+    }
+
+    /// The exact bytes the bridge verifies: `kessik-approval-v1\n<host>\n<kind>\n<target>\n<nonce>\n<time>\n`.
+    /// Each field is checked first, so none can hold a newline.
+    static func message(host: String, kind: String, target: String, nonce: String, time: Int) throws -> Data {
+        guard host.range(of: Self.host, options: .regularExpression) != nil else { throw Invalid(reason: "the Mac's host id is not valid") }
+        guard floors[kind] != nil else { throw Invalid(reason: "unknown kind") }
+        guard target.range(of: Self.target, options: .regularExpression) != nil else { throw Invalid(reason: "the target is not valid") }
+        guard nonce.range(of: Self.nonce, options: .regularExpression) != nil else { throw Invalid(reason: "the nonce is not valid") }
+        guard time > 0, time < 1 << 40 else { throw Invalid(reason: "the time is not valid") }
+        return Data("\(magic)\n\(host)\n\(kind)\n\(target)\n\(nonce)\n\(time)\n".utf8)
+    }
+
+    /// 24 random bytes in base64url: 32 characters.
+    static func newNonce() -> String {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<24).map { _ in UInt8.random(in: 0...255, using: &generator) }
+        return AssistantRequest.base64url(Data(bytes))
+    }
+
+    /// The 64-byte r || s with s in its low form: when s > n / 2 it becomes n - s. Both forms
+    /// verify; the bridge accepts only the low one, so a signature has one form.
+    static func lowS(_ raw: Data) throws -> Data {
+        guard raw.count == 64 else { throw Invalid(reason: "the signature is not 64 bytes") }
+        let r = [UInt8](raw.prefix(32))
+        let s = [UInt8](raw.suffix(32))
+        guard halfOrder.lexicographicallyPrecedes(s) else { return raw }
+        return Data(r + subtract(order, s))
+    }
+
+    /// The payload the bridge reads: exactly kind, target, nonce, time and sig (base64url, no padding).
+    static func payload(kind: String, target: String, nonce: String, time: Int, signature raw: Data) throws -> [String: Any] {
+        ["kind": kind, "target": target, "nonce": nonce, "time": time, "sig": AssistantRequest.base64url(try lowS(raw))]
+    }
+
+    /// Builds the message, has `signer` sign it with the key for the level, and returns the payload.
+    /// `signer` gets the key's use and the message, and returns the 64-byte raw signature.
+    static func sign(kind: String, target: String, level: Int, host: String, time: Int, nonce: String = newNonce(),
+                     signer: (Use, Data) throws -> Data) throws -> [String: Any] {
+        let use = try use(for: kind, level: level)
+        let bytes = try message(host: host, kind: kind, target: target, nonce: nonce, time: time)
+        return try payload(kind: kind, target: target, nonce: nonce, time: time, signature: try signer(use, bytes))
+    }
+
+    /// One line for `approval-keys.txt`: `<tap|biometric> ecdsa-sha2-nistp256 <base64 blob> <comment>`.
+    /// The blob is the OpenSSH public key: the strings "ecdsa-sha2-nistp256" and "nistp256", then
+    /// the 65-byte uncompressed point.
+    static func keyLine(use: Use, x963 point: Data, comment: String = "kessik-approval") -> String {
+        func string(_ bytes: Data) -> Data {
+            let count = UInt32(bytes.count)
+            return Data([UInt8(count >> 24), UInt8(count >> 16 & 0xff), UInt8(count >> 8 & 0xff), UInt8(count & 0xff)]) + bytes
+        }
+        let blob = string(Data("ecdsa-sha2-nistp256".utf8)) + string(Data("nistp256".utf8)) + string(point)
+        return "\(use.rawValue) ecdsa-sha2-nistp256 \(blob.base64EncodedString()) \(comment)"
+    }
+
+    private static func subtract(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: a.count)
+        var borrow = 0
+        for i in stride(from: a.count - 1, through: 0, by: -1) {
+            var d = Int(a[i]) - Int(b[i]) - borrow
+            borrow = d < 0 ? 1 : 0
+            if d < 0 { d += 256 }
+            out[i] = UInt8(d)
+        }
+        return out
+    }
+
+    private static func hex(_ text: String) -> [UInt8] {
+        var out: [UInt8] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            out.append(UInt8(text[index..<next], radix: 16) ?? 0)
+            index = next
+        }
+        return out
+    }
+}

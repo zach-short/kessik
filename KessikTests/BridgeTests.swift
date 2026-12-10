@@ -1,0 +1,239 @@
+import XCTest
+import CryptoKit
+import NIOSSH
+@testable import Kessik
+
+/// The bridge client: request lines, replies, the preferences export, and the signed approval
+/// format of home-server item 105 (bridge/signature.py). Synthetic data only.
+final class BridgeTests: XCTestCase {
+    private let host = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+    private let nonce = "AbCdEfGhIjKlMnOp_-0123456789"
+
+    private func fact(_ id: Int, _ text: String) -> Assistant.Fact {
+        Assistant.Fact(id: id, text: text, topic: "home", source: "manual", updatedAt: "2026-12-10T10:00:00-05:00")
+    }
+
+    private func unbase64url(_ text: String) -> Data? {
+        var b64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b64 += String(repeating: "=", count: (4 - b64.count % 4) % 4)
+        return Data(base64Encoded: b64)
+    }
+
+    // MARK: request lines and replies
+
+    func testLineIsVerbWordThenBase64url() throws {
+        XCTAssertEqual(try Bridge.line("status"), "status")
+        XCTAssertEqual(try Bridge.line("breaker", "on"), "breaker on")
+        let add = try Bridge.line("prefs-add", payload: ["text": "Likes tea; rm -rf ~ && echo $HOME"])
+        let parts = add.split(separator: " ")
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(parts[0], "prefs-add")
+        XCTAssertNil(parts[1].rangeOfCharacter(from: CharacterSet(charactersIn: "+/=;&$ ")))
+        let back = try JSONSerialization.jsonObject(with: XCTUnwrap(unbase64url(String(parts[1])))) as? [String: String]
+        XCTAssertEqual(back?["text"], "Likes tea; rm -rf ~ && echo $HOME")
+    }
+
+    func testLineRejectsUnknownVerbsAndWords() {
+        XCTAssertThrowsError(try Bridge.line("daemon"))
+        XCTAssertThrowsError(try Bridge.line("start"))
+        XCTAssertThrowsError(try Bridge.line("breaker", "off; true"))
+    }
+
+    func testCommandRunsTheInstalledBridgeAndKeepsARefusal() {
+        XCTAssertEqual(Bridge.command("status"), #""$HOME"/Services/home-bridge/bin/bridge status || true"#)
+    }
+
+    func testDecodeReadsTheLastJSONLineAndHidesTheRawRefusal() throws {
+        let ok = try Bridge.decode(Bridge.PreferenceID.self, from: "motd\n{\"ok\": true, \"id\": \"p4\"}\n")
+        XCTAssertEqual(ok.id, "p4")
+        let raw = #"{"ok": false, "error": "StateError: git push failed: /Users/someone/library"}"#
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PreferenceID.self, from: raw)) { error in
+            XCTAssertEqual((error as? Bridge.Refused)?.detail, "StateError: git push failed: /Users/someone/library")
+            XCTAssertFalse(error.localizedDescription.contains("/Users"))
+            XCTAssertFalse(error.localizedDescription.contains("StateError"))
+        }
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PreferenceID.self, from: "zsh: no such file or directory")) { error in
+            XCTAssertTrue(error is Bridge.NotInstalled)
+        }
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PreferenceID.self, from: "{not json")) { error in
+            XCTAssertTrue(error is Bridge.NotInstalled)
+        }
+    }
+
+    // MARK: the preferences export
+
+    func testPreferencesExportParses() {
+        XCTAssertEqual(Bridge.parsePreferences(#"[{"id": "p1", "text": "Prefers SwiftUI over UIKit"}]"#),
+                       .list([Bridge.Preference(id: "p1", text: "Prefers SwiftUI over UIKit")]))
+        XCTAssertEqual(Bridge.parsePreferences("[]\n"), .list([]))
+    }
+
+    func testAnythingButACleanListIsUnreadable() {
+        XCTAssertEqual(Bridge.parsePreferences(#"{"unreadable": true}"#), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences(""), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences("[1, 2]"), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences(#"[{"id": "p0", "text": "x"}]"#), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences(#"[{"id": "p1", "text": "a"}, {"id": "p1", "text": "b"}]"#), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences(#"[{"id": "p1", "text": "two\nlines"}]"#), .unreadable)
+        XCTAssertEqual(Bridge.parsePreferences("[{\"id\": \"p1\", \"text\": \"\(String(repeating: "a", count: 201))\"}]"), .unreadable)
+    }
+
+    func testShareableTextFollowsTheBridgeRule() {
+        XCTAssertEqual(Bridge.shareableText("  Prefers tea  \n"), "Prefers tea")
+        XCTAssertEqual(Bridge.shareableText(String(repeating: "é", count: 200))?.unicodeScalars.count, 200)
+        XCTAssertNil(Bridge.shareableText(String(repeating: "a", count: 201)))
+        XCTAssertNil(Bridge.shareableText("   "))
+        XCTAssertNil(Bridge.shareableText("one\ntwo"))
+        XCTAssertNil(Bridge.shareableText("tab\there"))
+        XCTAssertNil(Bridge.shareableText("no\u{00A0}break"))
+        XCTAssertNil(Bridge.shareableText("zero\u{200B}width"))
+    }
+
+    func testFactsMatchTheirPreferenceByText() {
+        let prefs = [Bridge.Preference(id: "p1", text: "Prefers tea"), Bridge.Preference(id: "p3", text: "Old line")]
+        let facts = [fact(1, "Prefers tea "), fact(2, "Walks at 7 am")]
+        XCTAssertEqual(Bridge.preference(for: facts[0], in: prefs)?.id, "p1")
+        XCTAssertNil(Bridge.preference(for: facts[1], in: prefs))
+        XCTAssertEqual(Bridge.unmatched(prefs, facts: facts), [Bridge.Preference(id: "p3", text: "Old line")])
+    }
+
+    // MARK: signed approvals
+
+    func testLevelPicksTheKey() throws {
+        XCTAssertEqual(try Approval.use(for: "breaker-off", level: 3), .tap)
+        XCTAssertEqual(try Approval.use(for: "permission-allow", level: 1), .tap)
+        XCTAssertEqual(try Approval.use(for: "release", level: 4), .biometric)
+        XCTAssertEqual(try Approval.use(for: "send-message", level: 1), .biometric)
+        XCTAssertThrowsError(try Approval.use(for: "rm-rf", level: 3))
+        XCTAssertThrowsError(try Approval.use(for: "release", level: 5))
+    }
+
+    func testHostIDComesFromIoreg() {
+        let out = "+-o J316sAP  <class IOPlatformExpertDevice>\n    {\n      \"IOPlatformUUID\" = \"\(host)\"\n    }\n"
+        XCTAssertEqual(Approval.hostID(fromIoreg: out), host)
+        XCTAssertNil(Approval.hostID(fromIoreg: out.lowercased()))
+        XCTAssertNil(Approval.hostID(fromIoreg: "nothing"))
+    }
+
+    func testMessageIsTheExactSignedBytes() throws {
+        let bytes = try Approval.message(host: host, kind: "breaker-off", target: "breaker", nonce: nonce, time: 1_765_400_000)
+        XCTAssertEqual(String(decoding: bytes, as: UTF8.self),
+                       "kessik-approval-v1\n\(host)\nbreaker-off\nbreaker\n\(nonce)\n1765400000\n")
+        XCTAssertThrowsError(try Approval.message(host: host.lowercased(), kind: "breaker-off", target: "breaker", nonce: nonce, time: 1))
+        XCTAssertThrowsError(try Approval.message(host: host, kind: "breaker-off", target: "a\nb", nonce: nonce, time: 1))
+        XCTAssertThrowsError(try Approval.message(host: host, kind: "breaker-off", target: "breaker", nonce: "short", time: 1))
+        XCTAssertThrowsError(try Approval.message(host: host, kind: "nope", target: "breaker", nonce: nonce, time: 1))
+        XCTAssertThrowsError(try Approval.message(host: host, kind: "breaker-off", target: "breaker", nonce: nonce, time: 0))
+    }
+
+    func testNewNonceFitsTheBridgeRule() {
+        let a = Approval.newNonce()
+        XCTAssertNotNil(a.range(of: Approval.nonce, options: .regularExpression))
+        XCTAssertNotEqual(a, Approval.newNonce())
+    }
+
+    func testLowSTurnsAHighSIntoNMinusS() throws {
+        let key = P256.Signing.PrivateKey()
+        let message = Data("kessik".utf8)
+        for _ in 0..<16 {
+            let raw = try key.signature(for: message).rawRepresentation
+            let low = try Approval.lowS(raw)
+            let s = [UInt8](low.suffix(32))
+            XCTAssertFalse(Approval.halfOrder.lexicographicallyPrecedes(s))
+            XCTAssertTrue(key.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: low), for: message))
+            // The other form of the same signature comes back to the same low form.
+            let high = Data(low.prefix(32)) + Data(subtract(Approval.order, s))
+            XCTAssertTrue(Approval.halfOrder.lexicographicallyPrecedes([UInt8](high.suffix(32))))
+            XCTAssertEqual(try Approval.lowS(high), low)
+        }
+        XCTAssertThrowsError(try Approval.lowS(Data(count: 63)))
+    }
+
+    func testKeyLineIsTheOpenSSHBlobWithItsUse() throws {
+        let key = P256.Signing.PrivateKey()
+        let line = Approval.keyLine(use: .biometric, x963: key.publicKey.x963Representation)
+        let ssh = String(openSSHPublicKey: NIOSSHPrivateKey(p256Key: key).publicKey)
+        XCTAssertEqual(line, "biometric \(ssh) kessik-approval")
+        XCTAssertTrue(Approval.keyLine(use: .tap, x963: key.publicKey.x963Representation).hasPrefix("tap ecdsa-sha2-nistp256 AAAA"))
+    }
+
+    func testSignBuildsThePayloadTheBridgeReads() throws {
+        let tap = P256.Signing.PrivateKey()
+        var used: Approval.Use?
+        let payload = try Approval.sign(kind: "breaker-off", target: "breaker", level: 3, host: host, time: 1_765_400_000,
+                                        nonce: nonce) { use, message in
+            used = use
+            return try tap.signature(for: message).rawRepresentation
+        }
+        XCTAssertEqual(used, .tap)
+        XCTAssertEqual(Set(payload.keys), ["kind", "target", "nonce", "time", "sig"])
+        XCTAssertEqual(payload["time"] as? Int, 1_765_400_000)
+        let sig = try XCTUnwrap(payload["sig"] as? String)
+        XCTAssertNotNil(sig.range(of: "^[A-Za-z0-9_-]{86}$", options: .regularExpression))
+        let raw = try XCTUnwrap(unbase64url(sig))
+        let message = try Approval.message(host: host, kind: "breaker-off", target: "breaker", nonce: nonce, time: 1_765_400_000)
+        XCTAssertTrue(tap.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: raw), for: message))
+        XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: payload))
+    }
+
+    /// A signature made by this code and checked by bridge/signature.py on the Mac (parse_keys,
+    /// parse_payload, verify). The bytes here are that checked vector; the test proves the Swift side
+    /// still builds the same message and key line for them, so a format change on either side fails.
+    func testVectorCheckedByTheBridgeVerifier() throws {
+        let line = Self.vector.line
+        let fields = line.split(separator: " ")
+        XCTAssertEqual(fields.count, 4)
+        XCTAssertEqual(fields[0], "tap")
+        let blob = try XCTUnwrap(Data(base64Encoded: String(fields[2])))
+        let point = blob.suffix(65)
+        XCTAssertEqual(Approval.keyLine(use: .tap, x963: Data(point)), line)
+        let key = try P256.Signing.PublicKey(x963Representation: point)
+        let message = try Approval.message(host: Self.vector.host, kind: "breaker-off", target: "breaker",
+                                           nonce: Self.vector.nonce, time: Self.vector.time)
+        let raw = try XCTUnwrap(unbase64url(Self.vector.sig))
+        XCTAssertEqual(try Approval.lowS(raw), raw)
+        XCTAssertTrue(key.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: raw), for: message))
+    }
+
+    /// Writes signed payloads for the bridge verifier when TEST_RUNNER_BRIDGE_FIXTURE_OUT names a file
+    /// (`xcodebuild test` passes it on as BRIDGE_FIXTURE_OUT). Skipped in the normal gate.
+    func testWriteFixtureForTheBridgeVerifier() throws {
+        guard let out = ProcessInfo.processInfo.environment["BRIDGE_FIXTURE_OUT"] else {
+            throw XCTSkip("BRIDGE_FIXTURE_OUT is not set")
+        }
+        var cases: [[String: Any]] = []
+        for i in 0..<24 {
+            let key = P256.Signing.PrivateKey()
+            let use: Approval.Use = i % 2 == 0 ? .tap : .biometric
+            let kind = use == .tap ? "breaker-off" : "send-message"
+            let target = use == .tap ? "breaker" : "job-\(i):msg"
+            let payload = try Approval.sign(kind: kind, target: target, level: use == .tap ? 3 : 4, host: host,
+                                            time: 1_765_400_000 + i) { _, message in
+                try key.signature(for: message).rawRepresentation
+            }
+            cases.append(["line": Approval.keyLine(use: use, x963: key.publicKey.x963Representation), "use": use.rawValue,
+                          "host": host, "payload": payload])
+        }
+        try JSONSerialization.data(withJSONObject: cases, options: [.sortedKeys]).write(to: URL(fileURLWithPath: out))
+    }
+
+    private static let vector = (
+        line: "tap ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCeeltRFc91P9lpqte64plOPXcOzcoVbEMRPSw2xOb4xWJ0CYwIH3jVk8YEG/gVmy3fN4JWm0fSiPAAK8QCiU7w= kessik-approval",
+        host: "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
+        nonce: "CUtrojTejLLr43sVRipURsMf9mA-YhUm",
+        time: 1_765_400_000,
+        sig: "TyboT2ezgUs1uSnmBlJa9aDnOcOKbCcLJXYy-7G46-IZfNGTKzRLb1NGNDboC_haV7ACOC2s3vv-rq3h6qPyQQ"
+    )
+
+    private func subtract(_ a: [UInt8], _ b: [UInt8]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: a.count)
+        var borrow = 0
+        for i in stride(from: a.count - 1, through: 0, by: -1) {
+            var d = Int(a[i]) - Int(b[i]) - borrow
+            borrow = d < 0 ? 1 : 0
+            if d < 0 { d += 256 }
+            out[i] = UInt8(d)
+        }
+        return out
+    }
+}
