@@ -515,7 +515,11 @@ struct Shell: View {
         case .health:
             HealthSheet()
         case .capabilities:
-            ShellSheetFrame(close: { sheet = nil }) { CapabilitiesView() }
+            ShellSheetFrame(close: { sheet = nil }) {
+                CapabilitiesView {
+                    open(ShellDestination.of(.sessions, remoteOn: remoteEnabled))
+                }
+            }
         #endif
         }
     }

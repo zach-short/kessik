@@ -112,5 +112,5 @@ Still owed:
 
 - Screenshots at the default size and AX5 (page, one detail page, switches, the page while the mini does not answer). Not taken in this run.
 - The Tasks source icons do not exist yet (item 66). When they land, route them through `ShellRoute.statusButton`.
-- In Kessik Home the connection sentence ("the Mac does not answer") no longer has its own sheet. When the mini does not answer, the page shows the connection error as a notice. `ShellSheet.connection` stays for the public edition.
+- The connection sentence is kept in Home (coordinator answer): the page shows it at the top, always, in the status tint, from the same `ConnectionState`. When the Mac is not reachable it carries the old sheet's action, "Open Sessions".
 - The detail page has no per-capability switch: the verb does not say which capability each proactive part reads, so the switches live in the one card.

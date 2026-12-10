@@ -191,4 +191,10 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(line.hasPrefix("proactive-set "))
         XCTAssertNoThrow(try AssistantRequest.line("capabilities"))
     }
+
+    func testCapabilitiesPageAlwaysShowsTheConnectionSentence() {
+        XCTAssertEqual(CapabilitiesView.connectionText(.connected), "The Mac answers.")
+        XCTAssertEqual(CapabilitiesView.connectionText(.needsLogin), ConnectionStatus.needsLogin.sentence)
+        XCTAssertEqual(CapabilitiesView.connectionText(.macNotAnswering), ConnectionStatus.macNotAnswering.sentence)
+    }
 }

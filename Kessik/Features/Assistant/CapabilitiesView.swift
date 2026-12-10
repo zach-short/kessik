@@ -8,6 +8,9 @@ struct CapabilitiesView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @Environment(ConnectionState.self) private var connection
+    /// Opens the Sessions screen, the way out when the Mac does not answer.
+    var onOpenSessions: () -> Void = {}
     @State private var table: Assistant.Capabilities?
     @State private var health: Assistant.Health?
     @State private var error: String?
@@ -18,6 +21,7 @@ struct CapabilitiesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     header
+                    connectionLine
                     if let error {
                         Notice(error, icon: "exclamationmark.triangle", tone: .warning,
                                actionTitle: "Try again") { Task { await load() } }
@@ -48,6 +52,35 @@ struct CapabilitiesView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
         }
+    }
+
+    // MARK: Connection
+
+    /// The sentence the old connection sheet showed, from the same status source, always on top and in
+    /// the status tint. With a problem it carries the same action the sheet had.
+    static func connectionText(_ status: ConnectionStatus) -> String {
+        status.sentence ?? "The Mac answers."
+    }
+
+    private var connectionLine: some View {
+        let status = connection.status
+        let tone = ShellStatusTone(status)
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(alignment: .top, spacing: Theme.Space.s) {
+                Circle().fill(tone.color).frame(width: 10, height: 10).padding(.top, 6)
+                    .accessibilityHidden(true)
+                Text(Self.connectionText(status))
+                    .font(.appBody)
+                    .foregroundStyle(tone.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if status.isProblem {
+                Button("Open Sessions", action: onOpenSessions)
+                    .buttonStyle(.calmPlain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Header
