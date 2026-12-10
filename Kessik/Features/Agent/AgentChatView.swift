@@ -33,20 +33,30 @@ final class AgentChatModel {
     var notice: String?
 
     @ObservationIgnored private var client: AgentClient?
-    @ObservationIgnored private let defaults: UserDefaults
+    /// The app settings this model reads and writes: the agent config and the Claude Code channels.
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let makeTransport: (Host, String) -> AgentTransport
 
     init(defaults: UserDefaults = .standard, makeTransport: ((Host, String) -> AgentTransport)? = nil) {
         self.defaults = defaults
-        self.makeTransport = makeTransport ?? AgentChatModel.liveTransport
+        self.makeTransport = makeTransport ?? { mac, user in AgentChatModel.liveTransport(mac: mac, user: user, defaults: defaults) }
         config = AgentConfig.load(defaults)
     }
 
-    static func liveTransport(mac: Host, user: String) -> AgentTransport {
+    /// The transport for a saved agent: Claude Code (item 76) when a Claude Code channel is saved for
+    /// this Mac and user, else the protocol agent's own login.
+    static func liveTransport(mac: Host, user: String, defaults: UserDefaults) -> AgentTransport {
         #if DEBUG
         if FakeAgentTransport.isOn { return FakeAgentTransport.shared }
         #endif
+        if let adapter = ClaudeCodeAdapter.live(mac: mac, user: user, defaults: defaults) { return adapter }
         return SSHAgentTransport(mac: mac, user: user)
+    }
+
+    /// True when the saved agent is Claude Code on a Mac (item 76), so its settings show.
+    var usesClaudeCode: Bool {
+        guard let config, let channel = ClaudeCodeStore(defaults: defaults).channel() else { return false }
+        return channel.macID == config.macID && channel.user == config.user
     }
 
     /// The Macs an agent can be on: the saved Macs, and the test Mac when the Debug fake agent is on.
@@ -89,6 +99,8 @@ final class AgentChatModel {
 
     /// Saves an agent the user checked and agreed to in the settings, and turns Chat on.
     func adopt(_ config: AgentConfig, client: AgentClient, hello: AgentHello) async {
+        // A protocol agent replaces a saved Claude Code channel, so the next launch picks the right one.
+        if !(client.transport is ClaudeCodeAdapter) { ClaudeCodeStore(defaults: defaults).remove() }
         AgentConfig.save(config, defaults)
         self.config = config
         self.client?.close()
@@ -129,6 +141,7 @@ final class AgentChatModel {
     /// Removes the agent. Chat goes back to the setup card.
     func remove() {
         AgentConfig.save(nil, defaults)
+        ClaudeCodeStore(defaults: defaults).remove()
         client?.close()
         client = nil
         config = nil
@@ -200,6 +213,14 @@ final class AgentChatModel {
             if let newest = try await client.conversations().first {
                 conv = newest.id
                 try await fetchNew()
+                // A turn that still runs (after the chat came back, or after a relaunch) is followed
+                // again, and nothing else goes out until it ends.
+                if let running = turn, !running.finished {
+                    sending = true
+                    defer { sending = false }
+                    try await follow(turn: running.id)
+                    try await fetchNew()
+                }
             }
         } catch {
             handle(error)
@@ -220,10 +241,16 @@ final class AgentChatModel {
         }
     }
 
-    /// Polls the turn every 1.5 seconds until it is done or failed, for at most 10 minutes.
+    /// How many polls a turn is followed for: 10 minutes for a protocol agent, and for Claude Code
+    /// (item 76) its run limit on the Mac and one more minute, so its chat never looks stuck.
+    var followPolls: Int {
+        usesClaudeCode ? (ClaudeCodeCommand.runLimit + 60) * 2 / 3 : 400
+    }
+
+    /// Polls the turn every 1.5 seconds until it is done or failed, for at most `followPolls` polls.
     private func follow(turn id: Int) async throws {
         guard let client else { return }
-        for _ in 0..<400 {
+        for _ in 0..<followPolls {
             try Task.checkCancellation()
             guard let latest = try await client.turn(id) else { return }
             turn = latest
@@ -242,6 +269,7 @@ struct AgentChatView: View {
     @State private var model = AgentChatModel()
     @State private var draft = ""
     @State private var settingsOpen = false
+    @State private var claudeOpen = false
     /// The message on its way out. Its send runs in a task tied to this view, so it is cancelled
     /// when the view goes away.
     @State private var outgoing: Outgoing?
@@ -268,7 +296,14 @@ struct AgentChatView: View {
             if outgoing == message { outgoing = nil }
         }
         .sheet(isPresented: $settingsOpen) {
-            AgentSettingsView(model: model)
+            if model.usesClaudeCode {
+                ClaudeCodeSettingsView(model: model)
+            } else {
+                AgentSettingsView(model: model)
+            }
+        }
+        .sheet(isPresented: $claudeOpen) {
+            ClaudeCodeSettingsView(model: model)
         }
     }
 
@@ -290,6 +325,10 @@ struct AgentChatView: View {
                 HStack(spacing: Theme.Space.m) {
                     Button(model.config == nil ? "Add an agent" : "Agent settings") { settingsOpen = true }
                         .buttonStyle(.calmPrimary)
+                    if model.config == nil {
+                        Button("Use Claude Code") { claudeOpen = true }
+                            .buttonStyle(.calmPlain)
+                    }
                     if case .off = model.phase {
                         Button("Try again") { Task { await model.connect(hosts: store.hosts) } }
                             .buttonStyle(.calmPlain)
@@ -307,7 +346,7 @@ struct AgentChatView: View {
     private var setupLine: String {
         switch model.phase {
         case .noAgent:
-            "No agent is connected. Chat works with an agent that runs on your own Mac, so nothing leaves your Macs."
+            "No agent is connected. Chat talks with an agent on one of your Macs: your own agent or Claude Code. Each agent says where your data goes before Chat turns on."
         case .checking:
             "Checking the agent."
         case .off(let reason):
@@ -496,7 +535,7 @@ struct AgentReplyChips: View {
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
                 .frame(minWidth: 44, minHeight: 44)
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+                .overlay(Capsule(style: .continuous).stroke(Theme.stroke))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

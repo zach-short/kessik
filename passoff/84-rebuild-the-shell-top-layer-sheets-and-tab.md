@@ -101,3 +101,17 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added by the board runner, 2026-12-10
+
+Item 85 (the interactive drawer) is landed with its Shell.swift hook left for this item. Apply it here:
+
+```swift
+@State private var drawerProgress: CGFloat = 0
+// On the stack that holds the top bar and the pages, before its background:
+.scaleEffect(Drawer<PlaceID, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion), anchor: .trailing)
+// The drawer overlay; remove .allowsHitTesting(drawerOpen):
+Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: isRootPage, progress: $drawerProgress) { open(ShellDestination.of($0)) }
+```
+
+`PlaceID` is the drawer's place id type; `reduceMotion` is `@Environment(\.accessibilityReduceMotion)`; `isRootPage` is true only when the selected tab's navigation path is empty, so swipe to go back keeps working on pushed pages. Check in the simulator that the edge swipe opens the drawer on a root page and that back swipe works on a pushed page.
