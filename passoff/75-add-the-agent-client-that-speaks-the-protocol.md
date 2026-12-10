@@ -98,3 +98,33 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. Also run `scripts/check-public.sh` and make sure it passes, and make sure both the Kessik and KessikHome schemes build. Zach checks a fresh public install (no change) and the add-an-agent flow with the fake agent.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+**Done when:** the public edition has an agent client that runs the capability check of `docs/agent-protocol.md` and turns Chat on only when every check passes, with tests against a fake agent. **Model:** Default (Opus 5.5). **Branch:** row-75-build.
+
+**What changed and why.** New folder `Kessik/Features/Agent/`, compiled into both editions (it is under `Kessik/` and not excluded).
+
+- `AgentCapability.swift`: `AgentWire` holds every protocol constant in one place (wire value `kessik-agent`, known versions, chat verbs, size caps, choice caps, text lengths, activity labels, error codes), each marked as pending ratification by Zach. The `hello` and `health` models, the check (steps 2 to 7 of "What a client must check before it enables Chat") with a calm reason for each failure, `AgentConfig` (what the user agreed to, in UserDefaults), and `AgentGate`, which turns Chat on only when the check passed, the user saw the current data note, and, when data leaves the machine, the user confirmed it.
+- `AgentClient.swift`: the request line builder (chat verbs only, and only verbs the agent lists; numbers 1 to 9 digits; base64url payload; the grammar regex; the request cap), the reply parser (refuses over the reply cap, reads the last line that starts with `{`, needs `ok` to be the JSON value true, shows its own words for a refusal and never the agent's error text), `send`, `conversation`, `turn`, `conversations` and `health`. `send` refuses until the check passed. Turns with more than 4 choices, a choice over 30 characters or a choice with a line break are refused whole. The SSH transport uses the existing login path (`SSHClient.connect`, which checks the host key, check 1) and Citadel's `maxResponseSize`, so an oversize reply stops at the cap and is refused. A Debug-only fake agent (`-KessikFakeAgent` launch argument) answers from synthetic fixtures for screenshots and Zach's manual check.
+- `AgentSettingsView.swift`: pick a saved Mac, enter the agent user (empty means `agent`), run the check, show the result and the data statement, confirm when data leaves the Mac, turn on Chat, check again, remove the agent. A changed data note turns Chat off until the user sees it here again.
+- `AgentChatView.swift`: the setup card (same words as the item 60 card) while no agent passes, then the chat: verbatim text bubbles (no markdown, no links), a read-only card with no button, the activity pill from the label set, quick-reply chips that send their text through `send`, the pill composer with no mic and no voice, one calm line when a send fails, and Try again (never an automatic retry).
+- `KessikTests/AgentClientTests.swift`: 29 tests with a fake transport. Good hello; newer version; missing verb; missing chat group; wrong protocol name; malformed replies (not JSON, an array, `ok` as 1, a version as text, empty, a refusal); oversize hello and oversize chat reply refused; no data statement; too small reply limit; long name; down and degraded health; offline; data that leaves the machine needs confirmation; changed data note; no chat text before the check passes; the send line fits the grammar and carries only conv and text; only chat verbs can be built; a refusal is not retried and its text is not shown; a card is read as title and detail only; a chip saying "Approve" goes out as an ordinary send; the chat model stays off for a newer agent.
+
+**Placement.** Item 60 made Chat a public tab. Shell.swift is owned by item 71 now, so this item did not edit it. The line it needs, in `Shell.page(_:)` under `#else`:
+
+    case .chat: AgentChatView()
+
+in place of `case .chat: ChatSetupCard()`. After that, `ChatSetupCard` in Shell.swift is unused and can go. No `ShellRoute` change is needed: `AgentChatView` shows the setup card itself until an agent passes.
+
+**Gate.** `xcodegen generate`; `xcodebuild test -scheme Kessik`: exit 65, 371 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed, AgentClientTests 29 passed. `xcodebuild build -scheme 'Kessik Home'`: exit 0. `scripts/check-public.sh`: exit 0, generic half only (no `Config/personal-words.txt` exists in the worktree or the main checkout).
+
+**Still owed.**
+
+- Apply the Shell.swift line above after item 71 lands.
+- Screenshots at the default size and AX5 (fresh public install, the settings page, a chat with the fake agent). Not taken: the chat is not reachable in the app until the Shell.swift line is applied. Launch with `-KessikFakeAgent` in Debug and pick "Test Mac".
+- The brief names `ChatBubble`, `Composer` and `ReplyChips` components. They do not exist under `Kessik/Components` (the Home bubble and chip are in `Features/Assistant`, which the public build excludes). This item drew its own bubble, chips and card inside `Features/Agent` and used the shared `PillComposer`.
+- The dedicated per-device agent key of the protocol is not made here. The client logs in through the existing SSH login path for that user (as Kessik Home does for its agent user).
+- The `ping` only fallback of the protocol is not implemented: an agent without `hello` fails the check.
+
+**For Zach.** (1) Ratify the constants in `AgentWire` (item 74 open). (2) Protocol version 1 defines no card in a chat message. The client reads an optional `card` object (`title`, `detail`) on a message as text only, to meet this brief's card fixture. Either add it to the protocol or drop it.
