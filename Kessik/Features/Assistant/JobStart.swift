@@ -53,7 +53,7 @@ enum JobStart {
             "Notification": group("needs", matcher: "permission_prompt"),
             "SessionEnd": group("end"),
         ]
-        let data = try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.sortedKeys])
+        let data = try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
 
