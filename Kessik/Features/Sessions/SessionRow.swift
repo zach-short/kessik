@@ -174,6 +174,7 @@ struct SessionRow: View {
     var onAttach: () -> Void = {}
     /// Nil on a Mac that is not the active one: archive runs over the active link only.
     var onArchive: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         SessionRowBody(title: entry.title, line: SessionLine.text(for: entry),
@@ -181,7 +182,11 @@ struct SessionRow: View {
                        badge: entry.state == .yourTurn && entry.readyForReview ? "Ready for review" : nil) {
             switch entry.state {
             case .working:
-                ProgressView().controlSize(.small).tint(Theme.accent)
+                if reduceMotion {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.appBody.weight(.semibold)).foregroundStyle(Theme.accent)
+                } else {
+                    ProgressView().controlSize(.small).tint(Theme.accent)
+                }
             case .needsInput:
                 Image(systemName: "questionmark.bubble.fill").font(.appBody.weight(.semibold)).foregroundStyle(Theme.warning)
             case .yourTurn, .unknown:

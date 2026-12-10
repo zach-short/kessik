@@ -134,4 +134,82 @@ final class SessionsSheetTests: XCTestCase {
         XCTAssertFalse(TailnetName.isTailnetAddress("100.200.5.6"))
         XCTAssertFalse(TailnetName.isTailnetAddress("192.168.1.2"))
     }
+
+    // MARK: Reading the Macs (fix round 1)
+
+    private struct NoAuth: Authenticator {
+        func authenticate(reason: String) async throws {}
+    }
+
+    private func gate(required: Bool) -> LoginGate {
+        LoginGate(isRequired: { required }, authenticator: NoAuth(), readKey: { nil }, readSavedPassword: { _ in nil })
+    }
+
+    @MainActor
+    func testNoReadAndNoLoginWhenTheActiveMacIsNotConnected() async {
+        let a = mac("Mini")
+        let store = AppStore(hosts: [a])
+        let link = MacLink(host: a)
+        let model = SessionsModel()
+        XCTAssertFalse(model.loaded)
+        await model.refresh(store: store, link: link)
+        XCTAssertEqual(link.state, .needsPassword)
+        XCTAssertEqual(model.reach[a.id], .notLoggedIn)
+        XCTAssertTrue(model.loaded)
+        if case .notReachable = model.results[a.id]?.outcome {} else { XCTFail("expected a miss") }
+    }
+
+    @MainActor
+    func testDisconnectStaysDisconnectedAfterARefresh() async {
+        let a = mac("Mini")
+        let link = MacLink(host: a)
+        link.disconnect()
+        let model = SessionsModel()
+        await model.refresh(store: AppStore(hosts: [a]), link: link)
+        await model.refresh(store: AppStore(hosts: [a]), link: link, full: false)
+        XCTAssertEqual(link.state, .needsPassword)
+    }
+
+    @MainActor
+    func testLoadedIsSetAfterALightPass() async {
+        let a = mac("Mini")
+        let model = SessionsModel()
+        await model.refresh(store: AppStore(hosts: [a]), link: MacLink(host: a), full: false)
+        XCTAssertTrue(model.loaded)
+        XCTAssertFalse(model.refreshing)
+    }
+
+    @MainActor
+    func testFaceIDSkipsTheBackgroundReadOfOtherMacs() async {
+        let a = mac("Mini"), b = mac("Book")
+        let model = SessionsModel()
+        model.gate = gate(required: true)
+        XCTAssertFalse(model.mayReadOthersInBackground)
+        await model.refresh(store: AppStore(hosts: [a, b]), link: MacLink(host: a))
+        XCTAssertEqual(model.gated, [b.id])
+        XCTAssertEqual(model.reach[b.id], .needsFaceID)
+        let groups = SessionGrouping.make(macs: [a, b], results: model.results, lastKnown: [:], archived: [],
+                                          activeID: a.id, gated: model.gated, jobs: nil, channel: nil)
+        XCTAssertEqual(groups.needFaceID, ["Book"])
+        XCTAssertEqual(groups.didNotAnswer, ["Mini"])
+    }
+
+    @MainActor
+    func testGateOffAllowsTheBackgroundRead() {
+        let model = SessionsModel()
+        model.gate = gate(required: false)
+        XCTAssertTrue(model.mayReadOthersInBackground)
+    }
+
+    @MainActor
+    func testArchiveClearsWhenTheActiveMacChanges() async {
+        let a = mac("Mini"), b = mac("Book")
+        let store = AppStore(hosts: [a, b])
+        let link = MacLink(host: a)
+        let model = SessionsModel()
+        model.gate = gate(required: true)
+        model.archived = [ArchivedSession(name: "old", path: "/work/old", sessionId: "", origin: "you", archivedAt: 1_700_000_000)]
+        await model.refresh(store: store, link: link)
+        XCTAssertTrue(model.archived.isEmpty)
+    }
 }

@@ -10,6 +10,10 @@ enum MacReach: Equatable {
     case reachable
     case asleepOrOff
     case tailscaleOffOnPhone
+    /// The active Mac has no login now. The sheet does not start one.
+    case notLoggedIn
+    /// Face ID is on, so a background check would show a Face ID prompt.
+    case needsFaceID
 
     /// The one state line of a Computers row.
     var line: String {
@@ -17,6 +21,8 @@ enum MacReach: Equatable {
         case .reachable: "Reachable"
         case .asleepOrOff: "Asleep or off the network"
         case .tailscaleOffOnPhone: "Tailscale is off on this phone"
+        case .notLoggedIn: "Not logged in"
+        case .needsFaceID: "Open it to check, Face ID is on"
         }
     }
 

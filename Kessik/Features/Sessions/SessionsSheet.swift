@@ -20,6 +20,8 @@ struct SessionGroups: Equatable {
     var macCount = 0
     /// The names of the Macs that did not answer.
     var didNotAnswer: [String] = []
+    /// The names of the Macs that were not read because Face ID is on.
+    var needFaceID: [String] = []
 
     var liveCount: Int { needsInput.count + working.count + yourTurn.count + shells.count }
 
@@ -43,7 +45,7 @@ enum SessionGrouping {
     /// active Mac. A session with no known state goes to Your turn. `channel` is item 63's filter;
     /// nil keeps every session.
     static func make(macs: [Host], results: [UUID: MacSessions], lastKnown: [UUID: [TmuxSession]],
-                     archived: [ArchivedSession], activeID: UUID?,
+                     archived: [ArchivedSession], activeID: UUID?, gated: Set<UUID> = [],
                      jobs: (any SessionJobProviding)?, channel: ((TmuxSession) -> Bool)?) -> SessionGroups {
         var groups = SessionGroups()
         var away: [EarlierEntry] = []
@@ -64,6 +66,8 @@ enum SessionGrouping {
                 }
             case .noTmux:
                 groups.macCount += 1
+            case .notReachable where gated.contains(host.id):
+                groups.needFaceID.append(host.name)
             case .notReachable:
                 groups.didNotAnswer.append(host.name)
                 for session in lastKnown[host.id] ?? [] where channel?(session) ?? true {
@@ -82,16 +86,23 @@ enum SessionGrouping {
 
 // MARK: Reading the Macs
 
-/// What the sheet knows after the last check of the saved Macs. One Mac at a time, each with one
-/// short SSH login and one or two commands, so no two reads share a connection.
+/// What the sheet knows after the last check of the saved Macs. One Mac at a time, the active Mac
+/// first, each with one short SSH login and one or two commands. One model is shared by every
+/// sheet, so the last known sessions stay across opens and two sheets never read a Mac at once.
+/// The model never starts a login of the active Mac: it reads that Mac only while the shared link
+/// is connected, so a Disconnect stays disconnected and a refused login cannot loop.
 @MainActor
 @Observable
 final class SessionsModel {
+    static let shared = SessionsModel()
+
     var results: [UUID: MacSessions] = [:]
     var reach: [UUID: MacReach] = [:]
     var checked: [UUID: Date] = [:]
     /// The sessions of each Mac at its last answer.
     var lastKnown: [UUID: [TmuxSession]] = [:]
+    /// Macs that were not read in the background because a Face ID check stands in front of the login.
+    var gated: Set<UUID> = []
     /// The archive of the active Mac.
     var archived: [ArchivedSession] = []
     var tmuxMissing = false
@@ -103,29 +114,77 @@ final class SessionsModel {
     static let loginSeconds = 15.0
     static let commandSeconds = 15.0
 
-    /// A second call while a check runs asks for one more pass when this one ends, so a login that
-    /// finishes mid-check is not missed.
-    func refresh(store: AppStore, link: MacLink) async {
-        if refreshing { again = true; return }
+    /// The login gate. Tests inject their own.
+    @ObservationIgnored var gate: LoginGate = .live
+    @ObservationIgnored private var again = false
+    /// The Mac whose archive `archived` holds.
+    @ObservationIgnored private var archivedFor: UUID?
+
+    /// A background login of another Mac would show a Face ID prompt; it is skipped then.
+    var mayReadOthersInBackground: Bool {
+        !(gate.isRequired() || gate.usesEnclaveKey())
+    }
+
+    /// `full` reads every saved Mac. Without it only the active Mac's own state is set, which is
+    /// what a change of the link state needs. A full call while a check runs asks for one more
+    /// pass when this one ends; a light call while a check runs does nothing.
+    func refresh(store: AppStore, link: MacLink, full: Bool = true) async {
+        if refreshing {
+            if full { again = true }
+            return
+        }
         refreshing = true
+        var pass = full
         repeat {
             again = false
-            await check(store: store, link: link)
+            await check(store: store, link: link, full: pass)
+            pass = true
         } while again
         refreshing = false
         loaded = true
     }
 
-    @ObservationIgnored private var again = false
-
-    private func check(store: AppStore, link: MacLink) async {
+    private func check(store: AppStore, link: MacLink, full: Bool) async {
         let macs = store.hosts.filter(\.isSet)
         let saved = Set(macs.map(\.id))
         results = results.filter { saved.contains($0.key) }
+        gated = gated.intersection(saved)
+        let activeID = link.host.id
+        if archivedFor != activeID {
+            archived = []
+            archivedFor = nil
+            tmuxMissing = false
+        }
         let phoneTailscale = TailnetName.phoneHasTailscale
-        for host in macs {
-            let active = host.id == link.host.id
-            let result = await read(host, link: link, active: active)
+        let ordered = macs.filter { $0.id == activeID } + macs.filter { $0.id != activeID }
+        for host in ordered {
+            let active = host.id == activeID
+            if !active && !full { continue }
+            gated.remove(host.id)
+            let miss = MacSessions(id: host.id, macName: host.name, outcome: .notReachable(MacSessions.didNotAnswer))
+            let result: MacSessions
+            if active {
+                guard link.state == .connected else {
+                    results[host.id] = miss
+                    checked[host.id] = .now
+                    if case .failed = link.state {
+                        reach[host.id] = MacReach.of(answered: false, host: host, phoneTailscaleUp: phoneTailscale)
+                    } else {
+                        reach[host.id] = .notLoggedIn
+                    }
+                    continue
+                }
+                result = await SessionStateReader.read(mac: host) { try await link.run($0) }
+                // The person may have switched Macs while this one was read.
+                guard link.host.id == activeID else { continue }
+            } else if !mayReadOthersInBackground {
+                gated.insert(host.id)
+                results[host.id] = miss
+                reach[host.id] = .needsFaceID
+                continue
+            } else {
+                result = await readOther(host, miss: miss)
+            }
             results[host.id] = result
             checked[host.id] = .now
             var answered = false
@@ -136,12 +195,17 @@ final class SessionsModel {
                 if active {
                     tmuxMissing = false
                     store.sessions = sessions
-                    archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
+                    await reloadArchive(link: link)
                 }
             case .noTmux:
                 answered = true
                 lastKnown[host.id] = []
-                if active { tmuxMissing = true; store.sessions = [] }
+                if active {
+                    tmuxMissing = true
+                    store.sessions = []
+                    archived = []
+                    archivedFor = activeID
+                }
             case .notReachable:
                 break
             }
@@ -150,27 +214,41 @@ final class SessionsModel {
         checkedAt = .now
     }
 
-    /// Reads one Mac. The active Mac uses the shared link. Any other Mac gets its own login that
-    /// closes after the read, and needs a key or a saved password: a Mac that would ask for a
-    /// password does not answer here. A failure is `notReachable`, never a throw.
-    private func read(_ host: Host, link: MacLink, active: Bool) async -> MacSessions {
-        let miss = MacSessions(id: host.id, macName: host.name, outcome: .notReachable(MacSessions.didNotAnswer))
-        if active {
-            return await SessionStateReader.read(mac: host) { command in
-                _ = try await link.ensureConnected()
-                return try await link.run(command)
-            }
-        }
+    /// Reads the archive of the active Mac over the shared link.
+    func reloadArchive(link: MacLink) async {
+        let id = link.host.id
+        guard link.state == .connected else { return }
+        let list = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
+        guard link.host.id == id else { return }
+        archived = list
+        archivedFor = id
+    }
+
+    /// Reads a Mac that is not the active one, over its own login that closes after the read. It
+    /// needs a key or a saved password: a Mac that would ask for a password does not answer here.
+    private func readOther(_ host: Host, miss: MacSessions) async -> MacSessions {
         guard Credentials.available(for: host) else { return miss }
-        guard let client = try? await withTimeout(Self.loginSeconds, { try await SSHClient.connect(to: host, typed: nil) }) else {
-            return miss
-        }
+        guard let client = await Self.connect(host) else { return miss }
         let result = await SessionStateReader.read(mac: host) { command in
             let output = try await withTimeout(Self.commandSeconds) { try await client.executeCommand(command) }
             return String(buffer: output)
         }
         try? await client.close()
         return result
+    }
+
+    /// A login with a time limit. A login that finishes after the limit is closed, not left open.
+    nonisolated static func connect(_ host: Host) async -> SSHClient? {
+        let task = Task { try await SSHClient.connect(to: host, typed: nil) }
+        do {
+            return try await withTimeout(loginSeconds) { try await task.value }
+        } catch {
+            task.cancel()
+            Task {
+                if let late = try? await task.value { try? await late.close() }
+            }
+            return nil
+        }
     }
 }
 
@@ -207,7 +285,7 @@ struct SessionsSheet: View {
 
     private var groups: SessionGroups {
         SessionGrouping.make(macs: store.hosts, results: model.results, lastKnown: model.lastKnown,
-                             archived: model.archived, activeID: link.host.id, jobs: jobs, channel: channel)
+                             archived: model.archived, activeID: link.host.id, gated: model.gated, jobs: jobs, channel: channel)
     }
 
     var body: some View {
@@ -247,6 +325,12 @@ struct SessionsSheet: View {
                 earlierCard(groups)
                 ForEach(groups.didNotAnswer, id: \.self) { name in
                     Text("\(name) did not answer.")
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textTertiary)
+                        .padding(.horizontal, Theme.Space.l)
+                }
+                ForEach(groups.needFaceID, id: \.self) { name in
+                    Text("\(name): open it to check, Face ID is on.")
                         .font(.appSubheadline)
                         .foregroundStyle(Theme.textTertiary)
                         .padding(.horizontal, Theme.Space.l)

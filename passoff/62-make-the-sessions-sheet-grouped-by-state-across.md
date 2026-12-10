@@ -134,3 +134,19 @@ The route fallback in `route(_:)` then draws the "Macs" button and performs the 
 - The Earlier list shows archived sessions of the active Mac only; other Macs' archives are not read (one command each, per the item).
 - Home edition: the job provider is empty until a later change fills `sessionJobs` from the bridge, so no "Ready for review" badge and no job title show yet.
 - Apply the Shell.swift line and the two test lines above after items 62 and 71 land.
+
+### Fix round 1, 2026-12-10
+
+The audit found 2 blocking and 8 non-blocking findings.
+
+- B1 (login loop), fixed: the sheet never calls `ensureConnected` or starts a login of the active Mac. `SessionsModel.refresh` reads the active Mac only while `link.state == .connected`; otherwise it sets that Mac's state line ("Not logged in", or the failed-state line) and goes on. `.task(id: link.state)` runs a full pass only on `.connected`; any other state runs a light pass (active Mac only). `loaded` is set on every path. Disconnect stays disconnected. Tests: no read and no login when not connected, Disconnect stays disconnected after two refreshes, `loaded` after a light pass.
+- B2 (Face ID prompts), fixed: when `LoginGate.isRequired()` or `usesEnclaveKey()` is true, other Macs are not read in the background. They show one muted line, "<name>: open it to check, Face ID is on.", and the state line "Open it to check, Face ID is on". The gate is not changed. Tests: gated Mac skipped, gate off allows the read.
+- N1, fixed: archive reloads the archive list and shows the toast with Undo first, then refreshes.
+- N2, fixed: a login that finishes after its time limit is closed (`SessionsModel.connect`).
+- N3, fixed: the active Mac is read first, then the others.
+- N4, fixed: a result of the active Mac is dropped when the active Mac changed during the read; `archived` clears when the active Mac changes and on no tmux. Test added.
+- N5, fixed: `SessionsModel.shared` is used by every sheet, so the last known sessions stay across opens and a second read of a Mac does not start while one runs.
+- N6, fixed: with Reduce Motion on, Working shows a static icon in place of the spinner.
+- Open: N7 Remote shows twice in Kessik Home (the shell sheet header and a Computers row); remove one later. N8 archive works only on the active Mac, and a tap on another Mac's row makes that Mac active, which closes the old Mac's terminals with no warning.
+
+Gate after the fixes: `xcodebuild test -scheme Kessik`, exit 65, KessikTests "Executed 358 tests, with 1 failure" (only `ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests "Executed 115 tests, with 1 test skipped and 0 failures"; `xcodebuild build -scheme 'Kessik Home'`, exit 0; `scripts/check-public.sh`, exit 0.

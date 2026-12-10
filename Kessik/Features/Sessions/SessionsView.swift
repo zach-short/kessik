@@ -23,7 +23,7 @@ struct ReadySession: Identifiable {
 struct SessionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
-    @State private var model = SessionsModel()
+    @State private var model = SessionsModel.shared
     @State private var showTmuxHelp = false
     @State private var showPicker = false
     @State private var launch: SessionLaunch?
@@ -73,7 +73,9 @@ struct SessionsView: View {
                 .presentationDetents([.medium, .large])
             }
             .task(id: link.state) {
-                await refresh()
+                // A change of the link state reads every Mac only once the active Mac is logged in.
+                // Otherwise it only sets the active Mac's own state. It never starts a login.
+                await model.refresh(store: store, link: link, full: link.state == .connected)
             }
             .sheet(isPresented: $showPicker) {
                 FolderPicker(link: link, sessions: store.sessions) { path in
@@ -270,8 +272,9 @@ struct SessionsView: View {
         do {
             let output = try await link.run(Tmux.archiveCommand(session.name))
             guard output.contains(Tmux.archivedMarker) else { throw ArchiveFailure() }
-            await refresh()
+            await model.reloadArchive(link: link)
             show("Archived \(session.name)", undo: session.name)
+            await refresh()
         } catch {
             startError = "Could not archive \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
             await refresh()
