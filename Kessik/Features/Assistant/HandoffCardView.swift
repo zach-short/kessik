@@ -69,19 +69,9 @@ struct HandoffCardView: View {
                 .accessibilityHidden(true)
             }
 
-            HStack(spacing: 6) {
-                Image(systemName: look.symbol)
-                    .font(.appFootnote.weight(.medium))
-                    .foregroundStyle(look.color)
-                    .accessibilityHidden(true)
-                (Text(look.word)
-                    .font(.appCaption.weight(.semibold))
-                    .foregroundStyle(look.stage == .waiting ? look.color : Theme.textPrimary)
-                 + Text(" in \(card.repo)")
-                    .font(.appCaption)
-                    .foregroundStyle(Theme.textSecondary))
-            }
-            .accessibilityElement(children: .combine)
+            AgentActivityView(activity: AgentActivity(status: shownStatus, currentStep: card.lastEvent,
+                                                      place: card.repo),
+                              form: .compact)
 
             ForEach(card.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.shield")
@@ -170,7 +160,7 @@ struct HandoffCardView: View {
         case .declined:
             EmptyView()
         default:
-            Button("Open terminal", action: onOpen).buttonStyle(JobLinkButtonStyle())
+            EmptyView()
         }
     }
 }

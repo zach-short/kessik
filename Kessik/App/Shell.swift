@@ -109,7 +109,7 @@ enum ShellTab: String, CaseIterable, Identifiable {
 /// The places in the drawer that are not tabs. Item 63 adds the Channels section above them.
 enum ShellPlace: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
-    case remote, drafts, aboutMe, health, archived
+    case remote, drafts, aboutMe, health, sessions
     #else
     case macs, archived, guides
     #endif
@@ -118,13 +118,14 @@ enum ShellPlace: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .archived: "Archived sessions"
         #if KESSIK_HOME
+        case .sessions: "Sessions"
         case .remote: "Remote"
         case .drafts: "Drafts"
         case .aboutMe: "About me"
         case .health: "Health"
         #else
+        case .archived: "Archived sessions"
         case .macs: "Macs"
         case .guides: "Guides"
         #endif
@@ -133,13 +134,14 @@ enum ShellPlace: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .archived: "archivebox"
         #if KESSIK_HOME
+        case .sessions: "terminal"
         case .remote: "av.remote"
         case .drafts: "envelope.open"
         case .aboutMe: "person.text.rectangle"
         case .health: "stethoscope"
         #else
+        case .archived: "archivebox"
         case .macs: "laptopcomputer"
         case .guides: "book"
         #endif
@@ -154,7 +156,7 @@ enum ShellPlace: String, CaseIterable, Identifiable {
             switch place {
             case .remote: remote
             case .drafts, .aboutMe, .health: assistant
-            case .archived: true
+            case .sessions: true
             }
         }
         #else
@@ -273,14 +275,16 @@ enum ShellDestination: Equatable {
     /// What a drawer place opens.
     static func of(_ place: ShellPlace) -> ShellDestination {
         switch place {
-        // The archived list is inside the Sessions screen until item 62.
-        case .archived: return of(.sessions, remoteOn: false)
         #if KESSIK_HOME
+        // All sessions one level down (item 95): the Sessions sheet, with Archived inside it.
+        case .sessions: return .sheet(ShellRoute.sessionsSheet.opens ?? .sessions)
         case .remote: return .sheet(.remote)
         case .drafts: return .sheet(.drafts)
         case .aboutMe: return .sheet(.aboutMe)
         case .health: return .sheet(.health)
         #else
+        // The archived list is inside the Sessions screen until item 62.
+        case .archived: return of(.sessions, remoteOn: false)
         case .macs: return .sheet(.macs)
         case .guides: return .sheet(.guides)
         #endif
@@ -333,9 +337,9 @@ enum ShellStatusTone: Equatable {
 enum ShellChrome {
     #if KESSIK_HOME
     /// The round Sessions button beside the tab bar (iOS 17 and 18; the system bar has none).
-    static let sessionsButton = true
+    static let sessionsButton = false
     /// The Macs button in the top right capsule.
-    static let macsButton = true
+    static let macsButton = false
     #else
     static let sessionsButton = false
     static let macsButton = false
@@ -405,6 +409,11 @@ struct Shell: View {
     @State private var drawerProgress: CGFloat = 0
     /// Per tab, whether its page shows a pushed page, as the page reports it.
     @State private var pushed: [ShellTab: Bool] = [:]
+    #if KESSIK_HOME
+    /// The Work tab's stack path, owned by the shell so a push is read from the path (a cover
+    /// over the page cannot fake one).
+    @State private var workPath = NavigationPath()
+    #endif
     @State private var sheet: ShellSheet?
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
@@ -463,7 +472,6 @@ struct Shell: View {
     private var systemTabs: some View {
         systemTabView
         #if KESSIK_HOME
-            .modifier(ComposerAccessory(shown: showsComposer && !typing) { composerBox(inAccessory: true) })
             .overlay(alignment: .bottom) {
                 composerNotice
                     .padding(.horizontal, Theme.Space.l)
@@ -479,6 +487,18 @@ struct Shell: View {
             ForEach(tabs) { item in
                 Tab(value: item) {
                     trackedPage(item)
+                        #if KESSIK_HOME
+                        // The chat box sits in each tab's own content, not in the system bottom
+                        // accessory, so it has no system glass and the tab bar never shows
+                        // through it. The draft lives in `ChatOutbox`, so every tab shows it.
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if showsComposer && !typing {
+                                ShellGlassGroup { composerBox(inAccessory: false, atRest: true) }
+                                    .padding(.horizontal, Theme.Space.l)
+                                    .padding(.bottom, Theme.Space.xs)
+                            }
+                        }
+                        #endif
                 } label: {
                     // Icon only. The name is the VoiceOver label.
                     Image(systemName: item.symbol)
@@ -625,10 +645,9 @@ struct Shell: View {
         case .jobsList:
             // The shell owns this stack, so its root reports a push: the root leaves on a push and
             // comes back on the way back.
-            NavigationStack {
+            NavigationStack(path: $workPath) {
                 JobsView()
-                    .onAppear { pushed[.work] = false }
-                    .onDisappear { if tab == .work { pushed[.work] = true } }
+                    .shellPagePushed(!workPath.isEmpty)
             }
         case .tasksNotice:
             CalmState(.empty("Your tasks will show here, with the board rows beside them.", nil))
@@ -722,9 +741,9 @@ struct Shell: View {
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
     }
 
-    private func composerBox(inAccessory: Bool) -> some View {
+    private func composerBox(inAccessory: Bool, atRest: Bool = false) -> some View {
         let focus: Binding<Bool>? = usesSystemTabBar
-            ? (inAccessory ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
+            ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : nil
         return PillComposer(text: $outbox.draft, isFocused: focus, inAccessory: inAccessory) { text in
             tab = ShellTab.tabAfterSend(from: tab)
@@ -937,7 +956,6 @@ private struct ShellSheetPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .accessibilityAction(.escape, close)
             .presentationDetents(sheet.detents)
             .presentationDragIndicator(sheet.dragIndicator)
             .presentationBackgroundInteraction(sheet.allowsBackgroundInteraction

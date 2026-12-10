@@ -55,8 +55,8 @@ final class EditionTests: XCTestCase {
             // Remote is in the drawer, not in the pill bar.
             XCTAssertEqual(off, on)
             XCTAssertFalse(on.contains("remote"))
-            XCTAssertEqual(placesOff, ["drafts", "aboutMe", "health", "archived"])
-            XCTAssertEqual(placesOn, ["remote", "drafts", "aboutMe", "health", "archived"])
+            XCTAssertEqual(placesOff, ["drafts", "aboutMe", "health", "sessions"])
+            XCTAssertEqual(placesOn, ["remote", "drafts", "aboutMe", "health", "sessions"])
         case .kessik:
             XCTAssertEqual(off, ["chat", "sessions"])
             XCTAssertEqual(on, ["chat", "sessions", "remote"])
@@ -81,7 +81,34 @@ final class EditionTests: XCTestCase {
         XCTAssertFalse(places.contains("drafts"))
         XCTAssertFalse(places.contains("aboutMe"))
         XCTAssertFalse(places.contains("health"))
+        #if KESSIK_HOME
+        XCTAssertTrue(places.contains("sessions"))
+        #else
         XCTAssertTrue(places.contains("archived"))
+        #endif
+    }
+
+    /// Kessik Home is chat-first (item 95): no round Sessions button, no Macs button, and a
+    /// Sessions place in the drawer that opens the Sessions sheet. The public edition keeps its
+    /// Sessions tab.
+    func testHomeIsChatFirstAndPublicKeepsItsSessionsTab() {
+        let tabs = ShellTab.allCases.map(\.rawValue)
+        #if KESSIK_HOME
+        XCTAssertFalse(ShellChrome.sessionsButton)
+        XCTAssertFalse(ShellChrome.macsButton)
+        XCTAssertFalse(tabs.contains("sessions"))
+        XCTAssertEqual(ShellPlace.sessions.title, "Sessions")
+        XCTAssertEqual(ShellPlace.sessions.symbol, "terminal")
+        XCTAssertEqual(ShellDestination.of(ShellPlace.sessions), .sheet(.sessions))
+        // It shows with the assistant off too, so sessions are always one level down.
+        XCTAssertTrue(ShellPlace.visible(remote: false, assistant: false).contains(.sessions))
+        // Archived sessions are inside the Sessions sheet, not a place of their own.
+        XCTAssertFalse(ShellPlace.allCases.map(\.rawValue).contains("archived"))
+        #else
+        XCTAssertTrue(tabs.contains("sessions"))
+        XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .tab(.sessions))
+        XCTAssertFalse(ShellPlace.allCases.map(\.rawValue).contains("sessions"))
+        #endif
     }
 
     /// Every old link (`showTab` in Guides, Remote and the Assistant) still lands on its place.
@@ -91,7 +118,7 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .sheet(.sessions))
         XCTAssertEqual(ShellDestination.of(.remote, remoteOn: true), .sheet(.remote))
         XCTAssertEqual(ShellDestination.of(.assistant, remoteOn: false), .tab(.chat))
-        XCTAssertEqual(ShellDestination.of(ShellPlace.archived), .sheet(.sessions))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.sessions), .sheet(.sessions))
         XCTAssertEqual(ShellDestination.of(ShellPlace.remote), .sheet(.remote))
         #else
         XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .tab(.sessions))
