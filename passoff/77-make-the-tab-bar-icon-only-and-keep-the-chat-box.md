@@ -75,3 +75,5 @@ Built on branch `row-77-build`.
 - The Chat tab of Kessik Home had no + or mic before (`ChatView` had a plain box), so the shared box shows none either. Nothing to wire.
 - Tests: `EditionTests` (box on every tab in Home, Chat only in public; send from any tab selects Chat), `FloatingChromeTests` (icon only bar, 44 point target, labels kept).
 - Not run: Home test bundle (only the Home build was in the gate). Not seen on a device.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, auditor Opus 5.5 (separate worktree), branch row-77-build, relay passes 0, fix rounds 1 (a counter could send a stale message into an old chat, blocking, fixed: hand-off follows the navigation path and a send id). Also fixed: N1 bounce notice, N2 failed text kept, N3 shared box hidden on pages with their own field, N4 tests on the real hand-off, N5 Mac change starts a new chat. Files outside the owned list (AssistantView.swift, ChatOutbox.swift, FloatingChromeTests.swift) allowed by the board runner. Not re-audited after fix round 1 (open). Open: N6 the selected pill width; N7 a sample tap does not focus the box (all open).
