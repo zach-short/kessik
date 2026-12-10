@@ -37,6 +37,7 @@ extension EnvironmentValues {
 
 struct RootView: View {
     @Environment(MacLink.self) private var link
+    @Environment(ConnectionState.self) private var connection
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .sessions
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
@@ -71,6 +72,11 @@ struct RootView: View {
             if phase == .active { link.checkAlive() }
         }
         .onChange(of: NetworkMonitor.shared.changes) { link.checkAlive() }
+        // The one shared connection status follows the link and the network, so every page
+        // header reads the same answer.
+        .onChange(of: link.state) { refreshConnection() }
+        .onChange(of: NetworkMonitor.shared.isOnline) { refreshConnection() }
+        .onAppear { refreshConnection() }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -78,6 +84,10 @@ struct RootView: View {
                 if UIApplication.shared.applicationState == .active { link.checkAlive() }
             }
         }
+    }
+
+    private func refreshConnection() {
+        connection.update(link: link.state, phoneOnline: NetworkMonitor.shared.isOnline)
     }
 
     @ViewBuilder
@@ -100,5 +110,6 @@ struct RootView: View {
         .environment(MacLink(host: AppStore.preview.hosts[0]))
         .environment(AssistantLink())
         .environment(RemoteLink())
+        .environment(ConnectionState())
         .preferredColorScheme(.dark)
 }
