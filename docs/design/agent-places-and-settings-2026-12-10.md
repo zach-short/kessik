@@ -217,3 +217,19 @@ On the waits the brief named: **item 40** (deep links) is not a wait. The place 
 7. **The Remote tab switch.** Recommendation: class `change`. The Assistant switch stays `deny`.
 8. **The reason line.** Show the model's one-line reason (at most 120 characters, untainted topics only) on setting and action cards? Recommendation: yes; the owner asked for the model to propose a value, and the reason is what makes the tap informed.
 9. **Waits.** Recommendation: build K-A without waiting on items 40 and 65 (file locks only), as section 8 says.
+
+### Answers, 2026-12-10
+
+The owner answered each question in chat on 2026-12-10.
+
+1. Siri and Shortcuts: yes, later (row K-D), open and change entries only.
+2. Tainted topics: place cards only.
+3. A running job: the owner rejected the recommendation. A running job can change its model and thinking level in flight, the way the owner runs `/model` in their own session. The form: a fixed bridge command sends only an allowed `/model <id>` (or the level command that Claude Code accepts) into that job's session, after the owner's tap. The agent never types any other text into a job's terminal. A tap is enough; no Face ID. This is home-server item 202 and Kessik item 107.
+4. Effort: always set. The agent proposes a level per task with its reason; with none, medium.
+5. Archived chats: map to Recently deleted.
+6. The Security page: may be opened, never changed.
+7. Remote tab switch: class change. The Assistant switch stays deny.
+8. The reason line: yes.
+9. K-A does not wait on items 40 and 65.
+
+Rows written: home-server 200 (HS-A), 201 (HS-B), 202 (live change); Kessik 105 (K-A), 106 (K-B), 107 (K-C), 108 (K-D).
