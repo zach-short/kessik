@@ -52,7 +52,7 @@ struct ScrollbackSearchSheet: View {
     @ViewBuilder
     private var content: some View {
         if let loadError {
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Space.m) {
                 Label("Could not read the history", systemImage: "exclamationmark.triangle")
                     .font(.headline)
                     .foregroundStyle(Theme.warning)
@@ -63,7 +63,7 @@ struct ScrollbackSearchSheet: View {
                 Button("Try again", systemImage: "arrow.clockwise") { Task { await load() } }
                     .buttonStyle(.borderedProminent)
             }
-            .padding(24)
+            .padding(Theme.Space.xl)
         } else if let scrollback {
             if query.isEmpty {
                 lineList(scrollback)
@@ -89,24 +89,24 @@ struct ScrollbackSearchSheet: View {
                         .font(Theme.mono)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Theme.Space.m)
                         .contentShape(Rectangle())
                         .onTapGesture { copy(line) }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, Theme.Space.s)
         }
         .defaultScrollAnchor(.bottom)
     }
 
     private var hitList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(hits) { hit in
                     hitRow(hit)
                 }
             }
-            .padding(12)
+            .padding(Theme.Space.m)
         }
         .defaultScrollAnchor(.bottom)
         // A new search opens at its newest match.
@@ -122,8 +122,8 @@ struct ScrollbackSearchSheet: View {
             ForEach(Array(hit.after.enumerated()), id: \.offset) { _, line in contextLine(line) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(Theme.Space.m)
+        .card()
         .contentShape(Rectangle())
         .onTapGesture { copy(hit.line) }
         .contextMenu {
@@ -160,7 +160,7 @@ struct ScrollbackSearchSheet: View {
             .font(.caption)
             .foregroundStyle(copied ? Theme.online : Theme.textSecondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.vertical, Theme.Space.s)
             .background(.bar)
     }
 

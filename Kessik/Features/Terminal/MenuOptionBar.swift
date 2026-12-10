@@ -10,7 +10,7 @@ struct MenuOptionBar: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.s) {
                 ForEach(menu.options) { option in
                     Button {
                         // The bar goes away on this tap, so sensoryFeedback on it would not fire.
@@ -23,13 +23,13 @@ struct MenuOptionBar: View {
                     .accessibilityLabel("Option \(option.number), \(option.label)")
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Space.m)
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, Theme.Space.s)
     }
 
     private func chip(_ option: ClaudeMenu.Option) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.s) {
             Text("\(option.number)")
                 .font(.caption.weight(.bold).monospacedDigit())
                 .foregroundStyle(Theme.background)
@@ -41,8 +41,8 @@ struct MenuOptionBar: View {
                 .lineLimit(1)
         }
         .padding(.leading, 6)
-        .padding(.trailing, 12)
-        .frame(height: 32)
+        .padding(.trailing, Theme.Space.m)
+        .frame(minHeight: 32)
         .background(Theme.surfaceRaised, in: Capsule())
         // The option Claude Code has selected now, which Return would choose.
         .overlay(Capsule().strokeBorder(option.number == menu.cursor ? Theme.accent.opacity(0.7) : .clear))
@@ -64,14 +64,14 @@ struct LatestOutputButton: View {
             Label("Latest", systemImage: "arrow.down")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
+                .padding(.horizontal, Theme.Space.m)
+                .frame(minHeight: 36)
                 .background(Theme.background, in: Capsule())
                 .overlay(Capsule().strokeBorder(Theme.stroke))
                 .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back to latest output")
-        .padding(12)
+        .padding(Theme.Space.m)
     }
 }
