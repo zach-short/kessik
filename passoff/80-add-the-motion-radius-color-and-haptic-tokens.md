@@ -152,3 +152,5 @@ What changed:
 Files outside the owned list, one line each: `Components/CalmCard.swift`, `Components/ChoiceCard.swift`. Neither is in flight.
 
 Still owed: simulator screenshots (default size and AX5, Reduce Motion, dark and light) were not taken in this session. The owning rows adopt the tokens, `.rowPress`, and the toast.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, auditor Opus 5.5 (separate worktree), branch row-80-build, relay passes 0, fix rounds 0. Fixed after the audit: toast action and duration, VoiceOver announcement, Reduce Motion, light secondary above tertiary, chevrons to textQuaternary in six files, RowPressStyle shape and tap area. Files outside the owned list (CalmCard, ChoiceCard and the six chevron files) allowed by the board runner. Open: title tracking per call site; screenshots at default size and AX5, dark and light, Reduce Motion on and off; dark tertiary on the raised fill is 4.49 to 1; danger and the brand red differ by hue only in light mode; AgentChatView corners change to 20 through the alias (item 76 to check) (all open).
