@@ -90,3 +90,15 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 27`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Done when: `npm run build` in `site/` is green (6 pages built). Model: Sonnet 5.5. Branch: `row-27-build`.
+
+What changed and why:
+- `site/src/pages/privacy.astro`: the page already existed. I checked each claim against the code and rewrote it. The developer's name is gone. The effective date is December 10, 2026. It now says that Keychain items are this-device-only and that iOS can keep them after the app is deleted. It adds the clipboard, dictation, Preview a port, Open Claude, files and photos, Kessik Remote (loopback only, over SSH) and the no-crash-reporting statement.
+- `design/store/text.md` (new): drafts of subtitle, promotional text, description, keywords, release notes, URLs, the App Privacy answer, the encryption question and App Review notes.
+
+What is now fixed: the page claims no data collection, no analytics and no crash reporting, which holds while the code sends nothing to the developer.
+
+Still owed (Zach): deploy the page, enter its URL (design 8.7 step 6); decide the keyword trademark question, France and the encryption answer, and the demo mode (row 26); confirm the effective date. `terms.astro` still names the developer in full; it is outside this item's files.
