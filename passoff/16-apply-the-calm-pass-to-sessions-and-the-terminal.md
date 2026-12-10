@@ -121,3 +121,9 @@ Still owed:
 - Design 6.2 moves the Tailscale offer to Settings, the Connect guide to a step flow and Add Mac to a step flow. Settings and the guide are other rows' files. The offer stays on Sessions until row 20 lands.
 - The connected Sessions page (cards, snippets, tmux sheet) could not be screenshotted: no Mac answers on the simulator. It compiles and follows the source spec.
 - Remote, Assistant and others still call `SSHSession.message` and show hostnames. Their rows can switch to `calm`.
+
+### Fix round 1 (audit)
+
+- `SSHSession.calm` now also replaces the jump host's hostname, login and address forms with "the jump host" (longest first). Four new tests in `CalmSessionsTests` cover a jump timeout, a Mac hop through a jump host, a jump host-key mismatch and a jump refused login.
+- The "Remember" switch is tinted neutral, so the filled button is the only accent.
+- Open until the Tailscale offer moves to Settings (row 20): while the offer shows on Sessions, the page has two filled buttons (the offer's and "New Claude session").

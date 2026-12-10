@@ -449,6 +449,7 @@ struct PasswordSaveToggle: View {
 
     var body: some View {
         Toggle("Remember", isOn: $remember)
+            .tint(Theme.textSecondary)
             .font(.subheadline)
             .foregroundStyle(Theme.textSecondary)
             .accessibilityHint("Saves the password in the Keychain")

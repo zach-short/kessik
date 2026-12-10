@@ -309,14 +309,28 @@ final class SSHSession {
         return "Connection failed: \(text)"
     }
 
-    /// The same message with the Mac's hostname and address replaced by "Mac", and a raw error
-    /// tail replaced by one sentence. Pages outside Edit Mac show this form (design 6.1, rule 8).
+    /// The same message with the Mac's hostname and address replaced by "Mac", the jump host's
+    /// hostname, login and address replaced by "the jump host", and a raw error tail replaced by
+    /// one sentence. Pages outside Edit Mac show this form (design 6.1, rule 8). The longest name
+    /// goes first, so `user@host:22` never leaves a stray `user@`.
     static func calm(_ text: String, host: Host) -> String {
         if text.hasPrefix("Connection failed:") { return "Could not connect to Mac." }
-        var result = text
+        var names: [(String, String)] = []
         for name in [host.address, host.hostname] where !name.isEmpty {
-            result = result.replacingOccurrences(of: "`\(name)`", with: "Mac")
-            result = result.replacingOccurrences(of: name, with: "Mac")
+            names.append(("`\(name)`", "Mac"))
+            names.append((name, "Mac"))
+        }
+        if let jump = host.jump, !jump.hostname.isEmpty {
+            let forms = [jump.address, "\(jump.username)@\(jump.hostname)", "\(jump.username)@\(jump.hostname):\(jump.port)",
+                         "\(jump.hostname):\(jump.port)", jump.hostname]
+            for name in forms where !name.isEmpty {
+                names.append(("`\(name)`", "the jump host"))
+                names.append((name, "the jump host"))
+            }
+        }
+        var result = text
+        for (name, label) in names.sorted(by: { $0.0.count > $1.0.count }) {
+            result = result.replacingOccurrences(of: name, with: label)
         }
         return result
     }
