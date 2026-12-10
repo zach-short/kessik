@@ -32,7 +32,7 @@ enum ClaudeCodeMode: String, Codable, CaseIterable {
         case .readOnly:
             "Claude Code can read the files in this folder and talk about them. It cannot change files in this folder or run commands. It may write its plan to its own plans folder on the Mac."
         case .edits:
-            "Claude Code can change files in this folder without asking. It cannot run commands. Any other request that needs your permission is refused, and the chat cannot approve it."
+            "Claude Code can change files in this folder without asking. It cannot run commands. Any other request that needs your permission is refused, and the chat cannot approve it. Changed files can include scripts that run later, when you or your tools run them."
         }
     }
 }

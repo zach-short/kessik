@@ -14,6 +14,8 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         var checkReply = "Last login: today\n__KESSIK_CC_VERSION__ 2.1.341 (Claude Code)\n"
         var startReply = "__KESSIK_CC_STARTED__\n"
         var polls: [String] = []
+        /// When set, only the start command fails, as a lost reply does.
+        var startFailure: Error?
 
         func connect() async throws -> Int {
             if let failure { throw failure }
@@ -28,6 +30,7 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             if script.contains("claude --version") {
                 reply = checkReply
             } else if script.contains("nohup ") {
+                if let startFailure { throw startFailure }
                 reply = startReply
             } else {
                 reply = polls.isEmpty ? "__KESSIK_CC_RUNNING__ \n" : polls.removeFirst()
@@ -156,7 +159,7 @@ final class ClaudeCodeAdapterTests: XCTestCase {
 
     nonisolated static let flags = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan",
                                     "--permission-prompts", "none", "--setting-sources", "user", "--strict-mcp-config",
-                                    "--restricted"]
+                                    "--restricted", "--disable-slash-commands"]
 
     // MARK: Check
 
@@ -529,7 +532,7 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         let script = try XCTUnwrap(Self.script(of: ClaudeCodeCommand.start(folder: "/x", run: UUID(), mode: .readOnly,
                                                                             sessionID: Self.session, text: "hi")))
         XCTAssertTrue(script.contains(ClaudeCodeCommand.busy))
-        XCTAssertTrue(script.contains("sleep \(ClaudeCodeCommand.runLimit)"))
+        XCTAssertTrue(script.contains("-lt \(ClaudeCodeCommand.runLimit)"))
         shell.startReply = ClaudeCodeCommand.busy + "\n"
         do {
             _ = try await client.send("hi", conv: 1)
@@ -587,5 +590,84 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         XCTAssertTrue(model.usesClaudeCode)
         model.remove()
         XCTAssertNil(store.channel())
+    }
+
+    // MARK: Audit round 2
+
+    func testThePendingRunIsSavedBeforeTheStartCommand() async throws {
+        let (client, _, shell, store) = await ready()
+        shell.startFailure = AgentError.offline("Kessik cannot reach the Mac.")
+        do {
+            _ = try await client.send("Lost reply", conv: nil)
+            XCTFail("The start reply was lost")
+        } catch {
+            XCTAssertEqual(error as? AgentError, .offline("Kessik cannot reach the Mac."))
+        }
+        // The run may have started, so it stays pending and the next adapter follows it.
+        let saved = try XCTUnwrap(store.channel())
+        let pending = try XCTUnwrap(saved.pendingRun)
+        shell.startFailure = nil
+        let next = AgentClient(transport: ClaudeCodeAdapter(shell: shell, channel: saved, store: store))
+        _ = try await next.check().get()
+        let convs = try await next.conversations()
+        let conv = try XCTUnwrap(convs.first)
+        let page = try await next.conversation(conv.id)
+        let turn = try XCTUnwrap(page.turn)
+        XCTAssertEqual(turn.status, .running)
+        shell.polls = ["__KESSIK_CC_GONE__\n"]
+        do {
+            _ = try await next.turn(turn.id)
+            XCTFail("The run never started, so it is gone")
+        } catch {
+            XCTAssertEqual(error as? AgentError, .offline(ClaudeCodeLines.lost))
+        }
+        let lastPoll = try XCTUnwrap(shell.commands.last.flatMap(Self.script))
+        XCTAssertTrue(lastPoll.contains(pending.uuidString.lowercased()))
+        XCTAssertNil(store.channel()?.pendingRun)
+
+        // A Mac that answers and starts nothing leaves no pending run.
+        shell.startReply = ClaudeCodeCommand.noFolder + "\n"
+        do {
+            _ = try await next.send("Again", conv: nil)
+            XCTFail("No folder")
+        } catch {
+            XCTAssertEqual(error as? AgentError, .offline(ClaudeCodeLines.noFolder))
+        }
+        XCTAssertNil(store.channel()?.pendingRun)
+    }
+
+    func testCommandsOfTheSecondAudit() throws {
+        for mode in ClaudeCodeMode.allCases {
+            XCTAssertTrue(ClaudeCodeCommand.arguments(mode: mode, sessionID: nil).contains("--disable-slash-commands"))
+        }
+        let start = try XCTUnwrap(Self.script(of: ClaudeCodeCommand.start(folder: "/x", run: UUID(), mode: .readOnly,
+                                                                           sessionID: nil, text: "hi")))
+        let poll = try XCTUnwrap(Self.script(of: ClaudeCodeCommand.poll(run: UUID())))
+        // base64 -d, and -D where -d is not known.
+        XCTAssertTrue(start.contains("base64 -d 2>/dev/null || printf"))
+        XCTAssertTrue(start.contains("base64 -D"))
+        XCTAssertEqual(Self.message(of: start), "hi")
+        // No shared temporary folder: without the user's own one, nothing starts and the poll finds nothing.
+        for script in [start, poll] { XCTAssertFalse(script.contains("/tmp")) }
+        XCTAssertTrue(start.contains(ClaudeCodeCommand.noTemp))
+        XCTAssertTrue(poll.contains(#"[ -n "$base" ] || { echo "# + ClaudeCodeCommand.gone + "; exit 0; }"))
+        // The watchdog ends with the run, and stops only a process that is still Claude Code.
+        let child = ClaudeCodeCommand.child
+        XCTAssertTrue(child.contains(#"kill "$w""#))
+        XCTAssertTrue(child.contains(#"ps -p "$p" -o command="#))
+        XCTAssertTrue(child.contains("sleep 5"))
+        XCTAssertFalse(child.contains("sleep \(ClaudeCodeCommand.runLimit)"))
+        XCTAssertTrue(ClaudeCodeMode.edits.detail.contains("scripts that run later"))
+    }
+
+    func testAClaudeCodeTurnIsFollowedForItsWholeRunLimit() {
+        let store = ClaudeCodeStore(defaults: defaults)
+        let saved = channel()
+        store.save(saved)
+        AgentConfig.save(AgentConfig(macID: saved.macID, user: "me", seenNote: ClaudeCodeLines.dataNote, confirmedLeaves: true), defaults)
+        let model = AgentChatModel(defaults: defaults) { _, _ in FakeShell() }
+        XCTAssertGreaterThanOrEqual(Double(model.followPolls) * 1.5, Double(ClaudeCodeCommand.runLimit))
+        store.remove()
+        XCTAssertEqual(model.followPolls, 400)
     }
 }

@@ -241,10 +241,16 @@ final class AgentChatModel {
         }
     }
 
-    /// Polls the turn every 1.5 seconds until it is done or failed, for at most 10 minutes.
+    /// How many polls a turn is followed for: 10 minutes for a protocol agent, and for Claude Code
+    /// (item 76) its run limit on the Mac and one more minute, so its chat never looks stuck.
+    var followPolls: Int {
+        usesClaudeCode ? (ClaudeCodeCommand.runLimit + 60) * 2 / 3 : 400
+    }
+
+    /// Polls the turn every 1.5 seconds until it is done or failed, for at most `followPolls` polls.
     private func follow(turn id: Int) async throws {
         guard let client else { return }
-        for _ in 0..<400 {
+        for _ in 0..<followPolls {
             try Task.checkCancellation()
             guard let latest = try await client.turn(id) else { return }
             turn = latest

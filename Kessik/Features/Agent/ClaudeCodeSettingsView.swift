@@ -81,7 +81,7 @@ struct ClaudeCodeSettingsView: View {
 
     private var editsWarning: String {
         let place = (saved?.folder ?? folder).map { ($0 as NSString).lastPathComponent } ?? "this folder"
-        return "A message in this chat can then change files in \(place) without asking. It still cannot run commands, and any other request that needs your permission is refused."
+        return "A message in this chat can then change files in \(place) without asking. It still cannot run commands, and any other request that needs your permission is refused. Changed files can include scripts that run later, when you or your tools run them."
     }
 
     private func load() {

@@ -10,7 +10,7 @@ import Foundation
 //
 //     claude -p --output-format stream-json --verbose --permission-mode <plan|acceptEdits>
 //            --permission-prompts none --setting-sources user --strict-mcp-config --restricted
-//            [--resume <session uuid>] -- <message>
+//            --disable-slash-commands [--resume <session uuid>] -- <message>
 //
 // With `-p` Claude Code skips its folder trust question, so the repository's own settings, hooks and
 // MCP servers are never loaded (`--setting-sources user`, `--strict-mcp-config`), and `--restricted`
@@ -62,6 +62,7 @@ enum ClaudeCodeCommand {
     static let signIn = marker + "SIGNIN__"
     static let result = marker + "RESULT__"
     static let gone = marker + "GONE__"
+    static let noTemp = marker + "NO_TEMP__"
 
     /// The longest a run may work on the Mac, in seconds. A watchdog on the Mac stops it after this.
     static let runLimit = 30 * 60
@@ -89,7 +90,7 @@ enum ClaudeCodeCommand {
     static func arguments(mode: ClaudeCodeMode, sessionID: String?) -> [String] {
         var args = ["-p", "--output-format", "stream-json", "--verbose",
                     "--permission-mode", mode.rawValue, "--permission-prompts", "none",
-                    "--setting-sources", "user", "--strict-mcp-config", "--restricted"]
+                    "--setting-sources", "user", "--strict-mcp-config", "--restricted", "--disable-slash-commands"]
         if let session = sessionID.flatMap(ClaudeCodeChannel.validSession) {
             args += ["--resume", session]
         }
@@ -102,11 +103,12 @@ enum ClaudeCodeCommand {
         Data(text.utf8).base64EncodedString()
     }
 
-    /// The folders of runs on the Mac: the user's own temporary folder, never the repository.
-    private static func runFolders(_ run: UUID) -> String {
+    /// The folders of runs on the Mac: the user's own private temporary folder, never the repository.
+    /// Without it the command stops: there is no fallback to a folder other users share.
+    private static func runFolders(_ run: UUID, missing: String) -> String {
         """
         base=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
-        [ -n "$base" ] || base=/tmp
+        [ -n "$base" ] || { echo \(missing); exit 0; }
         root="${base%/}/kessik-claude"
         d="$root/\(run.uuidString.lowercased())"
         """
@@ -117,15 +119,25 @@ enum ClaudeCodeCommand {
         forget.map { #"rm -rf "$root/"# + $0.uuidString.lowercased() + #"""# } ?? ":"
     }
 
-    /// What runs Claude Code on the Mac. It writes the stream to `out`, the exit status to `status`,
-    /// and stops a run after `runLimit` seconds, marking it with `timeout`.
+    /// What runs Claude Code on the Mac. It writes the stream to `out` and the exit status to
+    /// `status`. A watchdog checks every 5 seconds and stops a run after `runLimit` seconds, marking it
+    /// with `timeout`, and only when the process is still Claude Code. The watchdog ends with the run.
     static let child = """
     d="$1"; shift
     claude "$@" > "$d/out" 2> "$d/err" < /dev/null &
     p=$!
-    ( sleep \(runLimit); [ -f "$d/status" ] || { : > "$d/timeout"; kill "$p"; } ) >/dev/null 2>&1 &
+    (
+      i=0
+      while [ "$i" -lt \(runLimit) ] && [ ! -f "$d/status" ]; do sleep 5; i=$((i + 5)); done
+      if [ ! -f "$d/status" ] && ps -p "$p" -o command= 2>/dev/null | grep -q claude; then
+        : > "$d/timeout"
+        kill "$p"
+      fi
+    ) >/dev/null 2>&1 &
+    w=$!
     wait "$p"
     echo "$?" > "$d/status"
+    kill "$w" 2>/dev/null
     """
 
     /// Starts one run in the background and returns at once. A run of the same session that still
@@ -143,15 +155,16 @@ enum ClaudeCodeCommand {
             """
         } ?? ":"
         let mark = session.map { #"printf '%s' "# + Tmux.quote($0) + #" > "$d/session""# } ?? ":"
+        let message = Tmux.quote(encoded(text))
         return wrap("""
         umask 077
-        \(runFolders(run))
+        \(runFolders(run, missing: noTemp))
         \(forgetLine(forget))
         find "$root" -mindepth 1 -maxdepth 1 -type d -mmin +\(folderLife) -exec rm -rf {} + 2>/dev/null
         cd \(Tmux.quote(folder)) 2>/dev/null || { echo \(noFolder); exit 0; }
         command -v claude >/dev/null 2>&1 || { echo \(noClaude); exit 0; }
         \(sameSession)
-        m=$(printf '%s' \(Tmux.quote(encoded(text))) | base64 -d 2>/dev/null) || exit 0
+        m=$(printf '%s' \(message) | base64 -d 2>/dev/null || printf '%s' \(message) | base64 -D 2>/dev/null) || exit 0
         [ -n "$m" ] || exit 0
         mkdir -p "$d" || exit 0
         \(mark)
@@ -166,7 +179,7 @@ enum ClaudeCodeCommand {
     /// command removes it (`forget`).
     static func poll(run: UUID, forget: UUID? = nil) -> String {
         wrap("""
-        \(runFolders(run))
+        \(runFolders(run, missing: gone))
         \(forgetLine(forget))
         [ -d "$d" ] || { echo \(gone); exit 0; }
         if [ -f "$d/status" ]; then
@@ -434,12 +447,18 @@ final class ClaudeCodeAdapter: AgentTransport {
         let forget = channel.readRun
         let command = ClaudeCodeCommand.start(folder: channel.folder, run: run, mode: channel.mode,
                                               sessionID: channel.sessionID, text: text, forget: forget)
+        // The run is saved as pending before the command goes out. If the reply is lost, the run may
+        // have started: the next look follows it, or finds it gone.
+        let started = now()
+        setPending(run, started: started)
         let output = try await shellRun(command)
         if forget != nil { setRead(nil) }
-        if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noFolder, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.noFolder) }
-        if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noClaude, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.notInstalled) }
-        if ClaudeCodeOutput.value(of: ClaudeCodeCommand.busy, in: output) != nil { return Self.refusal("busy") }
         guard ClaudeCodeOutput.value(of: ClaudeCodeCommand.started, in: output) != nil else {
+            // The Mac answered and started nothing.
+            setPending(nil, started: nil)
+            if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noFolder, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.noFolder) }
+            if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noClaude, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.notInstalled) }
+            if ClaudeCodeOutput.value(of: ClaudeCodeCommand.busy, in: output) != nil { return Self.refusal("busy") }
             throw AgentError.offline(ClaudeCodeLines.noStart)
         }
         if asked == nil {
@@ -451,15 +470,8 @@ final class ClaudeCodeAdapter: AgentTransport {
         let message = take()
         messages.append(Message(id: message, role: "user", text: text))
         let turn = take()
-        let started = now()
         turns[turn] = Turn(id: turn, conv: conv, status: "running", activity: "thinking", run: run, started: started)
         running = turn
-        channel.pendingRun = run
-        channel.pendingStarted = started
-        updateStore {
-            $0.pendingRun = run
-            $0.pendingStarted = started
-        }
         return ["ok": true, "conv": conv, "turn": turn, "message": message, "queued_behind": false]
     }
 
@@ -541,6 +553,15 @@ final class ClaudeCodeAdapter: AgentTransport {
             $0.pendingRun = nil
             $0.pendingStarted = nil
             if let read { $0.readRun = read }
+        }
+    }
+
+    private func setPending(_ run: UUID?, started: Date?) {
+        channel.pendingRun = run
+        channel.pendingStarted = started
+        updateStore {
+            $0.pendingRun = run
+            $0.pendingStarted = started
         }
     }
 
