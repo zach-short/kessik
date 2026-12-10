@@ -92,3 +92,13 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots; an upload test with a fixture file.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 3.1 and 4.
+
+- Skills in plain words (the owner's "do better" item): the Skills row lists one plain line per skill (its name and one short sentence, at most 60 characters), with the full text behind a tap. If a skill has no short sentence, show its name only.
+- An explainer before the camera prompt (the owner's "do better" item): before the first `AVCaptureDevice.requestAccess`, a short sheet with a `camera` icon, one sentence ("Photos you take here go to your Mac mini only, and the local model there reads them."), "Continue" and "Not now".
+- No silent failure on an upload: the item shows in the composer with a progress ring, then a check; on failure a line "Could not send the file. Tap to try again." and `.sensoryFeedback(.error, trigger:)`.
+- The send button in `PillComposer` reads `\.channelAccent` (item 63's `ChannelPalette.swift`) for its fill and the luminance rule for its glyph, falling back to `Theme.accent`. **Owner's call A** (design section 7) decides this; the recommendation is yes. If it is not answered, leave the send button as it is.
+- Kessik Home is chat-first (design section 1): in Kessik Home the "New terminal session" row moves out of the plus sheet into the Sessions sheet, which is one level down in the drawer (item 95).

@@ -121,3 +121,12 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 1 and 5.
+
+- Inline Undo in place of confirm dialogs: deleting a fact, a draft or a deleted chat dims the row to 0.4 in place with an outlined "Undo" capsule for 8 s, or until the next action, then the delete runs. Keep a dialog only where nothing can undo the action, and name each one in the close-out.
+- Quiet success: an action's own control becomes a check with `.symbolEffect(.bounce, value:)` and `.sensoryFeedback(.success, trigger:)`; use the toast only when the control leaves the screen.
+- Empty states offer to fill themselves where a verb exists (for example "Ask the assistant" on Jobs). No action that does nothing.
+- Kessik Home is chat-first (owner's decision, revised 2026-12-10): the job row's context menu is Open, Copy task and Archive, then "Open the terminal" last, after a `Divider()`, and only when the job has a session.

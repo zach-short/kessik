@@ -7,6 +7,8 @@ struct SessionLaunch: Identifiable {
     var command: String
     var title: String
     var tmuxName: String?
+    /// The row it opened from, for the zoom. Nil opens it with the plain cover.
+    var sourceID: String?
 }
 
 /// A Claude session that is running on the Mac, waiting for the user to pick the Claude app or the terminal.
@@ -27,17 +29,17 @@ struct SessionsView: View {
     @State private var showTmuxHelp = false
     @State private var showPicker = false
     @State private var launch: SessionLaunch?
-    /// The folder name of a session that is starting in the background.
-    @State private var starting: String?
     @State private var ready: ReadySession?
     /// A session that opened in the terminal to answer Claude Code's trust question. The card for it
     /// shows when the terminal closes, if the session is still running.
     @State private var readyAfterTerminal: ReadySession?
-    @State private var startError: String?
     @State private var showArchived = false
-    /// The text of the toast at the bottom, and the session its Undo brings back.
-    @State private var toast: String?
-    @State private var undoName: String?
+    /// The toast at the bottom: a done action (archive with Undo, restore) or a failed one.
+    @State private var toast: ToastMessage?
+    /// Goes up when a pull to refresh ends, for the haptic.
+    @State private var refreshes = 0
+    @Namespace private var zoomSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingSnippet: Snippet?
     /// A plain shell without tmux, on the active Mac or on a host typed in Connect to another host.
     @State private var shellHost: Host?
@@ -56,12 +58,12 @@ struct SessionsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                SessionsSheet(model: model, actions: actions, channel: channel)
-                    .padding(.horizontal, Theme.Space.l)
-                    .padding(.bottom, Theme.Space.xl)
+            SessionsSheet(model: model, actions: actions, channel: channel, zoom: zoom)
+            .refreshable {
+                await refresh()
+                refreshes += 1
             }
-            .refreshable { await refresh() }
+            .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showTmuxHelp) {
@@ -93,6 +95,7 @@ struct SessionsView: View {
             }
             .fullScreenCover(item: $launch, onDismiss: { Task { await terminalClosed() } }) { launch in
                 TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+                    .zoomDestination(id: launch.sourceID, in: zoom)
             }
             .fullScreenCover(isPresented: $addingMac) {
                 ConnectFlow { addingMac = false }
@@ -120,39 +123,12 @@ struct SessionsView: View {
                     launch = SessionLaunch(command: Tmux.attachCommand(session.name), title: session.name, tmuxName: session.name)
                 }
             }
-            .overlay {
-                if let starting { StartingCard(name: starting) }
-            }
-            .alert("Mac could not do that", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(startError ?? "")
-            }
             .sheet(isPresented: $showArchived) {
                 ArchivedSessionsView(link: link, archived: Binding(get: { model.archived }, set: { model.archived = $0 })) { session in
                     Task { await restore(session) }
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    HStack(spacing: Theme.Space.m) {
-                        Text(toast)
-                            .font(.appSubheadline.weight(.medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        if let name = undoName, let session = model.archived.first(where: { $0.name == name }) {
-                            Button("Undo") { Task { await restore(session) } }
-                                .font(.appSubheadline.weight(.semibold))
-                                .foregroundStyle(Theme.accent)
-                                .frame(minHeight: 44)
-                        }
-                    }
-                    .padding(.horizontal, Theme.Space.l)
-                    .padding(.vertical, undoName == nil ? Theme.Space.m : 0)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, Theme.Space.l)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
+            .toast($toast)
             .confirmationDialog(
                 "Run \(pendingSnippet?.label ?? "")?",
                 isPresented: Binding(get: { pendingSnippet != nil }, set: { if !$0 { pendingSnippet = nil } }),
@@ -180,15 +156,36 @@ struct SessionsView: View {
             showTmuxHelp: { showTmuxHelp = true },
             showArchived: { showArchived = true },
             runSnippet: { pendingSnippet = $0 },
-            refresh: { await refresh() })
+            refresh: { await refresh() },
+            preview: { await screen(of: $0) })
     }
+
+    /// The zoom from a row into its terminal. Reduce Motion keeps the plain cover.
+    private var zoom: Namespace.ID? { reduceMotion ? nil : zoomSpace }
 
     private func refresh() async {
         await model.refresh(store: store, link: link)
     }
 
-    private func notReached(_ name: String) -> String {
-        "\(name) did not answer. Open it in Computers and log in, then try again."
+    /// A failed action: the toast in its error tone, with the error haptic. The text starts with
+    /// the action, such as "Could not archive the session."
+    private func fail(_ text: String) {
+        toast = ToastMessage(text: text, tone: .error, duration: 6)
+    }
+
+    private func notReached(_ action: String, _ name: String) -> String {
+        "Could not \(action). \(name) did not answer. Open it in Computers and log in, then try again."
+    }
+
+    /// The last lines of a session's screen, for the menu preview. Only the active Mac over a
+    /// link that is up: the preview never starts a login.
+    private func screen(of entry: SessionEntry) async -> String? {
+        guard entry.macID == link.host.id, link.state == .connected else { return nil }
+        let target = Tmux.quote("=" + entry.session.name + ":")
+        let command = "tmux capture-pane -p -J -t \(target) 2>/dev/null | sed '/^[[:space:]]*$/d' | tail -n 14"
+        guard let output = try? await link.run(command) else { return nil }
+        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     /// Makes a saved Mac the active one and logs in, because attach, archive and the folder list
@@ -206,29 +203,35 @@ struct SessionsView: View {
     /// Opens the folder picker. A Mac that is not the active one becomes it first.
     private func newSession(on host: Host?) async {
         if let host {
-            guard await activate(host.id) else { startError = notReached(host.name); return }
+            guard await activate(host.id) else { fail(notReached("start a session", host.name)); return }
         } else {
-            guard (try? await link.ensureConnected()) != nil else { startError = notReached(link.host.name); return }
+            guard (try? await link.ensureConnected()) != nil else { fail(notReached("start a session", link.host.name)); return }
         }
         showPicker = true
     }
 
     private func attach(_ entry: SessionEntry) async {
-        guard await activate(entry.macID) else { startError = notReached(entry.macName); return }
+        guard await activate(entry.macID) else { fail(notReached("open the session", entry.macName)); return }
         let name = entry.session.name
-        launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
+        launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name, sourceID: entry.id)
     }
 
     /// Starts Claude in a tmux session on the Mac without attaching to it, then offers the Claude app or
     /// the terminal. A folder that already has a session starts nothing and offers the same two.
+    /// The row shows in Working at once with "Starting"; the list stays usable. A failed start
+    /// takes the row away and shows the error toast. The check after the start replaces the row.
     private func start(name: String, path: String) async {
-        starting = name
+        let row = withAnimation(Theme.Motion.standard) { model.beginStart(name: name, path: path, on: link.host) }
+        var failed = false
+        var live = false
         do {
             let output = try await link.run(Tmux.startDetachedCommand(name: name, path: path))
             switch Tmux.parseStart(output) {
             case .started:
+                live = true
                 ready = ReadySession(name: name, alreadyRunning: false)
             case .alreadyRunning:
+                live = true
                 ready = ReadySession(name: name, alreadyRunning: true)
             case .needsTrust:
                 // Claude Code is waiting for a person to trust the folder, so the Claude app has nothing to
@@ -236,17 +239,27 @@ struct SessionsView: View {
                 readyAfterTerminal = ReadySession(name: name, alreadyRunning: false)
                 launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
             case .exitedAtOnce:
-                startError = "Claude Code ended as soon as it started on the Mac. Check that `claude` runs in Terminal on the Mac, then try again."
+                failed = true
+                fail("Could not start the session. Claude Code ended as soon as it started. Check that `claude` runs in Terminal on the Mac, then try again.")
             case .noTmux:
-                startError = "tmux is not installed on the Mac. Run `brew install tmux` there, then try again."
+                failed = true
+                fail("Could not start the session. tmux is not installed on the Mac. Run `brew install tmux` there, then try again.")
             case nil:
-                startError = "The Mac did not say whether the session started. Refresh the list to check."
+                failed = true
+                fail("Could not tell if the session started. Pull down to check.")
             }
         } catch {
-            startError = "Could not start the session: \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
+            failed = true
+            fail("Could not start the session. \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))")
         }
-        starting = nil
+        if failed { withAnimation(Theme.Motion.standard) { model.endStart(row.id) } }
         await refresh()
+        // A check that already ran takes this one as one more pass; wait for it to end.
+        while model.refreshing { try? await Task.sleep(for: .milliseconds(250)) }
+        // The Mac said the session runs (started, or already running), but no check settled the
+        // row: the success haptic still plays once.
+        if live, model.starting.contains(where: { $0.id == row.id }) { model.startedLive += 1 }
+        withAnimation(Theme.Motion.standard) { model.endStart(row.id) }
     }
 
     /// Refreshes the list when a terminal closes. A session that opened to answer the trust question then
@@ -273,10 +286,14 @@ struct SessionsView: View {
             let output = try await link.run(Tmux.archiveCommand(session.name))
             guard output.contains(Tmux.archivedMarker) else { throw ArchiveFailure() }
             await model.reloadArchive(link: link)
-            show("Archived \(session.name)", undo: session.name)
+            let name = session.name
+            toast = ToastMessage(text: "Archived \(name)", action: ToastAction(title: "Undo") {
+                guard let archived = model.archived.first(where: { $0.name == name }) else { return }
+                Task { await restore(archived) }
+            })
             await refresh()
         } catch {
-            startError = "Could not archive \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
+            fail("Could not archive the session. \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))")
             await refresh()
         }
     }
@@ -284,36 +301,23 @@ struct SessionsView: View {
     /// Starts the session again in its folder under its name, resuming the same Claude conversation,
     /// then takes it out of the archive. A name that is running already is left as it is.
     private func restore(_ session: ArchivedSession) async {
-        undoName = nil
-        withAnimation { toast = nil }
+        toast = nil
         let resume = session.sessionId.isEmpty ? [] : ["--resume", session.sessionId]
         do {
             let output = try await link.run(Tmux.startDetachedCommand(name: session.name, path: session.path, claudeArguments: resume))
             switch Tmux.parseStart(output) {
             case .started, .alreadyRunning, .needsTrust:
                 _ = try await link.run(Tmux.forgetArchivedCommand(session))
-                show("Restored \(session.name)")
+                toast = ToastMessage(text: "Restored \(session.name)")
             case .exitedAtOnce:
-                startError = "Claude Code ended as soon as \(session.name) started. The folder may be gone."
+                fail("Could not restore the session. Claude Code ended as soon as \(session.name) started. The folder may be gone.")
             case .noTmux, nil:
-                startError = "The Mac did not say whether \(session.name) started. Refresh the list to check."
+                fail("Could not tell if \(session.name) started. Pull down to check.")
             }
         } catch {
-            startError = "Could not restore \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
+            fail("Could not restore the session. \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))")
         }
         await refresh()
-    }
-
-    private func show(_ text: String, undo name: String? = nil) {
-        undoName = name
-        withAnimation { toast = text }
-        Task {
-            try? await Task.sleep(for: .seconds(name == nil ? 2.5 : 5))
-            if toast == text {
-                withAnimation { toast = nil }
-                undoName = nil
-            }
-        }
     }
 }
 
@@ -408,100 +412,6 @@ struct SnippetRow: View {
                     .foregroundStyle(Theme.textTertiary)
             }
         }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A left swipe opens a red delete button that grows in from the right edge. The row stays where it
-/// is and gives up width to the button, so nothing slides off the screen. Tapping the button calls
-/// `onDelete`. A tap on the row calls `onTap`, or closes the row when it is open. Vertical drags are
-/// ignored, so the list still scrolls.
-struct SwipeToDelete<Content: View>: View {
-    var onDelete: () -> Void
-    var onTap: () -> Void = {}
-    @ViewBuilder var content: () -> Content
-
-    private let buttonWidth: CGFloat = 72
-    private let gap: CGFloat = Theme.Space.s
-    /// How far the button is open: 0 when closed, `buttonWidth` when open. A drag past that stretches a little.
-    @State private var reveal: CGFloat = 0
-    /// The reveal when the drag started.
-    @State private var resting: CGFloat = 0
-
-    private var isOpen: Bool { resting != 0 }
-    private var progress: CGFloat { min(1, reveal / buttonWidth) }
-
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            content()
-                .padding(.trailing, reveal > 0 ? reveal + gap * progress : 0)
-                .onTapGesture {
-                    if isOpen { settle(to: 0) } else { onTap() }
-                }
-                .simultaneousGesture(swipe)
-
-            Button(action: delete) {
-                Image(systemName: "archivebox")
-                    .font(.appBody.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .scaleEffect(0.6 + 0.4 * progress)
-                    .opacity(Double(progress))
-                    .frame(width: reveal)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .frame(width: reveal)
-            .clipped()
-            .opacity(reveal > 0 ? 1 : 0)
-            .accessibilityLabel("Archive session")
-            .accessibilityHidden(reveal == 0)
-        }
-    }
-
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                let raw = resting - value.translation.width
-                // Past the button width the drag stretches at a third of the speed, like a system list.
-                reveal = raw <= buttonWidth ? max(0, raw) : buttonWidth + (raw - buttonWidth) / 3
-            }
-            .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                settle(to: reveal > buttonWidth / 2 ? buttonWidth : 0)
-            }
-    }
-
-    private func settle(to target: CGFloat) {
-        resting = target
-        withAnimation(.snappy) { reveal = target }
-    }
-
-    private func delete() {
-        settle(to: 0)
-        onDelete()
-    }
-}
-
-/// Covers the Sessions tab while a Claude session starts on the Mac, which takes a few seconds.
-private struct StartingCard: View {
-    var name: String
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.4).ignoresSafeArea()
-            VStack(spacing: Theme.Space.m) {
-                ProgressView()
-                Text("Starting \(Text(name).font(Theme.mono).bold())")
-                    .font(.appSubheadline)
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(Theme.Space.xl)
-            .card()
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -93,3 +93,12 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 3.1 and 4.
+
+- No silent failure on Approve (the owner's "do better" item): a failed approval brings the label back, shows a line in `Theme.danger` under the button ("Could not start the job.") with "Try again", and fires `.sensoryFeedback(.error, trigger:)`. A retry sends once.
+- Quiet success: the check and the success haptic of F6 replace any toast.
+- The repo tint on the card uses the channel color of the repo's channel (item 63's `ChannelPalette.swift`) when that exists, else `RepoLook` as today. The Approve button itself stays `Theme.accent` in every channel.
+- Kessik Home is chat-first (design section 1): item 95 moves "Open terminal" off this card into the job's detail as a quiet link, and gives the card the compact agent activity form. If this row runs first, leave that button as it is for item 95.

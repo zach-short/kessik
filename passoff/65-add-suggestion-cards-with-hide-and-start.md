@@ -98,3 +98,12 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; a test that a mail suggestion's Start never calls card or reference verbs. Add the Deep review's result to the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, section 5.
+
+- Hide uses an inline Undo in place of an instant removal: the card dims to 0.4 in place with an outlined "Undo" capsule for 8 s, or until the next action, and only then records "hidden" and leaves with `Theme.Motion.standard`. Undo within that time records nothing.
+- Quiet success on Start: the Start button turns into a check (`.symbolEffect(.bounce, value:)`, `.sensoryFeedback(.success, trigger:)`) before the card changes or leaves. No toast.
+- A failed Start keeps the card, shows a line in `Theme.danger` and "Try again", and fires `.sensoryFeedback(.error, trigger:)`. Nothing fails silently.
+- Kessik Home is chat-first (design section 1): a started suggestion shows the agent's activity (item 95's view) first; its terminal is only a quiet link in the job's detail.

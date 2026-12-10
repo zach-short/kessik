@@ -95,3 +95,7 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 3.1, 3.2 and 3.5. Copy item 86's additions of 2026-12-10 to the public agent chat: the reply that grows out of the thinking bubble with the same `TextRenderer` reveal and the same Reduce Motion rule, the times on a sideways swipe, the jump to bottom button and the "New" divider. The owner's bubble takes the channel color from item 63's `ChannelPalette.swift` (`Kessik/Theme/`, so it builds in the public edition); the public edition's channel is the Claude Code session channel of item 76, keyed `channelColor.<channel id>` the same way. Nothing here may name a Home-only type.

@@ -100,3 +100,12 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; a test that Start shows the exact task text and that steps are never part of it. Add the Deep review's result to the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 1, 3.3 and 5.
+
+- Kessik Home is chat-first (owner's decision, revised 2026-12-10, design section 1). For a running job the bottom bar is Reply and Stop. "Open session" leaves the bar and becomes a quiet text link "Open the terminal" (`.appFootnote`, `Theme.textSecondary`, `terminal` glyph) under the steps, shown only when the job has a session. The sheet's middle sections use the agent activity view of item 95 for steps and updates; if item 95 has not landed, build the sections as written above with the link under the steps.
+- The sheet is also the detail of the thread of item 93: a tap on the thread's capsule opens it.
+- "Needs input": when the agent asks a question, the sheet shows the question first, above Why, with `exclamationmark.circle.fill` in `Theme.warning`, and the state line turns amber. `.sensoryFeedback(.warning, trigger:)` fires once if the state changes while the sheet is open.
+- Under Decisions and updates, "Updated <time>" (`.contentTransition(.numericText())`) and pull to refresh.

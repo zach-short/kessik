@@ -90,3 +90,19 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots of Today, All, empty and offline.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 4 and 5. Kessik Home is chat-first (design section 1): the agent does the work, and the Tasks tab shows its state.
+
+- A note or a hand-off (the owner's "do better" item). Return in "Add a task..." adds a note: a task on the mini, with no work started. Starting work is a separate action: a "Hand off" item in the row's long-press menu and a leading swipe, which opens a clean chat topic with the task text as the owner's own message (the "Start as a job" of the text above, renamed). A title of one or two words never starts work on its own.
+- Optimistic add: the row appears at the top at once with `Theme.Motion.settle`; if the add verb fails, the row stays with "Not added. Tap to try again." in `Theme.danger` and `.sensoryFeedback(.error, trigger:)`.
+- A handed-off task shows the agent's state on its row: a small spinner ring in place of the check circle and "Working" with "Just started" while it runs; `exclamationmark.circle.fill` in `Theme.warning` and "Needs input" when the agent asks; a tap opens the task sheet (item 72), or the thread of item 93 once it lands.
+- A visible finish (the owner's "do better" item): the check circle on every open row is the finish target (44 by 44 pt hit area), and a leading swipe "Done" with `allowsFullSwipe: true`. The first two times the list shows, one line under the first row says "Tap the circle to finish a task." (`@AppStorage` count).
+- Delete: a trailing swipe; the row dims to 0.4 in place with an outlined "Undo" capsule for 8 s or until the next action, then the delete verb runs. No confirm dialog. Finish also has an inline Undo for 8 s (task-finish with `done: false`).
+- Swipe actions on an open task: trailing "Delete" (destructive) and "Rename", and "Move" (to another channel, `arrow.turn.up.right`) when channels exist. A finished task: "Rename" and "Delete" only.
+- Rename: an alert with a text field and the line "A task title can be up to 200 characters." (the cap of home-server item 178); the row updates at once.
+- Long press on a row: `.contextMenu` with Not done (finished rows), Hand off (open rows), Rename, Move, Delete.
+- Finished tasks sit in a collapsed group "Done, N" (a `DisclosureGroup`), open in place.
+- Loading: `SkeletonRows(count: 5)`. Empty in a channel: `ContentUnavailableView` with the line "Nothing here yet." and an action "Suggest tasks", which asks the suggestion verb for this channel. Nothing today: a `checkmark.circle` in `Theme.online`, "All quiet", "Nothing for today."
+- Item 178's close-out says finished tasks count toward the 1000 cap: the collapsed group gets "Clear finished" (with an inline Undo).
