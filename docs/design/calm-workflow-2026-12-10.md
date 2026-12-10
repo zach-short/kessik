@@ -644,3 +644,13 @@ Auto-answers, auto-starts, credential paths and App Store uploads ship off in ev
 | kessik and home-server (row 0, setup) | 0 | 0 | 1 | 0 | 1 |
 
 Mixed rows are counted under the repository named first in the row: row 28 under kessik, rows 35 and 50 under home-server. Build tonight: rows 1 to 24 (24 rows). Board rows: 25 to 56 (32 rows). Row 0 is Phase 2 setup. Total 57.
+
+## 11. Changes after review (2026-12-10, during the build)
+
+The Fable 5.2 review of Kessik item 3 found three faults in the job settings of section 2.6. The design said nothing on the permission mode, and that silence was wrong. These changes replace the matching text of 2.6 and 2.8:
+
+1. A job in a terminal starts in auto mode on Claude Code 2.1.283 or later, so a model classifier would approve actions. That breaks A5. The job settings set `"defaultMode": "default"` and `"disableAutoMode": "disable"`, and the start command passes `--permission-mode default`.
+2. An empty `allowedDomains` list asks in the pane; it does not refuse, and the PermissionRequest hook does not fire for it. A "do not ask again" answer would write a user-level allow. The settings add `"strictAllowlist": true`.
+3. The sandbox runs commands unsandboxed when it cannot start. The settings add `"failIfUnavailable": true`.
+
+Also added: `autoAllowBashIfSandboxed: false` (Zach approves each Bash command until he chooses otherwise; listed in the morning report), `disableAllHooks: false`, deny rules for `mcp__*`, for edits to `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`, and for edits under `~/.ssh`, `~/Library` and the library; a 5 second timeout on the SessionEnd hook. Item 106 on the home-server board carries the notes for the start verb (read the template by SHA from a bridge-owned clone; no decision for AskUserQuestion in the permission hook; no automatic landing when a job changes its own settings files).

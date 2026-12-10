@@ -62,3 +62,6 @@ One line per event, unnumbered, oldest first, each ending in a pointer. Closing 
 ## Style rules
 
 Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/reference/writing-style.md`.
+- 2026-12-10 · closed item 4
+- 2026-12-10 · closed item 27
+- 2026-12-10 · closed item 3
