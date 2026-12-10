@@ -535,7 +535,7 @@ struct AgentReplyChips: View {
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
                 .frame(minWidth: 44, minHeight: 44)
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+                .overlay(Capsule(style: .continuous).stroke(Theme.stroke))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
