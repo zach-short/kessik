@@ -6,16 +6,15 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
+    @Environment(ChatOutbox.self) private var outbox
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State var convID: Int?
     @State private var messages: [Assistant.Message] = []
-    @State private var text = ""
     @State private var thinking = false
     @State private var error: String?
     @State private var editing: Assistant.Card?
     @State private var busyCard: Int?
     @State private var launch: SessionLaunch?
-    @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
     init(convID: Int?) {
@@ -41,7 +40,6 @@ struct ChatView: View {
             .onChange(of: thinking) { scrollDown(proxy) }
         }
         .background(Theme.background)
-        .safeAreaInset(edge: .bottom) { composer }
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -54,7 +52,15 @@ struct ChatView: View {
                 }
             }
         }
-        .task { await load() }
+        .task {
+            await load()
+            await sendPending()
+        }
+        .onAppear { outbox.openChats += 1 }
+        .onDisappear { outbox.openChats -= 1 }
+        .onChange(of: outbox.pending) { _, now in
+            if now != nil { Task { await sendPending() } }
+        }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
                 editing = nil
@@ -96,8 +102,7 @@ struct ChatView: View {
                 ForEach(Array(Self.samples.enumerated()), id: \.element) { index, sample in
                     if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
                     Button {
-                        text = sample
-                        focused = true
+                        outbox.draft = sample
                     } label: {
                         Text(sample)
                             .font(.appSubheadline)
@@ -115,33 +120,15 @@ struct ChatView: View {
         .padding(.top, Theme.Space.s)
     }
 
-    private var composer: some View {
-        HStack(alignment: .bottom, spacing: Theme.Space.s) {
-            TextField("Message", text: $text, axis: .vertical)
-                .lineLimit(1...6)
-                .focused($focused)
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.vertical, Theme.Space.m)
-                .card()
-            Button {
-                Task { await send() }
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.appBody.weight(.bold))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.circle)
-            .disabled(!canSend)
-            .accessibilityLabel("Send")
+    /// Sends what the shell's chat box handed over. While a reply is coming, the text goes back
+    /// into the box instead, so nothing is lost.
+    private func sendPending() async {
+        guard let body = outbox.take() else { return }
+        if thinking {
+            if outbox.draft.isEmpty { outbox.draft = body }
+            return
         }
-        .padding(.horizontal, Theme.Space.m)
-        .padding(.vertical, Theme.Space.s)
-        .background(.ultraThinMaterial)
-    }
-
-    private var canSend: Bool {
-        !thinking && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        await send(body)
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
@@ -164,11 +151,11 @@ struct ChatView: View {
         }
     }
 
-    private func send() async {
-        guard let mac = store.activeMac else { return }
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty else { return }
-        text = ""
+    private func send(_ body: String) async {
+        guard let mac = store.activeMac else {
+            if outbox.draft.isEmpty { outbox.draft = body }
+            return
+        }
         thinking = true
         error = nil
         do {
@@ -178,7 +165,7 @@ struct ChatView: View {
             convID = sent.conv
             await poll(mac: mac, conv: sent.conv)
         } catch {
-            text = body
+            if outbox.draft.isEmpty { outbox.draft = body }
             thinking = false
             self.error = describe(error, mac)
         }

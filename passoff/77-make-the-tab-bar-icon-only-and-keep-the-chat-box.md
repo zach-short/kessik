@@ -62,3 +62,16 @@ Nothing. The owner asked for this in words.
 ## Hand back
 
 Gate: `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); `xcodebuild build -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` exits 0; `scripts/check-public.sh` clean. One xcodebuild at a time on this Mac: wait with `until ! pgrep -x xcodebuild >/dev/null; do sleep 20; done`. Append a `## Close-out, <date>` section to this file. Commit by name.
+
+## Close-out, 2026-12-10
+
+Built on branch `row-77-build`.
+
+- `PillTabBar`: icon only. Each tab fills an equal share of the bar, with a target of at least 44 by 44 points (`PillTabBar.minTarget`). The selected pill stays. The accessibility label and the long press large view stay. `showsLabels(at:)` is gone, since no size shows a word.
+- Kessik Home: the shell draws one `PillComposer` above the bar on every tab (only while the assistant switch is on). Its draft lives in the new `ChatOutbox` (Kessik/Features/Assistant/ChatOutbox.swift, Home only), so text survives a tab change. Sending selects Chat (`ShellTab.tabAfterSend`), then sets `ChatOutbox.pending`. An open `ChatView` takes it and sends. With no chat open, `AssistantView` pushes a new chat, which takes it. While a reply is running the text goes back into the box.
+- `ChatView` lost its own composer. The starter samples now fill the shared box. No auto focus on the box after a sample (the box has no focus hook).
+- The shell bottom inset holds the box and the bar, so every page keeps its last row clear of both. With the keyboard up the bar hides and the box rides the keyboard.
+- Public edition: composer unchanged (inside `AgentChatView`, Chat only).
+- The Chat tab of Kessik Home had no + or mic before (`ChatView` had a plain box), so the shared box shows none either. Nothing to wire.
+- Tests: `EditionTests` (box on every tab in Home, Chat only in public; send from any tab selects Chat), `FloatingChromeTests` (icon only bar, 44 point target, labels kept).
+- Not run: Home test bundle (only the Home build was in the gate). Not seen on a device.

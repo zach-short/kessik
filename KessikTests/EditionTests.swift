@@ -27,6 +27,22 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(ShellTab.start.rawValue, expected == .home ? "chat" : "sessions")
     }
 
+    /// Kessik Home draws one chat box in the shell above the bar on every tab. The public edition
+    /// draws its box inside the Chat page, so only on Chat.
+    func testTheChatBoxShowsOnEveryTabInHomeAndOnlyOnChatInPublic() {
+        XCTAssertEqual(ShellTab.shellOwnsComposer, expected == .home)
+        for tab in ShellTab.allCases {
+            switch expected {
+            case .home: XCTAssertTrue(tab.showsComposer, tab.rawValue)
+            case .kessik: XCTAssertEqual(tab.showsComposer, tab == .chat, tab.rawValue)
+            }
+        }
+    }
+
+    func testSendingFromAnyTabSelectsChat() {
+        for tab in ShellTab.allCases { XCTAssertEqual(ShellTab.tabAfterSend(from: tab), .chat) }
+    }
+
     func testRemoteIsShownOnlyWhenItIsOn() {
         let off = ShellTab.visible(remote: false).map(\.rawValue)
         let on = ShellTab.visible(remote: true).map(\.rawValue)

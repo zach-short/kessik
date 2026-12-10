@@ -101,12 +101,12 @@ final class FloatingChromeTests: XCTestCase {
         XCTAssertEqual(FloatingBadge.from(count: 2), .count(2))
     }
 
-    func testLabelsDropAtAccessibilitySizesOnly() {
-        XCTAssertTrue(PillTabBar<String, EmptyView>.showsLabels(at: .large))
-        XCTAssertTrue(PillTabBar<String, EmptyView>.showsLabels(at: .xxxLarge))
-        XCTAssertFalse(PillTabBar<String, EmptyView>.showsLabels(at: .accessibility1))
-        XCTAssertFalse(PillTabBar<String, EmptyView>.showsLabels(at: .accessibility5))
-        for tab in tabs { XCTAssertFalse(tab.label.isEmpty, "the label stays for VoiceOver") }
+    func testTabBarIsIconOnlyWithBigTargets() {
+        XCTAssertGreaterThanOrEqual(PillTabBar<String, EmptyView>.minTarget, 44)
+        for tab in tabs {
+            XCTAssertFalse(tab.label.isEmpty, "the label stays for VoiceOver")
+            XCTAssertFalse(tab.systemImage.isEmpty, "the icon is the only visible mark")
+        }
     }
 
     // MARK: Drawer

@@ -16,6 +16,7 @@ struct AssistantView: View {
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
     @Environment(\.showTab) private var showTab
+    @Environment(ChatOutbox.self) private var outbox
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var path = NavigationPath()
     @State private var convs: [Assistant.Conversation] = []
@@ -99,6 +100,10 @@ struct AssistantView: View {
                 }
             }
             .task { await refresh() }
+            // A message from the shell's chat box with no chat open starts a new chat, which takes it.
+            .onChange(of: outbox.pending) { _, now in
+                if now != nil, outbox.openChats == 0 { path.append(AssistantRoute.chat(nil)) }
+            }
             .onChange(of: link.state) {
                 guard link.state == .connected, reposSent == false, let mac = store.activeMac else { return }
                 Task { await syncRepos(mac: mac) }

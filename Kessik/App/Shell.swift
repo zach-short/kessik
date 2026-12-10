@@ -57,6 +57,28 @@ enum ShellTab: String, CaseIterable, Identifiable {
         #endif
     }
 
+    /// Whether the chat box shows on this tab. Kessik Home draws one chat box in the shell above
+    /// the bar, on every tab. The public edition draws its box inside the Chat page, so only there.
+    var showsComposer: Bool {
+        #if KESSIK_HOME
+        true
+        #else
+        self == .chat
+        #endif
+    }
+
+    /// Whether the shell itself draws the chat box (Kessik Home), rather than the Chat page.
+    static var shellOwnsComposer: Bool {
+        #if KESSIK_HOME
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// The tab that a send from `tab` lands on: always Chat.
+    static func tabAfterSend(from tab: ShellTab) -> ShellTab { .chat }
+
     /// The tabs to show. Remote is a tab only in the public edition, and only while it is on.
     static func visible(remote: Bool) -> [ShellTab] {
         #if KESSIK_HOME
@@ -263,6 +285,10 @@ struct Shell: View {
     /// A plain shell from the Mac menu, and the host typed in Use another Mac.
     @State private var shellHost: Host?
     @State private var quickHost: Host?
+    #if KESSIK_HOME
+    /// The one chat box of Kessik Home and the message it hands to the open chat.
+    @State private var outbox = ChatOutbox()
+    #endif
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
@@ -287,7 +313,12 @@ struct Shell: View {
         // The bottom chrome steps aside while the keyboard is up, so a page's own text field sits
         // right on the keyboard and nothing floats between them.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardShown { bottomBar.transition(.opacity) }
+            VStack(spacing: Theme.Space.xs) {
+                #if KESSIK_HOME
+                if assistantEnabled { sharedComposer }
+                #endif
+                if !keyboardShown { bottomBar.transition(.opacity) }
+            }
         }
         .overlay {
             Drawer(isOpen: $drawerOpen, places: places) { open(ShellDestination.of($0)) }
@@ -298,6 +329,9 @@ struct Shell: View {
         }
         .fullScreenCover(item: $shellHost) { host in TerminalScreen(host: host) }
         .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
+        #if KESSIK_HOME
+        .environment(outbox)
+        #endif
         .sensoryFeedback(.selection, trigger: tab)
         .animation(.snappy, value: keyboardShown)
         .onChange(of: tab) { _, now in opened.insert(now) }
@@ -450,6 +484,21 @@ struct Shell: View {
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.xs)
     }
+
+    #if KESSIK_HOME
+    /// The chat box above the bar on every tab. Sending from another tab opens Chat first, then
+    /// hands the text to the open chat. It is one view, so typed text stays when the tab changes.
+    private var sharedComposer: some View {
+        ShellGlassGroup {
+            PillComposer(text: $outbox.draft) { text in
+                tab = ShellTab.tabAfterSend(from: tab)
+                outbox.pending = text
+            }
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
+    }
+    #endif
 
     private var bottomBar: some View {
         ShellGlassGroup {
