@@ -314,7 +314,14 @@ final class SSHSession {
     /// one sentence. Pages outside Edit Mac show this form (design 6.1, rule 8). The longest name
     /// goes first, so `user@host:22` never leaves a stray `user@`.
     static func calm(_ text: String, host: Host) -> String {
-        if text.hasPrefix("Connection failed:") { return "Could not connect to Mac." }
+        var result = text
+        // A raw tail ("Connection failed: <description>") can hold a host, an address and a port,
+        // possibly after a hop prefix. Keep the prefix and replace the tail with one sentence.
+        if let tail = result.range(of: "Connection failed:") {
+            let prefix = String(result[..<tail.lowerBound])
+            let target = prefix.hasPrefix("Jump host") ? "the jump host" : "Mac"
+            result = prefix + "Could not connect to \(target)."
+        }
         var names: [(String, String)] = []
         for name in [host.address, host.hostname] where !name.isEmpty {
             names.append(("`\(name)`", "Mac"))
@@ -328,11 +335,21 @@ final class SSHSession {
                 names.append((name, "the jump host"))
             }
         }
-        var result = text
-        for (name, label) in names.sorted(by: { $0.0.count > $1.0.count }) {
-            result = result.replacingOccurrences(of: name, with: label)
+        // Each name becomes a placeholder first, and the labels go in at the end, so a hostname such
+        // as "host" or "Mac" never matches inside a label that is already there. A placeholder holds
+        // only private-use and NUL characters, which no hostname holds.
+        let ordered = names.sorted { $0.0.count > $1.0.count }
+        for (index, entry) in ordered.enumerated() {
+            result = result.replacingOccurrences(of: entry.0, with: placeholder(index))
+        }
+        for (index, entry) in ordered.enumerated() {
+            result = result.replacingOccurrences(of: placeholder(index), with: entry.1)
         }
         return result
+    }
+
+    private static func placeholder(_ index: Int) -> String {
+        "\u{E000}" + String(repeating: "\u{0}", count: index + 1) + "\u{E000}"
     }
 
     private static func notFound(_ host: Host) -> String {

@@ -89,4 +89,27 @@ final class CalmSessionsTests: XCTestCase {
                                  underlying: SSHClientError.allAuthenticationOptionsFailed)
         assertNoJumpName(SSHSession.calm(SSHSession.message(for: failure, host: mac), host: mac))
     }
+
+    func testARawTailAfterAJumpHostPrefixIsCollapsed() {
+        let mac = jumpedHost()
+        let raw = "Jump host: Connection failed: NIOConnectionError(host: bastion.example.com, port: 2222, ip: 203.0.113.9)"
+        let text = SSHSession.calm(raw, host: mac)
+        XCTAssertEqual(text, "Jump host: Could not connect to the jump host.")
+        for leak in ["bastion", "203.0.113.9", "2222", "NIO"] { XCTAssertFalse(text.contains(leak), text) }
+    }
+
+    func testARawTailAfterAMacThroughJumpPrefixIsCollapsed() {
+        let mac = jumpedHost()
+        let raw = "Mac, through bastion.example.com: Connection failed: Error(host: 10.20.30.40, port: 22, ip: 198.51.100.7)"
+        let text = SSHSession.calm(raw, host: mac)
+        XCTAssertEqual(text, "Mac, through the jump host: Could not connect to Mac.")
+        for leak in ["bastion", "10.20.30.40", "198.51.100.7", "port", "Error("] { XCTAssertFalse(text.contains(leak), text) }
+    }
+
+    func testAHostnameThatIsACommonWordDoesNotGarbleTheLabels() {
+        var mac = Host(name: "Mac", hostname: "host", username: "me")
+        mac.jump = JumpHost(hostname: "jump", port: 22, username: "ops")
+        let text = SSHSession.calm("Mac, through jump: host did not answer. Then jump refused.", host: mac)
+        XCTAssertEqual(text, "Mac, through the jump host: Mac did not answer. Then the jump host refused.")
+    }
 }

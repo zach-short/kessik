@@ -127,3 +127,8 @@ Still owed:
 - `SSHSession.calm` now also replaces the jump host's hostname, login and address forms with "the jump host" (longest first). Four new tests in `CalmSessionsTests` cover a jump timeout, a Mac hop through a jump host, a jump host-key mismatch and a jump refused login.
 - The "Remember" switch is tinted neutral, so the filled button is the only accent.
 - Open until the Tailscale offer moves to Settings (row 20): while the offer shows on Sessions, the page has two filled buttons (the offer's and "New Claude session").
+
+### Fix round 2 (audit)
+
+- `calm` now finds "Connection failed:" anywhere in the text, keeps the hop prefix and replaces the raw tail with one sentence ("Could not connect to the jump host." or "... to Mac."). Names are replaced through placeholders first and labels go in last, so a hostname such as "host" cannot garble a label.
+- Owed, outside this row's clauses: `TerminalScreen.swift` Tools alerts (upload, port forward) still show a raw `\(error)` fallback. A later row should route them through `calm`.
