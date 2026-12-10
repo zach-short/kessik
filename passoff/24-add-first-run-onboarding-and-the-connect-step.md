@@ -126,3 +126,5 @@ Fix round 1, 2026-12-10 (audit findings):
 - N3: running setup again reuses the saved Mac with the same hostname and user name (`MacDraft.reusing`), so it does not add a second Mac.
 
 Gate after the fixes: KessikTests 263 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests 55 tests, 0 failures.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-24-build. Audit 1 (Opus 5.5): blocking, the flow saved the Mac password; fix round 1 closed it and N1 to N3. Audit 2 (Opus 5.5): no blocking finding; its three non-blocking findings fixed at land. Not verified: the key-works and key-missing states with a reachable Mac; the Bonjour list shot (it showed real Mac names); N2 by hand; the offline case.
