@@ -42,7 +42,7 @@ extension Guide {
             Step(title: "Put both on Tailscale",
                  text: "Install Tailscale on the Mac and on this phone. Sign in to the same account on both. The phone can then reach the Mac away from home."),
             Step(title: "Find the hostname",
-                 text: "On the Mac's Wi-Fi, tap Find Macs on this Wi-Fi in Settings and pick the Mac. Or open Tailscale on this phone and use the Mac's name, such as `my-mac.tailnet-name.ts.net`, or its 100.x address.",
+                 text: "On the Mac's Wi-Fi, tap Find Macs on this Wi-Fi in Settings (in Add Mac when a Mac is already saved) and pick the Mac. Or open Tailscale on this phone and use the Mac's name, such as `my-mac.tailnet-name.ts.net`, or its 100.x address.",
                  opens: .settings),
             Step(title: "Find the username",
                  text: "On the Mac, open Terminal and run this command. It prints the short username.",
@@ -80,28 +80,28 @@ extension Guide {
         summary: "Add this phone's SSH key to the Mac. Then Connect works with an empty password.",
         steps: [
             Step(title: "Make a key",
-                 text: "In Settings > SSH key, pick a Key type and tap Generate SSH key. To use an ed25519 or ECDSA key you already have, pick the first Key type (Ed25519) and tap *Import key*, then paste or choose its private key file. That key stays in this phone's Keychain. A Secure Enclave key never leaves this iPhone and asks for Face ID at each login. The Mac accepts both kinds with no change to its settings.",
+                 text: "In Settings > Security > SSH key, pick a Key type and tap Generate SSH key. To use an ed25519 or ECDSA key you already have, pick the first Key type (Ed25519) and tap *Import key*, then paste or choose its private key file. When a key exists, *Import key* is in the *Manage key* menu. That key stays in this phone's Keychain. A Secure Enclave key never leaves this iPhone and asks for Face ID at each login. The Mac accepts both kinds with no change to its settings.",
                  opens: .settings),
             Step(title: "Connect with the password",
                  text: "Connect once in the Sessions tab with the Mac's password.",
                  opens: .sessions),
             Step(title: "Add the key to the Mac",
-                 text: "In Settings > SSH key, tap *Add to* and the Mac's hostname. The app adds the public key to `~/.ssh/authorized_keys` on the Mac.",
+                 text: "In Settings > Security > SSH key, tap *Add to* and the Mac's hostname. The app adds the public key to `~/.ssh/authorized_keys` on the Mac.",
                  opens: .settings),
             Step(title: "Connect with no password",
                  text: "Leave the password empty and tap Connect. The app tries the key first, then a saved password."),
         ],
         fixes: [
             Fix(problem: "The Mac accepts keys only",
-                fix: "Copy or share the public key in Settings. On the Mac, add it as a new line in `~/.ssh/authorized_keys`."),
+                fix: "In Settings > Security > SSH key, open *Manage key* and tap *Copy public key* or *Share public key*. On the Mac, add it as a new line in `~/.ssh/authorized_keys`."),
             Fix(problem: "The key stopped working",
-                fix: "*New key* replaces the old key. Add the new key to the Mac again."),
+                fix: "*New key* in the *Manage key* menu replaces the old key. Add the new key to the Mac again."),
             Fix(problem: "Import says the key type is not supported",
                 fix: "The app imports ed25519 and ECDSA keys in OpenSSH format only. It does not import RSA keys. Make one on the Mac with `ssh-keygen -t ed25519`, or tap Generate SSH key."),
             Fix(problem: "Import says the encryption cannot be read",
                 fix: "The app reads keys with a passphrase when they use aes256-ctr, the ssh-keygen default. For other keys, run `ssh-keygen -p -f <file>` on a copy of the key on the Mac, set an empty passphrase, and import the copy."),
             Fix(problem: "The Secure Enclave key stopped working after a Face ID change",
-                fix: "A reset of Face ID, or a new appearance, locks the old Secure Enclave key for good. Connect with the password, then tap *New key* and *Add to* again."),
+                fix: "A reset of Face ID, or a new appearance, locks the old Secure Enclave key for good. Connect with the password, then tap *New key* in the *Manage key* menu, and *Add to* again."),
             Fix(problem: "Face ID was canceled at login",
                 fix: "The app then skips the key and tries the saved password. Tap Connect again to use the key."),
         ]
@@ -150,13 +150,13 @@ extension Guide {
         summary: "Keys, replies and commands for a terminal on a small screen.",
         steps: [
             Step(title: "Key bar",
-                 text: "The bar above the keyboard has esc, ctrl, tab, arrows and symbols. Tap ctrl, then a letter, to send a control key. For example, ctrl then c stops a command.",
+                 text: "The bar above the keyboard has esc, ctrl, tab, arrows and symbols. Tap ctrl, then a letter, to send a control key. For example, ctrl then c stops a command. Settings > Terminal > Haptics on key taps sets the haptics for the bar and the reply chips. Letter keys follow iOS Settings > Sounds & Haptics > Keyboard Feedback.",
                  symbol: "control"),
             Step(title: "Copy and paste",
                  text: "Select text, then tap Copy at the right of the key bar. With no selection, Copy takes the whole screen. Paste types the clipboard.",
                  symbol: "doc.on.doc"),
             Step(title: "Reply chips",
-                 text: "The chips above the terminal type a saved reply and Return, such as `continue`. Edit them in Settings > Snippets.",
+                 text: "The chips above the terminal type a saved reply and Return, such as `continue`. Edit them in Settings > Terminal > Snippets.",
                  opens: .settings, symbol: "text.bubble"),
             Step(title: "Command snippets",
                  text: "Saved commands show in the Sessions tab. Tap one to run it in a new terminal on the Mac. The app asks first.",
@@ -187,12 +187,12 @@ struct GuideView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(guide.summary)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, Theme.Space.xs)
 
                 ForEach(Array(guide.steps.enumerated()), id: \.offset) { index, step in
                     StepCard(number: index + 1, step: step, opens: step.opens == from ? nil : step.opens) { tab in
@@ -203,7 +203,7 @@ struct GuideView: View {
 
                 if !guide.fixes.isEmpty {
                     SectionLabel(guide.fixesTitle)
-                        .padding(.top, 8)
+                        .padding(.top, Theme.Space.m)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(guide.fixes.enumerated()), id: \.offset) { index, fix in
                             if index > 0 { Divider().overlay(Theme.stroke) }
@@ -213,9 +213,9 @@ struct GuideView: View {
                     .card()
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.top, Theme.Space.s)
+            .padding(.bottom, Theme.Space.xl)
         }
         .background(Theme.background)
         .navigationTitle(guide.title)
@@ -249,9 +249,9 @@ private struct StepCard: View {
     var onOpen: (AppTab) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
             marker
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Text(step.title)
                     .font(.headline)
                     .foregroundStyle(Theme.textPrimary)
@@ -269,12 +269,12 @@ private struct StepCard: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.accent)
-                    .padding(.top, 2)
+                    .padding(.top, Theme.Space.xs)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
+        .padding(Theme.Space.l)
         .card()
     }
 
@@ -282,7 +282,7 @@ private struct StepCard: View {
         Group {
             if let symbol = step.symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
             } else {
                 Text("\(number)")
                     .font(.footnote.weight(.bold))
@@ -302,7 +302,7 @@ private struct CommandBox: View {
     @State private var copied = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Theme.Space.s) {
             Text(command)
                 .font(Theme.mono)
                 .foregroundStyle(Theme.textPrimary)
@@ -321,9 +321,9 @@ private struct CommandBox: View {
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? "Copied" : "Copy command")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.vertical, Theme.Space.s)
+        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -336,7 +336,7 @@ private struct FixRow: View {
     var fix: Guide.Fix
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(fix.problem)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -346,7 +346,7 @@ private struct FixRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(Theme.Space.l)
     }
 }
 

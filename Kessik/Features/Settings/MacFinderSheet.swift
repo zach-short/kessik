@@ -72,7 +72,7 @@ struct MacFinderSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
         } else {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.s) {
                 ProgressView()
                 Text("Searching…")
                     .foregroundStyle(Theme.textSecondary)
@@ -81,7 +81,7 @@ struct MacFinderSheet: View {
     }
 
     private func row(_ mac: MacFinder.Found) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.m) {
             Image(systemName: "laptopcomputer")
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 28)

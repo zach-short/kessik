@@ -61,7 +61,7 @@ struct KeyBarEditor: View {
     }
 
     private func row(_ key: ExtraKey) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.m) {
             Text(key.title)
                 .font(Theme.mono)
                 .foregroundStyle(Theme.textPrimary)

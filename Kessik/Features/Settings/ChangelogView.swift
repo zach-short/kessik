@@ -8,35 +8,35 @@ struct ChangelogView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(lead)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, Theme.Space.xs)
 
                 if releases.isEmpty {
                     Text("The notes for this build could not be read. kessik.com/changelog has them.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
+                        .padding(Theme.Space.l)
                         .card()
                 } else {
                     ForEach(releases) { release in
                         SectionLabel("\(release.version) · \(release.dayLabel)")
-                            .padding(.top, 8)
+                            .padding(.top, Theme.Space.m)
                         ReleaseCard(release: release, isCurrent: release.number == current)
                     }
                     Text("The same notes are at kessik.com/changelog.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textTertiary)
-                        .padding(.top, 8)
+                        .padding(.top, Theme.Space.s)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.top, Theme.Space.s)
+            .padding(.bottom, Theme.Space.xl)
         }
         .background(Theme.background)
         .navigationTitle("Changelog")
@@ -58,12 +58,11 @@ private struct ReleaseCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if isCurrent {
-                    Text("THIS BUILD")
-                        .font(.caption2.weight(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.warning)
+                    Label("This build", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.online)
                 }
                 Text(release.headline)
                     .font(.headline)
@@ -75,7 +74,7 @@ private struct ReleaseCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
+            .padding(Theme.Space.l)
 
             ForEach(release.changes) { change in
                 Divider().overlay(Theme.stroke)
@@ -86,16 +85,14 @@ private struct ReleaseCard: View {
     }
 }
 
-/// The kind is a word as well as a color, so the row reads the same without color.
+/// The kind is a small label over the change, in the same style as the section labels.
 private struct ChangeRow: View {
     let change: ReleaseNotes.Change
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(change.kind.label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.8)
-                .foregroundStyle(color)
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            SectionLabel(change.kind.label)
+                .accessibilityRemoveTraits(.isHeader)
             Text(change.title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -106,16 +103,8 @@ private struct ChangeRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(Theme.Space.l)
         .accessibilityElement(children: .combine)
-    }
-
-    private var color: Color {
-        switch change.kind {
-        case .new: Theme.online
-        case .better: Theme.warning
-        case .fixed: Theme.accent
-        }
     }
 }
 

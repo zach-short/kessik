@@ -14,7 +14,7 @@ struct TerminalColorsPicker<Swatch: View>: View {
         let imported = CustomPalettes.decode(stored)
         Picker("Terminal colors", selection: $paletteID) {
             ForEach(TerminalPalette.all + imported) { palette in
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.s) {
                     swatch(palette.colors(dark: colorScheme == .dark))
                     Text(palette.name)
                 }
@@ -43,7 +43,7 @@ private struct ImportedPalettesView<Swatch: View>: View {
         List {
             Section {
                 ForEach(CustomPalettes.decode(stored)) { palette in
-                    HStack(spacing: 10) {
+                    HStack(spacing: Theme.Space.s) {
                         swatch(palette.dark)
                         Text(palette.name)
                             .foregroundStyle(Theme.textPrimary)
