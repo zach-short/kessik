@@ -114,3 +114,5 @@ Needed in files I did not touch (to finish the focus hook):
 - `Kessik/Features/Assistant/ChatView.swift:107`: after `outbox.draft = sample`, add `outbox.wantsFocus = true`.
 
 Still owed: simulator screenshots (default size and AX5, Reduce Motion on and off) and a feel check of the morph and haptic were not done in this session.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, not audited (Mechanical, 3 files inside the owned list, no trigger), branch row-83-build, relay passes 0, fix rounds 0. The focus hook wiring (ChatOutbox.wantsFocus, Shell.swift composer call, ChatView sample tap) is handed to items 78 and 82, which own those files. Open: screenshots at default size and AX5 with Reduce Motion on and off; the morph and the haptic checked in the running app (all open).
