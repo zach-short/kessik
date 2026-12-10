@@ -38,6 +38,7 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
     }
 
     @GestureState private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// VoiceOver focus moves to the title when the drawer opens.
     @AccessibilityFocusState private var titleFocused: Bool
 
@@ -84,13 +85,14 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
                         .background(Theme.background.ignoresSafeArea())
                         .offset(x: min(drag, 0))
                         .simultaneousGesture(swipe(width: width))
-                        .transition(.move(edge: .leading))
+                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .accessibilityAction(.escape) { close() }
                 }
             }
-            .animation(.snappy, value: isOpen)
+            // With Reduce Motion the panel fades in place instead of sliding.
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isOpen)
         }
     }
 

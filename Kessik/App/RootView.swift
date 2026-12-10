@@ -82,14 +82,20 @@ struct RootView: View {
         // A socket can die in silence during sleep or a network switch. Check the Sessions link
         // then, and on a timer, so a dead Mac shows a message instead of a hang.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { link.checkAlive() }
+            if phase == .active {
+                connectSaved()
+                link.checkAlive()
+            }
         }
         .onChange(of: NetworkMonitor.shared.changes) { link.checkAlive() }
         // The one shared connection status follows the link and the network, so every page
         // header and the status button read the same answer.
         .onChange(of: link.state) { refreshConnection() }
         .onChange(of: NetworkMonitor.shared.isOnline) { refreshConnection() }
-        .onAppear { refreshConnection() }
+        .onAppear {
+            connectSaved()
+            refreshConnection()
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -97,6 +103,14 @@ struct RootView: View {
                 if UIApplication.shared.applicationState == .active { link.checkAlive() }
             }
         }
+    }
+
+    /// Logs in to the saved Mac with the saved key or password, once. The Sessions page did this
+    /// when it was the first tab; Kessik Home now opens on Chat, so the shell does it for every
+    /// tab. `connectSavedOnce` runs only once and only before any login, so the call on the
+    /// Sessions page changes nothing.
+    private func connectSaved() {
+        if link.host.isSet { link.connectSavedOnce() }
     }
 
     private func refreshConnection() {

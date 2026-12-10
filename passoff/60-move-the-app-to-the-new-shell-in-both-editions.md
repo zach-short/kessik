@@ -130,3 +130,15 @@ Done on 2026-12-10 by Default (Opus 5.5) on branch `row-60-build`. Not merged an
 - The Archived sessions place opens the Sessions screen, because the archived list is private to `SessionsView` until item 62.
 - The public Guides list passes `from: .remote` to `GuideView` so that both "Open" buttons show; a neutral source value would need a change in `Guides.swift`.
 - At AX5 the Chat page scrolls under the floating pill bar, as the design intends; the last row scrolls clear of it.
+
+**Audit fix round 1, 2026-12-10.** The audit found 1 blocking and 9 non-blocking findings.
+
+- Finding 1 (blocking), fixed: Kessik Home opens on Chat, so nothing logged in to the saved Mac until the Sessions sheet opened. `RootView` now calls `link.connectSavedOnce()` on appear and when the app becomes active, when a Mac is set. The call on the Sessions page is harmless, because `connectSavedOnce` runs only once. No test: the call needs a live `MacLink` with saved credentials, and the test bundles have no seam for that.
+- Finding 2, fixed: the Sessions button, the Macs button and the status button now go through their `ShellRoute` lines (`perform(_:)` for a sheet, `route(_:)` for the menu). `ShellRoute.opens` names the sheet a route opens, and the test checks it.
+- Finding 3, fixed: the Kessik Home routes and the Tasks sentence compile only under `KESSIK_HOME`.
+- Finding 5, fixed: VoiceOver reads the top bar as menu, Connection, Macs, Settings (sort priorities in one container).
+- Finding 6, fixed: Done and the Remote header button carry the 44 pt minimum on their labels.
+- Finding 10, fixed: with Reduce Motion the drawer fades in place and uses a plain ease animation (`Drawer.swift`, this change only).
+- Open, in files outside this item: (4) the old `.toolbar(.hidden, for: .tabBar)` calls (`ChatView.swift:45`, `DeletedChatsView.swift:78`, `JobsView.swift:83`, `AssistantView.swift:91`) no longer hide the pill bar in a chat thread or in select mode, so two bars stack; (7) strings that name the old tabs (`AssistantView.swift:155`, `SecuritySection.swift:171`, `AssistantSection.swift:14`); (8) with the assistant off, all three Home tabs say "The assistant is off"; (9) `ShellMacsMenu` copies `MacMenu.swift` until item 62 replaces both.
+
+Gate after the fixes: `xcodebuild test -scheme Kessik`, exit 65, KessikTests "Executed 317 tests, with 1 failure" (only `ImageUploadTests.testOtherImagesBecomeJPEG`), KessikHomeTests "Executed 115 tests, with 1 test skipped and 0 failures"; `xcodebuild build -scheme 'Kessik Home'`, exit 0; `scripts/check-public.sh`, exit 0.

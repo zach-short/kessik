@@ -124,23 +124,40 @@ enum ShellPlace: String, CaseIterable, Identifiable {
 }
 
 /// Where the shell sends the parts that later rows replace. Each later row changes one line.
+/// The Kessik Home routes are not compiled into the public edition.
 enum ShellRoute: Equatable {
+    #if KESSIK_HOME
     case jobsList
     case tasksNotice
     case sessionsSheet
     case macMenu
+    #endif
     case connectionDetail
 
+    #if KESSIK_HOME
     /// The Work tab: today's jobs list, until item 67 brings the Work page.
     static let work = ShellRoute.jobsList
     /// The Tasks tab: one sentence about what arrives, until item 66 brings the task list.
     static let tasks = ShellRoute.tasksNotice
-    /// The round Sessions button (Kessik Home): today's Sessions screen as a sheet, until item 62.
+    /// The round Sessions button: today's Sessions screen as a sheet, until item 62.
     static let sessionsButton = ShellRoute.sessionsSheet
-    /// The Macs button (Kessik Home): today's Mac menu, until item 62 opens the Computers part.
+    /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
     static let macsButton = ShellRoute.macMenu
+    #endif
     /// The middle status button: the connection detail, until item 71 opens the capabilities page.
     static let statusButton = ShellRoute.connectionDetail
+
+    /// The sheet that a button with this route opens. `nil` for a tab page or a menu, which the
+    /// shell draws in place.
+    var opens: ShellSheet? {
+        switch self {
+        case .connectionDetail: .connection
+        #if KESSIK_HOME
+        case .sessionsSheet: .sessions
+        case .jobsList, .tasksNotice, .macMenu: nil
+        #endif
+        }
+    }
 }
 
 /// The sheets the shell opens.
@@ -340,22 +357,33 @@ struct Shell: View {
         }
     }
 
+    /// What a button with a route does: open its sheet.
+    private func perform(_ route: ShellRoute) {
+        if let item = route.opens { present(item) }
+    }
+
+    #if KESSIK_HOME
+    /// The page or the control that a route draws in place.
     @ViewBuilder
     private func route(_ route: ShellRoute) -> some View {
         switch route {
         case .jobsList:
-            #if KESSIK_HOME
             NavigationStack { JobsView() }
-            #else
-            EmptyView()
-            #endif
         case .tasksNotice:
             CalmState(.empty("Your tasks will show here, with the board rows beside them.", nil))
                 .frame(maxHeight: .infinity)
-        case .sessionsSheet, .macMenu, .connectionDetail:
-            EmptyView()
+        case .macMenu:
+            ShellMacsMenu(onOpenShell: { shellHost = link.host },
+                          onConnectOther: { present(.quickConnect) },
+                          onManage: { present(.macs) },
+                          onShowSessions: { present(.sessions) })
+        case .sessionsSheet, .connectionDetail:
+            FloatingButton(systemImage: "desktopcomputer", accessibilityLabel: "Macs", inCapsule: true) {
+                perform(route)
+            }
         }
     }
+    #endif
 
     #if KESSIK_HOME
     /// The Settings switch still turns the assistant on or off. While it is off, the three tabs
@@ -386,29 +414,32 @@ struct Shell: View {
     private var topBar: some View {
         let tone = ShellStatusTone(connection.status)
         return ShellGlassGroup {
+            // VoiceOver reads the bar from the left: the menu, Connection, Macs, Settings.
             ZStack {
                 HStack {
                     FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu") {
                         drawerOpen = true
                     }
+                    .accessibilitySortPriority(3)
                     Spacer(minLength: Theme.Space.s)
                     FloatingCapsule {
                         #if KESSIK_HOME
-                        ShellMacsMenu(onOpenShell: { shellHost = link.host },
-                                      onConnectOther: { present(.quickConnect) },
-                                      onManage: { present(.macs) },
-                                      onShowSessions: { present(.sessions) })
+                        route(ShellRoute.macsButton)
                         #endif
                         FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
                                        inCapsule: true) { present(.settings) }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilitySortPriority(1)
                 }
                 FloatingButton(accessibilityLabel: "Connection, \(tone.spoken)") {
-                    present(.connection)
+                    perform(ShellRoute.statusButton)
                 } label: {
                     StatusMark(tint: tone.color)
                 }
+                .accessibilitySortPriority(2)
             }
+            .accessibilityElement(children: .contain)
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.xs)
@@ -419,7 +450,7 @@ struct Shell: View {
             PillTabBar(tabs: pillTabs, selection: $tab) {
                 #if KESSIK_HOME
                 FloatingButton(systemImage: "terminal", accessibilityLabel: "Sessions") {
-                    present(.sessions)
+                    perform(ShellRoute.sessionsButton)
                 }
                 #endif
             }
@@ -436,7 +467,11 @@ struct Shell: View {
         case .sessions:
             ShellSheetFrame(close: { sheet = nil }) {
                 if remoteEnabled {
-                    Button { present(.remote) } label: { Label("Remote", systemImage: "av.remote") }
+                    Button { present(.remote) } label: {
+                        Label("Remote", systemImage: "av.remote")
+                            .frame(minHeight: FloatingButtonMetrics.diameter)
+                            .contentShape(Rectangle())
+                    }
                 }
             } content: {
                 SessionsView()
@@ -531,12 +566,16 @@ private struct ShellSheetFrame<Leading: View, Content: View>: View {
                 HStack {
                     leading()
                     Spacer(minLength: Theme.Space.s)
-                    Button("Done", action: close)
-                        .fontWeight(.semibold)
+                    Button(action: close) {
+                        Text("Done")
+                            .fontWeight(.semibold)
+                            .frame(minWidth: FloatingButtonMetrics.diameter,
+                                   minHeight: FloatingButtonMetrics.diameter)
+                            .contentShape(Rectangle())
+                    }
                 }
                 .font(.appBody)
                 .foregroundStyle(Theme.accent)
-                .frame(minHeight: FloatingButtonMetrics.diameter)
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.top, Theme.Space.xs)
                 .background(Theme.background)

@@ -86,13 +86,22 @@ final class EditionTests: XCTestCase {
         #endif
     }
 
-    /// The parts that later rows replace sit behind one route each (items 62, 66, 67 and 71).
-    func testShellRoutesPointAtTodaysScreens() {
+    /// The parts that later rows replace sit behind one route each (items 62, 66, 67 and 71),
+    /// and each button route opens the sheet that the shell presents for it.
+    func testShellRoutesOpenTodaysScreens() {
+        XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
+        XCTAssertEqual(ShellRoute.statusButton.opens, .connection)
+        #if KESSIK_HOME
         XCTAssertEqual(ShellRoute.work, .jobsList)
         XCTAssertEqual(ShellRoute.tasks, .tasksNotice)
         XCTAssertEqual(ShellRoute.sessionsButton, .sessionsSheet)
+        XCTAssertEqual(ShellRoute.sessionsButton.opens, .sessions)
         XCTAssertEqual(ShellRoute.macsButton, .macMenu)
-        XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
+        // The Mac menu and the tab pages draw in place and open no sheet.
+        XCTAssertNil(ShellRoute.macsButton.opens)
+        XCTAssertNil(ShellRoute.work.opens)
+        XCTAssertNil(ShellRoute.tasks.opens)
+        #endif
     }
 
     func testTheStatusButtonFollowsTheSharedConnectionState() {
