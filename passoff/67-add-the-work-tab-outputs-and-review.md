@@ -90,3 +90,11 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots of each output kind.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, section 5. Kessik Home is chat-first (design section 1): Work shows what the agent made; a session or terminal is only a quiet link in a job's detail.
+
+- The empty Work tab teaches by example: a card with one example request that types out letter by letter (0.04 s per character), holds 2.5 s, fades out, and the next one follows; four examples, written in this row, about the owner's own kinds of output (a design document, a screenshot, a code change), with no private project names. A tap on the example puts it in the composer. Reduce Motion: the examples show whole and change with a cross-fade every 4 s.
+- A row of Work opens the thread of item 93 with its zoom once item 93 lands; until then it opens as today.
+- Give a small accessor for the five newest outputs (title, kind, id) that item 97's jump list reads.

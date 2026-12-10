@@ -93,3 +93,7 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, section 5 (settings rows say what a setting does). `SettingsKey.hapticsEnabled` is read by the terminal, the reader and the menu option bar, and the newer rows put their haptics behind it too, so its label is too narrow. In `SettingsView.swift`, rename the toggle "Haptics on key taps" to "Haptics", and add a footer to its section: "Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still." Nothing else changes.

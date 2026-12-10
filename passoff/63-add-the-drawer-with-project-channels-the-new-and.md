@@ -97,3 +97,27 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; screenshots. Zach checks the drawer and the two sheets in the simulator.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 1, 3.1 and 5. This section changes three things in this file: the nine colors, the session parts, and the sheet's behavior. Where it differs from the text above, this section wins.
+
+Kessik Home is chat-first (owner's decision, revised 2026-12-10, design section 1): sessions stay in Home one level down, reached from a job's detail or the drawer's "Sessions" place. So in Kessik Home the drawer's muted line counts jobs and cards that wait, not sessions (drop "2 sessions working"). The session-to-channel match stays, for the Sessions place.
+
+Channel color (the owner's answers 3 and 4 in item 81; design section 3.1). Add `Kessik/Theme/ChannelPalette.swift` (new) to this row's files. It holds:
+
+- Nine named entries, each with a dark and a light value: Coral (`Theme.accent`, the default for Everything), Rose `#F07AA8` / `#C2417A`, Plum `#C77DDB` / `#9140A8`, Violet `#9C8CF2` / `#5B4AC4`, Blue `#6FA2FF` / `#2F64D1`, Sky `#5CC6E8` / `#1C83A6`, Teal `#4FD1B8` / `#128A74`, Moss `#A9C46A` / `#5E7A22`, Graphite `#A3A3AD` / `#5C5C66`. These replace the nine colors listed above.
+- `@Entry var channelAccent: Color = Theme.accent` on `EnvironmentValues`.
+- The bubble fill (dark: the color at 0.30 over `Theme.surface`; light: at 0.16 over `Theme.background`) and the send glyph color (white below a relative luminance of 0.45, else black at 0.85), as functions, with a test: 4.5 to 1 for `Theme.textPrimary` on each bubble fill and 3 to 1 for each send glyph, in both modes.
+- Storage on the phone: `UserDefaults` key `channelColor.<channel id>` with the entry name; `channelColor.everything` for Everything; an unknown name falls back to Coral. A color from the channel verbs seeds a new channel only.
+- A new manual channel starts with a random entry other than Coral; a project channel made by the mini gets one from a stable hash of the repo name.
+- Set `.environment(\.channelAccent, color).tint(color)` at the root of `AssistantView` for the current channel.
+- The channel color never tints errors, warnings, the connected state, the agent mark's states, destructive buttons or signed approval buttons.
+
+The New and Edit channel sheets, from the reference:
+
+- The random icon and color show at once; the Name field has focus at once (`@FocusState`, set in `.onAppear`); Create stays off until the name has one letter that is not a space.
+- "Change icon" expands the icon grid and the nine swatches inline in the same sheet with `Theme.Motion.standard`. Swatches are 32 pt circles that wrap at accessibility sizes; the selected one has a 2 pt `Theme.textPrimary` ring and a check glyph. A pick gives `.sensoryFeedback(.selection, trigger:)` and recolors the large preview and the whole icon grid at once with `Theme.Motion.quick`.
+- Create: the Create capsule shows a small `ProgressView` and the form dims to 0.6; on success the sheet closes and the new channel opens; on failure the form comes back with a line in `Theme.danger` ("Could not make the channel.") and "Try again". Nothing fails silently.
+
+The drawer, from the reference: an unread dot in the channel's color on rows with unread messages; the current channel's row filled with `Theme.surfaceRaised`; the tip about channels shows on the first two drawer opens and then never again (`@AppStorage("channelsTipShown")` as a count).

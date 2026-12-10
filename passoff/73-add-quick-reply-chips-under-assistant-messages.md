@@ -93,3 +93,13 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. The design's gate: the Kessik gate; a test that a chip tap only sends text.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 3.1, 4 and 5.
+
+- The work comes in four stages under the owner's sent message: a single small dot in the channel color until the first label arrives; then the activity pill with an icon per label id (thinking `ellipsis`, mail `envelope`, calendar `calendar`, memory `brain`, files `doc.text.magnifyingglass`, jobs `hammer`, working `gearshape`), with `.contentTransition(.symbolEffect(.replace))` and the label text crossfading on a change; then the typing wave of item 86 once the label clears; then the reply.
+- A slow step says why (the owner's "do better" item): when one label has shown for more than 10 s, a second line under the pill says "The first look at a new source takes longer." for mail, calendar and files, and "Still working." otherwise. Fixed text on the phone; no model text.
+- History cleans itself: chips under any message older than the newest assistant message fade out with `Theme.Motion.fade`, whether or not one was used.
+- The channel pill shows the channel's name as the owner typed it, truncated at the tail, never a slug; its icon takes the channel color.
+- **Owner's call C** (design section 7): a tap on the channel pill opens a channel home sheet instead of the short menu: the large icon in the channel color, the name, the Purpose, Edit channel, and "Start here" rows ("Hand off a task", "Ask about this project") that only change the composer's placeholder and focus it (item 83's focus hook). The recommendation is yes. If it is not answered, build the short menu as written above.

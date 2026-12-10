@@ -115,3 +115,12 @@ Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: isRootPage, progress: $dr
 ```
 
 `PlaceID` is the drawer's place id type; `reduceMotion` is `@Environment(\.accessibilityReduceMotion)`; `isRootPage` is true only when the selected tab's navigation path is empty, so swipe to go back keeps working on pushed pages. Check in the simulator that the edge swipe opens the drawer on a root page and that back swipe works on a pushed page.
+
+## Added from the reference observation, 2026-12-10
+
+Source: `docs/design/reference-observation-2026-12-10.md`, sections 1 and 5.
+
+- Kessik Home is chat-first (owner's decision, revised 2026-12-10, design section 1). In Kessik Home there is no round Sessions button and no top Macs button; item 95 removes them and opens the Sessions sheet from a drawer place instead. The T6 detents for the Sessions sheet still apply in both editions. If item 95 lands first, do not bring the two buttons back.
+- Content fades under the top layer: `.scrollEdgeEffectStyle(.soft, for: .top)` on iOS 26, and a 24 pt `LinearGradient` mask from `Theme.background` to clear on iOS 17 to 18.
+- The drawer button carries an 8 pt dot in `Theme.accent` when any channel has unread messages (with an accessibility value "Unread messages").
+- Never move or reshape a top control on a timer. Chrome changes only with a scroll or a tap.
