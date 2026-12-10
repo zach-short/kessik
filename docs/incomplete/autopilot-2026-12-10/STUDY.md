@@ -43,3 +43,8 @@ turn wk on, so a second study can compare the two.
 ## Data quality note (2026-12-10 01:21 EST)
 
 Between 01:15 and 01:21 EST some times were typed by the orchestrator instead of read from `date`. They are within a few minutes, but some are later than the true time. Treat these entries as approximate: agents.csv rows for ab88989f593f46c7a (start, end), a15aa3edcc2940af9 builder-land (start 01:24), a69016f288546310c builder-fix1 (start 01:27); timeline.csv lines with 01:20 and 01:21 for kessik-3 audit-return and land, and 01:27 for the kessik-14 push; STATE.md Reports lines dated 01:17, 01:20, 01:24 and 01:27. The task notifications give exact durations (`duration_ms`), which agents.csv carries in wall_min. From here on every time is read from `date`.
+
+
+## Note added after the run
+
+The run ended near 06:00 EST, long before its 10:25 end time, with 19 of the 58 percent budget used. Most open rows waited on home row 106, so when 106 held after its fix rounds, the board had almost nothing runnable. The first real-device test after the run found a defect the simulator could not show (a Mac with password logins off). Both are worth a question in the study: how a board's dependency shape limits an unattended run, and what a simulator-only check misses.

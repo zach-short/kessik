@@ -192,3 +192,8 @@ The run was also a study of wk and /autopilot. The data is in `docs/incomplete/a
 - `STUDY.md`: what each file holds, the questions it can answer, and a note on times typed between 01:15 and 01:21 EST.
 
 wk was off for Kessik and home-server tonight. To compare a later run with wk on, run `wk init` in kessik and home-server on the mini (design 8.7 step 12).
+
+## 8. Found after the run
+
+- 2026-12-10 09:49 EST: the first-run login failed on the real Mac mini. Its sshd has `PasswordAuthentication no` (`/etc/ssh/sshd_config.d/hardening.conf`), so the password login that adds the key can never work there, and the app said the name or password was wrong. The run tested onboarding only in the simulator with no reachable Mac (section 6, row 24), and the design assumed every Mac takes a password. Fixed on main at 5c43691: the login now reports "passwords off", and onboarding offers by-hand steps (copy one command, run it in Terminal on the Mac, Check key).
+- Lesson for the study: the run ended near 06:00 EST with 19 of 58 percent used, because most open rows waited on home row 106. When 106 held, the board had almost nothing runnable. A board with one gating row wastes the run's budget when that row holds.

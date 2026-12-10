@@ -223,3 +223,4 @@ time,phase,row,event,agent_role,model,agent_id,detail
 2026-12-10 05:19 EST,end,-,run-ended,orchestrator,-,-,no runnable rows; report and rundown written
 2026-12-10 05:19 EST,end,-,phone-install-failed,orchestrator,-,-,No Accounts; no profile for com.zachshort.kessik.home (one try)
 2026-12-10 09:36 EST,owner,-,phone-install-done,owner,-,-,Zach ran ./scripts/kessik phone after the Xcode sign-in; build 202612101435 installed and launched
+2026-12-10 09:49 EST,owner,-,post-run-fix,orchestrator,opus,-,onboarding passwords-off fix 5c43691; gate 284/1 HEIC + home 105/0
