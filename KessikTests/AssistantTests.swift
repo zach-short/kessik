@@ -93,4 +93,39 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(AppTab.visible(assistant: false).contains(.assistant))
         XCTAssertEqual(AppTab.visible(assistant: true), [.sessions, .assistant, .settings])
     }
+
+    func testJobLookMapsEveryStatusTheMacSends() {
+        let cases: [(String, JobLook.Stage, String)] = [
+            ("proposed", .needsOK, "Needs your OK"), ("approved", .starting, "Starting"), ("started", .working, "Working"),
+            ("waiting", .waiting, "Waits for you"), ("finished", .done, "Done"), ("failed", .failed, "Did not start"),
+            ("rejected", .declined, "Declined"),
+        ]
+        for (status, stage, word) in cases {
+            let look = JobLook(status: status)
+            XCTAssertEqual(look.stage, stage, status)
+            XCTAssertEqual(look.word, word, status)
+        }
+    }
+
+    func testJobBarShowsOnlyWhatTheAppKnows() {
+        XCTAssertEqual(JobLook(status: "approved").current, 0)
+        XCTAssertEqual(JobLook(status: "started").current, 1)
+        XCTAssertEqual(JobLook(status: "waiting").current, 1)
+        XCTAssertNil(JobLook(status: "finished").current)
+        let working = JobLook(status: "started")
+        XCTAssertEqual(working.partColor(0), JobLook.passed)
+        XCTAssertEqual(working.partColor(1), JobLook.working)
+        XCTAssertEqual(working.partColor(2), JobLook.track)
+        let done = JobLook(status: "finished")
+        XCTAssertTrue((0..<JobLook.parts).allSatisfy { done.partColor($0) == JobLook.passed })
+    }
+
+    func testRepoLookIsStableAndPicksAFittingIcon() {
+        XCTAssertEqual(RepoLook(repo: "kessik"), RepoLook(repo: "kessik"))
+        XCTAssertEqual(RepoLook(repo: "kessik").symbol, "iphone")
+        XCTAssertEqual(RepoLook(repo: "home-server").symbol, "server.rack")
+        XCTAssertEqual(RepoLook(repo: "kessik-test").symbol, "flask")
+        XCTAssertEqual(RepoLook(repo: "notes").symbol, "folder")
+        XCTAssertTrue(RepoLook.palette.contains(RepoLook(repo: "anything").color))
+    }
 }

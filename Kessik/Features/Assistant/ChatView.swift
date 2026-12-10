@@ -289,34 +289,31 @@ struct ChatView: View {
     }
 }
 
-/// A chat bubble. Yours sit on the right on a raised surface; the assistant's sit on a card on the left.
+/// One message in chat layout 3: your words sit in a grey bubble on the right; the assistant's reply
+/// is plain text across the full width, with no bubble.
 struct Bubble: View {
     var text: String
     var mine: Bool
 
     var body: some View {
-        HStack {
-            if mine { Spacer(minLength: 48) }
+        if mine {
+            HStack {
+                Spacer(minLength: 56)
+                Text(LocalizedStringKey(text))
+                    .font(.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        } else {
             Text(LocalizedStringKey(text))
                 .font(.body)
                 .foregroundStyle(Theme.textPrimary)
+                .lineSpacing(2)
                 .textSelection(.enabled)
-                .padding(.horizontal, Theme.Space.m)
-                .padding(.vertical, Theme.Space.s)
-                .modifier(BubbleBackground(mine: mine))
-            if !mine { Spacer(minLength: 48) }
-        }
-    }
-}
-
-private struct BubbleBackground: ViewModifier {
-    var mine: Bool
-
-    func body(content: Content) -> some View {
-        if mine {
-            content.background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        } else {
-            content.card()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -334,9 +331,7 @@ struct TypingBubble: View {
                     .opacity(phase == i ? 1 : 0.35)
             }
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.vertical, Theme.Space.m)
-        .card()
+        .padding(.vertical, Theme.Space.s)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(350))
