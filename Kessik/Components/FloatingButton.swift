@@ -26,7 +26,7 @@ enum FloatingBadge: Equatable {
 }
 
 /// The floating surface under the round buttons, the pill tab bar and the pill composer: the
-/// system glass on iOS 26 and later, the thin system material before it. Colors come from `Theme`.
+/// system glass on iOS 26 and later, the regular system material before it. Colors come from `Theme`.
 struct FloatingSurface<S: Shape>: ViewModifier {
     var shape: S
 
@@ -35,8 +35,9 @@ struct FloatingSurface<S: Shape>: ViewModifier {
             content.glassEffect(.regular, in: shape)
         } else {
             content
-                .background(.ultraThinMaterial, in: shape)
+                .background(.regularMaterial, in: shape)
                 .overlay(shape.stroke(Theme.stroke))
+                .shadow(color: .black.opacity(0.28), radius: 16, y: 6)
         }
     }
 }
@@ -76,14 +77,14 @@ struct FloatingButton<Label: View>: View {
         let diameter = FloatingButtonMetrics.diameter(scaled: scaled)
         Button(action: action) {
             label()
+                .imageScale(.large)
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(tint)
                 .frame(width: diameter, height: diameter)
                 .contentShape(Circle())
         }
-        .buttonStyle(FloatingPressStyle())
-        .modifier(OptionalSurface(enabled: !inCapsule))
+        .modifier(RoundButtonChrome(surface: !inCapsule))
         .overlay(alignment: .topTrailing) {
             if let badge { BadgeView(badge: badge).offset(x: 2, y: -2) }
         }
@@ -109,8 +110,12 @@ struct FloatingCapsule<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        HStack(spacing: 0) { content() }
-            .floatingSurface(in: Capsule())
+        let row = HStack(spacing: 0) { content() }
+        if #available(iOS 26.0, *) {
+            row.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            row.floatingSurface(in: Capsule())
+        }
     }
 }
 
@@ -150,17 +155,24 @@ struct BadgeView: View {
     }
 }
 
-private struct OptionalSurface: ViewModifier {
-    var enabled: Bool
+/// The press and the surface of a round button. On iOS 26 the system glass is interactive, so it
+/// gives the press and the shimmer itself; before that the button scales on the shared spring.
+private struct RoundButtonChrome: ViewModifier {
+    var surface: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        if enabled { content.floatingSurface(in: Circle()) } else { content }
-    }
-}
-
-private struct FloatingPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+        if #available(iOS 26.0, *) {
+            if surface {
+                content.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                content.buttonStyle(.plain)
+            }
+        } else if surface {
+            content.buttonStyle(PressStyle(scale: 0.92)).floatingSurface(in: Circle())
+        } else {
+            content.buttonStyle(PressStyle(scale: 0.92))
+        }
     }
 }
 

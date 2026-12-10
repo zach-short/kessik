@@ -292,11 +292,22 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
-    var body: some View {
-        // The top bar sits above the pages, not over them: every page keeps its own header,
-        // and a page header under glass would show through it.
-        VStack(spacing: 0) {
-            topBar
+    /// On iOS 26 and later the tabs are the system tab bar (item 82); before that, `PillTabBar`.
+    private var usesSystemTabBar: Bool {
+        if #available(iOS 26.0, *) { true } else { false }
+    }
+
+    #if KESSIK_HOME
+    private var showsComposer: Bool { assistantEnabled && !(tab == .chat && outbox.boxHidden) }
+    #endif
+
+    /// The pages of the tabs. iOS 26 and later: the system `TabView`, icons only, with the chat box
+    /// in the bottom accessory above the bar. Before that: the pages stacked, under `PillTabBar`.
+    @ViewBuilder
+    private var pages: some View {
+        if #available(iOS 26.0, *) {
+            systemTabs
+        } else {
             ZStack {
                 ForEach(tabs) { item in
                     if opened.contains(item) {
@@ -309,16 +320,51 @@ struct Shell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    @available(iOS 26.0, *)
+    private var systemTabs: some View {
+        systemTabView
+        #if KESSIK_HOME
+            .modifier(ComposerAccessory(shown: showsComposer) { sharedComposer })
+        #endif
+    }
+
+    @available(iOS 26.0, *)
+    private var systemTabView: some View {
+        TabView(selection: $tab) {
+            ForEach(tabs) { item in
+                Tab(value: item) {
+                    page(item)
+                } label: {
+                    // Icon only. The name is the VoiceOver label.
+                    Image(systemName: item.symbol)
+                        .accessibilityLabel(item.title)
+                }
+            }
+        }
+        .tabBarMinimizeBehavior(.never)
+    }
+
+    var body: some View {
+        // The top bar sits above the pages, not over them: every page keeps its own header,
+        // and a page header under glass would show through it.
+        VStack(spacing: 0) {
+            topBar
+            pages
+        }
         .background(Theme.background.ignoresSafeArea())
         // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
         // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
         // text field (Drafts, About me), so two fields never stack.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: Theme.Space.xs) {
-                #if KESSIK_HOME
-                if assistantEnabled, !(tab == .chat && outbox.boxHidden) { sharedComposer }
-                #endif
-                if !keyboardShown { bottomBar.transition(.opacity) }
+            if !usesSystemTabBar {
+                VStack(spacing: Theme.Space.xs) {
+                    #if KESSIK_HOME
+                    if showsComposer { sharedComposer }
+                    #endif
+                    if !keyboardShown { bottomBar.transition(.opacity) }
+                }
             }
         }
         .overlay {
@@ -524,8 +570,6 @@ struct Shell: View {
                 #endif
             }
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.bottom, Theme.Space.xs)
     }
 
     // MARK: Sheets
@@ -590,6 +634,25 @@ struct Shell: View {
 }
 
 // MARK: - Parts
+
+#if KESSIK_HOME
+/// The chat box in the system tab bar's bottom accessory (iOS 26). `isEnabled` needs 26.1; on 26.0
+/// the accessory stays and is empty when the box is hidden.
+@available(iOS 26.0, *)
+private struct ComposerAccessory<Box: View>: ViewModifier {
+    var shown: Bool
+    @ViewBuilder var box: () -> Box
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: shown) { box() }
+        } else {
+            content.tabViewBottomAccessory { if shown { box() } }
+        }
+    }
+}
+#endif
 
 /// Groups neighboring floating parts so iOS 26 draws their glass as one layer and blends the
 /// shapes, instead of one glass sampling the other (item 59, finding 3).

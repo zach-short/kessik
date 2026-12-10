@@ -15,19 +15,25 @@ struct PillTab<ID: Hashable>: Identifiable {
     }
 }
 
-/// The floating tab bar: a capsule with N icon only tabs spread across its width, the selected one
-/// in the accent on a pill, and a trailing
-/// slot for one extra round button (Sessions in Kessik Home). It is drawn over the content, and
-/// the system tab bar stays hidden: the system bar cannot hold a separate round button that opens
-/// a sheet on iOS 17, and its search-role tab is a tab, not a button.
+/// The floating tab bar for iOS 17 and 18: a capsule with N icon only tabs, the selected one in the
+/// accent on one pill that slides to the new tab, and a trailing slot for one extra round button
+/// (Sessions in Kessik Home). The capsule sits at the leading margin and the round button at the
+/// trailing margin. On iOS 26 and later the shell uses the system tab bar instead (item 81).
 struct PillTabBar<ID: Hashable, Trailing: View>: View {
     var tabs: [PillTab<ID>]
     @Binding var selection: ID
+    /// The gap under the bar, above the home indicator, in points.
+    var bottomGap: CGFloat
     @ViewBuilder var trailing: () -> Trailing
 
-    init(tabs: [PillTab<ID>], selection: Binding<ID>, @ViewBuilder trailing: @escaping () -> Trailing) {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionSpace
+
+    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8,
+         @ViewBuilder trailing: @escaping () -> Trailing) {
         self.tabs = tabs
         _selection = selection
+        self.bottomGap = bottomGap
         self.trailing = trailing
     }
 
@@ -38,13 +44,21 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
         HStack(spacing: Theme.Space.s) {
             HStack(spacing: 0) {
                 ForEach(tabs) { tab in
-                    PillTabButton(tab: tab, selected: tab.id == selection) { select(tab.id) }
+                    PillTabButton(tab: tab, selected: tab.id == selection, space: selectionSpace) {
+                        // Reduce Motion: the pill and the icon change with a fade, not a slide.
+                        withAnimation(reduceMotion ? Theme.Motion.fade : .snappy(duration: 0.28, extraBounce: 0.12)) {
+                            select(tab.id)
+                        }
+                    }
                 }
             }
             .padding(Theme.Space.xs)
             .floatingSurface(in: Capsule())
+            Spacer(minLength: Theme.Space.m)
             trailing()
         }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.bottom, bottomGap)
     }
 
     /// Picks a tab. An id that is not in `tabs` changes nothing.
@@ -62,20 +76,28 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
 
 extension PillTabBar where Trailing == EmptyView {
     /// A bar with no trailing button, such as the public edition, where Sessions is a tab.
-    init(tabs: [PillTab<ID>], selection: Binding<ID>) {
-        self.init(tabs: tabs, selection: selection) { EmptyView() }
+    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8) {
+        self.init(tabs: tabs, selection: selection, bottomGap: bottomGap) { EmptyView() }
     }
 }
 
 private struct PillTabButton<ID: Hashable>: View {
     var tab: PillTab<ID>
     var selected: Bool
+    var space: Namespace.ID
     var action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: tab.systemImage)
+                .symbolVariant(selected ? .fill : .none)
+                .symbolRenderingMode(.hierarchical)
+                .imageScale(.large)
                 .font(.appBody.weight(.semibold))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .symbolEffect(.bounce, value: reduceMotion ? false : selected)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .overlay(alignment: .topTrailing) {
                     if let badge = tab.badge { BadgeView(badge: badge).offset(x: 10, y: -6) }
@@ -85,11 +107,15 @@ private struct PillTabButton<ID: Hashable>: View {
             .padding(.vertical, Theme.Space.xs)
             .frame(maxWidth: .infinity, minHeight: PillTabBar<ID, EmptyView>.minTarget)
             .background {
-                if selected { Capsule().fill(Theme.surfaceRaised) }
+                // One pill, drawn in the selected tab, that slides between tabs.
+                if selected {
+                    Capsule().fill(Theme.surfaceRaised)
+                        .matchedGeometryEffect(id: "selection", in: space)
+                }
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(tab.label)
         .accessibilityValue(tab.badge?.accessibilityText ?? "")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
