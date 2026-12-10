@@ -35,7 +35,11 @@ struct SessionsView: View {
     /// shows when the terminal closes, if the session is still running.
     @State private var readyAfterTerminal: ReadySession?
     @State private var startError: String?
-    @State private var pendingKill: TmuxSession?
+    @State private var archived: [ArchivedSession] = []
+    @State private var showArchived = false
+    /// The text of the toast at the bottom, and the session its Undo brings back.
+    @State private var toast: String?
+    @State private var undoName: String?
     @State private var pendingSnippet: Snippet?
     /// A plain shell without tmux, on the active Mac or on a host typed in Connect to another host.
     @State private var shellHost: Host?
@@ -133,15 +137,30 @@ struct SessionsView: View {
             } message: {
                 Text(startError ?? "")
             }
-            .confirmationDialog(
-                "Kill \(pendingKill?.name ?? "")?",
-                isPresented: Binding(get: { pendingKill != nil }, set: { if !$0 { pendingKill = nil } }),
-                titleVisibility: .visible,
-                presenting: pendingKill
-            ) { session in
-                Button("Kill session", role: .destructive) { Task { await kill(session) } }
-            } message: { _ in
-                Text("Everything running in it stops, including Claude and dev servers.")
+            .sheet(isPresented: $showArchived) {
+                ArchivedSessionsView(link: link, archived: $archived) { session in
+                    Task { await restore(session) }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let toast {
+                    HStack(spacing: Theme.Space.m) {
+                        Text(toast)
+                            .font(.appSubheadline.weight(.medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        if let name = undoName, let session = archived.first(where: { $0.name == name }) {
+                            Button("Undo") { Task { await restore(session) } }
+                                .font(.appSubheadline.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.vertical, undoName == nil ? Theme.Space.m : 0)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, Theme.Space.l)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
             .confirmationDialog(
                 "Run \(pendingSnippet?.label ?? "")?",
@@ -192,16 +211,37 @@ struct SessionsView: View {
             ForEach(store.sessions) { session in
                 let attach = { launch = SessionLaunch(command: Tmux.attachCommand(session.name), title: session.name, tmuxName: session.name) }
                 SwipeToDelete {
-                    pendingKill = session
+                    Task { await archive(session) }
                 } onTap: {
                     attach()
                 } content: {
                     SessionRow(session: session, onAttach: attach) {
-                        pendingKill = session
+                        Task { await archive(session) }
                     }
                 }
             }
             NewClaudeSessionButton { showPicker = true }
+        }
+
+        if !archived.isEmpty {
+            Button { showArchived = true } label: {
+                HStack {
+                    Label("Archived sessions", systemImage: "archivebox")
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Text("\(archived.count)")
+                        .font(.appCaption)
+                        .foregroundStyle(Theme.textTertiary)
+                    Image(systemName: "chevron.right")
+                        .font(.appCaption.weight(.semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .padding(.horizontal, Theme.Space.l)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
 
         let commands = store.snippets(.command)
@@ -232,6 +272,7 @@ struct SessionsView: View {
                 tmuxMissing = false
                 store.sessions = sessions
             }
+            archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
         } catch {
             loadError = SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host)
         }
@@ -276,14 +317,54 @@ struct SessionsView: View {
         if store.sessions.contains(where: { $0.name == pending.name }) { ready = pending }
     }
 
-    private func kill(_ session: TmuxSession) async {
-        pendingKill = nil
+    /// Archives at once, with no question: the Mac saves the folder and Claude's session id, then
+    /// ends the session. The toast can undo it, and Archived sessions can bring it back later.
+    private func archive(_ session: TmuxSession) async {
+        withAnimation { store.sessions.removeAll { $0.id == session.id } }
         do {
-            _ = try await link.run(Tmux.killCommand(session.name))
+            let output = try await link.run(Tmux.archiveCommand(session.name))
+            guard output.contains(Tmux.archivedMarker) else { throw ArchiveFailure() }
+            await refresh()
+            show("Archived \(session.name)", undo: session.name)
         } catch {
-            startError = "Could not stop \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
+            startError = "Could not archive \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
+            await refresh()
+        }
+    }
+
+    /// Starts the session again in its folder under its name, resuming the same Claude conversation,
+    /// then takes it out of the archive. A name that is running already is left as it is.
+    private func restore(_ session: ArchivedSession) async {
+        undoName = nil
+        withAnimation { toast = nil }
+        let resume = session.sessionId.isEmpty ? [] : ["--resume", session.sessionId]
+        do {
+            let output = try await link.run(Tmux.startDetachedCommand(name: session.name, path: session.path, claudeArguments: resume))
+            switch Tmux.parseStart(output) {
+            case .started, .alreadyRunning, .needsTrust:
+                _ = try await link.run(Tmux.forgetArchivedCommand(session))
+                show("Restored \(session.name)")
+            case .exitedAtOnce:
+                startError = "Claude Code ended as soon as \(session.name) started. The folder may be gone."
+            case .noTmux, nil:
+                startError = "The Mac did not say whether \(session.name) started. Refresh the list to check."
+            }
+        } catch {
+            startError = "Could not restore \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
         }
         await refresh()
+    }
+
+    private func show(_ text: String, undo name: String? = nil) {
+        undoName = name
+        withAnimation { toast = text }
+        Task {
+            try? await Task.sleep(for: .seconds(name == nil ? 2.5 : 5))
+            if toast == text {
+                withAnimation { toast = nil }
+                undoName = nil
+            }
+        }
     }
 }
 
@@ -403,7 +484,8 @@ struct SessionRow: View {
     var body: some View {
         ListRow(session.name,
                 subtitle: "\(session.path) · \(session.windows) window\(session.windows == 1 ? "" : "s")",
-                icon: "terminal", monoSubtitle: true, monoTitle: true) {
+                icon: Tmux.origin(of: session.name) == "assistant" ? "sparkles" : "terminal",
+                monoSubtitle: true, monoTitle: true) {
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 Text(session.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                     .font(.appCaption)
@@ -421,45 +503,55 @@ struct SessionRow: View {
         // A tap gesture, not a Button: a Button still fires when a swipe ends, which opened the session.
         .contextMenu {
             Button("Attach", systemImage: "arrow.right.circle", action: onAttach)
-            Button("Kill session", systemImage: "xmark.circle", role: .destructive, action: onKill)
+            Button("Archive", systemImage: "archivebox", role: .destructive, action: onKill)
         }
     }
 }
 
-/// Slides a row left to show a red delete button behind it. Tapping the button calls `onDelete`.
-/// A tap on the row calls `onTap`, or closes the row when it is open. Vertical drags are ignored, so the list still scrolls.
+/// A left swipe opens a red delete button that grows in from the right edge. The row stays where it
+/// is and gives up width to the button, so nothing slides off the screen. Tapping the button calls
+/// `onDelete`. A tap on the row calls `onTap`, or closes the row when it is open. Vertical drags are
+/// ignored, so the list still scrolls.
 struct SwipeToDelete<Content: View>: View {
     var onDelete: () -> Void
     var onTap: () -> Void = {}
     @ViewBuilder var content: () -> Content
 
     private let buttonWidth: CGFloat = 72
-    @State private var offset: CGFloat = 0
-    /// The offset when the drag started. Zero when closed, `-buttonWidth` when open.
+    private let gap: CGFloat = Theme.Space.s
+    /// How far the button is open: 0 when closed, `buttonWidth` when open. A drag past that stretches a little.
+    @State private var reveal: CGFloat = 0
+    /// The reveal when the drag started.
     @State private var resting: CGFloat = 0
 
     private var isOpen: Bool { resting != 0 }
+    private var progress: CGFloat { min(1, reveal / buttonWidth) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            Button(action: delete) {
-                Image(systemName: "trash")
-                    .font(.appBody.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: buttonWidth)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Delete session")
-            .opacity(offset < 0 ? 1 : 0)
-
             content()
-                .offset(x: offset)
+                .padding(.trailing, reveal > 0 ? reveal + gap * progress : 0)
                 .onTapGesture {
                     if isOpen { settle(to: 0) } else { onTap() }
                 }
                 .simultaneousGesture(swipe)
+
+            Button(action: delete) {
+                Image(systemName: "archivebox")
+                    .font(.appBody.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .scaleEffect(0.6 + 0.4 * progress)
+                    .opacity(Double(progress))
+                    .frame(width: reveal)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.red, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .frame(width: reveal)
+            .clipped()
+            .opacity(reveal > 0 ? 1 : 0)
+            .accessibilityLabel("Archive session")
+            .accessibilityHidden(reveal == 0)
         }
     }
 
@@ -467,17 +559,19 @@ struct SwipeToDelete<Content: View>: View {
         DragGesture(minimumDistance: 16)
             .onChanged { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                offset = min(0, max(-buttonWidth, resting + value.translation.width))
+                let raw = resting - value.translation.width
+                // Past the button width the drag stretches at a third of the speed, like a system list.
+                reveal = raw <= buttonWidth ? max(0, raw) : buttonWidth + (raw - buttonWidth) / 3
             }
             .onEnded { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                settle(to: offset < -buttonWidth / 2 ? -buttonWidth : 0)
+                settle(to: reveal > buttonWidth / 2 ? buttonWidth : 0)
             }
     }
 
     private func settle(to target: CGFloat) {
         resting = target
-        withAnimation(.snappy) { offset = target }
+        withAnimation(.snappy) { reveal = target }
     }
 
     private func delete() {
@@ -512,4 +606,94 @@ private struct StartingCard: View {
         .environment(AppStore.preview)
         .environment(MacLink(host: AppStore.preview.hosts[0]))
         .preferredColorScheme(.dark)
+}
+
+private struct ArchiveFailure: LocalizedError {
+    var errorDescription: String? { "The Mac did not confirm the archive." }
+}
+
+/// Archived sessions, in two groups: the ones the assistant started and the ones Zach started.
+/// A tap or a right swipe restores one; a left swipe removes the record. Removing asks nothing,
+/// because Claude Code keeps the conversation itself, and `claude --resume` can still open it.
+struct ArchivedSessionsView: View {
+    var link: MacLink
+    @Binding var archived: [ArchivedSession]
+    var onRestore: (ArchivedSession) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                group("Started by you", archived.filter { !$0.fromAssistant })
+                group("From the assistant", archived.filter(\.fromAssistant))
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Archived sessions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+            .overlay {
+                if archived.isEmpty {
+                    Text("No archived sessions.")
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ items: [ArchivedSession]) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items) { session in
+                    Button { restore(session) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(session.name).font(Theme.mono.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                                Spacer()
+                                Text(session.date, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                                    .font(.appCaption)
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            Text(session.path)
+                                .font(Theme.mono)
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if session.sessionId.isEmpty {
+                                Text("Starts a new Claude session")
+                                    .font(.appCaption)
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Theme.surface)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button { restore(session) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
+                            .tint(Theme.online)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) { forget(session) } label: { Label("Remove", systemImage: "trash") }
+                    }
+                }
+            }
+        }
+    }
+
+    private func restore(_ session: ArchivedSession) {
+        withAnimation { archived.removeAll { $0.id == session.id } }
+        dismiss()
+        onRestore(session)
+    }
+
+    private func forget(_ session: ArchivedSession) {
+        withAnimation { archived.removeAll { $0.id == session.id } }
+        Task { _ = try? await link.run(Tmux.forgetArchivedCommand(session)) }
+    }
 }

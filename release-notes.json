@@ -2,6 +2,69 @@
   "$comment": "The one copy of what changed and when. The app bundles it (Kessik/Models/ReleaseNotes.swift) and the site imports it (site/src/pages/changelog.astro), so nothing else may hold a second copy. Newest first. Add an entry here before a version number in project.yml changes: scripts/archive.sh refuses to cut a build for a version with no entry. Dates are yyyy-MM-dd and name the day the version went out. Each change has a kind (new, better or fixed), a short title that names the thing and a detail of one or two sentences.",
   "versions": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-10",
+      "headline": "A calmer Kessik, and sessions you can bring back.",
+      "lead": "Kessik has a new look, a Remote tab for a Mac on a TV, an easier way in over Tailscale, and sessions that archive in place of ending for good.",
+      "changes": [
+        {
+          "kind": "new",
+          "title": "Archive a session and bring it back",
+          "detail": "Swipe a session to archive it, with no question first. The Mac saves its folder and Claude's conversation, then ends it. Undo brings it back at once, and Archived sessions on the Sessions tab restores it later with the same Claude conversation."
+        },
+        {
+          "kind": "new",
+          "title": "See who started a session",
+          "detail": "Sessions that the assistant started show a sparkle and the ones you started show a terminal. Archived sessions keep the two apart."
+        },
+        {
+          "kind": "new",
+          "title": "A Remote tab for a Mac on a TV",
+          "detail": "The Remote tab turns the phone into a trackpad, a keyboard and media keys for a Mac on a TV. It works with Kessik Remote, a small menu bar app on the Mac."
+        },
+        {
+          "kind": "new",
+          "title": "Setup steps for each tab",
+          "detail": "Remote and Tailscale each have a short setup flow that checks each step live and says what to do when one fails."
+        },
+        {
+          "kind": "better",
+          "title": "A calmer look",
+          "detail": "Every screen was reworked: one sentence says the state, one button is filled, and Settings has five plain groups. The Hosts tab moved into the Mac menu on the Sessions tab."
+        },
+        {
+          "kind": "better",
+          "title": "New type",
+          "detail": "The app text is set in Outfit. Space Mono joins the mono fonts for the terminal and for paths."
+        },
+        {
+          "kind": "better",
+          "title": "A cleaner swipe",
+          "detail": "The swipe on a session row now grows its button in from the right edge, and the row stays where it is."
+        },
+        {
+          "kind": "better",
+          "title": "Your setup survives a reinstall",
+          "detail": "Kessik keeps a copy of its settings on this phone, next to its keys. If you delete the app and install it again, your Macs and choices come back, and the app uses the key your Macs already know."
+        },
+        {
+          "kind": "better",
+          "title": "More folders in the folder picker",
+          "detail": "The picker lists repos in ~/Developer/<owner>/ as well as in ~/Projects."
+        },
+        {
+          "kind": "fixed",
+          "title": "Tailscale on campus Wi-Fi",
+          "detail": "Kessik finds the Mac's Tailscale address on networks that block its name, and connects to a Tailscale address with no resolver."
+        },
+        {
+          "kind": "fixed",
+          "title": "The Find Macs sheet",
+          "detail": "The sheet no longer closes as it opens."
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-10-16",
       "headline": "Claude Code on your Mac, from your iPhone.",

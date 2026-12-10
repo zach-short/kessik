@@ -175,6 +175,22 @@ extension Host {
 }
 
 /// A tmux session on the Mac, as reported by `tmux ls`.
+/// A session that was archived: ended on the Mac, with what it needs to come back.
+struct ArchivedSession: Decodable, Identifiable, Hashable {
+    var id: String { "\(archivedAt)-\(name)" }
+    var name: String
+    var path: String
+    /// Claude Code's own session id, for `claude --resume`. Empty when the pane was not Claude.
+    var sessionId: String
+    /// "assistant" for a job the assistant started, "you" for any other session.
+    var origin: String
+    /// Seconds since 1970.
+    var archivedAt: Int
+
+    var fromAssistant: Bool { origin == "assistant" }
+    var date: Date { Date(timeIntervalSince1970: TimeInterval(archivedAt)) }
+}
+
 struct TmuxSession: Identifiable, Hashable {
     var id: String { name }
     var name: String

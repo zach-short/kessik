@@ -28,7 +28,9 @@ enum LoginKeyKind: String, CaseIterable, Identifiable {
     /// The saved choice. A phone without a Secure Enclave, such as the simulator, always uses ed25519.
     static var current: LoginKeyKind {
         let saved = UserDefaults.standard.string(forKey: SettingsKey.loginKeyKind).flatMap(LoginKeyKind.init(rawValue:))
-        return resolve(saved, enclaveAvailable: SecureEnclave.isAvailable)
+        // With no saved choice (a fresh install), use the key that is already in the Keychain. A new
+        // key would not be on any Mac, so every login would fail until it was added again.
+        return resolve(saved ?? (EnclaveKey.exists ? .secureEnclave : nil), enclaveAvailable: SecureEnclave.isAvailable)
     }
 
     static func resolve(_ saved: LoginKeyKind?, enclaveAvailable: Bool) -> LoginKeyKind {

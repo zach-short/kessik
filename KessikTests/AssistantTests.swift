@@ -24,6 +24,21 @@ final class AssistantTests: XCTestCase {
         XCTAssertThrowsError(try AssistantRequest.line("conv", [-1]))
     }
 
+    func testArchivedSessionsParseNewestFirstAndKeepTheirOrigin() {
+        let out = """
+        {"name":"kessik","path":"/Users/me/Developer/kessik","session_id":"abc-123","origin":"you","archived_at":100}
+        not json
+        {"name":"job-7","path":"/Users/me/Developer/sandbox/t","session_id":"","origin":"assistant","archived_at":200}
+        """
+        let list = Tmux.parseArchived(out)
+        XCTAssertEqual(list.map(\.name), ["job-7", "kessik"])
+        XCTAssertTrue(list[0].fromAssistant)
+        XCTAssertEqual(list[1].sessionId, "abc-123")
+        XCTAssertEqual(Tmux.origin(of: "job-12"), "assistant")
+        XCTAssertEqual(Tmux.origin(of: "job-12x"), "you")
+        XCTAssertTrue(Tmux.archiveCommand("it's").contains(Tmux.archivedMarker))
+    }
+
     func testChatDeleteVerbsTakeSeveralIdsAndDecodeTheDeletedTime() throws {
         XCTAssertEqual(try AssistantRequest.line("delete-conv", [4, 9]), "delete-conv 4 9")
         XCTAssertEqual(try AssistantRequest.line("restore-conv", [4]), "restore-conv 4")

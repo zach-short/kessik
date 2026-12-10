@@ -37,6 +37,63 @@ enum Tmux {
         pathPrefix + "tmux kill-session -t \(quote("=" + name))"
     }
 
+    // MARK: Archive
+    //
+    // Archiving a session saves what it needs to come back, then ends it. The record goes to
+    // ~/.kessik/archived-sessions.jsonl on the Mac, one JSON object per line, so every phone sees the
+    // same list. Claude Code writes ~/.claude/sessions/<pid>.json for each running session, with its
+    // sessionId; tmux runs `claude` as the pane's own process, so the pane pid finds that file.
+    // A restore starts `claude --resume <sessionId>` in the same folder under the same name.
+
+    static let archivedMarker = "__KESSIK_ARCHIVED__"
+    static let archiveFile = #""$HOME/.kessik/archived-sessions.jsonl""#
+
+    /// Who started a session. The assistant names its jobs `job-<n>`; any other name is Zach's.
+    static func origin(of name: String) -> String {
+        name.range(of: #"^job-[0-9]+$"#, options: .regularExpression) != nil ? "assistant" : "you"
+    }
+
+    static func archiveCommand(_ name: String) -> String {
+        let pane = quote("=" + name + ":")
+        let script = #"""
+        f=\#(archiveFile); mkdir -p "$HOME/.kessik"
+        esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+        pid=$(tmux list-panes -t \#(pane) -F '#{pane_pid}' 2>/dev/null | head -1)
+        dir=$(tmux display-message -p -t \#(pane) '#{session_path}' 2>/dev/null)
+        sid=""
+        if [ -n "$pid" ] && [ -f "$HOME/.claude/sessions/$pid.json" ]; then
+        sid=$(tr -d '\n' < "$HOME/.claude/sessions/$pid.json" | sed -n 's/.*"sessionId"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z-]*\)".*/\1/p')
+        fi
+        if [ -n "$dir" ]; then
+        printf '{"name":"%s","path":"%s","session_id":"%s","origin":"%s","archived_at":%s}\n'           "$(esc \#(quote(name)))" "$(esc "$dir")" "$sid" \#(quote(origin(of: name))) "$(date +%s)" >> "$f"
+        fi
+        tmux kill-session -t \#(quote("=" + name)) 2>/dev/null
+        echo \#(archivedMarker)
+        """#
+        return pathPrefix + "/bin/sh -c " + quote(script)
+    }
+
+    static let listArchivedCommand = "cat " + archiveFile + " 2>/dev/null; true"
+
+    /// Takes one record out of the archive file. The Claude transcript stays where Claude Code keeps it.
+    static func forgetArchivedCommand(_ session: ArchivedSession) -> String {
+        let script = #"""
+        f=\#(archiveFile); [ -f "$f" ] || exit 0
+        awk -v n=\#(quote("\"name\":\"" + session.name + "\"")) -v t=\#(quote("\"archived_at\":\(session.archivedAt)}")) \
+          'index($0, n) && index($0, t) { next } { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+        """#
+        return "/bin/sh -c " + quote(script)
+    }
+
+    /// Reads the archive file. A line that does not decode is skipped. Newest first.
+    static func parseArchived(_ output: String) -> [ArchivedSession] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return output.split(separator: "\n").compactMap { line in
+            try? decoder.decode(ArchivedSession.self, from: Data(line.utf8))
+        }.sorted { $0.archivedAt > $1.archivedAt }
+    }
+
     /// Typed into an interactive shell. `exec` ends the shell when tmux detaches, so the terminal closes too.
     static func attachCommand(_ name: String) -> String {
         "exec tmux attach -t \(quote("=" + name))" + mouseOn(name)

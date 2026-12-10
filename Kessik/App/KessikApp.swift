@@ -15,6 +15,9 @@ struct KessikApp: App {
     @AppStorage(SettingsKey.appearance) private var appearance = AppAppearance.dark
 
     init() {
+        // Before AppStore reads the Mac list: a fresh install gets the settings of the last one back.
+        SettingsBackup.restoreIfNeeded()
+        SettingsBackup.start()
         let store = AppStore()
         _store = State(initialValue: store)
         _link = State(initialValue: MacLink(host: store.activeMac ?? .unset))
