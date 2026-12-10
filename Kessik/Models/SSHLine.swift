@@ -1,6 +1,6 @@
 import Foundation
 
-/// A login pasted as one line, like `ssh -p 2222 zach@mac.local` or `ssh://zach@mac.local:2222`.
+/// A login pasted as one line, like `ssh -p 2222 me@mac-mini.local` or `ssh://me@mac.local:2222`.
 /// The Mac form reads it from the hostname field and fills its other fields. This is not an
 /// ssh_config parser: it knows the target, `-p`, `-l` and `-J`, and skips the other options.
 struct SSHLine: Equatable {

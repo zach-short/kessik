@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
-# kessik — one name for everything this repo gets told to do.
+# kessik: one name for everything this repo gets told to do.
 #
 #   kessik                   the menu
-#   kessik phone             build Debug and run it on the connected iPhone
+#   kessik phone             build Kessik Home (Debug) and run it on the connected iPhone
 #   kessik gen               regenerate Kessik.xcodeproj from project.yml
 #   kessik open              open the project in Xcode
 #   kessik log               the tail of the last phone build log
-#   kessik archive           archive Release for App Store Connect (--upload to send it)
+#   kessik archive           archive the public Kessik and check it; uploads nothing
+#   kessik check             build the public Kessik and run the same checks, unsigned
 #   kessik deploy            build the website in site/ and publish it to Cloudflare Pages
 #   kessik remote            build Kessik Remote on this Mac and start it (--login to start at login)
 #   kessik shell             print the three lines that go in ~/.zshrc
@@ -27,9 +28,12 @@ if [[ -t 1 ]]; then B=$'\033[1m'; D=$'\033[2m'; O=$'\033[0m'; else B=''; D=''; O
 say()  { printf '%s==>%s %s\n' "$B" "$O" "$*"; }
 die()  { printf 'kessik: %s\n' "$*" >&2; exit 1; }
 
-SCHEME="Kessik"
+# The phone gets Kessik Home, the personal edition: the public Kessik plus the Assistant. It has
+# its own bundle id (<prefix>.kessik.home), so it sits on the phone next to a store copy of Kessik.
+# It is development-signed only and is never archived for the store (design 8.1).
+SCHEME="Kessik Home"
 PROJECT="Kessik.xcodeproj"
-APP_NAME="Kessik.app"
+APP_NAME="KessikHome.app"
 
 # Both IDs are looked up here, not written down. xcodebuild wants the UDID; devicectl wants the
 # CoreDevice identifier. They are different strings for the same phone.
@@ -73,7 +77,7 @@ cmd_phone() {
   [[ -n "$dev" ]] || die "xcodebuild can see the phone but devicectl calls it unavailable.
   Unlock it, or unplug and replug it, then check:  xcrun devicectl list devices"
 
-  say "Building Debug for $udid  (build $stamp)"
+  say "Building Kessik Home (Debug) for $udid  (build $stamp)"
   # -skipPackagePluginValidation is required. Without it SwiftTerm's build plugin fails with
   # "Validate plug-in" and no other error.
   run_logged xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
@@ -194,11 +198,12 @@ menu() {
   cat <<MENU
 ${B}kessik${O}  the Kessik app
 
-  phone     build Debug and run it on the connected iPhone
+  phone     build Kessik Home (Debug) and run it on the connected iPhone
   gen       regenerate Kessik.xcodeproj from project.yml
   open      open the project in Xcode
   log       the tail of the last phone build log
-  archive   archive Release for App Store Connect (--upload to send it)
+  archive   archive the public Kessik and check it; uploads nothing
+  check     build the public Kessik and run the same checks, unsigned
   deploy    build the website in site/ and publish it to Cloudflare Pages
   remote    build Kessik Remote on this Mac and start it (--login to start at login)
   shell     print the three lines that go in ~/.zshrc
@@ -214,6 +219,7 @@ case "${1:-help}" in
   open)  shift; open "$PROJECT" ;;
   log)   shift; cmd_log "$@" ;;
   archive) shift; exec "$ROOT/scripts/archive.sh" "$@" ;;
+  check) shift; exec "$ROOT/scripts/archive.sh" --check-only ;;
   deploy) shift; cmd_deploy "$@" ;;
   remote) shift; cmd_remote "$@" ;;
   shell) shift; cmd_shell ;;

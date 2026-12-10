@@ -1,4 +1,7 @@
 // Copy to Local.xcconfig and fill in. Local.xcconfig is git-ignored.
 // Find the team ID in Xcode > Settings > Accounts, or developer.apple.com > Membership.
 DEVELOPMENT_TEAM = YOURTEAMID
+// The public edition, Kessik: an App ID with an App Store Connect record.
+// Kessik Home builds as this id plus ".home" (com.yourname.kessik.home): an App ID for
+// development signing only, with no App Store Connect record.
 SSHTERM_BUNDLE_ID = com.yourname.kessik
