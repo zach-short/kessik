@@ -32,6 +32,8 @@ final class ChatOutbox {
 
     /// What is typed in the chat box. It lives here, so a tab change does not lose it.
     var draft = ""
+    /// Set when a tap puts text in the box, so the shell can focus the box (items 82 and 83).
+    var wantsFocus = false
     var pending: PendingSend?
     /// A short line shown above the box.
     var notice: String?

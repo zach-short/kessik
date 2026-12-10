@@ -132,6 +132,7 @@ targets:
         excludes:
           - AssistantTests.swift
           - BridgeTests.swift
+          - ChatCardTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
     dependencies:
@@ -152,6 +153,7 @@ targets:
         includes:
           - AssistantTests.swift
           - BridgeTests.swift
+          - ChatCardTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift
