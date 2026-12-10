@@ -275,7 +275,7 @@ struct FactsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right")
                         .font(.appFootnote.weight(.semibold))
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textQuaternary)
                         .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())

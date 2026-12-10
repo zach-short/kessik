@@ -101,12 +101,12 @@ final class FloatingChromeTests: XCTestCase {
         XCTAssertEqual(FloatingBadge.from(count: 2), .count(2))
     }
 
-    func testLabelsDropAtAccessibilitySizesOnly() {
-        XCTAssertTrue(PillTabBar<String, EmptyView>.showsLabels(at: .large))
-        XCTAssertTrue(PillTabBar<String, EmptyView>.showsLabels(at: .xxxLarge))
-        XCTAssertFalse(PillTabBar<String, EmptyView>.showsLabels(at: .accessibility1))
-        XCTAssertFalse(PillTabBar<String, EmptyView>.showsLabels(at: .accessibility5))
-        for tab in tabs { XCTAssertFalse(tab.label.isEmpty, "the label stays for VoiceOver") }
+    func testTabBarIsIconOnlyWithBigTargets() {
+        XCTAssertGreaterThanOrEqual(PillTabBar<String, EmptyView>.minTarget, 44)
+        for tab in tabs {
+            XCTAssertFalse(tab.label.isEmpty, "the label stays for VoiceOver")
+            XCTAssertFalse(tab.systemImage.isEmpty, "the icon is the only visible mark")
+        }
     }
 
     // MARK: Drawer
@@ -136,6 +136,27 @@ final class FloatingChromeTests: XCTestCase {
         XCTAssertFalse(D.isHorizontal(CGSize(width: -20, height: 120)), "a scroll is not a close swipe")
         XCTAssertEqual(D.width(in: 402), 320)
         XCTAssertEqual(D.width(in: 320), 320 * 0.84, accuracy: 0.01)
+    }
+
+    func testDrawerFollowsTheFingerAndSettlesByPrediction() {
+        typealias D = Drawer<String, EmptyView>
+        XCTAssertEqual(D.fraction(start: 0, translation: 150, width: 300), 0.5, accuracy: 0.001)
+        XCTAssertEqual(D.fraction(start: 0, translation: -40, width: 300), 0, "never under closed")
+        XCTAssertEqual(D.fraction(start: 1, translation: 90, width: 300), 1, "never over open")
+        XCTAssertEqual(D.fraction(start: 1, translation: -150, width: 300), 0.5, accuracy: 0.001)
+        XCTAssertTrue(D.settlesOpen(start: 0, predictedEnd: 200, width: 300), "an edge fling opens it")
+        XCTAssertFalse(D.settlesOpen(start: 0, predictedEnd: 100, width: 300))
+        XCTAssertFalse(D.settlesOpen(start: 1, predictedEnd: -200, width: 300), "a fling to the left closes it")
+        XCTAssertTrue(D.settlesOpen(start: 1, predictedEnd: -40, width: 300))
+    }
+
+    func testDrawerDepthScalesThePageUnlessReduceMotion() {
+        typealias D = Drawer<String, EmptyView>
+        XCTAssertEqual(D.pageScale(progress: 0, reduceMotion: false), 1)
+        XCTAssertEqual(D.pageScale(progress: 1, reduceMotion: false), 0.97, accuracy: 0.0001)
+        XCTAssertEqual(D.pageScale(progress: 0.5, reduceMotion: false), 0.985, accuracy: 0.0001)
+        XCTAssertEqual(D.pageScale(progress: 1, reduceMotion: true), 1, "no scale with Reduce Motion")
+        XCTAssertEqual(D.edgeWidth, 20)
     }
 
     func testDrawerWithChannelsHasAFirstSection() {

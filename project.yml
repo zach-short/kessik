@@ -132,6 +132,7 @@ targets:
         excludes:
           - AssistantTests.swift
           - BridgeTests.swift
+          - ChatOutboxTests.swift
           - DetachedStartTests.swift
     dependencies:
       - target: Kessik
@@ -151,6 +152,7 @@ targets:
         includes:
           - AssistantTests.swift
           - BridgeTests.swift
+          - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift
           - OnboardingTests.swift

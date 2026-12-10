@@ -261,7 +261,7 @@ struct SetupRow: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textQuaternary)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

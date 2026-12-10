@@ -53,7 +53,7 @@ struct ChoiceCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.appTitle3)
-                    .foregroundStyle(selected ? Theme.textPrimary : Theme.textTertiary)
+                    .foregroundStyle(selected ? Theme.textPrimary : Theme.textQuaternary)
                     .accessibilityHidden(true)
             }
             .padding(Theme.Space.l)

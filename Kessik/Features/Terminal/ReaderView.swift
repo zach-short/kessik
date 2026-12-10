@@ -139,7 +139,7 @@ struct ReaderView: View {
                     }
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                         .font(.appCaption.weight(.semibold))
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textQuaternary)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, Theme.Space.m)

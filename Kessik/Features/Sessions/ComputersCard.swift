@@ -149,7 +149,7 @@ struct ComputersCard: View {
     private var chevron: some View {
         Image(systemName: "chevron.right")
             .font(.appFootnote.weight(.semibold))
-            .foregroundStyle(Theme.textTertiary)
+            .foregroundStyle(Theme.textQuaternary)
             .accessibilityHidden(true)
     }
 
@@ -206,7 +206,7 @@ struct ComputersCard: View {
             Text(text)
                 .font(.appSubheadline)
                 .foregroundStyle(Theme.textSecondary)
-            if !typeSize.isAccessibilitySize { Text("·").foregroundStyle(Theme.textTertiary).accessibilityHidden(true) }
+            if !typeSize.isAccessibilitySize { Text("·").foregroundStyle(Theme.textQuaternary).accessibilityHidden(true) }
             Button("Check again", action: onCheckAgain)
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.accent)
