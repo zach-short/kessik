@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Tabs > Assistant: turns the tab on and names the Mac user the assistant runs as.
+/// Settings > Tabs > Assistant: turns the tab on and checks the connection. The Mac user is under Advanced.
 struct AssistantSection: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(AppStore.self) private var store
@@ -13,33 +13,32 @@ struct AssistantSection: View {
         Section {
             Toggle("Assistant tab", isOn: $enabled)
             if enabled {
-                LabeledContent("Mac user") {
-                    TextField("agent", text: $user)
-                        .multilineTextAlignment(.trailing)
-                        .font(Theme.mono)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
                 Button {
                     Task { await check() }
                 } label: {
                     HStack {
                         Text("Check connection")
-                        Spacer()
                         if checking { ProgressView().controlSize(.small) }
                     }
+                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.calmPrimary)
+                .listRowBackground(Color.clear)
                 .disabled(checking || store.activeMac == nil)
-                if let result {
-                    Text(result)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textSecondary)
+                DisclosureGroup("Advanced") {
+                    LabeledContent("Mac user agent") {
+                        TextField("agent", text: $user)
+                            .multilineTextAlignment(.trailing)
+                            .font(Theme.mono)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
                 }
             }
         } header: {
             Text("Assistant")
         } footer: {
-            Text("A local assistant on your Mac. Chats and facts stay on the Mac, and the app logs in as its own user, so Claude sessions cannot read them. Set it up on the Mac with `make assistant-install` in the home-server folder.")
+            Text(result ?? "A local assistant on your Mac. Chats and facts stay on the Mac.")
         }
         .onChange(of: user) { assistant.disconnect() }
     }
@@ -49,10 +48,10 @@ struct AssistantSection: View {
         checking = true
         defer { checking = false }
         do {
-            let ping = try await assistant.call(AssistantReply.Ping.self, to: mac, user: user, "ping")
-            result = "Connected. \(ping.facts) facts, \(ping.repos) repos."
+            _ = try await assistant.call(AssistantReply.Ping.self, to: mac, user: user, "ping")
+            result = "The assistant runs on Mac."
         } catch {
-            result = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+            result = "The assistant is not set up on Mac."
         }
     }
 }
