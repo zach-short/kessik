@@ -78,7 +78,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 81 | Record the owner's calls on the tab bar, the drawer and the red accent | `DONE, 2026-12-10` | Default (Opus 5.5); scope only, no code | AD | - | docs/design/polish-decisions-2026-12-10.md |
 | 82 | Make the tab bar and the floating buttons move and press | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | AE | 77, 80 | Kessik/Components/PillTabBar.swift, Kessik/Components/FloatingButton.swift, KessikTests/PillTabBarTests.swift |
 | 83 | Make the composer morph and give it send feedback | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | AF | 77, 80 | Kessik/Components/PillComposer.swift, KessikTests/PillComposerTests.swift |
-| 84 | Rebuild the shell top layer, sheets and tab transition to one native layer | `OPEN` | Default (Opus 5.5) | AG | 77, 81, 82 | Kessik/App/Shell.swift, Kessik/Components/PageHeader.swift, KessikTests/EditionTests.swift |
+| 84 | Rebuild the shell top layer, sheets and tab transition to one native layer | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | AG | 77, 81, 82 | Kessik/App/Shell.swift, Kessik/Components/PageHeader.swift, KessikTests/EditionTests.swift |
 | 85 | Make the drawer interactive and raised | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | AH | 81 | Kessik/Components/Drawer.swift, KessikTests/DrawerTests.swift |
 | 86 | Make the chat feel instant: optimistic send, message transitions, bubble shape | `OPEN` | Default (Opus 5.5) | AI | 77, 78, 80, 64, 65 | Kessik/Features/Assistant/ChatView.swift, KessikTests/ChatSendTests.swift |
 | 87 | Apply the same chat recipe to the public agent chat | `OPEN` | Mechanical (Sonnet 5.5) | AI | 86, 80 | Kessik/Features/Agent/AgentChatView.swift, KessikTests/AgentChatSendTests.swift |
