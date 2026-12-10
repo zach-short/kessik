@@ -102,3 +102,30 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 22`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Built by Opus 5.5 (Default, matches the tier) on branch `row-22-build`. Not landed: a Default row stops after its commit, and an auditor follows.
+
+What changed and why:
+
+- `project.yml` makes two app targets from one codebase (design 8.1). `Kessik`, the public edition, leaves `Kessik/Features/Assistant` out of its sources. `KessikHome` compiles everything, with `Config/Home.xcconfig` (new) setting `KESSIK_HOME`, the bundle id `$(SSHTERM_BUNDLE_ID).home` and the name "Kessik Home". Its module is `KessikHome`, because two app targets that both emit `Kessik.swiftmodule` collide in the products folder.
+- Tests: `KessikTests` (hosted by Kessik) runs the shared tests. `KessikHomeTests` (hosted by Kessik Home, with `-module-alias Kessik=KessikHome`) runs `AssistantTests`, `DetachedStartTests` and `EditionTests`. The `Kessik` scheme tests both bundles, so the gate command is unchanged and every test still runs. A new test file that uses Assistant code must go in the `KessikHomeTests` includes and the `KessikTests` excludes in `project.yml`.
+- A second scheme, `Kessik Home`, builds and tests the personal edition. `./scripts/kessik phone` now builds that scheme and installs `KessikHome.app`.
+- `RootView.swift` adds `Edition` and compiles the `assistant` tab case, its page, its switch handler and its preview environment only under `KESSIK_HOME`. `KessikApp.swift` creates and injects `AssistantLink` only under the flag.
+- `scripts/check-public.sh` (new) scans the public sources (Kessik/ without Features/Assistant, RemoteWire, release-notes.json) and, with `--app`, the strings of every file in a built public app (not Frameworks, fonts or raster images). Deny list: `/Users/<name>` (placeholders such as `/Users/me` pass), `home-agent`, `home-server`, `job-event`, a `ts.net` name other than the documented `tailnet` and `tailnet-name` examples, the type names of Kessik Home code, and the words in the git-ignored `Config/personal-words.txt`. `--self-test` plants four strings in a synthetic copy and proves each makes it exit 1. `--wide` also reports the tests and scripts.
+- `scripts/archive.sh` archives only the public scheme, refuses a `.home` bundle id, runs the self test and both scans, forces the export destination to a local `.ipa`, and uploads nothing (`--upload` now exits 2). `--check-only` (also `./scripts/kessik check`) builds Kessik Release for the simulator unsigned and runs the same checks. Every build maps the checkout path to `/kessik` (`-file-prefix-map`), because before this the binary held the full home folder path, with the user name, more than 300 times.
+
+Gate results:
+
+- `xcodegen generate`, then `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation`: exit 65. KessikTests: 225 tests, 1 failure, `ImageUploadTests.testOtherImagesBecomeJPEG` (the known one). KessikHomeTests: 30 tests, 0 failures. Green.
+- Both editions build: `xcodebuild build -scheme Kessik` and `-scheme 'Kessik Home'` for the simulator, BUILD SUCCEEDED. Bundle ids `com.example.kessik` and `com.example.kessik.home` in this worktree (no Local.xcconfig).
+- `scripts/archive.sh --check-only`: passed; the built public app scans clean.
+- Planted string: with `Kessik/App/Planted.swift` holding a used `studio.tail9f2c.ts.net`, check-public exits 1 with one source hit and two binary hits. The plant is removed, and the rebuilt app scans clean.
+
+Still owed:
+
+- `.gitignore` needs the line `Config/personal-words.txt` (not a file this row owns). Until then check-public refuses to run if that file exists, so the words cannot be committed by mistake.
+- Settings still lists an "Assistant" row in the public edition. `SettingsView.swift` (row 20) must put that `NavigationLink` under `#if KESSIK_HOME`; until then a placeholder `AssistantSection` at the end of RootView.swift shows an empty page. Remove the placeholder in the same change.
+- With the personal word list of tonight, the public sources still hit in `Kessik/Models/SSHLine.swift:3` and `Kessik/SSH/MacFinder.swift:13` (row 23). The other strings named tonight are in Kessik Home only code or in tests and scripts, out of the public build.
+- Zach: create the App IDs `<prefix>.kessik` (with an App Store Connect record) and `<prefix>.kessik.home` (development only, no record). The next `./scripts/kessik phone` installs Kessik Home as a new app next to the old install, so its saved Macs and keys start empty.
