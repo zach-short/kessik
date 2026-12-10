@@ -66,6 +66,8 @@ enum Assistant {
         var status: String
         var lastEvent: String?
         var updatedAt: String
+        /// Set when the job is in Archived jobs.
+        var archivedAt: String?
     }
 
     struct Fact: Decodable, Identifiable, Equatable {
@@ -155,7 +157,7 @@ enum AssistantRequest {
     }
 
     static let verbs: Set<String> = [
-        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "facts", "fact-add", "fact-edit", "fact-del",
+        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest",
     ]

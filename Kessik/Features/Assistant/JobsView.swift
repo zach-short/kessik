@@ -10,47 +10,129 @@ struct JobsView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var launch: SessionLaunch?
+    /// true: this screen lists Archived jobs.
+    var archivedList = false
+    @State private var editMode: EditMode = .inactive
+    @State private var selection = Set<Int>()
+    @State private var toast: String?
+    @State private var undoIDs: [Int] = []
+
+    private var selecting: Bool { editMode.isEditing }
 
     private var active: [Assistant.Job] { jobs.filter { ["approved", "started", "waiting"].contains($0.status) } }
     private var past: [Assistant.Job] { jobs.filter { !["approved", "started", "waiting"].contains($0.status) } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                if let error { Notice.failure(error) }
-                if loaded, jobs.isEmpty {
-                    Text("No jobs yet. Ask the assistant for code work, such as \"update the UI on ezhomesteading\", and approve the card.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Space.l)
-                        .card()
-                }
+        List(selection: $selection) {
+            if let error { Notice.failure(error).plainRow() }
+            if loaded, jobs.isEmpty {
+                Text(archivedList ? "No archived jobs."
+                     : "No jobs yet. Ask the assistant for code work, such as \"update the UI on ezhomesteading\", and approve the card.")
+                    .font(.appSubheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Space.l)
+                    .card()
+                    .plainRow()
+            }
+            if archivedList {
+                if !jobs.isEmpty { section("Archived", jobs) }
+            } else {
                 if !active.isEmpty { section("Now", active) }
                 if !past.isEmpty { section("Earlier", past) }
+                if !selecting {
+                    NavigationLink { JobsView(archivedList: true) } label: {
+                        Label("Archived jobs", systemImage: "archivebox")
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
             }
-            .padding(.horizontal, Theme.Space.l)
-            .padding(.vertical, Theme.Space.m)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Jobs")
+        .environment(\.editMode, $editMode)
+        .navigationTitle(selecting ? (selection.isEmpty ? "Select jobs" : "\(selection.count) selected")
+                         : (archivedList ? "Archived jobs" : "Jobs"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if !jobs.isEmpty {
+                    Button(selecting ? "Done" : "Select") {
+                        withAnimation { editMode = selecting ? .inactive : .active; selection = [] }
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                if selecting {
+                    Button(selection.count == jobs.count ? "Select none" : "Select all") {
+                        selection = selection.count == jobs.count ? [] : Set(jobs.map(\.id))
+                    }
+                    Spacer()
+                    Button(archivedList ? "Restore" : "Archive") {
+                        let ids = Array(selection)
+                        withAnimation { editMode = .inactive; selection = [] }
+                        Task { await setArchived(ids, !archivedList) }
+                    }
+                    .disabled(selection.isEmpty)
+                }
+            }
+        }
+        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         .refreshable { await load() }
         .task { await load() }
         .fullScreenCover(item: $launch, onDismiss: { Task { await load() } }) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                HStack(spacing: Theme.Space.m) {
+                    Text(toast)
+                        .font(.appSubheadline.weight(.medium))
+                        .foregroundStyle(Theme.textPrimary)
+                    if !undoIDs.isEmpty {
+                        Button("Undo") { Task { await setArchived(undoIDs, archivedList, undo: true) } }
+                            .font(.appSubheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, undoIDs.isEmpty ? Theme.Space.m : 0)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.bottom, Theme.Space.l)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
     }
 
+    @ViewBuilder
     private func section(_ title: String, _ items: [Assistant.Job]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            SectionLabel(title)
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, job in
-                    if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
-                    row(job)
-                }
+        Section {
+            ForEach(items) { job in
+                row(job)
+                    .tag(job.id)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Theme.surface)
+                    .listRowSeparatorTint(Theme.stroke)
+                    // A full swipe archives at once, with no question; Undo and Archived jobs bring it back.
+                    .swipeActions(edge: archivedList ? .leading : .trailing, allowsFullSwipe: true) {
+                        if archivedList {
+                            Button { Task { await setArchived([job.id], false) } } label: {
+                                Label("Restore", systemImage: "arrow.uturn.backward")
+                            }
+                            .tint(Theme.online)
+                        } else {
+                            Button(role: .destructive) { Task { await setArchived([job.id], true) } } label: {
+                                Label("Archive", systemImage: "archivebox")
+                            }
+                        }
+                    }
             }
-            .card()
+        } header: {
+            if !selecting { SectionLabel(title) }
         }
     }
 
@@ -106,10 +188,52 @@ struct JobsView: View {
             .foregroundStyle(Theme.textTertiary)
     }
 
+    /// Archives or restores jobs. The job's tmux session goes with it: archiving a job archives its
+    /// session on the Mac (as Zach, over the Sessions login), and restoring the job restores that session
+    /// when the archive still holds it. A session that is gone or not reachable leaves the job as it is.
+    private func setArchived(_ ids: [Int], _ on: Bool, undo: Bool = false) async {
+        guard let mac = store.activeMac, !ids.isEmpty else { return }
+        let moved = jobs.filter { ids.contains($0.id) }
+        withAnimation { jobs.removeAll { ids.contains($0.id) }; toast = nil }
+        undoIDs = []
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, on ? "job-archive" : "job-restore", ids)
+        } catch {
+            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+            await load()
+            return
+        }
+        if (try? await link.ensureConnected()) != nil {
+            if on {
+                for job in moved { _ = try? await link.run(Tmux.archiveCommand(job.session)) }
+            } else {
+                let archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
+                for job in moved {
+                    guard let saved = archived.first(where: { $0.name == job.session }) else { continue }
+                    let resume = saved.sessionId.isEmpty ? [] : ["--resume", saved.sessionId]
+                    let out = (try? await link.run(Tmux.startDetachedCommand(name: saved.name, path: saved.path, claudeArguments: resume))) ?? ""
+                    if Tmux.parseStart(out) != nil { _ = try? await link.run(Tmux.forgetArchivedCommand(saved)) }
+                }
+            }
+        }
+        if undo { await load(); return }
+        let noun = ids.count == 1 ? "Job" : "\(ids.count) jobs"
+        undoIDs = ids
+        show("\(noun) \(on ? "archived" : "restored")")
+    }
+
+    private func show(_ text: String) {
+        withAnimation { toast = text }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if toast == text { withAnimation { toast = nil }; undoIDs = [] }
+        }
+    }
+
     private func load() async {
         guard let mac = store.activeMac else { return }
         do {
-            jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
+            jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
             error = nil
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
