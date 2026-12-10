@@ -28,6 +28,43 @@ final class ThemeTokenTests: XCTestCase {
         }
     }
 
+    func testSecondaryTextPassesContrastAndBeatsTertiary() {
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let background = rgba(Theme.uiBackground.resolvedColor(with: traits))
+            func blended(_ color: UIColor) -> [Double] {
+                let text = rgba(color.resolvedColor(with: traits))
+                return (0..<3).map { text[$0] * text[3] + background[$0] * (1 - text[3]) }
+            }
+            let secondary = contrast(blended(Theme.uiTextSecondary), background)
+            let tertiary = contrast(blended(Theme.uiTextTertiary), background)
+            XCTAssertGreaterThanOrEqual(secondary, 4.5, "style \(style.rawValue)")
+            XCTAssertGreaterThan(secondary, tertiary, "style \(style.rawValue)")
+        }
+    }
+
+    func testToastDuration() {
+        XCTAssertEqual(ToastMessage(text: "a").seconds(voiceOver: false), 3)
+        XCTAssertEqual(ToastMessage(text: "a", action: ToastAction(title: "Undo") {}).seconds(voiceOver: false), 5)
+        XCTAssertEqual(ToastMessage(text: "a", duration: 2).seconds(voiceOver: false), 2)
+        XCTAssertEqual(ToastMessage(text: "a").seconds(voiceOver: true), 6)
+    }
+
+    func testToastActionRuns() {
+        var ran = false
+        let message = ToastMessage(text: "a", action: ToastAction(title: "Undo") { ran = true })
+        message.action?.run()
+        XCTAssertTrue(ran)
+        XCTAssertEqual(message.action?.title, "Undo")
+    }
+
+    func testRowPressFillAndShape() {
+        XCTAssertEqual(RowPressStyle.fill(isPressed: false), Color.clear)
+        XCTAssertEqual(RowPressStyle.fill(isPressed: true), Theme.surfaceRaised)
+        _ = RowPressStyle()
+        _ = RowPressStyle(shape: AnyShape(Capsule()))
+    }
+
     private func rgba(_ color: UIColor) -> [Double] {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)

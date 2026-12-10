@@ -478,7 +478,7 @@ struct SessionsSheet: View {
                             ListRow("Archived sessions", subtitle: "\(model.archived.count) in all", icon: "archivebox") {
                                 Image(systemName: "chevron.right")
                                     .font(.appFootnote.weight(.semibold))
-                                    .foregroundStyle(Theme.textTertiary)
+                                    .foregroundStyle(Theme.textQuaternary)
                                     .accessibilityHidden(true)
                             }
                         }

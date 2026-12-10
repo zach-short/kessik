@@ -16,7 +16,8 @@ enum Theme {
 
     static let uiTextPrimary = adaptive(light: black(0.9), dark: white(0.94))
     static let textPrimary = Color(uiColor: uiTextPrimary)
-    static let textSecondary = Color(uiColor: adaptive(light: black(0.56), dark: white(0.55)))
+    static let uiTextSecondary = adaptive(light: black(0.64), dark: white(0.62))
+    static let textSecondary = Color(uiColor: uiTextSecondary)
     /// Real text in a quiet role (times, hints, empty lines). At least 4.5 to 1 on `background`.
     static let uiTextTertiary = adaptive(light: black(0.58), dark: white(0.50))
     static let textTertiary = Color(uiColor: uiTextTertiary)

@@ -23,9 +23,15 @@ struct PressStyle: ButtonStyle {
 /// For a tappable row: the row background lifts to `surfaceRaised` under the finger. Inside a
 /// `List`, use the system row highlight instead.
 struct RowPressStyle: ButtonStyle {
+    var shape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+
+    /// The fill behind the row.
+    static func fill(isPressed: Bool) -> Color { isPressed ? Theme.surfaceRaised : Color.clear }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Theme.surfaceRaised : Color.clear)
+            .contentShape(shape)
+            .background(Self.fill(isPressed: configuration.isPressed), in: shape)
             .animation(Theme.Motion.quick, value: configuration.isPressed)
     }
 }
@@ -37,6 +43,7 @@ extension ButtonStyle where Self == PressStyle {
 
 extension ButtonStyle where Self == RowPressStyle {
     static var rowPress: RowPressStyle { RowPressStyle() }
+    static func rowPress<S: Shape>(in shape: S) -> RowPressStyle { RowPressStyle(shape: AnyShape(shape)) }
 }
 
 #Preview {
