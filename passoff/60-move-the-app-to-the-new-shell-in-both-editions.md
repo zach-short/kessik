@@ -92,3 +92,7 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. Also run `scripts/check-public.sh` and make sure it passes, and make sure both the Kessik and KessikHome schemes build. The design's gate: Kessik gate; both editions build; the public check script passes. Zach checks both editions in the simulator.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Owner's call answered, 2026-12-10
+
+Zach: in the public edition, Chat is a tab (tabs: Chat, Sessions, Remote), with the same look as Kessik Home. A user with no agent connected sees a short setup card in Chat.
