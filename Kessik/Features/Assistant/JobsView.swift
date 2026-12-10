@@ -41,7 +41,8 @@ struct JobsView: View {
                 if !active.isEmpty { section("Now", active) }
                 if !past.isEmpty { section("Earlier", past) }
                 if !selecting {
-                    NavigationLink { JobsView(archivedList: true) } label: {
+                    // A value link, so a stack with a path (the shell's Work tab) records the push.
+                    NavigationLink(value: ArchivedJobsRoute()) {
                         Label("Archived jobs", systemImage: "archivebox")
                             .font(.appSubheadline)
                             .foregroundStyle(Theme.textSecondary)
@@ -55,6 +56,7 @@ struct JobsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.editMode, $editMode)
+        .modifier(ArchivedJobsDestination(enabled: !archivedList))
         .navigationTitle(selecting ? (selection.isEmpty ? "Select jobs" : "\(selection.count) selected")
                          : (archivedList ? "Archived jobs" : "Jobs"))
         .toolbar {
@@ -239,5 +241,21 @@ struct JobsView: View {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
+    }
+}
+
+
+/// The value that opens the archived jobs list, so the push goes into the stack's path.
+struct ArchivedJobsRoute: Hashable {}
+
+/// Registers the archived jobs page once, on the root jobs list only.
+private struct ArchivedJobsDestination: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.navigationDestination(for: ArchivedJobsRoute.self) { _ in JobsView(archivedList: true) }
+        } else {
+            content
+        }
     }
 }

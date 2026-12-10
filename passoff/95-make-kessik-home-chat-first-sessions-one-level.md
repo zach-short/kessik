@@ -121,13 +121,13 @@ What changed:
 - From item 100: on iOS 26 the chat box leaves `tabViewBottomAccessory`. Each tab's page has it in a bottom `safeAreaInset` (shown when `showsComposer && !typing`), so it has no system glass and the tab bar never shows through it. `composerBox` has a new `atRest` flag: a tap on the box at rest starts typing mode, as the accessory box did. The 110 pt offset of `composerNotice` is unchanged and not checked. `ComposerAccessory` is left in the file (now unused) and `PillComposer`'s `inAccessory` input can go later, in `PillComposer.swift`, which this row does not own.
 - New `AgentActivityView.swift`: `AgentActivity` (plain value from a `Card` or a `Job`: status, last event as the current step, update time, repo, session) and the view in a full and a compact form. The state line is the `JobLook` word plus "N min ago" when the time is known. A missing field draws nothing. The "Open the terminal" link (`.appFootnote`, `Theme.textSecondary`, `terminal` glyph) shows only in the full form and only with a session, and calls the `onOpenTerminal` closure. `.sensoryFeedback(.warning)` fires when the state turns to "Needs you". No other control exists.
 - `HandoffCardView.swift`: the status row is the compact form; the "Open terminal" button is gone. "Answer" stays.
-- Tests: `EditionTests` (Home: no Sessions or Macs button, a Sessions drawer place routed to the Sessions sheet; public: the Sessions tab stays; old expectations changed from `archived` to `sessions`) and new `AgentActivityTests` (7 tests). `project.yml` lists the new file in the `KessikTests` excludes and the `KessikHomeTests` includes.
+- Tests: `EditionTests` (Home: no Sessions or Macs button, a Sessions drawer place routed to the Sessions sheet; public: the Sessions tab stays; old expectations changed from `archived` to `sessions`) and new `AgentActivityTests` (6 tests). `project.yml` lists the new file in the `KessikTests` excludes and the `KessikHomeTests` includes.
 
 Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 474 tests, with 1 failure (ImageUploadTests.testOtherImagesBecomeJPEG, the known one); KessikHomeTests Executed 160 tests, with 1 test skipped and 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 160 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: clean (personal word list absent in a worktree).
 
 Screenshots (default size, dark, iPhone 17, iOS 27.2 simulator), in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-95-home-default.png` (no Sessions button, no Macs button), `row-95-drawer.png` (Sessions place), `row-95-sessions-sheet.png` (the Sessions sheet from the drawer).
 
-Not seen: AX5, light mode, Reduce Motion, VoiceOver; the job card and the activity view (no Mac, so no job data; the full form has no caller yet); the iOS 26 composer in tab content, typing and at rest (the simulator showed the pill bar path, so the new `safeAreaInset` code did not run; `row-95-composer-*.png` are not taken); the public edition in the simulator. A first drawer screenshot was a corrupt frame and was discarded.
+Not seen: AX5, light mode, Reduce Motion, VoiceOver; the job card and the activity view (no Mac, so no job data; the full form has no caller yet); the public edition in the simulator. A first drawer screenshot was a corrupt frame and was discarded.
 
 Owed:
 
@@ -136,3 +136,14 @@ Owed:
 - The failed state reads "Could not start" (item 89 copy), not the brief's example "Could not finish".
 - The steps, updates, question and result parts of the full form are not built: the model types have no such fields (row 56 owns `AssistantModels.swift`).
 - Remove `ComposerAccessory` and `PillComposer`'s `inAccessory` input later.
+
+## Audit and fix round, 2026-12-10
+
+Opus 5.5 audit: blocking (F1). Built on Sonnet 5.5 as a tier trial; the fix round ran on Opus 5.5 in the board session.
+
+- F1 (blocking, fixed): the Work tab path did not record the "Archived jobs" push, because `JobsView` used a destination link; the drawer edge swipe then took the back swipe on that page. `JobsView.swift` now opens Archived jobs with `NavigationLink(value: ArchivedJobsRoute())` and registers the destination on the root list only. This is the one-line `JobsView.swift` change the item allows (no row naming that file was in flight).
+- F2 (fixed): the close-out said the iOS 26 composer code did not run in the simulator. It did: `usesSystemTabBar` is only `#available(iOS 26.0, *)`. The audit took the screenshots `row-95-audit-composer-rest.png`, `-typing.png` and `-typing-nokeyboard.png`: at rest the box has Kessik's own surface over the system tab bar, and with the on-screen keyboard the box rides above it. The test count is 6.
+- F3 (owed, older than this item): with a hardware keyboard, the typing box sits on the system tab bar and the tab icons show through it (`bottomLayer` in `Shell.swift`). Fix: pad the typing box above the tab bar while `typing && !keyboardShown`. Owed to the next row that owns `Shell.swift`.
+- F4 (fixed): the composer notice drew twice while typing; the overlay now shows only when not typing.
+- F5 (fixed): the test that claimed the view starts nothing is renamed to what it proves: drawing the view calls nothing.
+- F6 (owed, nits): `ComposerAccessory` and the `close` parameter of `ShellSheetPresentation` are unused; `HStack(spacing: 6)` in `AgentActivityView.swift` is a literal; an `ISO8601DateFormatter` is made on each redraw.

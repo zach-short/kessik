@@ -473,10 +473,13 @@ struct Shell: View {
         systemTabView
         #if KESSIK_HOME
             .overlay(alignment: .bottom) {
-                composerNotice
-                    .padding(.horizontal, Theme.Space.l)
-                    .padding(.bottom, 110)
-                    .allowsHitTesting(false)
+                // While the user types, the typing box draws its own notice.
+                if !typing {
+                    composerNotice
+                        .padding(.horizontal, Theme.Space.l)
+                        .padding(.bottom, 110)
+                        .allowsHitTesting(false)
+                }
             }
         #endif
     }

@@ -66,7 +66,9 @@ final class AgentActivityTests: XCTestCase {
 
     /// The view has one closure, the terminal link. Building and drawing it, in either form, calls
     /// nothing; nothing in it starts, approves or pushes a job.
-    func testTheViewStartsNothing() {
+    /// Drawing the view in either form calls nothing. The view can start, approve or push nothing:
+    /// its only action input is the terminal closure, and this test shows that drawing does not call it.
+    func testDrawingTheViewCallsNothing() {
         var calls = 0
         for form in [AgentActivityView.Form.full, .compact] {
             let view = AgentActivityView(activity: AgentActivity(status: "waiting", currentStep: "Asking a question",
