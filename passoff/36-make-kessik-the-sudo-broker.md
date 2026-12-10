@@ -104,3 +104,8 @@ Held by the overnight autopilot run after a second Deep review found a blocking 
 - Done, on branch `row-36-build` at e899a00 (not merged): the sudo broker behind a switch that defaults off, Face ID level 4 approval, `sudo -k` before and after, full tool paths and a clean root environment (round 1 fix for bare names on a user-writable PATH), exact result sentences, and 23 tests in KessikHomeTests. The gate was green (KessikTests 277 with only the known HEIC failure; KessikHomeTests 120, 0 failures). The close-out on that branch records every finding.
 - Left (blocking, B2): the clean-tree check (`git rev-parse HEAD` and `git status --porcelain`) does not prove that root runs the commit on the card. `git update-index --skip-worktree` or `--assume-unchanged` hides an edited Makefile, and ignored files and a user-writable `.git/config` are the same class. Only a root-owned export of the commit closes it, which needs a change in home-server (16-assistant.sh takes REPO from its own path). Zach decides: build that export, or accept the same-user residual in writing.
 - Left (non-blocking): the login zsh still reads `~/.zshenv` before the command, so an alias, a function or a `read` there runs first (only a forced command or a root-owned wrapper on the Mac closes it); `make assistant-install` as root fails at 16-assistant.sh lines 16, 25 and 55; the signature is not verified on the Mac.
+
+## Decided, 2026-12-10 12:00 EST
+
+Zach chose the root-owned export of the approved commit (decision 14). A new home-server row builds the export; this row waits on it, then runs root steps only from that export. The sudo password goes in the Keychain behind Face ID (decision 13).
+

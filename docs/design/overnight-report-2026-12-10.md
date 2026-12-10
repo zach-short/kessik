@@ -159,6 +159,26 @@ Decisions the run made for the night are marked "decided"; each one can be rever
 25. Row 130 (canary): name it for a Deep build, or leave it held.
 26. Kessik `gateCommand`: set it now, or wait until the HEIC failure is fixed.
 
+### Answers, 2026-12-10 12:00 EST
+
+Zach answered these in chat. Each answer took the recommendation unless the line says otherwise.
+
+- 1. Job sandbox (106): each job gets its own clone. Shared `.git` worktrees go. The B3 fix (pin `GIT_DIR`) is no longer needed in that form.
+- 14. Sudo broker trust (36): build a root-owned export of the approved commit. A new home-server row does it; row 36 waits on it.
+- 2. Key pin (105): pin the approval keys in a root-owned file, set up once with sudo. A new home-server row.
+- 4. CLI starts (106): sign every CLI start, at every level.
+- 6. Running jobs (106): close job-2 to job-5 after their state is read.
+- 5. kessik-test tier: add it to `projects.md` as own.
+- 8 and 9. Shared list (11): a `prefs-list` verb reads the library origin/main, and `prefs-del` checks the id and the text there. A new home-server row.
+- 7. ezhomesteading: keep it off the job repositories; no change to that repo.
+- 10. Tap key (11): level 3 signs only after Face ID. A new Kessik row.
+- 13. Sudo password (36): store it in the Keychain behind Face ID (Zach chose this over the recommendation to type it each time).
+- 15. MCP in jobs (3): allow Context7 only; every other MCP tool stays denied (Zach chose this over the recommendation of no MCP).
+- 16. Auditor (131): stays off until a sealed measurement is done.
+- Deep rows: Zach approved every Deep row. The one Deep-tier row is home-130 (canary). The rows with a Deep review keep it.
+
+Not asked yet, and kept as decided for the night: 3 (home folder, done with `chmod 700 ~`), 11, 12, 17 to 23, 24 to 26. The store items (22 to 24) wait for the submission.
+
 ## 6. What was not verified
 
 - Row 4: design sections 2.5 and 1 were read only by reference.
