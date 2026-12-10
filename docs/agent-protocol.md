@@ -29,24 +29,26 @@ If the login shell of the agent user prints text before the entry point runs, th
 
 These rules get the closest review, because a mistake here gives a stolen or misused key a shell on the user's machine. An agent is compatible only when all of them hold.
 
-**A dedicated key.** The agent has its own SSH key pair for Kessik. It is never the key the user logs in with. The private half is made on the client device and never leaves it. A user with several devices should make one key for each device, so that one device can be cut off alone. The user revokes a device by deleting its line from the agent user's `authorized_keys` file.
+**A dedicated key.** The agent has its own SSH key pair for Kessik. It is never the key the user logs in with. The private half is made on the client device and never leaves it. A user with several devices should make one key for each device, so that one device can be cut off alone. The user revokes a device by deleting its line from the agent user's `authorized_keys` file. After that the user should end the open SSH sessions of the agent user, because an open connection stays valid.
 
 **The authorized_keys line.** The line has this exact form, with the public key last:
 
     restrict,command="<path of the agent entry point>" ssh-ed25519 AAAA...
 
-The `restrict` option turns off every extra: no pty, no port forwarding, no agent forwarding, no X11 forwarding and no user rc file. The `command` option forces sshd to run the entry point for every login with this key, whatever the client asked for. Options already present on a key the user pastes in must be dropped before this line is written, so that the options above come first and no earlier option can widen them. A key whose line has no `restrict` and no `command` is not a Kessik agent key.
+The `restrict` option turns off every extra: no pty, no port forwarding, no agent forwarding, no X11 forwarding and no user rc file. The `command` option forces sshd to run the entry point for every login with this key, whatever the client asked for. The line has no option other than `restrict` and `command`, before or after them, with one exception: an option that only narrows the key (`from`, `expiry-time`) may follow. The options `pty`, `port-forwarding`, `agent-forwarding`, `X11-forwarding`, `user-rc`, `permitopen`, `permitlisten`, `tunnel` and `environment` must never appear, because an option after `restrict` turns that feature on again. Options already present on a key the user pastes in must be dropped before this line is written. A key whose line has no `restrict` and no `command` is not a Kessik agent key. The key type is `ssh-ed25519`, `ecdsa-sha2-nistp256` or a `sk-` hardware key type.
 
 **One entry point.** The key can run the entry point and nothing else. The entry point must obey these rules:
 
-1. It reads the request only from `SSH_ORIGINAL_COMMAND`. It reads no other environment variable, no file and no standard input as part of the request.
-2. It splits the string on whitespace. It never passes any part of it to a shell, to `eval`, to a command line or to a path.
+1. It reads the request only from `SSH_ORIGINAL_COMMAND`. It reads no other environment variable, no file and no standard input as part of the request. When `SSH_ORIGINAL_COMMAND` is absent or empty, it refuses. The path in `command` is an absolute path with no space, quote or shell character, and the entry point starts its interpreter in a mode that ignores environment variables and the user site folder. The SSH server must not accept environment variables from the client for the agent user, other than locale names, and must not permit a user environment file.
+2. It splits the string at single spaces. It never passes any part of the string, or any value decoded from the payload, to a shell, to `eval`, to an unsafe decoder, to a format string or to a query as text. It never uses such a value as a file path, as part of a file path, or as an argument of a program. A value that goes to a database goes as a bound parameter. A verb that must name a file takes an identifier, and the agent finds the path in its own storage.
 3. It takes the verb from a fixed allow list written in the entry point itself. No file, no environment variable and no request can add a verb. An unknown verb is refused before the entry point opens any storage.
 4. It checks the form of every argument (see "Request grammar") and refuses a request that does not fit. It does not try to repair a request.
 5. It refuses a request longer than the cap in "Size caps" before it parses the payload.
-6. It writes exactly one JSON object. A refusal is a JSON object too (see "Errors"). An uncaught fault is turned into a refusal, so the reply is always one JSON object.
+6. It writes exactly one JSON object. A refusal is a JSON object too (see "Errors"). An uncaught fault is turned into a refusal, so the reply is always one JSON object. It writes nothing to standard error, because a fault trace can show paths to the client.
 
-**The agent user.** The agent runs as its own operating system user. That user has no access to the human user's home folder and no access to the human user's terminal multiplexer or login sessions. The agent user's own home folder is closed to every other user (mode 0700 or stricter), so that the human user, and any program the human user starts, cannot read the agent's stored chats, facts or logs. Only the agent user may log in over SSH with the Kessik key, and the SSH server should list that user by name in its allow list.
+**The agent user.** The agent runs as its own operating system user. That user has no access to the human user's home folder and no access to the human user's terminal multiplexer or login sessions. The agent user's own home folder is closed to every other user (mode 0700 or stricter), so that the human user, and any program the human user starts, cannot read the agent's stored chats, facts or logs. The agent user has no other way to log in over SSH. Every line of its `authorized_keys` file has the exact form above. The agent user has no password login and no keyboard-interactive login, and the SSH server trusts no certificate authority and no key command for that user. An SSH server that lets the agent user log in by any other means is not compatible. The SSH server should list that user by name in its allow list, and should set, in a `Match User` block for that user, a forced command, no forwarding, no terminal and no password login, so that a bad `authorized_keys` line cannot widen the key.
+
+The `authorized_keys` file, the entry point, its code and the shell start files of the agent user are owned by another user, and the agent user cannot write them. The agent user has no administrator right and cannot use `sudo`. So a program that the agent runs cannot add a key or change the door.
 
 **The host key.** The client must check the machine's SSH host key. On first contact the client shows the user the host key fingerprint and asks the user to accept it. The client stores it and refuses the machine later if the key changes, until the user accepts the new one.
 
@@ -57,6 +59,7 @@ A request is one line of text:
     <verb> [<int> ...] [<payload>]
 
 - The parts are separated by single spaces. No part contains whitespace.
+- The whole line matches `[a-z][a-z0-9-]{0,31}( [0-9]{1,9})*( [A-Za-z0-9_-]+)?` in ASCII. The entry point refuses any other line, including a line with a tab, a newline, a control byte, a leading or trailing space, two spaces together, or a byte above 0x7E. Digits are the ASCII digits 0 to 9 only. A payload is refused when it has a character outside the alphabet, has padding, is not valid UTF-8 after decoding, or has a repeated key.
 - `<verb>` is a lowercase name: letters, digits and hyphens.
 - `<int>` is a decimal number of 1 to 9 digits. It is an identifier or a count. A verb defines how many it takes.
 - `<payload>` is at most one, and it is last. It is a JSON object, encoded as UTF-8 and written in base64url without padding (the alphabet `A-Z a-z 0-9 - _`). A payload that decodes to anything other than a JSON object is refused.
@@ -110,7 +113,7 @@ The entry point exits with status 0 whenever it wrote a reply, including a refus
 | Item | Cap |
 |---|---|
 | The whole request line | 16 384 bytes |
-| The `text` of a message | 8 000 characters. The agent cuts any text longer than this. |
+| The `text` of a message | 8 000 characters. The agent refuses a longer text with `too-large`. |
 | One reply | 1 048 576 bytes (1 MiB) |
 | Quick-reply choices in one turn | 4, each at most 30 characters |
 | Identifiers in one request | 100 |
@@ -263,12 +266,12 @@ Jobs are units of work that need the user's approval before they start, such as 
 
 A Job is an object:
 
-    {"id": 5, "title": "Update the release notes", "kind": "start-task", "status": "proposed",
-     "level": 2, "warnings": [], "detail": "..."}
+    {"id": 5, "title": "Publish the release", "kind": "release", "status": "proposed",
+     "level": 3, "warnings": [], "detail": "...", "digest": "<64 hex characters>"}
 
-`status` is one of `proposed`, `approved`, `rejected`, `running`, `waiting`, `done`, `failed`. `level` is the approval level (see "Approval rules"). `warnings` are fixed short texts the agent wants the client to show above the approve button.
+A job does not change after it is proposed. A change makes a new job with a new identifier, and an identifier is never used again. `digest` is the SHA-256 of the exact action the agent will do, in lowercase hexadecimal. `status` is one of `proposed`, `approved`, `rejected`, `running`, `waiting`, `done`, `failed`. `level` is the approval level (see "Approval rules"). `warnings` are fixed short texts the agent wants the client to show above the approve button.
 
-The payload of `job-approve` has an optional field `approval`: the signed approval object (see "Approval rules"). It is required when the job's `level` is 3 or 4. A job at level 1 or 2 needs no signature.
+The payload of `job-approve` has an optional field `approval`: the signed approval object (see "Approval rules"). It is required when the job's `level` is 3 or 4. A job at level 1 or 2 needs no signature, and an unsigned `job-approve` proves nothing about who sent it (see rule 8 of "Approval rules").
 
 ### Group channels
 
@@ -280,19 +283,31 @@ The group `files` carries files the user shares with the agent. It is reserved i
 
 ### Extensions
 
-An agent may add verbs of its own. An extension verb must have a name that starts with `x-`, for example `x-weather`. It must be listed in `verbs` in `hello`, it follows every rule in this document, and it does not appear in `groups`. A client that does not know an extension verb never calls it.
+An agent may add verbs of its own. An extension verb must have a name that starts with `x-`, for example `x-weather`. It must be listed in `verbs` in `hello`, it follows every rule in this document, and it does not appear in `groups`. An extension verb that does an action with a floor of level 3 or 4 must take a signed approval object and check it by the rules in "The signed approval object". No verb, of any group, may read, add, change or remove a pinned key, a level, a floor, an `authorized_keys` line or the nonce store. A client that does not know an extension verb never calls it.
 
 ## Approval rules
 
 These rules protect the user from a model that acts without permission. Every compatible agent must keep them.
 
 1. **A model never approves.** No language model, in the agent or outside it, may approve a permission prompt or a job. Only the human user approves.
-2. **Levels.** Every action that changes something outside the chat has a level from 1 to 4. Level 1: act and log. Level 2: act and tell the user afterward. Level 3: one signed tap on the client device. Level 4: a signature made with a key that needs the user's biometric check on each use. The level of an action comes from a list fixed in the agent's code. A configuration file may raise a level. It must never lower one below the fixed floor.
+2. **Levels.** Every action that changes something outside the chat has a level from 1 to 4. Level 1: act and log. Level 2: act and tell the user afterward. Level 3: one signed tap on the client device. Level 4: a signature made with a key that needs the user's biometric check on each use. The level of an action comes from a list fixed in the agent's code. A configuration file may raise a level. It must never lower one below the fixed floor. That file is stored under the same rule as the pinned key list: no program the agent runs can write it.
 3. **Floors.** Sending a message to another person, deleting data, spending money and entering a credential have a floor of level 4. Publishing a release and uploading a file have a floor of level 3. An agent may set higher floors and must not set lower ones.
 4. **Signed approval.** An action at level 3 or 4 needs a signature in the request. The signature is made on the client device, with a private key that never leaves that device. The tap key signs for level 3. The biometric key signs for level 3 and 4.
-5. **Pinned public keys.** The agent checks each signature against a list of pinned public keys. The list is stored where only the human owner can change it, and where no program the agent runs can write. An empty list means every signed action is refused. The list holds at most 8 keys. Each line is `<use> ecdsa-sha2-nistp256 <base64 key blob> [comment]`, where `use` is `tap` or `biometric`. A bad line makes the whole list invalid, and then nothing is accepted.
+5. **Pinned public keys.** The agent checks each signature against a list of pinned public keys. The list is stored where only the human owner can change it, and where no program the agent runs can write. An empty list means every signed action is refused. The list holds at most 8 keys. Each line is `<use> ecdsa-sha2-nistp256 <base64 key blob> [comment]`, where `use` is `tap` or `biometric`. A bad line or a repeated key makes the whole list invalid, and then nothing is accepted. A list that is missing or cannot be read is treated as empty. The agent checks that each key is a point on the curve. No verb and no request can change the list. The agent cannot prove that a `biometric` key needs a biometric check, so the client must make that key with a biometric check required for each use and no passcode fallback.
 6. **Words are not approvals.** A quick-reply choice, a typed "yes", a spoken answer and any text from a model never count as an approval. A choice that looks like an approval is only a message.
 7. **Voice never approves.** A client must not turn speech into a signature.
+8. **An unsigned approve proves nothing.** Any process that runs as the agent user could run the entry point itself, so an unsigned `job-approve` could come from a model. An agent must treat it as a request that a model could have made. A job that the user must approve before it starts has level 3 or higher. A job at level 1 or 2 may start without approval, and its `job-approve` gives it no power that it did not have. No model, and no tool a model runs, may run the entry point or write the job store.
+9. **The level belongs to the effect.** An approval for a job covers only the kind that was signed. When a running job reaches an action whose floor is higher than the level of its approval, the agent stops that action until it has a separate signed approval for that kind and target. The agent computes the level at the time of the check, from the kind and the fixed floors. It never takes the level from the request, from the stored job or from model text.
+10. **The client signs only on a touch.** The client makes a signature only after the user touches the approve control inside the open app, while the app shows the kind in the client's own words, the level and the target of a job that it read with `job`. The client never makes a signature from a notification action, a widget, a link, a shortcut, an assistant request, an automation, a message or a quick-reply tap. The approve control looks different from a quick-reply button, and the client never builds it from message text, a `choices` entry, a `title` or a `detail`. A client refuses to sign a kind that it does not know. The agent moves a job from `proposed` to `approved` only through `job-approve`. An approval key signs only the approval text defined here, never an SSH login and never any other data.
+
+### The kind list
+
+Version 1 fixes these kinds and their floors. An agent may add kinds with a floor of its own and must not lower any floor below.
+
+| Kind | Floor |
+|---|---|
+| `release`, `upload` | 3 |
+| `send-message`, `delete`, `spend`, `fill-credential` | 4 |
 
 ### The signed approval object
 
@@ -300,23 +315,23 @@ The `approval` field is a JSON object with exactly these five fields:
 
     {"kind": "release", "target": "job-5", "nonce": "Q3x9...", "time": 1767540000, "sig": "..."}
 
-- `kind` is the action kind the signature is for.
-- `target` is the thing the action acts on, 1 to 200 characters from `A-Z a-z 0-9 . _ : / @ + -`.
+- `kind` is one of the names in the kind list above, 1 to 40 characters from `a-z 0-9 -`. An unknown kind is refused.
+- `target` is the thing the action acts on, 1 to 200 characters from `A-Z a-z 0-9 . _ : / @ + -`. For a job it is `job-<id>:<digest>`. The client reads the job with `job <id>` directly before it signs and signs the digest it received. The agent computes the digest again at the check and refuses when it differs. The agent compares `target` for equality only. It never uses it as a path, an address or an argument of a program.
 - `nonce` is 16 to 64 characters from `A-Z a-z 0-9 _ -`, new for each signature.
-- `time` is whole seconds since the Unix epoch.
-- `sig` is a 64 byte ECDSA P-256 signature (the raw form: 32 bytes r, then 32 bytes s) written in base64url without padding, 86 characters. The value of s must be in its low form (at most half the curve order).
+- `time` is a JSON whole number above 0 and below 2^40, in seconds since the Unix epoch. It is not a float, a text or a true or false value. In the signed text it is written in decimal with no sign and no leading zero.
+- `sig` is a 64 byte ECDSA P-256 signature (the raw form: 32 bytes r, then 32 bytes s) written in base64url without padding, 86 characters. The value of s must be in its low form (at most half the curve order), and r and s are each from 1 to the curve order minus 1. The unused bits of the last character are zero.
 
 The signed bytes are this text, encoded as UTF-8, hashed with SHA-256 by the signature algorithm:
 
     kessik-approval-v1\n<machine id>\n<kind>\n<target>\n<nonce>\n<time>\n
 
-`<machine id>` is a stable identifier of the machine the agent runs on, so a signature is good for one machine only. The `hello` reply may carry it as `machine_id` so the client can sign for it. The first line is a fixed text that no other signature of the same key can start with, so a login signature can never be read as an approval.
+`<machine id>` is 8 to 64 characters from `A-Z a-z 0-9 -`. It is a stable identifier of the machine the agent runs on, so a signature is good for one machine only. Each field is checked before the text is built, so no field can hold a newline. An agent that lists the `jobs` group must give `machine_id` in `hello`. The client stores it with the host key at first contact. If it changes later, or if two machines report the same value, the client refuses to sign until the user confirms. The agent reads its machine identifier from the machine itself, or from a place that no program the agent runs can write. The first line is a fixed text that no other signature of the same key can start with, so a login signature can never be read as an approval.
 
 The agent accepts an approval only when all of these hold:
 
 1. The `kind` and `target` are exactly the action the agent is about to do.
 2. The `time` is within five minutes of the agent's own clock, and the clock has not moved back more than 60 seconds below the highest time the agent has seen.
-3. The `nonce` was never used before. The agent stores used nonces, and a used nonce is refused for as long as its time could still pass the window.
+3. The `nonce` was never used before. The agent stores used nonces, and a used nonce is refused for as long as its time could still pass the window. The agent records the nonce only after checks 1, 2 and 4 pass. The test for a used nonce and the write of the new nonce are one step under one lock, and the step ends before the action starts. A signature is used up even when the action fails later. A missing, unreadable or full store refuses every approval. The agent never makes the store again without action by the owner, and after a new store is made the agent refuses every approval for ten minutes. The highest time seen is the agent's own clock reading, kept in the same store.
 4. The signature verifies against a pinned key whose use allows the level.
 
 Any other case is refused with `approval-refused`.
@@ -356,7 +371,8 @@ An agent is compatible with version 1 when every line below is true.
 Transport and key:
 
 - [ ] The agent user has a dedicated Kessik key, not a login key.
-- [ ] The `authorized_keys` line is `restrict,command="<entry point>" <key>` and has no other option before them.
+- [ ] The `authorized_keys` line is `restrict,command="<entry point>" <key>` and has no option that widens it, before or after.
+- [ ] The agent user has no other way to log in, and cannot write `authorized_keys`, the entry point or its shell start files.
 - [ ] The key gives no shell, no pty and no forwarding.
 - [ ] The entry point reads only `SSH_ORIGINAL_COMMAND`.
 - [ ] The entry point never passes request text to a shell, to `eval` or to a path.
@@ -371,7 +387,7 @@ Verbs:
 - [ ] `hello` returns `protocol`, `version`, `groups`, `verbs`, `limits` and `data`.
 - [ ] `convs`, `conv`, `send`, `turn` and `health` answer in the shapes above.
 - [ ] `turn` gives an `activity` only from the fixed set and at most 4 `choices` of at most 30 characters.
-- [ ] A message longer than 8 000 characters is cut.
+- [ ] A message longer than 8 000 characters is refused with `too-large`.
 - [ ] Optional verbs appear in `verbs` only when their whole group is implemented. Extension verbs start with `x-`.
 
 Approvals:
