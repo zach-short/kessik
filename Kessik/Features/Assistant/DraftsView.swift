@@ -15,33 +15,42 @@ struct DraftsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let error { InlineError(text: error) }
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                if let error { Notice.failure(error) }
                 if loaded {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("\(toReview)")
-                            .font(.system(size: 44, weight: .bold, design: .rounded))
+                            .font(.largeTitle.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(toReview == 1 ? "draft to review" : "drafts to review")
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Theme.Space.xs)
                 }
                 if loaded, drafts.isEmpty {
                     Text("No shadow drafts yet. The mail loop saves one here when an email needs a reply.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
-                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Space.l)
                         .card()
                 }
-                ForEach(drafts) { draft in
-                    Button { open = draft } label: { DraftRow(draft: draft) }
-                        .buttonStyle(.plain)
+                if !drafts.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(drafts.enumerated()), id: \.element.id) { index, draft in
+                            if index > 0 {
+                                Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l + 40 + Theme.Space.m)
+                            }
+                            Button { open = draft } label: { DraftRow(draft: draft) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .card()
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.l)
+            .padding(.vertical, Theme.Space.m)
         }
         .background(Theme.background)
         .navigationTitle("Shadow drafts")
@@ -83,15 +92,15 @@ struct DraftRow: View {
     var draft: Assistant.Draft
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
             Image(systemName: draft.isEvent ? "calendar.badge.clock" : "envelope")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AssistantStyle.accent)
-                .frame(width: 34, height: 34)
-                .background(AssistantStyle.accent.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 40, height: 40)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
                 Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text(Self.name(draft.sender))
@@ -103,21 +112,23 @@ struct DraftRow: View {
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(2)
             }
-            Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 6) {
+            Spacer(minLength: Theme.Space.xs)
+            VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 Text(Assistant.shortTime(draft.createdAt))
                     .font(.caption)
                     .foregroundStyle(Theme.textTertiary)
                 if let review = draft.review {
                     Image(systemName: review.verdict == "good" ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
-                        .foregroundStyle(review.verdict == "good" ? AssistantStyle.accent : Theme.accent)
+                        .foregroundStyle(review.verdict == "good" ? Theme.online : Theme.warning)
+                        .accessibilityLabel(review.verdict == "good" ? "Marked good" : "Marked bad")
                 } else if draft.urgent {
                     Chip(text: "Urgent", color: Theme.warning)
                 }
             }
         }
-        .padding(14)
-        .card()
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+        .contentShape(Rectangle())
     }
 
     /// `"Pat Lee" <pat@x.com>` → `Pat Lee`.
@@ -146,35 +157,35 @@ struct DraftReviewSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(draft.sender)
                             .font(.footnote)
                             .foregroundStyle(Theme.textSecondary)
-                        HStack(spacing: 6) {
+                        ChipRow {
                             if let account = draft.account { Chip(text: account, icon: "tray") }
                             if let cls = draft.classification { Chip(text: cls, icon: "tag") }
                         }
-                        .padding(.top, 4)
+                        .padding(.top, Theme.Space.xs)
                         if !draft.reason.isEmpty {
                             Text("Router: \(draft.reason)")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.textTertiary)
-                                .padding(.top, 2)
+                                .padding(.top, Theme.Space.xs)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
                         SectionLabel(draft.isEvent ? "Held time" : "Draft reply")
                         Text(draft.isEvent ? eventText : draft.body)
                             .font(.body)
                             .foregroundStyle(Theme.textPrimary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+                            .padding(Theme.Space.l)
                             .card()
                         if !draft.isEvent, draft.body.contains("[ZACH:") {
                             Label("Has a [ZACH: …] marker for you to fill in", systemImage: "info.circle")
@@ -183,29 +194,35 @@ struct DraftReviewSheet: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
                         SectionLabel("Your review")
-                        Toggle("The class was wrong", isOn: $classWrong)
-                            .padding(14)
-                            .card()
-                        TextField("Note (optional): what was off?", text: $note, axis: .vertical)
-                            .lineLimit(2...5)
-                            .padding(14)
-                            .card()
+                        VStack(spacing: 0) {
+                            Toggle("The class was wrong", isOn: $classWrong)
+                                .padding(.horizontal, Theme.Space.l)
+                                .padding(.vertical, Theme.Space.m)
+                            Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l)
+                            TextField("Note (optional): what was off?", text: $note, axis: .vertical)
+                                .lineLimit(2...5)
+                                .padding(.horizontal, Theme.Space.l)
+                                .padding(.vertical, Theme.Space.m)
+                        }
+                        .card()
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: Theme.Space.s) {
                         Button { onMark("bad", !classWrong, note) } label: {
-                            Label("Bad", systemImage: "hand.thumbsdown")
+                            Label("Bad", systemImage: "hand.thumbsdown").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(QuietButtonStyle())
+                        .buttonStyle(.bordered)
+                        .tint(Theme.textPrimary)
                         Button { onMark("good", !classWrong, note) } label: {
-                            Label("Good", systemImage: "hand.thumbsup")
+                            Label("Good", systemImage: "hand.thumbsup").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(FilledButtonStyle())
+                        .buttonStyle(.borderedProminent)
                     }
+                    .controlSize(.large)
                 }
-                .padding(16)
+                .padding(Theme.Space.l)
             }
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)

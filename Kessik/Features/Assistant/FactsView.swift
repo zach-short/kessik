@@ -24,37 +24,44 @@ struct FactsView: View {
 
     var body: some View {
         List {
-            if let error {
-                Section { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
-            }
-            Section {
-                Text("Only the local model on your Mac reads these. Claude never gets them.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            if loaded, facts.isEmpty {
+            Group {
+                if let error {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.warning)
+                    }
+                }
                 Section {
-                    Text("Nothing yet. Tell the assistant something to remember, or add a fact here.")
+                    Text("Only the local model on your Mac reads these. Claude never gets them.")
+                        .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
-            }
-            ForEach(topics, id: \.0) { topic, items in
-                Section(topic) {
-                    ForEach(items) { fact in
-                        Button { editing = FactDraft(id: fact.id, text: fact.text, topic: fact.topic) } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(fact.text).foregroundStyle(Theme.textPrimary)
-                                Text(fact.source == "chat" ? "From a chat · \(Assistant.shortTime(fact.updatedAt))" : "Added by you · \(Assistant.shortTime(fact.updatedAt))")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.textTertiary)
+                if loaded, facts.isEmpty {
+                    Section {
+                        Text("Nothing yet. Tell the assistant something to remember, or add a fact here.")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                ForEach(topics, id: \.0) { topic, items in
+                    Section(topic) {
+                        ForEach(items) { fact in
+                            Button { editing = FactDraft(id: fact.id, text: fact.text, topic: fact.topic) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(fact.text).foregroundStyle(Theme.textPrimary)
+                                    Text(fact.source == "chat" ? "From a chat · \(Assistant.shortTime(fact.updatedAt))" : "Added by you · \(Assistant.shortTime(fact.updatedAt))")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.textTertiary)
+                                }
                             }
-                        }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) { Task { await delete(fact) } }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { Task { await delete(fact) } }
+                            }
                         }
                     }
                 }
             }
+            .listRowBackground(Theme.surface)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

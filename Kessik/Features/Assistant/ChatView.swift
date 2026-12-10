@@ -26,16 +26,16 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
                     if messages.isEmpty, !thinking { starter }
                     ForEach(messages) { message in
                         row(message).id(message.id)
                     }
                     if thinking { TypingBubble().id("typing") }
-                    if let error { InlineError(text: error) }
+                    if let error { Notice.failure(error) }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.m)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { scrollDown(proxy) }
@@ -43,6 +43,7 @@ struct ChatView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) { composer }
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -91,53 +92,57 @@ struct ChatView: View {
         }
     }
 
+    private static let samples = ["When was my last oil change?", "What is on my calendar tomorrow?",
+                                  "Remember that my gym closes at 10 pm", "Update the settings screen in kessik"]
+
     private var starter: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Try asking")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
-            ForEach(["When was my last oil change?", "What is on my calendar tomorrow?", "Remember that my gym closes at 10 pm",
-                     "Update the settings screen in kessik"], id: \.self) { sample in
-                Button {
-                    text = sample
-                    focused = true
-                } label: {
-                    Text(sample)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .card()
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            SectionLabel("Try asking")
+            VStack(spacing: 0) {
+                ForEach(Array(Self.samples.enumerated()), id: \.element) { index, sample in
+                    if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
+                    Button {
+                        text = sample
+                        focused = true
+                    } label: {
+                        Text(sample)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, Theme.Space.l)
+                            .padding(.vertical, Theme.Space.s)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .card()
         }
-        .padding(.top, 8)
+        .padding(.top, Theme.Space.s)
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 10) {
+        HStack(alignment: .bottom, spacing: Theme.Space.s) {
             TextField("Message", text: $text, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($focused)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.stroke))
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.m)
+                .card()
             Button {
                 Task { await send() }
             } label: {
                 Image(systemName: "arrow.up")
                     .font(.body.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(canSend ? AssistantStyle.accent : Theme.offline, in: Circle())
+                    .frame(width: 28, height: 28)
             }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.circle)
             .disabled(!canSend)
             .accessibilityLabel("Send")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.vertical, Theme.Space.s)
         .background(.ultraThinMaterial)
     }
 
@@ -284,7 +289,7 @@ struct ChatView: View {
     }
 }
 
-/// A chat bubble. Yours are filled and on the right; the assistant's sit on a card on the left.
+/// A chat bubble. Yours sit on the right on a raised surface; the assistant's sit on a card on the left.
 struct Bubble: View {
     var text: String
     var mine: Bool
@@ -294,16 +299,24 @@ struct Bubble: View {
             if mine { Spacer(minLength: 48) }
             Text(LocalizedStringKey(text))
                 .font(.body)
-                .foregroundStyle(mine ? .white : Theme.textPrimary)
+                .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(mine ? AssistantStyle.accent : Theme.surface,
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    if !mine { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stroke) }
-                }
+                .padding(.horizontal, Theme.Space.m)
+                .padding(.vertical, Theme.Space.s)
+                .modifier(BubbleBackground(mine: mine))
             if !mine { Spacer(minLength: 48) }
+        }
+    }
+}
+
+private struct BubbleBackground: ViewModifier {
+    var mine: Bool
+
+    func body(content: Content) -> some View {
+        if mine {
+            content.background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        } else {
+            content.card()
         }
     }
 }
@@ -313,7 +326,7 @@ struct TypingBubble: View {
     @State private var phase = 0
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Theme.Space.xs) {
             ForEach(0..<3) { i in
                 Circle()
                     .fill(Theme.textTertiary)
@@ -321,10 +334,9 @@ struct TypingBubble: View {
                     .opacity(phase == i ? 1 : 0.35)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stroke))
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+        .card()
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(350))

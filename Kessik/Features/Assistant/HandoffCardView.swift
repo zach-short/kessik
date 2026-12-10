@@ -15,31 +15,32 @@ struct HandoffCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack(spacing: Theme.Space.m) {
                 Image(systemName: "hammer.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AssistantStyle.accent)
-                    .frame(width: 34, height: 34)
-                    .background(AssistantStyle.accent.opacity(0.14), in: Circle())
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.surfaceRaised,
+                                in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Hand off to Claude")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(Theme.textPrimary)
                     Text("Job \(card.id)")
                         .font(.caption)
                         .foregroundStyle(Theme.textTertiary)
                 }
-                Spacer()
+                Spacer(minLength: Theme.Space.s)
                 JobStatus(status: card.status)
             }
 
-            HStack(spacing: 6) {
+            ChipRow {
                 Chip(text: card.repo, icon: "folder")
                 Chip(text: "\(card.tier) · \(model)", icon: "cpu")
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 Text("Claude gets exactly this")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.textTertiary)
@@ -48,8 +49,8 @@ struct HandoffCardView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(Theme.Space.m)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
             }
 
             ForEach(card.warnings, id: \.self) { warning in
@@ -60,31 +61,37 @@ struct HandoffCardView: View {
 
             switch card.status {
             case "proposed":
-                VStack(spacing: 8) {
+                VStack(spacing: Theme.Space.s) {
                     Button(action: onApprove) {
-                        if busy { ProgressView().tint(.white) } else { Text("Approve and start") }
+                        Group {
+                            if busy { ProgressView().tint(.white) } else { Text("Approve and start") }
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(FilledButtonStyle())
+                    .buttonStyle(.borderedProminent)
                     .disabled(busy)
-                    HStack(spacing: 8) {
-                        Button("Edit", action: onEdit).buttonStyle(QuietButtonStyle())
-                        Button("Not now", action: onReject).buttonStyle(QuietButtonStyle())
+                    HStack(spacing: Theme.Space.s) {
+                        Button(action: onEdit) { Text("Edit").frame(maxWidth: .infinity) }
+                        Button(action: onReject) { Text("Not now").frame(maxWidth: .infinity) }
                     }
+                    .buttonStyle(.bordered)
+                    .tint(Theme.textPrimary)
                     .disabled(busy)
                 }
+                .controlSize(.large)
             case "rejected":
                 EmptyView()
             default:
                 Button(action: onOpen) {
-                    Label("Open terminal", systemImage: "terminal")
+                    Label("Open terminal", systemImage: "terminal").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(QuietButtonStyle())
+                .buttonStyle(.bordered)
+                .tint(Theme.textPrimary)
+                .controlSize(.large)
             }
         }
-        .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: AssistantStyle.bigCorner, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: AssistantStyle.bigCorner, style: .continuous)
-            .strokeBorder(card.status == "proposed" ? AssistantStyle.accent.opacity(0.5) : Theme.stroke))
+        .padding(Theme.Space.l)
+        .card(tint: card.status == "proposed" ? Theme.accent : nil)
     }
 }
 
