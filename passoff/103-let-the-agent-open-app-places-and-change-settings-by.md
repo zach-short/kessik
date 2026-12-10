@@ -41,3 +41,15 @@ The owner said on 2026-12-10: "i also want for the agent to be able to control t
 ## Hand back
 
 Write `docs/design/agent-places-and-settings-2026-12-10.md` (the scope document), commit it with this file's close-out, naming both files. Do not edit `PASSOFF.md` or `HANDOFF.md`. Do not write the new rows yourself: list them in the document; the board runner writes them. Run `scripts/check-public.sh` before the commit.
+
+## Close-out, 2026-12-10
+
+Scoped on 2026-12-10 by Opus 5.5 (the assigned Default tier), on branch `row-103-scope`. The scope document is `docs/design/agent-places-and-settings-2026-12-10.md`. It takes in two owner directions that came during the scope: the worked examples ("turn on dark mode", "show me archived chats", "change x task to opus", "change x task's thinking mode") and the rule that the agent finds what the app can do, with no agent-side code for each new feature.
+
+- Design: one Swift registry (`AgentSurface`), derived from the existing enums through exhaustive switches, with a safety class on every entry (`open`, `change`, `act`, `signed`, `deny`). The deny list is in the registry with class `deny`, not left out. App Intents is a later adapter (row K-D), not the source.
+- Wire: the phone sends the manifest when its hash changes (`surface-set`); each turn carries an index of about 380 tokens; the model reads a full entry with `app_lookup` and proposes with `propose_app_card`; the message stores `surface` or null.
+- Ground truth found: Kessik Home has no chat archive (Recently deleted, 30 days); Appearance is `dark`, `light` or `system`, default `dark`, applied at the app root; a job's tier changes only while its card is `proposed`; effort is in no job spec today.
+- Rows proposed (section 8): HS-A, K-A, K-B, HS-B, K-C, K-D. Items 40 and 65 are file locks, not waits.
+- Questions for the owner: section 9, nine questions, each with a recommendation.
+
+`scripts/check-public.sh` ran before the commit. No code changed.
