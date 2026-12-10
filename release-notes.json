@@ -9,6 +9,11 @@
       "changes": [
         {
           "kind": "new",
+          "title": "A reader for Claude sessions",
+          "detail": "A Claude session opens as a conversation that scrolls like any list, with each tool call on one line and Claude's questions as full-width buttons. A switch at the top shows the terminal."
+        },
+        {
+          "kind": "new",
           "title": "Archive a session and bring it back",
           "detail": "Swipe a session to archive it, with no question first. The Mac saves its folder and Claude's conversation, then ends it. Undo brings it back at once, and Archived sessions on the Sessions tab restores it later with the same Claude conversation."
         },

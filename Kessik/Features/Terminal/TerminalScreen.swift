@@ -32,6 +32,9 @@ struct TerminalScreen: View {
     /// Shown in place of the state label while an upload or a forward starts.
     @State private var busy: String?
     @State private var toolError: String?
+    /// A Claude Code session opens as the reader. The choice stays for the next session.
+    @AppStorage(SettingsKey.readerView) private var prefersReader = true
+    @State private var feed = ReaderFeed()
     private let title: String?
     private let tmuxName: String?
 
@@ -58,23 +61,48 @@ struct TerminalScreen: View {
         VStack(spacing: 0) {
             statusLine
             // While Claude Code asks a question, its options take the replies' place.
-            if let menu = watch.menu, session.state == .connected {
+            if showsReader {
+                // The reader draws the menu and the replies itself.
+            } else if let menu = watch.menu, session.state == .connected {
                 MenuOptionBar(menu: menu) { watch.choose($0) }
             } else if !store.snippets(.reply).isEmpty, session.state == .connected {
                 replyBar
             }
             ZStack {
                 Theme.background
+                // The terminal stays live under the reader: it keeps the session and reads the menu.
                 TerminalHostView(session: session, fontSize: fontSize, watch: watch) { composing = true }
-                    .opacity(terminalOpacity)
+                    .opacity(showsReader ? 0 : terminalOpacity)
+                    .allowsHitTesting(!showsReader)
+                    .accessibilityHidden(showsReader)
+                if showsReader {
+                    ReaderView(feed: feed, menu: watch.menu, replies: store.snippets(.reply),
+                               choose: { watch.choose($0) },
+                               send: { paste($0, send: true) },
+                               stop: { session.send([0x1b]) })
+                }
                 overlay
-                if watch.inHistory, session.state == .connected {
+                if watch.inHistory, session.state == .connected, !showsReader {
                     LatestOutputButton { watch.leaveHistory() }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
             }
         }
         .background(Theme.background.ignoresSafeArea())
+        .task(id: tmuxName) {
+            guard let tmuxName else { return }
+            await feed.run(session: tmuxName,
+                           client: { session.state == .connected ? session.sshClient : nil },
+                           outputCount: { watch.outputCount },
+                           active: { showsReader })
+        }
+        .onChange(of: showsReader) { _, reader in
+            if reader {
+                _ = watch.terminal?.resignFirstResponder()
+            } else {
+                refocusTerminal()
+            }
+        }
         .onAppear {
             if !session.ownsClient {
                 session.start()
@@ -172,11 +200,55 @@ struct TerminalScreen: View {
                 }
             }
             Spacer(minLength: 0)
+            if canRead { viewPicker }
             // The tools need a live shell, so the menu shows only then.
             if session.state == .connected { toolsMenu }
         }
         .padding(.horizontal, Theme.Space.s)
         .frame(minHeight: 44)
+    }
+
+    // MARK: Reader
+
+    /// The reader needs a tmux session that runs Claude Code. A plain shell has no conversation.
+    private var canRead: Bool {
+        tmuxName != nil && session.state == .connected && feed.phase != .notClaude
+    }
+
+    private var showsReader: Bool { canRead && prefersReader }
+
+    /// Reader or Terminal, as two words side by side. At large text sizes one button names the
+    /// other view, so the title keeps its room.
+    @ViewBuilder
+    private var viewPicker: some View {
+        if typeSize.isAccessibilitySize {
+            Button(prefersReader ? "Terminal" : "Reader") { prefersReader.toggle() }
+                .font(.appSubheadline.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(minHeight: 44)
+        } else {
+            HStack(spacing: 0) {
+                viewButton("Reader", selected: prefersReader) { prefersReader = true }
+                viewButton("Terminal", selected: !prefersReader) { prefersReader = false }
+            }
+            .padding(3)
+            .background(Theme.surfaceRaised, in: Capsule())
+            .fixedSize()
+        }
+    }
+
+    private func viewButton(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.appSubheadline.weight(.semibold))
+                .foregroundStyle(selected ? Theme.background : Theme.textSecondary)
+                .padding(.horizontal, Theme.Space.m)
+                .frame(minHeight: 38)
+                .background(selected ? Theme.textPrimary : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Tools
@@ -287,7 +359,9 @@ struct TerminalScreen: View {
         }
     }
 
+    /// The reader has its own text field, so the terminal takes the keyboard only when it shows.
     private func refocusTerminal() {
+        guard !showsReader else { return }
         DispatchQueue.main.async { _ = watch.terminal?.becomeFirstResponder() }
     }
 

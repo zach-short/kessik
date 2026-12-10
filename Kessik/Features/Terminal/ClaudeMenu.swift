@@ -22,6 +22,9 @@ struct ClaudeMenu: Equatable {
     let options: [Option]
     /// The number the `❯` is on.
     let cursor: Int
+    /// The lines right above option 1, such as "Do you want to make this edit to README.md?".
+    /// Nil when a blank line or a rule comes first.
+    let question: String?
 
     /// Keys that choose `option`. Claude Code takes the digits 1 to 9; past 9 the arrow keys move
     /// to it and Return chooses it.
@@ -83,6 +86,10 @@ extension ClaudeMenu {
         guard options.count >= 2 else { return nil }
         self.options = options
         self.cursor = marked.number
+        // `index` rests on the line above option 1 once the walk up ends there.
+        var first = row
+        while first >= 0, Self.option(in: screen[first])?.number != 1 { first -= 1 }
+        self.question = Self.question(above: first, in: screen)
     }
 
     private static let optionPattern = #/^\s*(?<marker>❯\s*)?(?<number>\d{1,2})\.\s+(?<label>\S.*?)\s*$/#
@@ -91,6 +98,19 @@ extension ClaudeMenu {
     private static func option(in line: String) -> (marked: Bool, number: Int, label: String)? {
         guard let match = unboxed(line).wholeMatch(of: optionPattern), let number = Int(match.number) else { return nil }
         return (match.marker != nil, number, String(match.label))
+    }
+
+    /// A question that wraps takes a few lines, so up to four lines join into one.
+    private static func question(above first: Int, in screen: [String]) -> String? {
+        var lines: [String] = []
+        var index = first - 1
+        while index >= 0, lines.count < 4 {
+            let line = unboxed(screen[index])
+            guard !line.isEmpty, !line.allSatisfy({ "─━═╌-".contains($0) }) else { break }
+            lines.insert(line, at: 0)
+            index -= 1
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     /// Old Claude Code versions drew the menu in a box, so the `│` edges and spaces go first.

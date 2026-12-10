@@ -16,6 +16,8 @@ final class ScreenWatch {
     @ObservationIgnored private var pendingRead: Task<Void, Never>?
     /// Set by a swipe up. Text on the top line that only looks like tmux's position does not count.
     @ObservationIgnored private var swipedUp = false
+    /// Counts chunks of output. The reader reads the transcript again only when this moves.
+    @ObservationIgnored private(set) var outputCount = 0
 
     init(session: SSHSession) {
         self.session = session
@@ -23,6 +25,7 @@ final class ScreenWatch {
 
     /// Called for each chunk of output. Reads the screen once, after the chunks stop.
     func screenChanged() {
+        outputCount &+= 1
         pendingRead?.cancel()
         pendingRead = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
