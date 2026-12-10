@@ -95,3 +95,58 @@ Green means only `ImageUploadTests.testOtherImagesBecomeJPEG` fails.
 Simulator screenshots at the default text size and at AX5, in both editions where the screen exists in both. Also run `scripts/check-public.sh` and make sure it passes, and make sure both the Kessik and KessikHome schemes build. Zach checks a chat with Claude Code in a scratch folder on a saved Mac.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+**Done when:** a channel's chat can talk with Claude Code in a chosen folder on a chosen Mac, through the item 75 client and chat screen, in the read only mode by default, with tests against a fake SSH layer. **Model:** Default (Opus 5.5). **Branch:** row-76-build.
+
+**Owner's call (default permission mode): not answered.** The item ships with the read only default (`plan`). The default is one constant, `ClaudeCodeDefaults.mode` in `ClaudeCodeSession.swift`, with a comment that it waits for the owner's call. No step ships an editing default.
+
+**Docs.** Context7 was not present in this session. The flags come from the installed `claude --help`, version 2.1.341 (Claude Code), read only on this Mac. The flags used, each a separate quoted argument:
+
+    claude -p --output-format stream-json --verbose --permission-mode plan|acceptEdits
+           --permission-prompts none [--resume <session uuid>] -- <message>
+
+- `-p` is print mode. `--output-format stream-json` (with `--verbose`) gives one JSON event per line. The adapter reads the newest tool name while a run works and the one `"type":"result"` event at the end (`result`, `is_error`, `session_id`, `permission_denials`, `startup_failure_reason`). The result event is not always the last line: a `task_summary` event follows it.
+- `--permission-mode` choices in 2.1.341: acceptEdits, auto, bypassPermissions, manual, dontAsk, plan. The adapter knows only `plan` (read only) and `acceptEdits` (edits). `ClaudeCodeMode` has no other case, so no code path can build another mode.
+- `--permission-prompts none`: anything that would prompt is refused at once. The run never waits for an answer, and the chat never approves.
+- `--resume <uuid>` continues the session; in print mode the session id stays the same. A missing session gives `startup_failure_reason: "resume_target_not_found"`.
+- `--` ends the options, so a message that starts with a dash is never read as a flag.
+- Never passed: `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `bypassPermissions`, `dontAsk`, `auto`, `--permission-prompt-tool`, `--allowedTools`, `--settings`. A test checks this for both modes.
+
+**What changed and why.** Three new files in `Kessik/Features/Agent/`, compiled into both editions, and one test file. No item 75 file and no Shell.swift change.
+
+- `ClaudeCodeSession.swift`: `ClaudeCodeMode` (two cases), `ClaudeCodeDefaults.mode` (the one constant), `ClaudeCodeChannel` (channel id, saved Mac, login user, folder, session id, mode) and `ClaudeCodeStore` (the mapping in UserDefaults on the phone, by channel id; the public edition has one chat, `main`). A session id is kept only when it is a UUID. A folder is kept only when it is an absolute path on one line with no `..` part. Nothing is written to the repository.
+- `ClaudeCodeAdapter.swift`: `ClaudeCodeAdapter` is an `AgentTransport`. It answers the chat verbs of the protocol itself (hello, health, convs, conv, send, turn), so item 75's `AgentClient` and `AgentChatView` work with it unchanged: the same request grammar, caps, verbatim text, reconnect check and Chat gate. It does not copy them. Its SSH layer is item 75's `SSHAgentTransport` on the saved Mac's own login (host key check, 20 second timeout, output caps). The capability check of this kind is `claude --version` plus "the folder exists". One message is one detached run: `send` starts Claude Code with `nohup` in a 0700 run folder under the user's own temporary folder (`getconf DARWIN_USER_TEMP_DIR`), never the repository, and returns at once; `turn` polls it. The poll reads only marker lines, the newest tool name (mapped to the fixed activity label set, never shown), a count of sign-in words in the error stream (never the text), and the result line, then removes the run folder. The first answer's `session_id` is saved; the next message resumes it; New chat starts a new session. `ClaudeCodeCommand` builds every command as a fixed form with `Tmux.quote` on every value, run through the Mac's login shell as `Tmux.startDetachedCommand` does. The hello data statement says `leaves_machine: true`, with a note that Claude Code sends the messages and the files it reads to Anthropic under the user's own account, so the item 75 gate asks the user to confirm before Chat turns on.
+- Failures are one calm line each (`ClaudeCodeLines`): not installed, not signed in (from the run's own result or a sign-in word count; Kessik never reads Claude Code's credentials), folder missing, Mac not reachable (item 75's SSH message), output that does not parse, session not found, a run that failed, a run that is gone. The text of Claude Code's errors is never shown. A permission request the mode refused shows as an assistant message in Kessik's own words, with the tool name only when it is a plain identifier. The turn has no choices, so the chat shows no chip and no button.
+- `ClaudeCodeSettingsView.swift`: choose the Mac and the folder (the existing `FolderPicker`), see the mode in plain words, check Claude Code, see the data statement, confirm, turn on Chat (through `AgentChatModel.adopt`). "Allow edits in this chat" turns on `acceptEdits` for this channel only, after a confirmation that says a message can then change files in the folder without asking. Turning edits off needs no confirmation. Saved state: Start a new session, Check again, Remove Claude Code.
+- `KessikTests/ClaudeCodeAdapterTests.swift`: 18 tests with a fake SSH layer and synthetic outputs in the shape of Claude Code 2.1.341. The check passes on a version; data leaves the Mac, so the gate needs a confirmation; five check failures are one calm line; the first message captures the session id and saves it; the second message resumes it; a saved session resumes after a relaunch; New chat starts a new session; a refused permission shows as text with no choices; six malformed outputs fail calmly and end the turn; five run failures pick Kessik's lines and never show Claude Code's text; a message while a run works is refused as busy; activity labels come from the fixed set; the default is read only and no mode skips checks; a mode change applies to the next message; six hostile messages and a hostile folder go through both quote layers as single shell words (the test parses each command back the way `sh` reads quotes); a session id that is not a UUID is dropped; the mapping is saved on the phone.
+
+**Real check, 2026-12-10, on this Mac, scratch folder, read only mode.** The exact commands the adapter builds (written out by a temporary test that was not committed) were run with zsh against Claude Code 2.1.341. The check printed the version marker. Start printed the started marker and returned at once. The poll showed the activity `Read` while the run worked, then the done marker, a sign-in count of 0 and the result line with the session id. The message asked Claude Code to read a file and then create one: it read the file and created nothing in the folder. Plan mode let it write its own plan file under `~/.claude/plans` (Claude Code's own folder, not the repository). `--resume` with the first session id continued the same session; a made-up id gave `resume_target_not_found`. In `acceptEdits` mode, a Bash command that the Mac's own Claude Code settings allow did run: the edits mode inherits the allow rules of the Mac's Claude Code settings.
+
+**Gate.** `xcodegen generate`; `xcodebuild test -scheme Kessik`: exit 65, KessikTests executed 412 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed, ClaudeCodeAdapterTests executed 18 tests with 0 failures. `xcodebuild build -scheme 'Kessik Home'`: exit 0. `scripts/check-public.sh`: exit 0, generic half only (no `Config/personal-words.txt` in the worktree).
+
+**Hooks needed in item 75's files (not made here; this item does not own them).**
+
+1. `AgentChatView.swift`, `AgentChatModel.liveTransport(mac:user:)`, before `return SSHAgentTransport(mac: mac, user: user)`:
+
+        if let adapter = ClaudeCodeAdapter.live(mac: mac, user: user) { return adapter }
+
+   Without it, Chat after a relaunch talks to the saved Mac as a protocol agent, and the check fails calmly.
+2. `AgentChatView.swift`, `AgentChatModel.remove()`: add `ClaudeCodeStore(defaults: defaults).remove()`, so that removing the agent also forgets the Claude Code channel.
+3. `AgentChatView.swift`, a way in. In the setup card, next to "Add an agent": `Button("Use Claude Code") { claudeOpen = true }.buttonStyle(.calmPlain)`, with `@State private var claudeOpen = false` and `.sheet(isPresented: $claudeOpen) { ClaudeCodeSettingsView(model: model) }`. The existing settings sheet becomes `if ClaudeCodeStore().channel() != nil { ClaudeCodeSettingsView(model: model) } else { AgentSettingsView(model: model) }`.
+
+**Still owed.**
+
+- Apply the three hooks above (item 75's files).
+- Screenshots at the default size and AX5 in both editions: not taken. The Claude Code settings and chat are not reachable in the app until hook 3 lands. There is no Debug fake for Claude Code yet; the item 75 fake agent covers the chat screen.
+- Chat history after a relaunch: the adapter keeps messages in memory. After a relaunch the chat shows no earlier messages; the session on the Mac keeps them, and the next message resumes it. Reading the session transcript back (as `ReaderTranscript` does) is a follow-up.
+- Channels: the public edition has one chat, so the adapter uses the channel id `main`. Item 63's channels can key `ClaudeCodeStore` by their own ids.
+- Open findings of item 75 that bind this item too, not made worse: F3 (no dedicated agent key; this adapter logs in with the saved Mac's own login, which is the point of way (a), so it needs no agent key) and F4 (the host key fingerprint is not shown on first contact; this adapter uses the same SSH path and adds no new first contact).
+- Zach checks a chat with Claude Code in a scratch folder on a saved Mac once the hooks land.
+
+**For Zach.**
+
+1. The owner's call on the default permission mode is still open. It ships read only.
+2. Claude Code sends the chat and the files it reads to Anthropic. Answer 6 says the protocol carries no data off the machines by design; this agent kind says `leaves_machine: true`, and the item 75 gate asks the user to confirm. The item 75 setup line ("so nothing leaves your Macs") shows only before any agent is added, but it reads wrong next to a Claude Code button. Change that wording with hook 3?
+3. The edits mode (`acceptEdits`) also runs commands that the Mac's own Claude Code allow rules permit. Keep it, or add `--restricted` (which removes the command tools) to the edits mode?
