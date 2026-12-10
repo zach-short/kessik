@@ -74,3 +74,11 @@ Hand back: append a `## Close-out, <date>` section to this file (what changed an
 - The tap key is still made, kept in the Keychain and pinned on the Mac, but no code path signs with it now. It is not removed, as the brief says. Zach can decide later if it should go; removing it is a phone row and a home-server row (the pin file and `USES`).
 - Bridge, optional: the bridge still accepts the tap key at level 3. If Zach wants the Mac to enforce decision 10 too, set `BIOMETRIC_LEVEL` to 3 in `bridge/kinds.py`. That is a home-server row, not this one.
 - Zach checks on the phone: turn the breaker off from the app; Face ID must show before the signature.
+
+## Deep review, 2026-12-10
+
+Fable 5.2 Deep review: non-blocking. Gates on the merge with main: Kessik 473, only the known image test fails; Kessik Home 155, 0 failures; check-public clean (generic half). Mutant `use(atLevel:)` at `>= 4` fails four tests. The biometric key is `[.privateKeyUsage, .biometryCurrentSet]`, so the passcode cannot stand in; with Face ID locked out, no approval is possible from the phone.
+
+Correction to the close-out: `breakerOff` has no caller in the app yet, so the phone check cannot be done today. It moves to item 65, which adds the first signing control (N1).
+
+Open: N2 (the tap key still signs with no prompt, and the bridge accepts it at level 3; `ApprovalKey.sign` takes `.tap` from any caller), N3 (stale "signed tap" text in `ChatCardView.swift:264`, `docs/design/calm-workflow-2026-12-10.md:179` and home-server `bridge/kinds.py:6`), N4 (a test local named `tap` in `BridgeTests.swift:186`). These wait on the owner answer about the Mac check and the tap key.
