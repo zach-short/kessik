@@ -87,3 +87,19 @@ scripts/check-public.sh --wide
 Green means the check reports no hit in `docs/agent-protocol.md`. No Xcode gate is needed because no code changes; say so in the close-out. Zach reads the document, and the Deep review's findings are in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+**Done when:** `docs/agent-protocol.md` exists, `scripts/check-public.sh --wide` reports no hit in it, and a Deep (Fable 5.2) read-only review of the key, forced-command and approval rules is applied. **Model:** Sonnet 5.5 (builder), Fable 5.2 (review). **Branch:** row-74-build. No Xcode gate: no code changed.
+
+**What changed.** New file `docs/agent-protocol.md`: transport, the key and forced-command rules, request grammar, reply and error shapes, size caps, the `hello` reply, the six required chat verbs (`hello`, `convs`, `conv`, `send`, `turn`, `health`) with examples, optional groups (jobs and approvals defined; channels and files reserved; `x-` extensions), approval rules and signed approval object, data rules, versioning, the client check before Chat is enabled (for item 75), and a conformance checklist. Name and version: "Kessik Agent Protocol", version 1 (title only; wire value `kessik-agent`).
+
+**Deep review.** 23 findings (6 must fix, 13 should fix, 4 nits). All must-fix and should-fix items were applied: no other login path for the agent user, payload values never reach a shell or path, option rules after `restrict`, environment and start-file rules, strict ASCII grammar, refuse (not cut) long text, extension verbs cannot touch keys or levels, an unsigned approve proves nothing, level follows the effect, job digest in the signed target, fixed forms for kind, time and machine id, pinned machine id, nonce store rules, key list rules, config file write protection, client signs only on a touch, kind list with floors. Nits 6, 7, 23 applied. Nit 11 is a note for the reference build.
+
+**Differences between the home agent and the document (possible home-server row).** `ping` is the home name for `hello` (and lacks `protocol`, `verbs`, `limits`, `data`). No `activity` or `choices` in `turn`. No request size cap, no payload text refusal (it cuts at 8000), `raw.split()` accepts looser whitespace than the grammar, `\d` accepts non-ASCII digits, `conv` is not paged, no `code` field, stderr is not silenced, errors repeat up to 300 characters of detail. `job-approve` is named `card-approve` there, jobs have no `digest`, and approval signing lives in the bridge, not in the verb payload.
+
+**Invented decisions to ratify (the home agent does not yet do these).** Caps (16 384 byte request, 1 MiB reply, 200 messages per `conv`, 100 identifiers), the activity label set, the `code` list, the `digest` field, `machine_id` in `hello`.
+
+**Still owed.** Items 75 and 76 (client and adapter). Zach reads the document.
+
+Sign-off, 2026-12-10: builder Sonnet 5.5, Deep review Fable 5.2 (23 items; 6 must and 13 should applied, 3 of 4 nits applied), branch row-74-build, relay passes 0, fix rounds 0. Not re-reviewed after the fixes (open). Open for Zach: ratify the caps and fields the home agent does not use yet, and the name and wire value kessik-agent (open). The home agent differences from the document need a home-server row (open).

@@ -198,6 +198,8 @@ struct TmuxSession: Identifiable, Hashable {
     var windows: Int
     var attached: Bool
     var created: Date
+    /// What the session is doing, from `SessionStateReader`. Unknown for a plain `tmux ls`.
+    var status: SessionStatus = .unknown
 }
 
 @Observable
