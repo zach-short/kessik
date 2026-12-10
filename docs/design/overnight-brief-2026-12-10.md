@@ -65,6 +65,15 @@ Specify:
 - **Zach's view.** Every auto-answer appears in the Assistant tab as a quiet line he can open ("Answered for you: use SwiftUI, from your preference"). A question for Zach appears as one card with the job, the question, the choices and a reply field, and sends a Telegram line.
 - **A kill switch.** One setting turns auto-answers off, and the agent then asks Zach every time.
 
+### 4.2.1 Verified mechanism (Claude Code docs, checked 2026-12-10; check again before you build)
+
+Zach wants this built. The jobs already start with `--settings '<hooks json>'`, so it fits the current design:
+- **AskUserQuestion:** a `PreToolUse` hook with matcher `AskUserQuestion` returns `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"questions":[...copied from tool_input...],"answers":{"<question text>":"<option label>"}}}}`. `allow` alone is not enough; the `answers` field carries the choice. The docs do not say outright that this works the same in an interactive tmux session: prove it on `kessik-test` first.
+- **Permission prompts:** a `PermissionRequest` hook returns `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` or `{"behavior":"deny","message":"..."}`. No decision leaves the normal dialog, so Zach can still answer. A hook cannot override a deny rule.
+- **Static rules for safe commands** need no agent at all: `permissions.allow` entries such as `Bash(npm run dev *)` in the job's `--settings`. Compound commands need every part allowed. Use this for the reviewed allowlist, and use the hook only for decisions that need the agent.
+- **Waiting:** `command` and `http` hooks may block while the decision is made; the default timeout is 600 s and a per-hook `timeout` changes it. A timed-out PreToolUse hook does NOT block the call unless `onFailure: "block"` is set, so the hook program must return its own decision ("no decision", so the dialog shows) before its timeout.
+- **Shape for this system:** the hook program runs as Zach, writes a request file to a new spool under `/Users/Shared/home-agent/`, and waits for an answer file from the agent. When the agent is not sure, it asks Zach in the Assistant tab (and Telegram), and Zach's reply goes back through the same answer file. When nobody answers in time, the hook returns no decision and the normal dialog waits in the terminal.
+
 ### 4.3 Calm pages for the whole app
 
 Walk every screen in the simulator at the default text size and at the largest accessibility size: Sessions (logged out, connected, a session list), the terminal, Remote, Assistant (home, chat, a card, jobs, drafts, About me, health) and Settings. Write one page spec for each screen: its one primary action, what it shows when empty, when loading, when offline and on error, and what moves to a secondary place. Name every element that the shared components do not yet cover.
