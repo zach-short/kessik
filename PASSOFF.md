@@ -95,6 +95,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 98 | Clean up chat cards after the owner moves on, and never fail silently | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | AR | 78 | Kessik/Features/Assistant/ChatCardView.swift, KessikTests/ChatCardTests.swift |
 | 99 | Give the agent mark a pose for each kind of work | `OPEN` | Mechanical (Sonnet 5.5) | AM | 91, 73 | Kessik/Components/AgentMark.swift, Kessik/Components/AgentMarkStyles.swift, Kessik/App/AgentMood.swift, KessikTests/AgentMarkTests.swift |
 | 100 | Give the composer its own surface and an inset send button | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | AT | - | Kessik/Components/PillComposer.swift, KessikTests/PillComposerTests.swift |
+| 101 | Remove the last Done buttons and give the Chat tab the shell top layer | `OPEN` | Mechanical (Sonnet 5.5) | AU | 84 | Kessik/Features/Assistant/HealthSheet.swift, Kessik/Features/Sessions/SessionsView.swift, Kessik/Features/Terminal/ScrollbackSearchSheet.swift, Kessik/Features/Agent/AgentSettingsView.swift, Kessik/Features/Agent/ClaudeCodeSettingsView.swift, Kessik/Features/Guides/Guides.swift, Kessik/Features/Assistant/AssistantView.swift, KessikTests/EditionTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
