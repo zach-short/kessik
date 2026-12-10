@@ -34,7 +34,9 @@ struct CapabilitiesView: View {
                         capabilityCard(table)
                         SectionLabel("What runs proactively")
                         proactiveCard(table)
-                        Text("Levels are as the bridge reports them. They are advisory. The bridge decides each action itself.")
+                        Text(table.policy == "export"
+                             ? "Levels are as the bridge reports them. They are advisory. The bridge decides each action itself."
+                             : "The bridge did not share its levels. These show the safe fallback, and the bridge decides each action itself.")
                             .font(.appFootnote)
                             .foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -144,7 +146,7 @@ struct CapabilitiesView: View {
                         .font(.appHeadline)
                         .foregroundStyle(Theme.textPrimary)
                 }
-                .disabled(saving.contains(part.kind))
+                .disabled(!saving.isEmpty)
                 .tint(Theme.accent)
                 .padding(.vertical, Theme.Space.m)
                 .padding(.horizontal, Theme.Space.l)
@@ -238,7 +240,7 @@ private struct CapabilityRow: View {
     }
 }
 
-/// Small capsules with the account names Zach gave. They wrap, so a long name never clips.
+/// Small capsules with the account names the verb returns. They wrap, so a long name never clips.
 private struct AccountCapsules: View {
     var accounts: [Assistant.Capability.Account]
 
@@ -293,7 +295,7 @@ private struct CapabilityDetail: View {
                     CalmCard {
                         ForEach(Array(item.actions.enumerated()), id: \.offset) { _, action in
                             DetailRow(title: action.action.prefix(1).uppercased() + action.action.dropFirst(),
-                                      subtitle: Self.detail(action))
+                                      subtitle: Self.detail(action, policy: policy))
                         }
                     }
                     Text(policy == "export"
@@ -320,10 +322,12 @@ private struct CapabilityDetail: View {
     }
 
     /// One action line: its level as the bridge reports it, the floor, and the fixed note.
-    static func detail(_ action: Assistant.Capability.Action) -> String {
+    static func detail(_ action: Assistant.Capability.Action, policy: String) -> String {
         var parts: [String] = []
         switch action.level {
-        case .number(let n): parts.append("Level \(n), as the bridge reports it")
+        case .number(let n):
+            parts.append(policy == "export" ? "Level \(n), as the bridge reports it" : "Level \(n), safe fallback")
+        case .unknown: parts.append("Level unknown")
         case .word(let w): parts.append("Mode: \(w)")
         case nil: break
         }

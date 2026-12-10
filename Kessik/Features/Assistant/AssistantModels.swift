@@ -166,13 +166,17 @@ enum Assistant {
         enum Level: Decodable, Equatable {
             case number(Int)
             case word(String)
+            /// A value of another type: only this action shows "unknown".
+            case unknown
 
             init(from decoder: Decoder) throws {
                 let box = try decoder.singleValueContainer()
                 if let n = try? box.decode(Int.self) {
                     self = .number(n)
+                } else if let w = try? box.decode(String.self) {
+                    self = .word(w)
                 } else {
-                    self = .word(try box.decode(String.self))
+                    self = .unknown
                 }
             }
         }
@@ -183,6 +187,18 @@ enum Assistant {
             var floor: Int?
             /// Null means the action needs no level.
             var level: Level?
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                action = try c.decode(String.self, forKey: .action)
+                kind = try c.decodeIfPresent(String.self, forKey: .kind)
+                floor = try c.decodeIfPresent(Int.self, forKey: .floor)
+                note = try c.decode(String.self, forKey: .note)
+                // A level that is not a number or a word must not fail the whole page.
+                level = (try? c.decodeIfPresent(Level.self, forKey: .level)) ?? nil
+            }
+
+            private enum CodingKeys: String, CodingKey { case action, kind, floor, level, note }
             var note: String
         }
 

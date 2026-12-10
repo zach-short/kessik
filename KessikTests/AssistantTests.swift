@@ -197,4 +197,15 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(CapabilitiesView.connectionText(.needsLogin), ConnectionStatus.needsLogin.sentence)
         XCTAssertEqual(CapabilitiesView.connectionText(.macNotAnswering), ConnectionStatus.macNotAnswering.sentence)
     }
+
+    func testOneOddLevelShowsUnknownAndDoesNotFailThePage() throws {
+        let json = """
+        {"action": "a", "kind": null, "floor": null, "level": 2.5, "note": ""}
+        """
+        let odd = try Assistant.decoder().decode(Assistant.Capability.Action.self, from: Data(json.utf8))
+        XCTAssertEqual(odd.level, .unknown)
+        let flag = try Assistant.decoder().decode(Assistant.Capability.Action.self,
+            from: Data(#"{"action": "b", "kind": null, "floor": null, "level": true, "note": "n"}"#.utf8))
+        XCTAssertEqual(flag.level, .unknown)
+    }
 }
