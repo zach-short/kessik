@@ -12,10 +12,20 @@ struct PillComposer: View {
     var onAdd: (() -> Void)?
     var onMic: (() -> Void)?
     var onVoice: (() -> Void)?
+    /// Optional focus hook: set it to true to put the cursor in the box (a starter sample tap
+    /// does this). The box sets it back to false when it loses focus.
+    var isFocused: Binding<Bool>?
 
-    init(text: Binding<String>, prompt: String = "Message", onAdd: (() -> Void)? = nil,
-         onMic: (() -> Void)? = nil, onVoice: (() -> Void)? = nil, onSend: @escaping (String) -> Void) {
+    @FocusState private var fieldFocused: Bool
+    @State private var sentCount = 0
+    @AppStorage(SettingsKey.hapticsEnabled) private var hapticsEnabled = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(text: Binding<String>, prompt: String = "Message", isFocused: Binding<Bool>? = nil,
+         onAdd: (() -> Void)? = nil, onMic: (() -> Void)? = nil, onVoice: (() -> Void)? = nil,
+         onSend: @escaping (String) -> Void) {
         _text = text
+        self.isFocused = isFocused
         self.prompt = prompt
         self.onAdd = onAdd
         self.onMic = onMic
@@ -84,10 +94,17 @@ struct PillComposer: View {
         Self.controls(text: text, hasAdd: onAdd != nil, hasMic: onMic != nil, hasVoice: onVoice != nil)
     }
 
+    /// The send count after a send attempt: one more for a field with text, the same for an
+    /// empty one. The bounce and the haptic follow this count.
+    static func nextSentCount(_ count: Int, text: String) -> Int {
+        sendable(text).isEmpty ? count : count + 1
+    }
+
     /// Sends the field and clears it. An empty field sends nothing.
     func submit() {
         let value = Self.sendable(text)
         guard !value.isEmpty else { return }
+        sentCount = Self.nextSentCount(sentCount, text: text)
         onSend(value)
         text = ""
     }
@@ -102,11 +119,19 @@ struct PillComposer: View {
                 .padding(.vertical, Theme.Space.m)
                 .padding(.leading, onAdd == nil ? Theme.Space.m : 0)
                 .frame(minHeight: FloatingButtonMetrics.diameter)
+                .focused($fieldFocused)
             if let onMic { iconButton(.mic, action: onMic) }
             trailingButton
         }
         .padding(Theme.Space.xs)
         .floatingSurface(in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
+        .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
+            if wanted != fieldFocused { fieldFocused = wanted }
+        }
+        .onChange(of: fieldFocused) { _, now in
+            if let isFocused, isFocused.wrappedValue != now { isFocused.wrappedValue = now }
+        }
     }
 
     /// Half the one-line height, so one line reads as a pill and more lines keep round ends.
@@ -121,7 +146,7 @@ struct PillComposer: View {
                 .frame(width: FloatingButtonMetrics.diameter, height: FloatingButtonMetrics.diameter)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(control.accessibilityLabel)
         .accessibilityShowsLargeContentViewer {
             Image(systemName: control.systemImage)
@@ -129,31 +154,44 @@ struct PillComposer: View {
         }
     }
 
-    /// The round button at the end. Send is the one filled button of the composer; the voice
-    /// button is a neutral circle, so the accent marks only the action that sends.
-    @ViewBuilder private var trailingButton: some View {
+    /// The round button at the end. It is one button whose symbol and fill change, so the voice
+    /// symbol morphs into the send symbol and the fill animates. Send is the one filled button of
+    /// the composer; the voice button is a neutral circle, so the accent marks only the action
+    /// that sends.
+    private var trailingButton: some View {
+        let control: Control
+        let fill: Color
+        let ink: Color
+        let enabled: Bool
+        let action: () -> Void
         switch trailing {
         case .voice:
-            roundButton(.voice, fill: Theme.surfaceRaised, ink: Theme.textPrimary, enabled: true) { onVoice?() }
-        case .send(let enabled):
-            roundButton(.send, fill: enabled ? Theme.accent : Theme.surfaceRaised,
-                        ink: enabled ? Color.white : Theme.textTertiary, enabled: enabled) { submit() }
+            control = .voice
+            fill = Theme.surfaceRaised
+            ink = Theme.textPrimary
+            enabled = true
+            action = { onVoice?() }
+        case .send(let isOn):
+            control = .send
+            fill = isOn ? Theme.accent : Theme.surfaceRaised
+            ink = isOn ? Color.white : Theme.textTertiary
+            enabled = isOn
+            action = { submit() }
         }
-    }
-
-    private func roundButton(_ control: Control, fill: Color, ink: Color, enabled: Bool,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        return Button(action: action) {
             Image(systemName: control.systemImage)
                 .font(.appBody.weight(.bold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(ink)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
+                .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : sentCount)
                 .frame(width: FloatingButtonMetrics.diameter, height: FloatingButtonMetrics.diameter)
                 .background(fill, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press(scale: 0.92))
         .disabled(!enabled)
+        .animation(reduceMotion ? nil : Theme.Motion.quick, value: trailing)
         .accessibilityLabel(control.accessibilityLabel)
         .accessibilityShowsLargeContentViewer {
             Image(systemName: control.systemImage)
