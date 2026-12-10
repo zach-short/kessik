@@ -1,0 +1,43 @@
+# 103. Let the agent open app places and change settings by card
+
+*Opened 2026-12-10, from the owner's request of the same day.*
+
+**Model: Default (Opus 5.5). Lane AW. Scope first. Waits on nothing for the scope.**
+
+## Who you are and what to read first
+
+You scope item 103 on the Kessik board (`PASSOFF.md`). You write a scope document, not code. Read:
+1. This file.
+2. Home-server item 187 (`/Users/zachshort/Developer/home-server/passoff/187-*.md`, read only, with its audit): the model already names one of four fixed card views (jobs, drafts, facts, health) with a `View:` line, and the phone opens that card. That is the closest precedent.
+3. `Kessik/App/Shell.swift` (`ShellPlace`, `ShellRoute`, the drawer and the sheets), the Settings screens, `Kessik/Features/Guides/Guides.swift`, and Kessik items 40 (deep links), 65 (the first actionable card, with Hide and Start), 98 (the card action machinery in `ChatCardView.swift`) and 92 (Settings).
+4. `docs/design/reference-observation-2026-12-10.md` (the chat-first decision).
+
+Session rules, restated here because this prompt may be pasted alone:
+- Files: no em dashes, no contractions, no emojis, straight quotes. Public repo: no personal names or private data.
+- No model ever approves a permission prompt. Voice never approves. A quick-reply chip never approves. The agent sends nothing and spends nothing without the owner's tap.
+- Mail, calendar, messages and facts stay on the mini and go only to local models.
+- Commit only your own files, by name. Never add a Co-Authored-By trailer or a "Generated with" line.
+
+## Why this exists
+
+The owner said on 2026-12-10: "i also want for the agent to be able to control the settings on the phone and perform tasks if possible. like if i say show me where the help section is it proposes a card to take me to that section if possible". Kessik Home is chat-first: the agent should be the way to reach any part of the app, and to change a setting, with a card the owner taps.
+
+## What is fixed
+
+- The agent proposes; the owner taps. A place card opens a place on tap. A settings card changes a setting only on the owner's tap, shows the old and the new value, and can be undone.
+- The agent names places and settings from a closed list that the phone publishes (like item 187's four views). Free text from the model never becomes a route, a URL or a setting key. An unknown name shows nothing.
+- Security settings are never on the list: Face ID and approval levels, approval keys and their pins, permissions, the breaker, login and SSH keys, privacy and taint settings. The scope names the full deny list.
+- A tainted topic (one that read mail, a calendar or a file) may still propose a place card (it carries no data). Whether it may propose a settings card is a question for the owner.
+
+## The scope must answer
+
+- The list of places (every drawer place, sheet, Settings page and Guides section) and the list of settings that are safe to offer, each with its current owner row.
+- How the phone tells the mini what the list is (sent with each turn, or fixed in the mini's prompt), and how the model names an item (a `Place:` line like item 187, or a tool call). The cost in prompt tokens.
+- The card forms (place card, settings card), built on item 98's actions.
+- "Perform tasks if possible": which other phone actions could follow the same pattern (for example start a new chat, open a job's terminal), and which must not.
+- The rows to write: home-server (the model side) and Kessik (the routes and cards), with their waits (item 40 for deep links, item 65 for the first actionable card).
+- Questions for the owner, each with a recommendation.
+
+## Hand back
+
+Write `docs/design/agent-places-and-settings-2026-12-10.md` (the scope document), commit it with this file's close-out, naming both files. Do not edit `PASSOFF.md` or `HANDOFF.md`. Do not write the new rows yourself: list them in the document; the board runner writes them. Run `scripts/check-public.sh` before the commit.
