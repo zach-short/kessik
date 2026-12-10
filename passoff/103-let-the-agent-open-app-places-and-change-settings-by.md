@@ -41,3 +41,9 @@ The owner said on 2026-12-10: "i also want for the agent to be able to control t
 ## Hand back
 
 Write `docs/design/agent-places-and-settings-2026-12-10.md` (the scope document), commit it with this file's close-out, naming both files. Do not edit `PASSOFF.md` or `HANDOFF.md`. Do not write the new rows yourself: list them in the document; the board runner writes them. Run `scripts/check-public.sh` before the commit.
+
+## Owner direction, 2026-12-10 (later)
+
+The owner added: "change x task to opus", "change x task's thinking mode" (the agent proposes which mode), "turn on dark mode", "show me archived chats". And the key rule, verbatim: "its important though that i want to try and not just hard code things under the hood everytime i want a feature like this but that the agent looks through the app and see what it can access which should be everything and finds a way to do that thing if possible".
+
+So the scope designs a discoverable surface, not a hand-kept list: each place, setting and action is described once where it is defined (App Intents or a Swift registry, compared), with its parameters, allowed values and safety class; the phone sends that manifest to the mini; the model finds the item and proposes a card; the owner taps. A new feature that registers is reachable with no change on the agent side. The safety class, not omission, enforces the deny list. Actions on mini-side objects (a job's model tier and effort) are in scope.
