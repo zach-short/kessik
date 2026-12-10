@@ -275,6 +275,9 @@ enum SessionStateReader {
             let found = panes.compactMap { pane -> AgentStatus? in
                 if let id = snapshot.claudeIDs[pane.pid], let file = files[id] { return file }
                 // Claude under a shell: the pane pid is a parent, and agent-status lists the parents.
+                // Only when the pane's foreground process is Claude, so a shell left in an old
+                // file's parent list after Claude ended does not take that file's state.
+                guard looksLikeClaude(pane.command) else { return nil }
                 return files.values.filter { $0.pids.contains(pane.pid) }
                     .max { ($0.changed ?? .distantPast) < ($1.changed ?? .distantPast) }
             }
@@ -287,8 +290,10 @@ enum SessionStateReader {
         guard let pane = panes.first, let screen = screens?[pane.pid] else {
             return claude ? .unknown : SessionStatus(state: .shell, source: .none)
         }
+        // A shell that prints a numbered list is not a Claude menu.
+        guard claude else { return SessionStatus(state: .shell, source: .pane) }
         if showsQuestion(screen) { return SessionStatus(state: .needsInput, source: .pane) }
-        return SessionStatus(state: claude ? .yourTurn : .shell, source: .pane)
+        return SessionStatus(state: .yourTurn, source: .pane)
     }
 
     private static func rank(_ state: SessionState) -> Int {

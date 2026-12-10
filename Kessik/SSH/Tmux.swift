@@ -235,7 +235,11 @@ enum Tmux {
     /// `L` a session in the `listCommand` format; `P` a pane, as `<window active><pane active>:
     /// <pane pid>:<session name>:<command>`; `C <pane pid> <session id>` from Claude Code's own
     /// ~/.claude/sessions/<pid>.json; one of the two agent-status markers; and `F <session id>
-    /// <base64>` for each agent-status file, at most 200, each cut at 16 KB plus one byte so the
+    /// <base64>` for each live agent-status file. agent-status removes a file only when a session
+    /// ends cleanly, so a crash leaves one behind with old pids in it: a file is sent only when its
+    /// `agent` pid (a number, checked by `case`) still runs (`kill -0`, which sends no signal). The
+    /// stale files are dropped before the count, so the cap of 200 counts live files only. Each
+    /// file is cut at 16 KB plus one byte so the
     /// app can tell an oversized file. A link or anything but a plain file is skipped.
     static let sessionStateScript = #"""
         echo "$HOME"
@@ -257,6 +261,9 @@ enum Tmux {
             [ -f "$f" ] && [ ! -L "$f" ] || continue
             b=${f##*/}
             case "$b" in *[!A-Za-z0-9_.-]*) continue;; esac
+            a=$(head -c 16385 "$f" | tr -d '\n' | sed -n 's/.*"agent"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+            case "$a" in ''|*[!0-9]*|0|1) continue;; esac
+            kill -0 "$a" 2>/dev/null || continue
             n=$((n+1)); [ $n -le 200 ] || break
             echo "F ${b%.json} $(head -c 16385 "$f" | base64 | tr -d '\n')"
           done

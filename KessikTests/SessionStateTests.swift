@@ -118,7 +118,7 @@ final class SessionStateTests: XCTestCase {
             "P 11:100:waits:claude",
             "P 11:200:works:2.1.301",
             "P 11:300:shell:zsh",
-            "P 10:410:nested:zsh",
+            "P 10:410:nested:claude",
             "P 11:400:nested:zsh",
             "C 100 sid-a",
             "C 200 sid-b",
@@ -144,6 +144,34 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(byName["shell"]?.state, .shell)
         XCTAssertEqual(byName["nested"]?.state, .yourTurn)
         XCTAssertEqual(sessions.first?.path, "~/a")
+    }
+
+    /// The Mac drops a file whose agent pid is dead, so the app sees no file: a crashed Claude
+    /// whose shell pid stays in the old file gives no state, and a shell pane is never Working.
+    func testAStaleFileGivesNoState() {
+        let live = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true, files: [
+            "F sid-c " + b64(#"{"state":"busy","pids":[999,410,1],"agent":999}"#),
+        ])), screens: nil)
+        XCTAssertEqual(live.first { $0.name == "nested" }?.status.state, .working)
+
+        // The same file, left out because its agent pid no longer runs.
+        let stale = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true)), screens: nil)
+        XCTAssertEqual(stale.first { $0.name == "nested" }?.status, .unknown)
+    }
+
+    func testAShellPaneInAFilesParentListIsNotWorking() {
+        // Pane 300 is a plain shell; an old file still lists its pid as a parent.
+        let sessions = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true, files: [
+            "F sid-old " + b64(#"{"state":"busy","pids":[777,300,1],"agent":777}"#),
+        ])), screens: nil)
+        XCTAssertEqual(sessions.first { $0.name == "shell" }?.status, SessionStatus(state: .shell, source: .none))
+    }
+
+    func testFallbackShellWithANumberedListIsAShell() {
+        let snapshot = SessionStateReader.parse(stateOutput(folder: false))
+        let screens = SessionStateReader.parseScreens("K 300 " + b64(menuScreen))
+        let sessions = SessionStateReader.join(snapshot, screens: screens)
+        XCTAssertEqual(sessions.first { $0.name == "shell" }?.status, SessionStatus(state: .shell, source: .pane))
     }
 
     func testAClaudePaneWithoutAFileIsUnknown() {
@@ -210,8 +238,8 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(byName["waits"], SessionStatus(state: .needsInput, source: .pane))
         XCTAssertEqual(byName["works"], SessionStatus(state: .yourTurn, source: .pane))
         XCTAssertEqual(byName["shell"], SessionStatus(state: .shell, source: .pane))
-        // No screen came back for the nested session's active pane.
-        XCTAssertEqual(byName["nested"]?.state, .shell)
+        // No screen came back for the nested session's active pane, and another pane runs Claude.
+        XCTAssertEqual(byName["nested"], .unknown)
     }
 
     func testFallbackScreenWithoutAMenu() {
@@ -269,9 +297,19 @@ final class SessionStateTests: XCTestCase {
         XCTAssertTrue(script.contains(Tmux.noTmuxMarker))
         XCTAssertTrue(Tmux.paneScreenScript.contains("tail -c 32768"))
         for text in [script, Tmux.paneScreenScript] {
-            for word in ["rm ", "mv ", "kill", "send-keys", ">>", "> "] {
+            for word in ["rm ", "mv ", "kill-", "kill -9", "kill -s", "send-keys", ">>", "> "] {
                 XCTAssertFalse(text.contains(word), word)
             }
+        }
+        // The only kill is the liveness test, after the number filter and before the count.
+        XCTAssertEqual(script.components(separatedBy: "kill").count, 2)
+        let filter = script.range(of: #"case "$a" in ''|*[!0-9]*|0|1) continue;; esac"#)
+        let alive = script.range(of: #"kill -0 "$a" 2>/dev/null || continue"#)
+        let count = script.range(of: "n=$((n+1))")
+        XCTAssertNotNil(filter); XCTAssertNotNil(alive); XCTAssertNotNil(count)
+        if let filter, let alive, let count {
+            XCTAssertLessThan(filter.lowerBound, alive.lowerBound)
+            XCTAssertLessThan(alive.lowerBound, count.lowerBound)
         }
     }
 }
