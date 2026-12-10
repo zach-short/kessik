@@ -1,0 +1,64 @@
+# HANDOFF: Kessik (the ledger)
+
+**What is true.** Read in full, every session. Standing sections are edited in place; the log is
+one line per event and is folded after 90 days. Started 2026-12-10.
+
+## Orientation
+
+Kessik is an iOS app that runs Claude Code and a terminal on Zach's own Mac over SSH, with a
+Remote tab for the Mac and, in Zach's own edition, an Assistant tab that talks to the home server.
+Zach decides product questions and owns every step that needs his password, his Apple account or
+his signature; sessions are interactive, so ask him when a decision is his. The current plan is
+the calm workflow design, `docs/design/calm-workflow-2026-12-10.md`, which is approved.
+
+Read in this order: this file, then `PASSOFF.md` (what is next), then your item's own file in
+`passoff/`, then the design sections your item names.
+
+## Environment
+
+| Fact | Value | Source |
+|---|---|---|
+| Project | `xcodegen generate` | design section 10 (not run by the board writer) |
+| Test | `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` | design section 10 (not run by the board writer) |
+| Known red test | `ImageUploadTests.testOtherImagesBecomeJPEG` fails; the run is green when it is the only failure (exit 65) | design section 10 |
+| Site build | `cd site && npm run build` | `site/package.json` |
+
+**What an agent cannot verify here.** The physical iPhone, Face ID, App Store Connect and the
+Apple developer portal. A session that needs one ends with exactly what Zach should tap and what
+should appear, then waits.
+
+## Settled
+
+### 2026-12-10: the calm workflow design
+
+`docs/design/calm-workflow-2026-12-10.md` is the approved design for the job loop, the calm
+pages, onboarding and the two editions. `docs/design/fable-review-2026-12-10.md` wins over
+`docs/design/overnight-brief-2026-12-10.md` where they disagree. Auto-answers, auto-starts,
+credential paths and App Store uploads ship off.
+
+## Code map
+
+- `Kessik/`: the app (App, Components, Features, Models, SSH, Theme).
+- `KessikTests/`: unit tests.
+- `Remote/`: Kessik Remote, the Mac app.
+- `site/`: the Astro site.
+- `scripts/`: the `kessik` CLI, `archive.sh`, `store-shots.sh`.
+- `docs/design/`: designs and reviews.
+
+## Invariants
+
+- Real job tests run only in `~/Developer/sandbox/kessik-test` with the `haiku` model.
+- No session runs `sudo`; a step that needs the password is listed for Zach.
+
+## Known facts and quirks
+
+## Log
+
+One line per event, unnumbered, oldest first, each ending in a pointer. Closing an item writes
+`- <date> · closed item <n>`, citing the item by its number only.
+
+- 2026-12-10 · board opened from docs/design/calm-workflow-2026-12-10.md
+
+## Style rules
+
+Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/reference/writing-style.md`.
