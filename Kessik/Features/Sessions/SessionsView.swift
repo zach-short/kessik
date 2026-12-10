@@ -21,7 +21,6 @@ struct SessionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(ConnectionState.self) private var connection
-    @Environment(\.showTab) private var showTab
     @State private var home: String?
     @State private var tmuxMissing = false
     @State private var showTmuxHelp = false
@@ -43,12 +42,14 @@ struct SessionsView: View {
     @State private var quickConnect = false
     /// The host typed in Connect to another host. Its shell opens after the sheet closes.
     @State private var quickHost: Host?
+    /// The connect step flow, opened by Add Mac on the empty page (design 6.2).
+    @State private var addingMac = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    PageHeader(title: "Sessions", connection: connection, ready: pageState) {
+                    PageHeader(title: "Sessions", state: headerState) {
                         MacMenu {
                             shellHost = link.host
                         } onConnectOther: {
@@ -61,7 +62,7 @@ struct SessionsView: View {
                     if link.host.isSet, link.state == .connected {
                         connectedContent
                     } else {
-                        ConnectCard(link: link)
+                        ConnectCard(link: link) { addingMac = true }
                     }
                 }
                 .padding(.horizontal, Theme.Space.l)
@@ -97,6 +98,9 @@ struct SessionsView: View {
             }
             .fullScreenCover(item: $launch, onDismiss: { Task { await terminalClosed() } }) { launch in
                 TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+            }
+            .fullScreenCover(isPresented: $addingMac) {
+                ConnectFlow { addingMac = false }
             }
             .fullScreenCover(item: $shellHost) { host in
                 TerminalScreen(host: host)
@@ -154,11 +158,17 @@ struct SessionsView: View {
         }
     }
 
+    /// The header sentence. With no Mac saved there is no connection to report, so the page says
+    /// that it has no Mac (design 6.2) in place of the connection sentence.
+    private var headerState: PageState {
+        link.host.isSet ? connection.pageState(ready: pageState) : pageState
+    }
+
     /// The one sentence under the title while the Mac answers. It is one state at a time, picked
     /// in the order loading, tmux missing, error, empty, ready.
     private var pageState: PageState {
         if !link.host.isSet {
-            return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac") { showTab(.settings) })
+            return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac") { addingMac = true })
         }
         let count = store.sessions.count
         return PageState.pick(
@@ -280,10 +290,11 @@ struct SessionsView: View {
 /// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings, and so is
 /// the switch that saves passwords in the Keychain. The sentence about the connection lives in the
 /// page header, so this card holds only the password, one filled button and a plain help button.
-/// With no Mac saved, the page header says so and the card has one button.
+/// With no Mac saved, the page header says so and the card has one button, Add Mac, which opens
+/// the connect step flow.
 struct ConnectCard: View {
     var link: MacLink
-    @Environment(\.showTab) private var showTab
+    var onAddMac: () -> Void = {}
     @AppStorage(SettingsKey.rememberPasswords) private var remember = true
     @State private var password = ""
     @State private var guide: Guide?
@@ -303,12 +314,9 @@ struct ConnectCard: View {
     }
 
     private var setupPrompt: some View {
-        VStack(spacing: Theme.Space.s) {
-            CalmActionButton(CalmAction("Add Mac") { showTab(.settings) })
-            CalmActionButton(CalmAction("Connection help", role: .plain) { guide = .connectMac })
-        }
-        .padding(Theme.Space.l)
-        .card()
+        CalmActionButton(CalmAction("Add Mac", run: onAddMac))
+            .padding(Theme.Space.l)
+            .card()
     }
 
     /// One card: the password, the one filled button and a plain help button. No address.

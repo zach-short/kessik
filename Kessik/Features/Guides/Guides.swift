@@ -10,6 +10,17 @@ struct Guide: Identifiable, Hashable {
     var steps: [Step]
     var fixesTitle = "If it does not work"
     var fixes: [Fix] = []
+    /// The step flow that walks through this guide, if it has one. The guide then opens with a
+    /// button that starts it.
+    var flow: Flow? = nil
+
+    /// The setup guides that are also step flows (design 6.3 and 7).
+    enum Flow: Hashable {
+        /// The first-run flow: find the Mac, log in with a key, open Sessions.
+        case firstRun
+        /// The connect guide: Is the Mac on, Remote Login, Find the Mac, user name.
+        case connect
+    }
 
     struct Step: Hashable {
         var title: String
@@ -29,7 +40,25 @@ struct Guide: Identifiable, Hashable {
 }
 
 extension Guide {
-    static let all: [Guide] = [.connectMac, .sshKey, .claudeSetup, .terminal]
+    static let all: [Guide] = [.setUp, .connectMac, .sshKey, .claudeSetup, .terminal]
+
+    /// The first-run flow as a guide, so it can run again from About > Guides.
+    static let setUp = Guide(
+        id: "set-up",
+        title: "Set up Kessik",
+        symbol: "checklist",
+        summary: "The steps of the first run. Go through them again to add a Mac and log in to it with a key.",
+        steps: [
+            Step(title: "Find your Mac",
+                 text: "Pick the Mac from the list of Macs on this Wi-Fi, or enter its address. A Mac shows in the list when Remote Login is on."),
+            Step(title: "Log in with a key",
+                 text: "Enter the Mac user name and password once. Kessik makes a key on this phone, adds it to the Mac, then checks that the Mac takes it."),
+            Step(title: "Open Sessions",
+                 text: "Start a Claude Code session or open the terminal on the Mac.",
+                 opens: .sessions),
+        ],
+        flow: .firstRun
+    )
 
     static let connectMac = Guide(
         id: "connect-mac",
@@ -70,7 +99,8 @@ extension Guide {
                 fix: "The app did not get past the jump host. Check its hostname, port and username under Jump host in the Mac's settings. Save its password there, or add this phone's key to `~/.ssh/authorized_keys` on the jump host."),
             Fix(problem: "An error that starts with \"Mac, through\"",
                 fix: "The jump host worked, and the Mac failed. Use the Mac's name or address as the jump host sees it. The jump host must allow TCP forwarding (`AllowTcpForwarding yes`)."),
-        ]
+        ],
+        flow: .connect
     )
 
     static let sshKey = Guide(
@@ -184,6 +214,9 @@ struct GuideView: View {
     var from: AppTab
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showTab) private var showTab
+    @State private var running: Flow?
+
+    typealias Flow = Guide.Flow
 
     var body: some View {
         ScrollView {
@@ -193,6 +226,11 @@ struct GuideView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, Theme.Space.xs)
+
+                if let flow = guide.flow {
+                    CalmActionButton(CalmAction("Go step by step") { running = flow })
+                        .padding(.bottom, Theme.Space.s)
+                }
 
                 ForEach(Array(guide.steps.enumerated()), id: \.offset) { index, step in
                     StepCard(number: index + 1, step: step, opens: step.opens == from ? nil : step.opens) { tab in
@@ -220,7 +258,17 @@ struct GuideView: View {
         .background(Theme.background)
         .navigationTitle(guide.title)
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $running) { flow in
+            switch flow {
+            case .firstRun: OnboardingFlow { running = nil }
+            case .connect: ConnectFlow { running = nil }
+            }
+        }
     }
+}
+
+extension Guide.Flow: Identifiable {
+    var id: Self { self }
 }
 
 /// A guide in a sheet, for tabs that have no navigation stack to push it on.
