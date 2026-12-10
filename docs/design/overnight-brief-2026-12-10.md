@@ -1,0 +1,146 @@
+**Model: Default (Opus 5.5) as the coordinator and for design and builds. Deep (Fable 5.2) for one review of each change that touches the privacy boundary or lets the home agent answer Claude for Zach, because a mistake there compiles, passes every test and still leaks data or approves the wrong action. Mechanical (Sonnet 5.5) and Light (Haiku 5.5) for rows that the tier table in `~/.claude/rules/model-routing.md` puts there.**
+
+# Overnight: a calm, professional workflow across Kessik, the home agent and Claude Code
+
+## 1. Mission
+
+Zach is away for the night. When he returns, the tools he uses to run Claude Code from his phone must feel like one calm, professional product, not four projects that happen to talk to each other. The end state:
+
+1. Zach talks to one primary assistant in Kessik. It answers him, starts Claude Code jobs for coding work, follows those jobs after they start, answers the questions it can answer from what it already knows about his preferences, and brings him only the questions it cannot answer.
+2. Every Kessik screen follows one calm design: one spacing scale, one card, one list row, one accent, no clipped content at any text size, and no screen that asks Zach to understand the plumbing.
+3. A ranked set of quality-of-life improvements is built, tested, merged, pushed and recorded, and the rest is written as board rows with a clear next step.
+4. A morning report tells Zach what changed, what he must do (some steps need his password), and what decisions wait for him.
+
+Primary objective: the job loop (start, follow, answer, report) works end to end and is safe. Secondary: the calm UI and quality-of-life work. If the two conflict for time, finish the job loop first.
+
+## 2. The parts and their current state (verified 2026-12-10)
+
+Read each repository's own instructions before you change it. Read `~/Developer/zach-short/library/README.md`, then `tooling.md`, `machines.md` and `autonomy.md`. They say which tool owns which file and how much you may do without asking.
+
+| Part | Where | State |
+|---|---|---|
+| Kessik | `~/Developer/zach-short/kessik`, branch `main`, remote `origin` | SwiftUI iOS app made with xcodegen (`project.yml`; `Kessik.xcodeproj` is git-ignored). Tabs: Sessions, Remote, Assistant, Settings, on the system TabView. A calm redesign landed on 2026-12-10 (shared `Theme.Space`, `card()`, `ListRow`, `Notice`, `SectionLabel`; Hosts tab removed; Mac menu on Sessions). The audit behind it is `docs/review/ui-audit-2026-12-10/REPORT.md`. Tests: `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation`; 233 tests, and `ImageUploadTests.testOtherImagesBecomeJPEG` fails only in the simulator (no HEIC encoder). That failure is known; do not count it as yours. `./scripts/kessik phone` builds and installs on Zach's iPhone when it is connected. No board file yet. |
+| Home agent | `~/Developer/home-server`, branch `main`, push to remote `deploy` (bare repo `/Users/Shared/home-server.git`) | Runs as the separate macOS user `agent` (home mode 700; Zach's user cannot read it). Local models only: Qwen on 127.0.0.1:8080, a gemma router on :8081. Code in `agent/assistant/` (`brain.py` tools and prompt loop, `store.py` SQLite, `cli.py` the forced SSH command, `jobs.py` hand-off cards and job events, `worker.py`). Prompt in `agent/prompts/assistant.md`. Tests: `make assistant-test` and `make loop-test` (offline, no sudo). Board: `passoff/README.md`; item 2 (assistant and Kessik tab) is DONE. |
+| Claude Code jobs | started by Kessik over SSH as Zach's user | An approved card starts `claude --remote-control job-N --model <tier> --settings '<hooks>' -- '<task>'` in a detached tmux session `job-N` in the repository folder. Hooks call `/Users/Shared/home-agent/bin/job-event N <kind>`, which writes `job-N-<ts>-<kind>.json` into `/Users/Shared/home-agent/events/`. The `com.home.assistant-events` LaunchDaemon (as `agent`) reads new files and sends a Telegram line ("Job 2 (kessik-test) finished its turn and waits for you."). Verified end to end on 2026-12-09. All 36 repositories under `~/Developer` are trusted in Claude Code, so a job no longer stops at the trust question. Test repository: `~/Developer/sandbox/kessik-test` (no remote; anything there may be deleted). |
+| claude-home | `~/Developer/zach-short/claude-home` | The shared part of `~/.claude` (rules, reference, agents, skills, hooks). |
+| personal-config | `~/Developer/zach-short/personal-config` | Writes the rule files, workflow skills (`autopilot`, `delegate`, `passoff`, `scope`, ...) and each repository's `CLAUDE.md`, `HANDOFF.md`, `PASSOFF.md`. |
+| wk | `~/Developer/zach-short/wk` | Warm worktrees and slots for heavy commands. It is on only for repositories with `~/.wk/<repo>.toml`; Kessik and home-server have none, so make worktrees with `git worktree add` there. |
+
+Calm style reference: `~/Developer/dan-short/ezhomesteading/design-review/calm-spec-published` and `calm-spec-shots`. This is the "calm" spec Zach liked for another app. Take its principles (few surfaces, one accent, generous spacing, quiet status, one primary action for each screen), not its brand.
+
+## 3. Hard boundaries
+
+These hold all night. A step that would break one stops and goes into the morning report.
+
+1. **Privacy boundary.** Email text, calendar text and facts about Zach stay on the mini and go only to the local models. Text that goes to Claude (a hand-off task, an answer typed into a Claude job) is cloud-bound: it may hold only coding work and preferences that Zach marked as shareable. Today `brain.py` enforces this with `check_task`, `personal_warnings`, and the rule that a chat that read mail or calendar loses `remember` and `propose_handoff`. Every new path that sends text to a Claude job must pass the same checks, or stricter ones, and gets a Deep review.
+2. **The `agent` user never gets access to Zach's home folder or Zach's tmux server.** Data crosses between the two users only through `/Users/Shared/home-agent/` spool folders, as the events spool does today. A new reply path uses the same pattern: the agent writes a request file, and a small program that runs as Zach reads it, checks it and acts. Never give `agent` a shell as Zach.
+3. **No sudo.** You cannot type Zach's password. Changes that need `make assistant-install` (anything the running agent loads, LaunchDaemons) are committed and pushed to `deploy`, tested with `make assistant-test`, and listed in the morning report as "run `cd ~/Developer/home-server && make assistant-install`". Do not ask the user for a password, and do not work around sudo.
+4. **Permission prompts.** The home agent never approves a Claude permission prompt for a tool that writes outside the job's repository, deletes data, pushes, deploys, spends money, sends a message, or runs a command that is not on an allowlist that Zach reviews. When in doubt, the prompt goes to Zach.
+5. **Git.** Commit and push finished, green work (Zach's rule: do not ask first). Never add a `Co-Authored-By:` trailer or a "Generated with" line. No force push, no history rewrite on a pushed branch, no deletion git cannot undo. Never remove a wk worktree by hand.
+6. **Files.** Follow the file-layout skill: scripts in `~/bin`, background jobs as `~/Library/LaunchAgents/com.zach.<name>.plist`, no global installs, nothing new at the top level of `~`.
+7. **Writing.** Files: no em dashes, no contractions, no emojis, straight quotes (a hook checks this). App strings are short and plain.
+
+## 4. Phase 1: design (do this before any build)
+
+Produce `~/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md` (and a short pointer from the home-server board). It must answer these questions with evidence from the code, not from memory.
+
+### 4.1 The primary orchestrator
+
+Zach's idea: like a regular Claude chat that opens side threads for sub-tasks, he always talks to one primary assistant, and sub-tasks (a Claude Code job, a mail search, a draft review) run as threads that report back into the primary conversation.
+
+Design it for this system. Answer:
+- What is a "thread" here: a hand-off job, a long tool run, a sub-chat? How does the primary chat show a running thread, its state and its result without becoming noisy?
+- How does a job's result come back: summary text from the job (the last assistant message), the diff stat, the commit list? Which of these may the local agent read, given boundary 2?
+- What does Zach see in the Assistant tab: one continuous conversation with thread cards, or a list of chats? Recommend one, with the trade-off. Keep "Recent chats" only if the design still needs it.
+- Compare at least these approaches for how the agent follows a job: (a) the current tmux session plus hooks and spool files, extended with a reply spool; (b) running jobs headless with `claude -p` and structured output (`--output-format stream-json`, `--resume <session id>`, and a permission tool for headless permission prompts), with a tmux or remote-control view kept for when Zach wants to watch; (c) the Claude Agent SDK as the job runner. Check the current Claude Code documentation (Context7 or the official docs) for each flag and hook you rely on; do not trust memory. Pick by reliability, by how cleanly it keeps boundary 2, and by what Zach sees on the phone.
+
+### 4.2 Answering for Zach
+
+The agent should answer a job's question when the answer is obvious from Zach's known preferences, and ask Zach in the Assistant tab when it is not.
+
+Specify:
+- **Which facts may ever reach Claude.** Add a fact class "shareable preference" (for example "Zach prefers SwiftUI over UIKit", "commit and push when green"), separate from private facts (gym hours, car, email content). Only shareable preferences may appear in an answer to a job. Zach marks a fact shareable in Kessik (About me); the agent may propose the mark but not set it.
+- **The confidence rule.** The agent answers only when the question matches a shareable preference or a standing rule directly, and says which one in the job log. Anything else goes to Zach. Write the rule so a reviewer can test it with cases.
+- **Kinds of questions.** A plain question in Claude's reply text, a multiple-choice prompt (AskUserQuestion), and a permission prompt are different. Handle each one, and apply boundary 4 to permission prompts.
+- **Zach's view.** Every auto-answer appears in the Assistant tab as a quiet line he can open ("Answered for you: use SwiftUI, from your preference"). A question for Zach appears as one card with the job, the question, the choices and a reply field, and sends a Telegram line.
+- **A kill switch.** One setting turns auto-answers off, and the agent then asks Zach every time.
+
+### 4.3 Calm pages for the whole app
+
+Walk every screen in the simulator at the default text size and at the largest accessibility size: Sessions (logged out, connected, a session list), the terminal, Remote, Assistant (home, chat, a card, jobs, drafts, About me, health) and Settings. Write one page spec for each screen: its one primary action, what it shows when empty, when loading, when offline and on error, and what moves to a secondary place. Name every element that the shared components do not yet cover.
+
+### 4.4 Quality-of-life candidates
+
+Evaluate each candidate below. Do not build a candidate only because it is on the list; rank them by value to Zach for each hour of work and by risk, and add better ones you find in the code or in current iOS and Claude Code capabilities. Mark each one Build tonight, Board row, or Reject, with one line why.
+
+Job loop and assistant:
+- Job cards that show live state (working, waits for you, finished, failed), the elapsed time, the last line of the job, and the diff stat when it ends.
+- Reply to a waiting job from the Assistant tab without opening the terminal; "Open terminal" stays as the escape hatch.
+- A job summary posted into the chat when a job finishes: what changed, the commits, the tests run, and the next step Claude proposed.
+- Repo pick from a list when the agent is not sure, instead of "which repo do you mean?".
+- Answers on the phone formatted for a phone: answer first, bullets for lists, at most about 120 words, no tables. Kessik renders `- ` lines as bullets and `**bold**` as bold (today the bubble shows only inline markdown).
+- Board awareness: a read-only export, run as Zach every few minutes, copies each repository's board table (`PASSOFF.md` or `passoff/README.md`) to a spool folder the agent can read, plus tools `list_board(repo, status)` and `read_board_item(repo, number)`. Board text is data, like email, and it is cloud-bound only through the same checks. This needs a Deep review.
+- A card that can start an existing board row ("build row 12 in kessik") with the row's own model, instead of free text.
+- Stop and resume a job from the phone.
+
+Kessik app:
+- A Live Activity or a notification for a running job, so Zach does not need Telegram for job state (check what an app without a push server can do; local notifications from a background refresh may be enough, or not).
+- Home-screen widget or App Shortcuts ("Ask the assistant", "Open the latest job").
+- Pull to refresh, skeleton loading in place of spinners, and an offline state that says what to do.
+- Dynamic Type at every size with no clipped text; VoiceOver labels on every icon button.
+- Haptics on approve and reject; undo for reject.
+- A single connection status the whole app shares, in place of a status line on each tab.
+
+Across the tools:
+- A morning brief in the Assistant tab: jobs that finished overnight, questions waiting, board rows that changed.
+- A health check that the Assistant tab shows (model servers, events daemon, Tailscale state, disk space), fed by the existing health verb.
+- Keep the library, `claude-home` and `personal-config` rules in step: when the agent learns a lasting preference that is shareable, it proposes a library line for Zach to accept, instead of writing the library itself.
+
+## 5. Phase 2: board rows
+
+Turn every "Build tonight" and "Board row" item into rows:
+- Kessik has no board. Create `PASSOFF.md` in the Kessik repository in the same shape as the home-server board (`~/Developer/home-server/passoff/README.md` plus one file for each item), or run `personal-config` for the repository if that is how its boards are made (check `tooling.md`). Record which one you did.
+- Home-server rows go on `passoff/README.md` with one item file each.
+- Each row names: the change, the files, the model tier (by the tier table, from the bottom), the gate that proves it, whether it needs Zach's password to go live, and whether it needs a Deep review.
+- A change that spans Kessik and home-server (for example a new CLI verb and the screen that uses it) is two rows with a stated order: the server verb first, with its self-test, then the app.
+
+## 6. Phase 3: build
+
+Build the "Build tonight" rows, most valuable first, with the job loop first.
+
+- One worktree for each row, on its own branch, with `git worktree add`. Each builder subagent gets an explicit model. Analytical or review subagents get their own worktree and must not edit source; check the diffstat when they return.
+- Do not run two builders on the same files. Kessik's `ChatView.swift`, `AssistantModels.swift` and `RootView.swift`, and home-server's `brain.py` and `cli.py`, are hot files: serialize the rows that touch them.
+- Gates for each row: Kessik builds and its tests pass (except the known HEIC test); home-server `make assistant-test` and `make loop-test` pass; a new behavior has a new test. For each UI row, take simulator screenshots at the default and the largest text size and look at them before you call the row done.
+- Each Deep row: one Fable 5.2 review of the boundary code only, findings fixed, and the review recorded in the item file.
+- Merge each finished row to `main` with `--no-ff`, run the gates again on `main`, then push (Kessik to `origin`, home-server to `deploy`).
+- At the end, try `./scripts/kessik phone` from the Kessik main checkout. If the phone is not reachable, say so in the report; do not retry in a loop.
+- Test the job loop for real on `~/Developer/sandbox/kessik-test` only. A test may start jobs there with the `haiku` model. Do not start jobs in other repositories.
+
+## 7. Stop conditions
+
+Stop the affected row, record why, and go on with other rows when:
+- A change would cross boundary 1, 2 or 4 and no design inside the boundaries works. Write the options for Zach.
+- A row fails its gate after two fix rounds.
+- A row needs sudo to be tested at all. Build and test it offline, and list the live check for the morning.
+- The evidence shows a Phase 1 decision was wrong. Revise the design document, say what changed, and re-plan the rows that depend on it.
+
+Stop the whole run and write the report when the board has no runnable rows, or the time or usage cap from `/autopilot` is reached.
+
+## 8. Failure modes to guard against
+
+- Building screens before the job-loop design is settled, then rebuilding them.
+- An auto-answer feature that works in the happy path and leaks a private fact or approves a risky permission prompt in an edge case. Write the negative tests first.
+- A "calm" pass that only changes colors and spacing while the screens still show plumbing (hostnames, internal states, raw errors).
+- Claiming a feature works because the simulator builds. A job-loop feature is done only after a real job in `kessik-test` shows the behavior.
+- Making the Assistant tab busier: every new element must replace something or earn its place.
+- Trusting memory for Claude Code flags, hooks or iOS APIs. Check current docs and record the version you checked.
+
+## 9. Morning report
+
+Write `~/Developer/zach-short/kessik/docs/design/overnight-report-2026-12-10.md` and put a short version in the final message. Plain short sentences. Contents:
+1. What Zach can try first on the phone, in three steps or fewer.
+2. Rows built: for each, what changed, the commits, the gate results, and the screenshots path.
+3. Steps that need Zach: each command (for example `make assistant-install`), and each fact or allowlist he must review before auto-answers are on. Auto-answers stay off until he reviews the allowlist and marks shareable preferences.
+4. Decisions that wait for him, each with a recommendation.
+5. Rows left on the boards, with their model and next step.
+6. What was not verified, and why.
