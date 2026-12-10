@@ -27,23 +27,28 @@ struct Trackpad: UIViewRepresentable {
     var send: (RemoteCommand) -> Void
     /// Called for a click and for the start of a drag, so the view can give a haptic tap.
     var tapped: () -> Void
+    /// Called when a finger first touches the pad.
+    var touchStarted: () -> Void = {}
 
     func makeUIView(context: Context) -> TrackpadSurface {
         let view = TrackpadSurface()
         view.send = send
         view.tapped = tapped
+        view.touchStarted = touchStarted
         return view
     }
 
     func updateUIView(_ view: TrackpadSurface, context: Context) {
         view.send = send
         view.tapped = tapped
+        view.touchStarted = touchStarted
     }
 }
 
 final class TrackpadSurface: UIView {
     var send: (RemoteCommand) -> Void = { _ in }
     var tapped: () -> Void = {}
+    var touchStarted: () -> Void = {}
 
     private var active: Set<UITouch> = []
     private var began: TimeInterval = 0
@@ -69,6 +74,7 @@ final class TrackpadSurface: UIView {
             most = 0
             travel = 0
             startHold()
+            touchStarted()
         }
         active.formUnion(touches)
         most = max(most, active.count)

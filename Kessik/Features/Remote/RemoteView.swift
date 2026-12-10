@@ -26,18 +26,20 @@ struct RemoteView: View {
     @AppStorage(SettingsKey.hapticsEnabled) private var hapticsEnabled = true
     @State private var typing = false
     @State private var taps = 0
+    /// True after the first touch on the pad. The pad hint hides from then on.
+    @State private var touched = false
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Theme.Space.m) {
             header
             notice
             controls
                 .disabled(!remote.isConnected)
                 .opacity(remote.isConnected ? 1 : 0.5)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.top, Theme.Space.s)
+        .padding(.bottom, Theme.Space.m)
         .background(Theme.background)
         .background {
             KeyCatcher(active: $typing) { remote.send($0) }
@@ -67,7 +69,7 @@ struct RemoteView: View {
 
     /// The pad and the buttons. They are off until the Mac has accepted the phone.
     private var controls: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Theme.Space.m) {
             padSurface
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .frame(minHeight: 120)
@@ -78,7 +80,7 @@ struct RemoteView: View {
             }
             .pickerStyle(.segmented)
 
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.m) {
                 RemoteButtonView(symbol: "arrow.left", label: "Back") { press(.action(.back)) }
                 RemoteButtonView(symbol: "house", label: "Home") { press(.action(.home)) }
                 RemoteButtonView(symbol: "magnifyingglass", label: "Search") {
@@ -89,12 +91,12 @@ struct RemoteView: View {
             }
             // The keyboard takes half the screen. The pad and the first row matter more than these.
             if !typing {
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.m) {
                     RemoteButtonView(symbol: "speaker.minus", label: "Volume down", repeats: true) { press(.action(.volumeDown)) }
                     RemoteButtonView(symbol: "speaker.slash", label: "Mute") { press(.action(.mute)) }
                     RemoteButtonView(symbol: "speaker.plus", label: "Volume up", repeats: true) { press(.action(.volumeUp)) }
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.m) {
                     RemoteButtonView(symbol: "backward.fill", label: "Previous") { press(.action(.previous)) }
                     RemoteButtonView(symbol: "playpause.fill", label: "Play or pause") { press(.action(.playPause)) }
                     RemoteButtonView(symbol: "forward.fill", label: "Next") { press(.action(.next)) }
@@ -104,7 +106,7 @@ struct RemoteView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.m) {
             Button {
                 press(.action(.power))
             } label: {
@@ -118,11 +120,11 @@ struct RemoteView: View {
             .disabled(!remote.isConnected)
 
             Spacer()
-            VStack(spacing: 2) {
+            VStack(spacing: Theme.Space.xs) {
                 Text(store.activeMac?.name ?? "Remote")
                     .font(.headline)
                     .foregroundStyle(Theme.textPrimary)
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.s) {
                     StatusDot(status: remote.isConnected ? .online : .unknown)
                     Text(status)
                         .font(.caption)
@@ -160,16 +162,19 @@ struct RemoteView: View {
     private var notice: some View {
         Group {
             if store.activeMac == nil {
-                RemoteNotice(text: "Add your Mac in Settings.", action: "Open Settings") { showTab(.settings) }
+                Notice("Add your Mac in Settings.", icon: "exclamationmark.triangle",
+                       actionTitle: "Open Settings") { showTab(.settings) }
             } else if case .failed(let message) = remote.state {
-                RemoteNotice(text: message, action: "Retry") {
+                Notice(message, icon: "exclamationmark.triangle",
+                       actionTitle: "Retry") {
                     Task { await remote.connect(through: link) }
                 }
             } else if case .connected(trusted: false) = remote.state {
-                RemoteNotice(text: "The Mac ignores the remote until you allow Kessik Remote. On the Mac, open System Settings > Privacy & Security > Accessibility and turn on Kessik Remote.",
-                             action: nil) {}
+                Notice("The Mac ignores the remote until you allow Kessik Remote. On the Mac, open System Settings > Privacy & Security > Accessibility and turn on Kessik Remote.",
+                       icon: "exclamationmark.triangle")
             } else if link.state != .connected, link.state != .connecting {
-                RemoteNotice(text: "Log in to the Mac on the Sessions tab.", action: "Open Sessions") { showTab(.sessions) }
+                Notice("Log in to the Mac on the Sessions tab.", icon: "exclamationmark.triangle",
+                       actionTitle: "Open Sessions") { showTab(.sessions) }
             }
         }
     }
@@ -178,17 +183,18 @@ struct RemoteView: View {
     private var padSurface: some View {
         switch pad {
         case .pointer:
-            Trackpad(send: { remote.send($0) }, tapped: { taps += 1 })
+            Trackpad(send: { remote.send($0) }, tapped: { taps += 1 }, touchStarted: { touched = true })
                 .overlay(alignment: .bottom) {
-                    Text("Drag to move. Tap to click. Two fingers scroll. Touch and hold to drag.")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textTertiary)
-                        .multilineTextAlignment(.center)
-                        .padding(12)
-                        .allowsHitTesting(false)
+                    if !touched {
+                        Text("Drag to move. Tap to click. Two fingers scroll. Touch and hold to drag.")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .padding(Theme.Space.m)
+                            .allowsHitTesting(false)
+                    }
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.stroke))
+                .card()
                 .accessibilityLabel("Trackpad")
         case .arrows:
             DPad { press(.key($0)) }
@@ -269,28 +275,6 @@ private struct RemoteButtonView: View {
         .buttonStyle(.plain)
         .buttonRepeatBehavior(repeats ? .enabled : .disabled)
         .accessibilityLabel(label)
-    }
-}
-
-private struct RemoteNotice: View {
-    var text: String
-    var action: String?
-    var run: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Label(text, systemImage: "exclamationmark.triangle")
-                .font(.footnote)
-                .foregroundStyle(Theme.warning)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let action {
-                Button(action, action: run)
-                    .font(.footnote.weight(.semibold))
-                    .buttonStyle(.bordered)
-            }
-        }
-        .padding(12)
-        .card()
     }
 }
 
