@@ -106,3 +106,33 @@ Hand back: append a `## Close-out, <date>` section to this file (done when, whic
 The Opus audit of item 84 left two findings in `Shell.swift`, which this item owns next:
 - N1: `.accessibilityAction(.escape, close)` sits on the content of every shell sheet (`Shell.swift` near line 940), including sheets that push pages (Settings, Guides, Capabilities). On a pushed page a VoiceOver escape may close the whole sheet instead of going back. Fix: remove it and rely on the system escape, or add it only to sheet roots that do not push. Check with VoiceOver on a pushed Settings page.
 - N2: the Work tab reports a push through `onAppear`/`onDisappear` of the `JobsView` root (near lines 630-631). A full-screen cover can fire `onDisappear`. Fix: give the Work stack a `NavigationStack(path:)` with a path the shell owns and set `.shellPagePushed(!path.isEmpty)`.
+
+## Close-out, 2026-12-10
+
+Built on Sonnet 5.5 as a tier trial (the owner approved it with a fuller brief), on branch `row-95-build`. An Opus audit follows. Owner's call H was answered: the Sessions place is in the drawer.
+
+Step 3, the entry points into sessions before the change (grep of `Shell.swift`): the round Sessions button in `bottomBar` (`ShellChrome.sessionsButton`, route `ShellRoute.sessionsButton` = `.sessionsSheet`); the Macs button in `topBar` (`ShellChrome.macsButton`, route `.macsButton` = `.sessionsSheet`, drawn by `route(_:)`); the `ShellPlace.archived` drawer place (`ShellDestination.of(.sessions)`); `ShellRoute.sessionsSheet.opens` = `.sessions`; the `ShellMacsMenu` "Sessions" row (`onShowSessions`, not drawn today); the Connection sheet's "Open Sessions" when the Mac has a problem; `AppTab.sessions` links (`showTab`).
+
+What changed:
+
+- `Shell.swift`: `ShellChrome.sessionsButton` and `macsButton` are false in Kessik Home. The Home drawer place `archived` is now `sessions` ("Sessions", glyph `terminal`), routed to the Sessions sheet, always shown (also with the assistant off). The public edition keeps `macs`, `archived`, `guides` and its Sessions tab.
+- Audit N1: `.accessibilityAction(.escape, close)` is removed from every shell sheet; the system escape of a swipe-closable sheet is used. Not checked with VoiceOver.
+- Audit N2: the Work tab has a `NavigationStack(path:)` with a path the shell owns (`workPath`), and `JobsView` carries `.shellPagePushed(!workPath.isEmpty)`. The onAppear and onDisappear report is gone.
+- From item 100: on iOS 26 the chat box leaves `tabViewBottomAccessory`. Each tab's page has it in a bottom `safeAreaInset` (shown when `showsComposer && !typing`), so it has no system glass and the tab bar never shows through it. `composerBox` has a new `atRest` flag: a tap on the box at rest starts typing mode, as the accessory box did. The 110 pt offset of `composerNotice` is unchanged and not checked. `ComposerAccessory` is left in the file (now unused) and `PillComposer`'s `inAccessory` input can go later, in `PillComposer.swift`, which this row does not own.
+- New `AgentActivityView.swift`: `AgentActivity` (plain value from a `Card` or a `Job`: status, last event as the current step, update time, repo, session) and the view in a full and a compact form. The state line is the `JobLook` word plus "N min ago" when the time is known. A missing field draws nothing. The "Open the terminal" link (`.appFootnote`, `Theme.textSecondary`, `terminal` glyph) shows only in the full form and only with a session, and calls the `onOpenTerminal` closure. `.sensoryFeedback(.warning)` fires when the state turns to "Needs you". No other control exists.
+- `HandoffCardView.swift`: the status row is the compact form; the "Open terminal" button is gone. "Answer" stays.
+- Tests: `EditionTests` (Home: no Sessions or Macs button, a Sessions drawer place routed to the Sessions sheet; public: the Sessions tab stays; old expectations changed from `archived` to `sessions`) and new `AgentActivityTests` (7 tests). `project.yml` lists the new file in the `KessikTests` excludes and the `KessikHomeTests` includes.
+
+Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 474 tests, with 1 failure (ImageUploadTests.testOtherImagesBecomeJPEG, the known one); KessikHomeTests Executed 160 tests, with 1 test skipped and 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 160 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: clean (personal word list absent in a worktree).
+
+Screenshots (default size, dark, iPhone 17, iOS 27.2 simulator), in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-95-home-default.png` (no Sessions button, no Macs button), `row-95-drawer.png` (Sessions place), `row-95-sessions-sheet.png` (the Sessions sheet from the drawer).
+
+Not seen: AX5, light mode, Reduce Motion, VoiceOver; the job card and the activity view (no Mac, so no job data; the full form has no caller yet); the iOS 26 composer in tab content, typing and at rest (the simulator showed the pill bar path, so the new `safeAreaInset` code did not run; `row-95-composer-*.png` are not taken); the public edition in the simulator. A first drawer screenshot was a corrupt frame and was discarded.
+
+Owed:
+
+- Wiring the terminal link: the full form has no caller. The caller (`ChatView.swift` `open(job:)` or `JobsView.swift` line 141, both own a `SessionLaunch` and the `TerminalScreen` cover) passes the closure. The task sheet (item 72) or the thread (item 93) places the full form.
+- N2 caveat: `JobsView` opens its Archived list with a destination-based `NavigationLink`, which a `NavigationStack(path:)` path does not record. The path is empty on that page, so the drawer's edge swipe may be on there. The fix is a `navigationDestination(for:)` link in `JobsView.swift`, not owned here.
+- The failed state reads "Could not start" (item 89 copy), not the brief's example "Could not finish".
+- The steps, updates, question and result parts of the full form are not built: the model types have no such fields (row 56 owns `AssistantModels.swift`).
+- Remove `ComposerAccessory` and `PillComposer`'s `inAccessory` input later.
