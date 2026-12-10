@@ -131,6 +131,124 @@ final class ChatCardTests: XCTestCase {
         XCTAssertFalse(ChatView.showsStarter(isEmpty: true, thinking: true, convID: nil, loaded: true))
     }
 
+    // MARK: Item 98: passed cards, running, quiet success and no silent failure
+
+    private struct Boom: Error {}
+
+    private func action(_ sends: Counter, fail: Bool = false, delay: Duration = .milliseconds(30)) -> ChatCardAction {
+        ChatCardAction(title: "Save", failureText: "Could not save the draft.") {
+            sends.count += 1
+            try await Task.sleep(for: delay)
+            if fail { throw Boom() }
+        }
+    }
+
+    private final class Counter { var count = 0 }
+
+    func testACardIsPassedOnlyWhenANewerMessageExistsAndNoApprovalWaits() {
+        XCTAssertTrue(ChatCardRules.newerMessageExists(cardMessageID: 4, topicMessageIDs: [3, 4, 5]))
+        XCTAssertFalse(ChatCardRules.newerMessageExists(cardMessageID: 5, topicMessageIDs: [3, 4, 5]), "the newest message is not passed")
+        XCTAssertFalse(ChatCardRules.newerMessageExists(cardMessageID: 5, topicMessageIDs: []))
+        XCTAssertTrue(ChatCardRules.isPassed(newerMessageExists: true, waitsForOwner: false))
+        XCTAssertFalse(ChatCardRules.isPassed(newerMessageExists: false, waitsForOwner: false))
+        XCTAssertFalse(ChatCardRules.isPassed(newerMessageExists: true, waitsForOwner: true),
+                       "an approval card is never passed while its job waits for the owner")
+        let secondary = CalmAction("Not now", role: .plain) {}
+        let waiting = ChatCardActions(primary: action(Counter()), secondary: secondary, newerMessageExists: true, waitsForOwner: true)
+        XCTAssertFalse(waiting.isPassed, "it keeps its secondary button")
+        let moved = ChatCardActions(primary: action(Counter()), secondary: secondary, newerMessageExists: true)
+        XCTAssertTrue(moved.isPassed, "a card with a newer message hides its secondary action")
+    }
+
+    func testOneTapSendsOnceAndTurnsIntoADoneState() async {
+        let sends = Counter()
+        let model = ChatCardActionModel()
+        let save = action(sends)
+        model.tap(save)
+        XCTAssertEqual(model.phase, .running, "the button shows progress at once")
+        model.tap(save)
+        model.tap(save)
+        await model.finish()
+        XCTAssertEqual(sends.count, 1, "a double tap sends once")
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(model.successes, 1)
+        XCTAssertEqual(model.failures, 0)
+        model.tap(save)
+        await model.finish()
+        XCTAssertEqual(sends.count, 1, "a done card sends nothing more")
+        model.retry()
+        XCTAssertEqual(sends.count, 1, "there is nothing to retry after a success")
+    }
+
+    func testAFailureSaysWhatFailedAndARetrySendsOnce() async {
+        let sends = Counter()
+        let model = ChatCardActionModel()
+        model.tap(action(sends, fail: true))
+        await model.finish()
+        XCTAssertEqual(model.phase, .failed)
+        XCTAssertEqual(model.failure, "Could not save the draft.", "the line holds plain words, not the raw error")
+        XCTAssertEqual(model.failures, 1)
+        XCTAssertEqual(model.successes, 0)
+        XCTAssertEqual(sends.count, 1)
+
+        model.retry()
+        model.retry()
+        XCTAssertEqual(model.phase, .running)
+        XCTAssertNil(model.failure, "the line goes away while the retry runs")
+        await model.finish()
+        XCTAssertEqual(sends.count, 2, "a retry, even tapped twice, sends the same request once")
+        XCTAssertEqual(model.phase, .failed, "the same request failed again, so the line comes back")
+        XCTAssertEqual(model.failures, 2)
+    }
+
+    func testARetryThatSucceedsEndsDone() async {
+        let sends = Counter()
+        let model = ChatCardActionModel()
+        var fail = true
+        let flaky = ChatCardAction(title: "Save", failureText: "Could not save the draft.") {
+            sends.count += 1
+            if fail { fail = false; throw Boom() }
+        }
+        model.tap(flaky)
+        await model.finish()
+        XCTAssertEqual(model.phase, .failed)
+        model.retry()
+        await model.finish()
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(sends.count, 2)
+        XCTAssertNil(model.failure)
+    }
+
+    func testRenderTheActionBarInEachState() throws {
+        let sends = Counter()
+        let save = action(sends)
+        let not = CalmAction("Not now", role: .plain) {}
+        let open = ChatCardActions(primary: save, secondary: not)
+        let passed = ChatCardActions(primary: save, secondary: not, newerMessageExists: true)
+        let waiting = ChatCardActions(primary: save, secondary: not, newerMessageExists: true, waitsForOwner: true)
+        let done = ChatCardActions(primary: save, secondary: not, doneLine: "Draft saved")
+        let bars: [(String, ChatCardActions, ChatCardActionModel)] = [
+            ("idle", open, ChatCardActionModel()),
+            ("passed", passed, ChatCardActionModel()),
+            ("waiting", waiting, ChatCardActionModel()),
+            ("running", open, ChatCardActionModel(phase: .running)),
+            ("done", done, ChatCardActionModel(phase: .done)),
+            ("failed", open, ChatCardActionModel(phase: .failed, failure: "Could not save the draft.")),
+        ]
+        let folder = ProcessInfo.processInfo.environment["CHAT_CARD_RENDER_DIR"].map { URL(fileURLWithPath: $0) }
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            for (name, actions, model) in bars {
+                let view = AnyView(ChatCardActionBar(actions: actions, model: model).background(Theme.surface)
+                    .environment(\.dynamicTypeSize, size))
+                let image = try render(view)
+                XCTAssertGreaterThan(image.size.height, 40, name)
+                if let folder, let data = image.pngData() {
+                    try data.write(to: folder.appendingPathComponent("chat-card-action-\(name)-\(size == .large ? "default" : "ax5").png"))
+                }
+            }
+        }
+    }
+
     /// Draws each card kind. Set TEST_RUNNER_CHAT_CARD_RENDER_DIR to keep the pictures.
     func testRenderEachCardKind() throws {
         let feed = ChatCardFeed()

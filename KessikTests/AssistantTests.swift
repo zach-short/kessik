@@ -133,8 +133,8 @@ final class AssistantTests: XCTestCase {
 
     func testJobLookMapsEveryStatusTheMacSends() {
         let cases: [(String, JobLook.Stage, String)] = [
-            ("proposed", .needsOK, "Needs your OK"), ("approved", .starting, "Starting"), ("started", .working, "Working"),
-            ("waiting", .waiting, "Waits for you"), ("finished", .done, "Done"), ("failed", .failed, "Did not start"),
+            ("proposed", .needsOK, "Ready to start"), ("approved", .starting, "Starting"), ("started", .working, "Working"),
+            ("waiting", .waiting, "Needs you"), ("finished", .done, "Done"), ("failed", .failed, "Could not start"),
             ("rejected", .declined, "Declined"),
         ]
         for (status, stage, word) in cases {

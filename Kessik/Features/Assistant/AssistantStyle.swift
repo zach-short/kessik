@@ -40,12 +40,12 @@ struct JobStatus: View {
     var body: some View {
         switch status {
         case "approved": Chip(text: "Starting", icon: "clock", color: Theme.textSecondary)
-        case "started": Chip(text: "Working", icon: "bolt.fill", color: Theme.online)
-        case "waiting": Chip(text: "Waiting for you", icon: "hand.raised.fill", color: Theme.warning)
+        case "started": Chip(text: "Working", icon: "bolt.fill", color: JobLook.working)
+        case "waiting": Chip(text: "Needs you", icon: "hand.raised.fill", color: Theme.warning)
         case "finished": Chip(text: "Done", icon: "checkmark", color: Theme.textSecondary)
-        case "failed": Chip(text: "Did not start", icon: "exclamationmark.triangle.fill", color: Theme.warning)
+        case "failed": Chip(text: "Could not start", icon: "exclamationmark.triangle.fill", color: Theme.danger)
         case "rejected": Chip(text: "Declined", icon: "xmark", color: Theme.textTertiary)
-        default: Chip(text: "Needs approval", icon: "checkmark.seal", color: Theme.warning)
+        default: Chip(text: "Ready to start", icon: "checkmark.seal", color: Theme.warning)
         }
     }
 }

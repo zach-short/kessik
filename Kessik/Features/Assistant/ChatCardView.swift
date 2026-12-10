@@ -260,6 +260,182 @@ final class ChatCardFeed {
     }
 }
 
+/// One action a card can offer: a title, the work it does and the plain words for its failure.
+/// The work sends one request. Nothing here approves anything: a signed approval stays a signed tap.
+struct ChatCardAction {
+    var title: String
+    /// What the person reads when the work throws, as one sentence ("Could not save the draft.").
+    var failureText: String
+    var perform: () async throws -> Void
+}
+
+/// The actions a card carries and what decides whether the person has moved on.
+struct ChatCardActions {
+    var primary: ChatCardAction
+    /// "Not now" or "Hide". It goes away once the card is passed or its action is done.
+    var secondary: CalmAction?
+    /// A newer message exists in the same topic (the chat sets this).
+    var newerMessageExists = false
+    /// An approval card whose job still waits for the owner. It is never passed.
+    var waitsForOwner = false
+    /// The state line that replaces the card's note after the action succeeds.
+    var doneLine = "Done"
+
+    var isPassed: Bool { ChatCardRules.isPassed(newerMessageExists: newerMessageExists, waitsForOwner: waitsForOwner) }
+}
+
+/// The rules for a card whose person moved on, as plain values so they test without the app.
+enum ChatCardRules {
+    /// A card is passed when a newer message exists in its topic, unless it is an approval that
+    /// waits for the owner: such a card keeps every button it has.
+    static func isPassed(newerMessageExists: Bool, waitsForOwner: Bool) -> Bool {
+        newerMessageExists && !waitsForOwner
+    }
+
+    /// True when a message newer than the card's own exists in the same topic. Ids only grow.
+    static func newerMessageExists(cardMessageID: Int, topicMessageIDs: [Int]) -> Bool {
+        topicMessageIDs.contains { $0 > cardMessageID }
+    }
+}
+
+/// The run of one card action: idle, running, done or failed. A tap while the work runs or after
+/// it is done sends nothing, so a double tap sends once. A retry sends the same request once.
+@MainActor
+@Observable
+final class ChatCardActionModel {
+    enum Phase: Equatable { case idle, running, done, failed }
+
+    private(set) var phase: Phase = .idle
+    /// The plain sentence of the last failure; nil when the last run did not fail.
+    private(set) var failure: String?
+    /// Each goes up once per success or failure. The check bounce and the haptics watch them.
+    private(set) var successes = 0
+    private(set) var failures = 0
+
+    private var last: ChatCardAction?
+    private var task: Task<Void, Never>?
+
+    init() {}
+
+    /// A model already in one phase, for previews and the render test.
+    init(phase: Phase, failure: String? = nil) {
+        self.phase = phase
+        self.failure = failure
+    }
+
+    /// Starts the action. It returns at once; the phase changes to running before it returns.
+    func tap(_ action: ChatCardAction) {
+        guard phase == .idle || phase == .failed else { return }
+        last = action
+        phase = .running
+        failure = nil
+        task = Task { [weak self] in
+            do {
+                try await action.perform()
+                self?.phase = .done
+                self?.successes += 1
+            } catch {
+                self?.phase = .failed
+                self?.failure = action.failureText
+                self?.failures += 1
+            }
+        }
+    }
+
+    /// Sends the same request again, once. Without a failed run it does nothing.
+    func retry() {
+        guard phase == .failed, let last else { return }
+        tap(last)
+    }
+
+    /// Waits for the run that is in flight (tests).
+    func finish() async { await task?.value }
+}
+
+/// The action row of a card. The primary button is a capsule of one width in every state: it holds
+/// its label, a small spinner while the work runs, or a check once the work is done. A passed card
+/// drops the secondary button with a fade and the primary grows to the full width.
+struct ChatCardActionBar: View {
+    var actions: ChatCardActions
+    var model: ChatCardActionModel
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(SettingsKey.hapticsEnabled) private var hapticsEnabled = true
+
+    private var showsSecondary: Bool {
+        actions.secondary != nil && !actions.isPassed && model.phase != .done
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            let buttons = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: Theme.Space.s))
+                : AnyLayout(HStackLayout(spacing: Theme.Space.s))
+            buttons {
+                if showsSecondary, let secondary = actions.secondary {
+                    Button(secondary.title, action: secondary.run)
+                        .buttonStyle(.calmPlain)
+                        .disabled(model.phase == .running)
+                        .transition(.opacity.animation(reduceMotion ? nil : Theme.Motion.fade))
+                }
+                primary
+            }
+            .animation(reduceMotion ? nil : Theme.Motion.standard, value: showsSecondary)
+            if model.phase == .done {
+                Text(actions.doneLine)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .transition(.opacity)
+            }
+            if model.phase == .failed, let failure = model.failure {
+                failureRow(failure)
+            }
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+        .animation(reduceMotion ? nil : Theme.Motion.fade, value: model.phase)
+        .sensoryFeedback(trigger: model.successes) { _, _ in hapticsEnabled ? .success : nil }
+        .sensoryFeedback(trigger: model.failures) { _, _ in hapticsEnabled ? .error : nil }
+    }
+
+    private var primary: some View {
+        Button { model.tap(actions.primary) } label: {
+            ZStack {
+                // The title stays in the layout, hidden, so the capsule never changes width.
+                Text(actions.primary.title).opacity(model.phase == .idle || model.phase == .failed ? 1 : 0)
+                if model.phase == .running {
+                    ProgressView().tint(.white)
+                }
+                if model.phase == .done {
+                    Image(systemName: "checkmark")
+                        .symbolEffect(.bounce, options: reduceMotion ? .nonRepeating.speed(1) : .nonRepeating, value: model.successes)
+                }
+            }
+        }
+        .buttonStyle(.calmPrimary)
+        .disabled(model.phase == .running || model.phase == .done)
+        .accessibilityLabel(model.phase == .done ? "\(actions.primary.title), done" : actions.primary.title)
+        .accessibilityValue(model.phase == .running ? "Working" : "")
+    }
+
+    private func failureRow(_ text: String) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.s))
+        return layout {
+            Text(text)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Try again") { model.retry() }
+                .buttonStyle(.calmPlain)
+        }
+        .transition(.opacity)
+    }
+}
+
 /// A card under the assistant message that names it: a title, a short muted note, up to five rows
 /// and a See all row that opens the full page. It has no approve, send or delete control; approvals
 /// stay on the signed card flow.
@@ -269,6 +445,10 @@ struct ChatCardView: View {
     var fetch: ChatCardFeed.Fetch
     /// See all for the health card, which is a sheet, not a page.
     var openHealth: () -> Void = {}
+    /// Nil for the four read-only cards of item 78, which carry no action.
+    var actions: ChatCardActions?
+
+    @State private var run = ChatCardActionModel()
 
     var body: some View {
         // Once a minute, so "Checked just now" turns into the time it was checked.
@@ -293,6 +473,7 @@ struct ChatCardView: View {
                 CalmState(state)
             }
             if state.kind == .ready || state.kind == .empty { seeAll }
+            if let actions, state.kind == .ready { ChatCardActionBar(actions: actions, model: run) }
         }
     }
 
