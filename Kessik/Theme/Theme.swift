@@ -101,3 +101,50 @@ struct CardBackground: ViewModifier {
 extension View {
     func card(tint: Color? = nil) -> some View { modifier(CardBackground(tint: tint)) }
 }
+
+/// The one filled button: an accent capsule with the label in white. A card or a sheet holds at
+/// most one. The label wraps at accessibility sizes, so it never clips.
+struct CalmPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(isEnabled ? Color.white : Theme.textTertiary)
+            .padding(.vertical, Theme.Space.m)
+            .padding(.horizontal, Theme.Space.l)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isEnabled ? Theme.accent : Theme.surfaceRaised, in: Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// Every other action: plain text in the primary text color, with no fill and no accent. The
+/// label wraps at accessibility sizes.
+struct CalmPlainButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+            .padding(.vertical, Theme.Space.s)
+            .padding(.horizontal, Theme.Space.l)
+            .frame(minHeight: 44)
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+extension ButtonStyle where Self == CalmPrimaryButtonStyle {
+    static var calmPrimary: CalmPrimaryButtonStyle { CalmPrimaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == CalmPlainButtonStyle {
+    static var calmPlain: CalmPlainButtonStyle { CalmPlainButtonStyle() }
+}

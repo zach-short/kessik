@@ -105,3 +105,60 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 14`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Close-out, 2026-12-10
+
+Done 2026-12-10 by Opus 5.5 (the assigned tier, Default) on branch `row-14-build`, a worktree of kessik based on `main` at 974f1f0.
+
+### What changed and why
+
+Design row 14 asks for the calm components of design 6.3 as their own files, the button styles in `Theme`, and the `ListRow` wrap change. Each clause:
+
+- `PageState.swift`: `PageState` with the five cases of the 6.3 table, and `CalmAction` (title, role `.primary` or `.plain`, run). `PageState.pick(...)` turns the `isLoading` and `loadError` pairs into one state, in the order offline, loading, error, empty, ready. The page gives every sentence, so a raw error never reaches the screen.
+- `PageHeader.swift`: `PageHeader(title:, status: Text, trailing:)`, plus a form that takes a `PageState`, and `StatusSentence(_ state:)`. Large title, one muted sentence, no dot or badge (6.1 item 1).
+- `CalmState.swift`: one sentence, at most one button, no icon column; a small spinner for loading; nothing for ready (6.1 item 8).
+- `CalmCard.swift`: `CardHeaderRow(icon:, title:, subtitle:, chevron:, action:)` and `CalmCard(header:, rows:)`. The card draws a hairline between each pair of rows (iOS 18 `Group(subviews:)`, with a `_VariadicView` path for iOS 17), so pages add no `Divider()` (6.1 item 2).
+- `SkeletonRows.swift`: `SkeletonRows(count: 3)`, grey rows in the `ListRow` shape that pulse unless Reduce Motion is on, read as one "Loading".
+- `Theme.swift`: `.calmPrimary` (accent capsule, white label) and `.calmPlain` (plain text, no accent). Both wrap at AX5 and keep a 44 point height (6.1 items 3 and 4).
+- `CalmButtons.swift`: `CalmActionButton(_:)` draws a `CalmAction` in the style its role asks for.
+- `InsetQuote.swift`: `InsetQuote(text:, mono:)`, selectable text set apart by a bar.
+- `ChoiceCard.swift`: `ChoiceCard(title:, subtitle:, icon:, selected:, action:)`, the one choice component of review A13. The selected card uses a ring and a lighter fill, not the accent.
+- `SheetScaffold.swift`: `SheetScaffold(title:, context:, primary:, secondary:, content:)`. The body scrolls; one primary and at most one plain button stay at the bottom (6.1 item 6). It forces the roles, so a sheet cannot get two filled buttons. On iOS 26 and later it hides the top scroll edge effect, which blurred the title.
+- `ListRow.swift`: at accessibility sizes the title and the subtitle wrap in full and the icon moves above the text without the fixed 40 point well. Below those sizes the row is as before. The `monoSubtitle` parameter stays, because removing it breaks `SessionsView.swift`, which this item does not own. Its doc now says that a row that shows an address does not set it.
+- `CalmComponentTests.swift`: 9 tests. State order, one action per state, roles, `SheetScaffold` roles, `ListRow` subtitle wrap at AX5 (and one line at the default size), primary label wrap at AX5, and a render of each component at the default size and AX5 in a window of the app on the simulator. Synthetic text only.
+
+### Gates
+
+- `xcodegen generate`: project written.
+- `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation`: exit 65, "Executed 242 tests, with 1 failure". The one failure is `ImageUploadTests.testOtherImagesBecomeJPEG`, so the gate is green (233 on main plus 9 new).
+- Design gate: a preview render of each component at the default size and at AX5 (accessibility-extra-extra-extra-large). The render test saves them when `TEST_RUNNER_KESSIK_SHOT_DIR` is set on the test line. The simulator text size was not changed; it reads `large`.
+
+### Screenshots and how each meets design 6.1
+
+All in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/row-14/`, as `<name>-default.png` and `<name>-ax5.png`, dark, 402 points wide:
+
+- `page-header`: large title, one muted sentence, an optional trailing menu; the title and the sentence wrap at AX5.
+- `status-sentence`: one sentence, no state word.
+- `calm-state`: loading, empty and error each as one centered sentence; only the error has a button; no icon column.
+- `calm-card`: header row with icon, title, muted subtitle and chevron; hairlines between rows; at AX5 the icons stack above the text and nothing clips.
+- `list-row`: one-line subtitle at the default size, full wrap at AX5.
+- `skeleton-rows`: three grey rows in the row shape.
+- `calm-buttons`: one filled accent button, one plain button, a disabled filled button; labels wrap at AX5.
+- `inset-quote`: plain and mono text in the inset block; wraps at AX5.
+- `choice-card`: selected and not selected, no accent; wraps at AX5.
+- `sheet-scaffold`: title, one line of context, the control, Save and Cancel at the bottom.
+
+No label clips, each shot shows one state at a time, and no shot holds a hostname, an IP address or a private name.
+
+### New files
+
+`Kessik/Components/PageHeader.swift`, `PageState.swift`, `CalmState.swift`, `CalmCard.swift`, `SkeletonRows.swift`, `CalmButtons.swift`, `InsetQuote.swift`, `ChoiceCard.swift`, `SheetScaffold.swift`, and `KessikTests/CalmComponentTests.swift`.
+
+### What is still owed
+
+- No page uses the new components yet. Rows 15 to 20 apply them.
+- The two `monoSubtitle` callers in `SessionsView.swift` (a snippet row and a session row) are row 16's to change.
+- `StepFlow`, `StepProgress` and the chat components of 6.3 are not in this row's file list (the chat set is row 19).
+- The renders come from a test harness in the simulator, not from `xcrun simctl io booted screenshot` of a page, because no page shows the components yet and this row owns no preview screen.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-14-build; audited by Opus 5.5 (non-blocking findings, gate 242 tests with only the HEIC failure). Applied at land: labeled CalmAction init, ListRow trailing padding. Open: the iOS 17 `_VariadicView` path is untested (deployment target 17.0; check once on an iOS 17 simulator, or raise the target to 18.0); `.calmPrimary` capsule is very round at AX5 with two lines (cosmetic); `monoSubtitle` callers belong to row 16.
