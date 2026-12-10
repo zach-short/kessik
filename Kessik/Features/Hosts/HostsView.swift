@@ -82,19 +82,6 @@ struct HostCard: View {
     }
 }
 
-struct SectionLabel: View {
-    var text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.caption.weight(.semibold))
-            .tracking(0.8)
-            .foregroundStyle(Theme.textTertiary)
-            .padding(.top, 4)
-    }
-}
-
 #Preview {
     HostsView()
         .environment(AppStore.preview)

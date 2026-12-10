@@ -1,13 +1,12 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case hosts, sessions, remote, assistant, settings
+    case sessions, remote, assistant, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .hosts: "Hosts"
         case .sessions: "Sessions"
         case .remote: "Remote"
         case .assistant: "Assistant"
@@ -17,7 +16,6 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .hosts: "server.rack"
         case .sessions: "terminal"
         case .remote: "av.remote"
         case .assistant: "bubble.left.and.text.bubble.right"
@@ -33,66 +31,42 @@ enum AppTab: String, CaseIterable, Identifiable {
 }
 
 extension EnvironmentValues {
-    /// Switches the bottom tab, for links such as "Set up in Settings".
+    /// Switches the tab, for links such as "Set up in Settings".
     @Entry var showTab: (AppTab) -> Void = { _ in }
 }
 
 struct RootView: View {
     @Environment(MacLink.self) private var link
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: AppTab = .hosts
+    @State private var tab: AppTab = .sessions
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
 
     private var tabs: [AppTab] { AppTab.visible(assistant: assistantEnabled, remote: remoteEnabled) }
 
-    /// A horizontal drag that ends far enough and fast enough moves one page.
-    /// The vertical check keeps scrolling lists from changing pages.
-    private var pageSwipe: some Gesture {
-        DragGesture(minimumDistance: 30)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > abs(dy) * 2, abs(dx) > 80 else { return }
-                let pages = tabs
-                guard let index = pages.firstIndex(of: tab) else { return }
-                let next = dx < 0 ? index + 1 : index - 1
-                guard pages.indices.contains(next) else { return }
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    tab = pages[next]
-                }
-            }
-    }
-
+    /// The system tab bar. It floats on iOS 26, gives every stack the right bottom inset, stays
+    /// under the keyboard and follows Dynamic Type, so no screen has to make room for it by hand.
+    /// A screen that owns the bottom edge, such as a chat, hides it with
+    /// `.toolbar(.hidden, for: .tabBar)`.
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-
-            switch tab {
-            case .hosts: HostsView()
-            case .sessions: SessionsView()
-            case .remote: RemoteView()
-            case .assistant: AssistantView()
-            case .settings: SettingsView()
+        TabView(selection: $tab) {
+            ForEach(tabs) { item in
+                page(item)
+                    .tabItem { Label(item.title, systemImage: item.symbol) }
+                    .tag(item)
             }
         }
-        // Swipe left or right to move to the next or previous page. Not on the Remote tab, where a
-        // sideways drag moves the Mac's pointer.
-        .simultaneousGesture(pageSwipe, including: tab == .remote ? .subviews : .all)
         .environment(\.showTab) { tab = $0 }
-        .safeAreaInset(edge: .bottom) {
-            PillTabBar(selection: $tab, tabs: tabs)
-                .padding(.bottom, 4)
-        }
-        // A socket can die in silence during sleep or a network switch. Check the Sessions link
-        // then, and on a timer, so a dead Mac shows a message instead of a hang.
-        // Turning the Assistant off while on its tab moves to Settings, where the switch is.
+        .sensoryFeedback(.selection, trigger: tab)
+        // Turning the Assistant or Remote off while on its tab moves to Settings, where the switch is.
         .onChange(of: assistantEnabled) { _, on in
             if !on, tab == .assistant { tab = .settings }
         }
         .onChange(of: remoteEnabled) { _, on in
             if !on, tab == .remote { tab = .settings }
         }
+        // A socket can die in silence during sleep or a network switch. Check the Sessions link
+        // then, and on a timer, so a dead Mac shows a message instead of a hang.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { link.checkAlive() }
         }
@@ -102,6 +76,19 @@ struct RootView: View {
                 try? await Task.sleep(for: .seconds(30))
                 // Read live: a captured `scenePhase` keeps the value from when the task started.
                 if UIApplication.shared.applicationState == .active { link.checkAlive() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ item: AppTab) -> some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            switch item {
+            case .sessions: SessionsView()
+            case .remote: RemoteView()
+            case .assistant: AssistantView()
+            case .settings: SettingsView()
             }
         }
     }

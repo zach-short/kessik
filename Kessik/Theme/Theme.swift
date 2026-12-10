@@ -26,7 +26,20 @@ enum Theme {
     static let warning = Color(uiColor: adaptive(light: rgb(0.8, 0.5, 0.0), dark: rgb(1.0, 0.76, 0.28)))
     static let offline = Color(uiColor: adaptive(light: black(0.3), dark: white(0.3)))
 
+    /// Cards, fields, tiles and bubbles. Pills, chips and buttons are capsules.
     static let corner: CGFloat = 14
+    /// Icon wells and other small rounded squares.
+    static let cornerSmall: CGFloat = 10
+
+    /// The one spacing scale. Screen margin and card padding are `l`, the gap between cards is
+    /// `m`, the gap between sections is `xl`.
+    enum Space {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 24
+    }
     /// Hostnames, paths and other short mono labels, in the font picked in Settings.
     static var mono: Font { MonoFont.current.font(.footnote) }
 
@@ -69,17 +82,22 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// The one card. A `tint` colors the stroke and adds a faint wash of the same color, for the
+/// few cards that ask for an action, such as a proposed hand-off.
 struct CardBackground: ViewModifier {
+    var tint: Color?
+
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
         content
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                    .strokeBorder(Theme.stroke)
-            )
+            .background {
+                shape.fill(Theme.surface)
+                if let tint { shape.fill(tint.opacity(0.06)) }
+            }
+            .overlay(shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Theme.stroke))
     }
 }
 
 extension View {
-    func card() -> some View { modifier(CardBackground()) }
+    func card(tint: Color? = nil) -> some View { modifier(CardBackground(tint: tint)) }
 }
