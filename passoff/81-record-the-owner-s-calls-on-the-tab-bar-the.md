@@ -75,3 +75,14 @@ All four questions above are asked here. Questions 1 to 3 are the owner's calls 
 Gate: `scripts/check-public.sh` is clean, and the file contains no em dash, no contraction, no emoji and no personal name. There is no Swift change, so there is no xcodebuild run.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Answers, 2026-12-10
+
+The owner answered the four calls in chat on 2026-12-10:
+
+1. Tab bar: the system iOS 26 tab bar, icons only, with the chat box above it.
+2. Channels: keep the drawer, and make it interactive (follows the finger, depth, a spring, an edge swipe).
+3. The red accent: the accent color is set per channel, in the channel settings. The default palette and the rules come from the owner's observation notes of a reference assistant app (pending); until then, keep red for the brand and the send button, and move errors to their own `danger` color.
+4. The user's bubble color: set per channel, the same as item 3.
+
+Item 3 and 4 need a per channel color setting. Item 91 (the agent marks and the picker) stores the channel's mark on the phone per channel id; the channel color is stored the same way, beside it.
