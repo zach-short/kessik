@@ -13,16 +13,42 @@ struct HandoffCardView: View {
     var onReject: () -> Void
     var onOpen: () -> Void
 
-    private var look: JobLook { JobLook(status: card.status) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 18
+    /// The status the card draws. It follows `card.status`, but a successful approval holds the old
+    /// stage for a moment so the check shows before the card changes.
+    @State private var shownStatus: String
+    /// True from the Approve tap until the answer comes back.
+    @State private var approving = false
+    /// True while the check shows after a successful approval.
+    @State private var approved = false
+    /// True after an approval that ended with the job still proposed.
+    @State private var approveFailed = false
+    /// Counts failures, so the error haptic fires on each one.
+    @State private var failures = 0
+
+    init(card: Assistant.Card, busy: Bool, onApprove: @escaping () -> Void, onEdit: @escaping () -> Void,
+         onReject: @escaping () -> Void, onOpen: @escaping () -> Void) {
+        self.card = card
+        self.busy = busy
+        self.onApprove = onApprove
+        self.onEdit = onEdit
+        self.onReject = onReject
+        self.onOpen = onOpen
+        _shownStatus = State(initialValue: card.status)
+    }
+
+    private var look: JobLook { JobLook(status: shownStatus) }
     private var repo: RepoLook { RepoLook(repo: card.repo) }
+    private var settle: Animation? { reduceMotion ? nil : Theme.Motion.settle }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: repo.symbol)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.appFootnote)
                     .foregroundStyle(repo.color)
-                    .frame(width: 18)
+                    .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 Text(card.task)
                     .font(.appSubheadline.weight(.semibold))
@@ -39,12 +65,13 @@ struct HandoffCardView: View {
                             .frame(height: 3)
                     }
                 }
+                .animation(settle, value: shownStatus)
                 .accessibilityHidden(true)
             }
 
             HStack(spacing: 6) {
                 Image(systemName: look.symbol)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.appFootnote.weight(.medium))
                     .foregroundStyle(look.color)
                     .accessibilityHidden(true)
                 (Text(look.word)
@@ -65,13 +92,45 @@ struct HandoffCardView: View {
             actions
         }
         .padding(Theme.Space.m)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
         .overlay {
             if look.stage == .waiting {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                     .strokeBorder(look.color.opacity(0.45), lineWidth: 1)
             }
         }
+        .sensoryFeedback(.success, trigger: approved) { _, now in now }
+        .sensoryFeedback(.error, trigger: failures)
+        .onChange(of: busy) { _, isBusy in
+            guard !isBusy, approving else { return }
+            approving = false
+            // Still proposed after the answer: the approval did not go through.
+            if card.status == "proposed" {
+                approveFailed = true
+                failures += 1
+            }
+        }
+        .onChange(of: card.status) { old, new in
+            guard old == "proposed", new != "proposed", approving else {
+                withAnimation(settle) { shownStatus = new }
+                return
+            }
+            // A successful approval: show the check, then let the card change stage.
+            approveFailed = false
+            approved = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 650))
+                withAnimation(settle) { shownStatus = card.status }
+                approved = false
+                approving = false
+            }
+        }
+    }
+
+    private func approveTapped() {
+        approveFailed = false
+        approving = true
+        onApprove()
     }
 
     @ViewBuilder
@@ -79,11 +138,27 @@ struct HandoffCardView: View {
         switch look.stage {
         case .needsOK:
             VStack(alignment: .leading, spacing: 0) {
-                Button(action: onApprove) {
-                    if busy { ProgressView() } else { Text("Approve and start") }
+                Button(action: approveTapped) {
+                    HStack(spacing: Theme.Space.s) {
+                        if approved {
+                            Image(systemName: "checkmark")
+                                .symbolEffect(.bounce, options: .nonRepeating, value: approved && !reduceMotion)
+                        } else if busy {
+                            ProgressView().tint(.white)
+                        }
+                        Text("Approve and start")
+                    }
                 }
                 .buttonStyle(JobPillButtonStyle())
-                .disabled(busy)
+                .disabled(busy || approved)
+                if approveFailed && !busy {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Could not start the job.")
+                            .font(.appCaption)
+                            .foregroundStyle(Theme.danger)
+                        Button("Try again", action: approveTapped).buttonStyle(JobLinkButtonStyle())
+                    }
+                }
                 HStack(spacing: Theme.Space.l) {
                     Button("Edit", action: onEdit).buttonStyle(JobLinkButtonStyle())
                     Button("Not now", action: onReject).buttonStyle(JobLinkButtonStyle())
@@ -106,12 +181,16 @@ struct JobLook: Equatable {
     enum Stage: Equatable { case needsOK, starting, working, waiting, done, failed, declined }
 
     static let parts = 3
-    static let working = Color(red: 0x7F / 255, green: 0xB2 / 255, blue: 0xE5 / 255)
-    static let waits = Color(red: 0xE5 / 255, green: 0xB5 / 255, blue: 0x67 / 255)
-    static let doneGreen = Color(red: 0x7C / 255, green: 0xC9 / 255, blue: 0xA0 / 255)
-    static let failedRed = Color(red: 0xE5 / 255, green: 0x80 / 255, blue: 0x7D / 255)
-    static let passed = Color(white: 0x6E / 255)
-    static let track = Color(white: 0x2E / 255)
+    /// The working blue. It has no `Theme` value yet, so it is defined here with a dark and a light
+    /// value. Move it into `Theme` when `Theme.swift` is open to a row.
+    static let working = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.50, green: 0.70, blue: 0.90, alpha: 1)
+        : UIColor(red: 0.12, green: 0.40, blue: 0.75, alpha: 1) })
+    static let waits = Theme.warning
+    static let doneGreen = Theme.online
+    static let failedRed = Theme.danger
+    static let passed = Theme.textQuaternary
+    static let track = Theme.surfaceRaised
 
     var stage: Stage
 
@@ -130,12 +209,12 @@ struct JobLook: Equatable {
 
     var word: String {
         switch stage {
-        case .needsOK: "Needs your OK"
+        case .needsOK: "Ready to start"
         case .starting: "Starting"
         case .working: "Working"
-        case .waiting: "Waits for you"
+        case .waiting: "Needs you"
         case .done: "Done"
-        case .failed: "Did not start"
+        case .failed: "Could not start"
         case .declined: "Declined"
         }
     }
@@ -209,20 +288,21 @@ struct RepoLook: Equatable {
     }
 }
 
-/// The one filled button on a job card: a light pill with dark text, 36 pt tall inside a 44 pt target.
+/// The one filled button on a job card: an accent pill with white text, 36 pt tall inside a 44 pt target.
+/// Approval stays brand red in every channel.
 struct JobPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.appSubheadline.weight(.semibold))
-            .foregroundStyle(Theme.background)
+            .foregroundStyle(Color.white)
             .padding(.horizontal, Theme.Space.l)
             .frame(minHeight: 36)
-            .background(isEnabled ? Theme.textPrimary : Theme.textTertiary, in: Capsule())
+            .background(isEnabled ? Theme.accent : Theme.textTertiary, in: Capsule())
             .frame(minHeight: 44)
-            .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Rectangle())
+            .pressed(configuration.isPressed)
     }
 }
 
@@ -233,8 +313,8 @@ struct JobLinkButtonStyle: ButtonStyle {
             .font(.appSubheadline.weight(.semibold))
             .foregroundStyle(Theme.textPrimary)
             .frame(minHeight: 44)
-            .opacity(configuration.isPressed ? 0.5 : 1)
             .contentShape(Rectangle())
+            .pressed(configuration.isPressed)
     }
 }
 
