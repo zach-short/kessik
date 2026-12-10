@@ -60,7 +60,7 @@ struct CardHeaderRow: View {
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textQuaternary)
                     .accessibilityHidden(true)
             }
         }

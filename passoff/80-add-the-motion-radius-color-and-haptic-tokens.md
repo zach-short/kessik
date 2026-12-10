@@ -132,3 +132,23 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Close-out, 2026-12-10
+
+Done when: the tokens, styles and toast build and the gates are green. Model: Sonnet 5.5. Branch: `row-80-build`.
+
+What changed:
+
+- `Theme.Motion` (quick, standard, settle, fade), `Theme.Radius` (chip 8, control 12, card 20, sheet 28), `Theme.danger`, `Theme.textQuaternary`, `Theme.cardStroke` and a `floatingShadow()` helper. `Theme.corner` and `Theme.cornerSmall` are aliases (20 and 12). The old values were 14 and 10, so cards and small wells are a little rounder everywhere until the owning rows tune them.
+- Surfaces: `surface` white 0.06 and `surfaceRaised` white 0.10 in dark mode. Cards use `cardStroke`, which is clear in dark mode. `Theme.stroke` keeps its old value for other uses.
+- `textTertiary` is now dark white 0.50 and light black 0.58 (the brief said 0.52; 0.52 measured about 4.2 to 1 on the light page, so it is 0.58). A test checks 4.5 to 1 in both themes. `CalmCard` chevron and the `ChoiceCard` unselected ring moved to `textQuaternary`. The other `textTertiary` uses were left; the typing dots in `ChatView.swift:323` are a mark and should move to `textQuaternary` in row 77's or P7's file.
+- Type: text styles use the system face; titles keep Outfit and are bold (`appTitle3` and `appHeadline` semibold). The `.tracking(-0.4)` on large titles is not done: `Font` cannot carry tracking, so it needs a `Text` modifier at the call site.
+- New `Components/PressStyle.swift`: `PressStyle(scale:)`, `RowPressStyle`, `.press`, `.press(scale:)`, `.rowPress` and a `pressed(_:scale:)` modifier. `CalmPrimaryButtonStyle` and `CalmPlainButtonStyle` use it. `CalmButtons.swift` needed no edit.
+- New `Components/Toast.swift`: `ToastMessage`, `Toast`, and `.toast($message)` (safeAreaInset, settle animation, tone to haptic, clears after 3 s), with a preview.
+- `SectionLabel`: sentence case, footnote semibold, secondary color.
+- F8: item 81 answered, so `Notice` error tone uses `Theme.danger` (dark rgb 1.0, 0.55, 0.30; light rgb 0.80, 0.30, 0.05). The per channel accent is not built.
+- New `KessikTests/ThemeTokenTests.swift` (toast tone to haptic, radii, contrast).
+
+Files outside the owned list, one line each: `Components/CalmCard.swift`, `Components/ChoiceCard.swift`. Neither is in flight.
+
+Still owed: simulator screenshots (default size and AX5, Reduce Motion, dark and light) were not taken in this session. The owning rows adopt the tokens, `.rowPress`, and the toast.
