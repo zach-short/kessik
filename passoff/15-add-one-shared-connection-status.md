@@ -106,3 +106,5 @@ New files: `Kessik/App/ConnectionState.swift`, `KessikTests/ConnectionStateTests
 
 Owed: no page reads the status yet, so nothing changes on screen and there are no screenshots. Rows 16, 17 and 18 move each page onto `PageHeader(title:connection:ready:)`. `Liveness.swift` needed no change.
 
+
+Sign-off, 2026-12-10: built by Sonnet 5.5 on row-15-build. Not audited: Mechanical; the one trigger (a new test file outside the row) was resolved by adding the file to the row. Gate 247 tests, only the HEIC failure.
