@@ -202,12 +202,43 @@ final class OnboardingTests: XCTestCase {
     func testSetupAgainReusesTheSavedMac() {
         let saved = Host(name: "mac-mini", hostname: "mac-mini.local", username: "me")
         let other = Host(name: "studio", hostname: "studio.example.ts.net", username: "me")
-        let again = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2222, username: "me")
-        let reused = MacDraft.reusing(again, from: [other, saved])
-        XCTAssertEqual(reused.id, saved.id)
-        XCTAssertEqual(reused.port, 2222)
+        let again = Host(name: "mac-mini", hostname: "mac-mini.local", username: "me")
+        XCTAssertEqual(MacDraft.reusing(again, from: [other, saved]).id, saved.id)
         let otherUser = Host(name: "mac-mini", hostname: "mac-mini.local", username: "guest")
         XCTAssertEqual(MacDraft.reusing(otherUser, from: [saved]).id, otherUser.id)
+    }
+
+    func testSetupAgainNeverTakesADifferentPortOrAJumpHostMac() {
+        let first = Host(name: "mac-mini", hostname: "mac-mini.local", username: "me")
+        let second = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2222, username: "me")
+        var jumped = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2200, username: "me")
+        jumped.jump = JumpHost(hostname: "bastion.example.com", username: "ops")
+        let saved = [first, second, jumped]
+        let otherPort = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2300, username: "me")
+        XCTAssertEqual(MacDraft.reusing(otherPort, from: saved), otherPort)
+        let sameAsJumped = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2200, username: "me")
+        XCTAssertEqual(MacDraft.reusing(sameAsJumped, from: saved), sameAsJumped)
+        let sameAsSecond = Host(name: "mac-mini", hostname: "mac-mini.local", port: 2222, username: "me")
+        XCTAssertEqual(MacDraft.reusing(sameAsSecond, from: saved), second)
+    }
+
+    func testTheRealInstallPathNeverSavesThePassword() async throws {
+        let host = Host(name: "Mac", hostname: "onboarding-install.example.ts.net", username: "tester")
+        SavedPassword.remove(for: host)
+        defer { SavedPassword.remove(for: host) }
+        var sent: String?
+        let check = await OnboardingFlow.addKey(to: host, typed: "synthetic-password", install: { host, typed in
+            try await OnboardingFlow.installKey(on: host, typed: typed) { _, _, command in sent = command }
+        }, check: { _ in .works })
+        XCTAssertEqual(check, .works)
+        XCTAssertNotNil(sent)
+        XCTAssertNil(SavedPassword.get(for: host))
+    }
+
+    func testSkippingTheKeyForgetsThePassword() {
+        var password = "synthetic-password"
+        OnboardingFlow.forgetPassword(&password)
+        XCTAssertEqual(password, "")
     }
 
     func testKeyCheckSentencesHoldNoAddressOrRawError() {

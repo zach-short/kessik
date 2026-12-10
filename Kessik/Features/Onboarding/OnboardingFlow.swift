@@ -62,14 +62,10 @@ struct MacDraft: Equatable {
                     hostname: hostname, port: port, username: user)
     }
 
-    /// The Mac to save for `host`. A saved Mac with the same hostname and user name is used
-    /// again, so running setup again does not add a second Mac; it takes the new port.
+    /// The Mac to save for `host`. A saved Mac with the same login (hostname, port and user name)
+    /// and no jump host is used again, so running setup again does not add a second Mac.
     static func reusing(_ host: Host, from saved: [Host]) -> Host {
-        guard var match = saved.first(where: {
-            $0.hostname.caseInsensitiveCompare(host.hostname) == .orderedSame && $0.username == host.username
-        }) else { return host }
-        match.port = host.port
-        return match
+        saved.first { $0.jump == nil && $0.sameLogin(as: host) } ?? host
     }
 
     /// The first label of a hostname, such as "mac-mini" for `mac-mini.local`. An IP address
@@ -270,7 +266,7 @@ struct OnboardingFlow: View {
     /// alone. The password is used once and never saved: the key replaces it (design 7).
     /// `install` and `check` are seams for tests.
     static func addKey(to host: Host, typed: String?,
-                       install: (Host, String?) async throws -> Void = installKey,
+                       install: (Host, String?) async throws -> Void = { try await installKey(on: $0, typed: $1) },
                        check: (Host) async -> KeyCheck = checkKey) async -> KeyCheck {
         do {
             try await install(host, typed)
@@ -281,7 +277,9 @@ struct OnboardingFlow: View {
     }
 
     /// Makes the key if the phone has none, logs in with the typed password and adds the key.
-    static func installKey(on host: Host, typed: String?) async throws {
+    /// `send` logs in with the typed password and runs the command; it is a seam for tests.
+    static func installKey(on host: Host, typed: String?,
+                           send: (Host, String?, String) async throws -> Void = sendCommand) async throws {
         let kind = LoginKeyKind.current
         let line: String
         do {
@@ -289,13 +287,24 @@ struct OnboardingFlow: View {
         } catch {
             throw KeyCheck.KeyNotMade()
         }
+        try await send(host, typed, DeviceKey.installCommand(for: line))
+    }
+
+    /// Logs in with the typed password and runs one command. A command that exits with an error
+    /// throws `KeyCheck.InstallFailed`.
+    static func sendCommand(to host: Host, typed: String?, command: String) async throws {
         let client = try await SSHClient.connect(to: host, typed: typed)
         defer { Task { try? await client.close() } }
         do {
-            _ = try await withTimeout(20) { try await client.executeCommand(DeviceKey.installCommand(for: line)) }
+            _ = try await withTimeout(20) { try await client.executeCommand(command) }
         } catch is SSHClient.CommandFailed {
             throw KeyCheck.InstallFailed()
         }
+    }
+
+    /// Skipping the key forgets the typed password, so it stays in memory no longer than needed.
+    static func forgetPassword(_ password: inout String) {
+        password = ""
     }
 
     /// One login with the key alone: no typed and no saved password.
@@ -313,6 +322,7 @@ struct OnboardingFlow: View {
 
     /// Saves the Mac without a key, when it has an address and a user name, and goes to Done.
     private func skipKey() {
+        Self.forgetPassword(&password)
         if let host = draft.host { save(host) }
         go(.done)
     }
