@@ -2,7 +2,7 @@
 
 *Opened 2026-12-10, from section 3.4 of `docs/design/reference-observation-2026-12-10.md` (the owner's request).*
 
-**Model: Mechanical (Sonnet 5.5). Lane AP. Waits on 86, /Users/zachshort/Developer/home-server/passoff/README.md item <TBD> (hearts and loved notes on the mini).**
+**Model: Mechanical (Sonnet 5.5). Lane AP. Waits on 86, /Users/zachshort/Developer/home-server/passoff/README.md item 191.**
 
 ## Who you are and what to read first
 

@@ -9,8 +9,10 @@ struct KessikApp: App {
     #endif
     @State private var remote = RemoteLink()
     @State private var connection = ConnectionState()
-    @State private var showSplash = true
+    /// The launch splash plays on a cold install only. See `SplashView`.
+    @State private var showSplash = !UserDefaults.standard.bool(forKey: SettingsKey.hasSeenSplash)
     @State private var showOnboarding = false
+    @AppStorage(SettingsKey.hasSeenSplash) private var hasSeenSplash = false
     @AppStorage(SettingsKey.onboardingDone) private var onboardingDone = false
     @AppStorage(SettingsKey.appearance) private var appearance = AppAppearance.dark
 
@@ -30,13 +32,16 @@ struct KessikApp: App {
                 RootView()
                 if showSplash {
                     SplashView {
+                        hasSeenSplash = true
                         withAnimation(.easeOut(duration: 0.35)) { showSplash = false }
                         startOnboarding()
                     }
-                    .transition(.opacity)
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
                     .zIndex(1)
                 }
             }
+            // Without the splash, the first-run check runs now. With it, the splash runs it when it ends.
+            .onAppear { if !showSplash { startOnboarding() } }
             .environment(store)
             .environment(link)
             #if KESSIK_HOME

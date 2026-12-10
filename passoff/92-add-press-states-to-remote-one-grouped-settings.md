@@ -97,3 +97,35 @@ Hand back: append a `## Close-out, <date>` section to this file (done when, whic
 ## Added from the reference observation, 2026-12-10
 
 Source: `docs/design/reference-observation-2026-12-10.md`, section 5 (settings rows say what a setting does). `SettingsKey.hapticsEnabled` is read by the terminal, the reader and the menu option bar, and the newer rows put their haptics behind it too, so its label is too narrow. In `SettingsView.swift`, rename the toggle "Haptics on key taps" to "Haptics", and add a footer to its section: "Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still." Nothing else changes.
+
+## Close-out, 2026-12-10
+
+**Done when:** the Kessik test gate exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, the Kessik Home test gate exits 0, and `scripts/check-public.sh` is clean. All three held.
+
+**Model:** Light (Haiku 5.5), as the item names. Built on that model.
+
+**Branch:** `row-92-build`, fast-forwarded to `main` before the build.
+
+**What changed and why:**
+
+- T11, `Features/Remote/RemoteView.swift`: each remote key (`RemoteButtonView`) and each D-pad key (arrows and OK) now uses `.buttonStyle(.press(scale: 0.94))`, which is `PressStyle` from item 80. The `.plain` style is gone from those keys. The haptic is unchanged. The power and keyboard toolbar buttons keep `.plain`, because they are not keys.
+- N10, `Features/Settings/SettingsView.swift`: the five pages are one grouped `Section`, in the same order, with the same pages. The footer reads the edition ("Kessik" or "Kessik Home", chosen by `KESSIK_HOME`) and the version. A private `edition` property holds the name.
+- M13, `App/KessikApp.swift` and `SettingsView.swift`: the splash plays on a cold install only. `SettingsKey.hasSeenSplash` (`"hasSeenSplash"`) is set when the splash ends. The splash now leaves with `.opacity.combined(with: .scale(scale: 1.04))`. On a warm launch the first-run check runs at `onAppear`, so onboarding still starts when the splash is skipped. `Components/SplashView.swift` did not need a change.
+- Reference observation, `Features/Settings/SettingsView.swift`: the Appearance toggle reads "Haptics". Its section has the footer "Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still."
+
+**What is now fixed:** the keys press. Settings opens as one list with a footer. The splash plays once per install. The toggle label matches what it does.
+
+**New files:** none. `Config/Local.xcconfig` was copied in and is git-ignored.
+
+**Gates on this branch:**
+
+- Kessik: `Executed 466 tests, with 1 failure`, exit 65. The one failure is `ImageUploadTests.testOtherImagesBecomeJPEG`, the known failure.
+- Kessik Home: `Executed 141 tests, with 1 test skipped and 0 failures`, `** TEST SUCCEEDED **`, exit 0.
+- `scripts/check-public.sh`: exit 0, "clean". The personal-words list (`Config/personal-words.txt`) is absent on this Mac, so only the generic half ran.
+
+**Owed:**
+
+- Simulator screenshots at the default text size and at AX5, with Reduce Motion off and on, of the Remote tab, the Settings list and the splash. Not taken in this session. The gates do not show motion or feel.
+- `Features/Guides/Guides.swift`, line 183, still says "Settings > Terminal > Haptics on key taps". It is outside this row's files and needs an owner-approved edit.
+- The About row in Settings still shows the version as its trailing value, next to the footer. The brief did not say to remove it, so it stays.
+- Users who updated from a build before this change have no `hasSeenSplash` flag, so they see the splash once more on their next launch.
