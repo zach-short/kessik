@@ -72,13 +72,6 @@ struct SettingsView: View {
                         .font(Font(MonoFont.named(fontFamily).uiFont(size: fontSize)))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
-                } header: {
-                    Text("Appearance")
-                } footer: {
-                    Text("Default terminal colors follow the theme.")
-                }
-
-                Section {
                     NavigationLink("Key bar") { KeyBarEditor() }
                     NavigationLink {
                         SnippetsEditor()
@@ -87,9 +80,9 @@ struct SettingsView: View {
                     }
                     Toggle("Haptics on key taps", isOn: $hapticsEnabled)
                 } header: {
-                    Text("Terminal")
+                    Text("Appearance")
                 } footer: {
-                    Text("Haptics play on the key bar and reply chips.")
+                    Text("Default terminal colors follow the theme. Haptics play on the key bar and reply chips.")
                 }
 
                 Section("Tabs") {

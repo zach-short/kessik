@@ -31,14 +31,22 @@ struct RemoteView: View {
 
     var body: some View {
         VStack(spacing: Theme.Space.m) {
-            header
-            notice
-            controls
-                .disabled(!remote.isConnected)
-                .opacity(remote.isConnected ? 1 : 0.5)
+            PageHeader(title: "Remote", state: pageState) {
+                if remote.isConnected { toolbarButtons }
+            }
+            if remote.isConnected {
+                controls.padding(.horizontal, Theme.Space.l)
+            } else {
+                // The header holds the one sentence, so the body holds only the action or a spinner.
+                Spacer(minLength: 0)
+                if pageState.kind == .loading {
+                    ProgressView().tint(Theme.textSecondary)
+                } else if let action = pageState.action {
+                    CalmActionButton(action).padding(.horizontal, Theme.Space.l)
+                }
+                Spacer(minLength: 0)
+            }
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.top, Theme.Space.s)
         .padding(.bottom, Theme.Space.m)
         .background(Theme.background)
         .background {
@@ -105,8 +113,9 @@ struct RemoteView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: Theme.Space.m) {
+    /// Power and keyboard, next to the title. They show only while the remote is connected.
+    private var toolbarButtons: some View {
+        HStack(spacing: Theme.Space.s) {
             Button {
                 press(.action(.power))
             } label: {
@@ -117,21 +126,6 @@ struct RemoteView: View {
                     .overlay(Circle().strokeBorder(Theme.stroke))
             }
             .accessibilityLabel("Sleep or wake the display")
-            .disabled(!remote.isConnected)
-
-            Spacer()
-            VStack(spacing: Theme.Space.xs) {
-                Text(store.activeMac?.name ?? "Remote")
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                HStack(spacing: Theme.Space.s) {
-                    StatusDot(status: remote.isConnected ? .online : .unknown)
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            Spacer()
 
             Button {
                 typing.toggle()
@@ -143,40 +137,32 @@ struct RemoteView: View {
                     .overlay(Circle().strokeBorder(Theme.stroke))
             }
             .accessibilityLabel(typing ? "Hide the keyboard" : "Type on the Mac")
-            .disabled(!remote.isConnected)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.textPrimary)
     }
 
-    private var status: String {
-        switch remote.state {
-        case .connected: "Connected"
-        case .connecting: "Connecting"
-        case .idle, .failed: link.state == .connecting ? "Connecting" : "Not connected"
+    /// The one state of the page and its one sentence. No raw error, hostname or address.
+    private var pageState: PageState {
+        if store.activeMac == nil {
+            return .empty("No Mac yet. Add one to use the remote.",
+                          CalmAction("Open Settings") { showTab(.settings) })
         }
-    }
-
-    /// One line that says what stops the remote, with the button that fixes it.
-    @ViewBuilder
-    private var notice: some View {
-        Group {
-            if store.activeMac == nil {
-                Notice("Add your Mac in Settings.", icon: "exclamationmark.triangle",
-                       actionTitle: "Open Settings") { showTab(.settings) }
-            } else if case .failed(let message) = remote.state {
-                Notice(message, icon: "exclamationmark.triangle",
-                       actionTitle: "Retry") {
-                    Task { await remote.connect(through: link) }
-                }
-            } else if case .connected(trusted: false) = remote.state {
-                Notice("The Mac ignores the remote until you allow Kessik Remote. On the Mac, open System Settings > Privacy & Security > Accessibility and turn on Kessik Remote.",
-                       icon: "exclamationmark.triangle")
-            } else if link.state != .connected, link.state != .connecting {
-                Notice("Log in to the Mac on the Sessions tab.", icon: "exclamationmark.triangle",
-                       actionTitle: "Open Sessions") { showTab(.sessions) }
+        if remote.isConnected {
+            if case .connected(trusted: false) = remote.state {
+                return .ready("The Mac ignores the remote until you allow Kessik Remote in System Settings, Privacy & Security, Accessibility.")
             }
+            return .ready("Connected. Use the pad and the buttons.")
         }
+        if link.state == .connecting || remote.state == .connecting {
+            return .loading("Connecting to Mac...")
+        }
+        if case .failed = remote.state, link.state == .connected {
+            return .error("The remote did not connect. Check that Kessik Remote runs on the Mac.",
+                          CalmAction("Try again") { Task { await remote.connect(through: link) } })
+        }
+        return .offline("Not connected. Log in on Sessions to use the remote.",
+                        CalmAction("Open Sessions") { showTab(.sessions) })
     }
 
     @ViewBuilder

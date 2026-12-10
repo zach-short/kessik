@@ -309,6 +309,49 @@ final class SSHSession {
         return "Connection failed: \(text)"
     }
 
+    /// The same message with the Mac's hostname and address replaced by "Mac", the jump host's
+    /// hostname, login and address replaced by "the jump host", and a raw error tail replaced by
+    /// one sentence. Pages outside Edit Mac show this form (design 6.1, rule 8). The longest name
+    /// goes first, so `user@host:22` never leaves a stray `user@`.
+    static func calm(_ text: String, host: Host) -> String {
+        var result = text
+        // A raw tail ("Connection failed: <description>") can hold a host, an address and a port,
+        // possibly after a hop prefix. Keep the prefix and replace the tail with one sentence.
+        if let tail = result.range(of: "Connection failed:") {
+            let prefix = String(result[..<tail.lowerBound])
+            let target = prefix.hasPrefix("Jump host") ? "the jump host" : "Mac"
+            result = prefix + "Could not connect to \(target)."
+        }
+        var names: [(String, String)] = []
+        for name in [host.address, host.hostname] where !name.isEmpty {
+            names.append(("`\(name)`", "Mac"))
+            names.append((name, "Mac"))
+        }
+        if let jump = host.jump, !jump.hostname.isEmpty {
+            let forms = [jump.address, "\(jump.username)@\(jump.hostname)", "\(jump.username)@\(jump.hostname):\(jump.port)",
+                         "\(jump.hostname):\(jump.port)", jump.hostname]
+            for name in forms where !name.isEmpty {
+                names.append(("`\(name)`", "the jump host"))
+                names.append((name, "the jump host"))
+            }
+        }
+        // Each name becomes a placeholder first, and the labels go in at the end, so a hostname such
+        // as "host" or "Mac" never matches inside a label that is already there. A placeholder holds
+        // only private-use and NUL characters, which no hostname holds.
+        let ordered = names.sorted { $0.0.count > $1.0.count }
+        for (index, entry) in ordered.enumerated() {
+            result = result.replacingOccurrences(of: entry.0, with: placeholder(index))
+        }
+        for (index, entry) in ordered.enumerated() {
+            result = result.replacingOccurrences(of: placeholder(index), with: entry.1)
+        }
+        return result
+    }
+
+    private static func placeholder(_ index: Int) -> String {
+        "\u{E000}" + String(repeating: "\u{0}", count: index + 1) + "\u{E000}"
+    }
+
     private static func notFound(_ host: Host) -> String {
         "\(host.hostname) was not found. " + reachHint(host, else: "Check the hostname, and check that Tailscale is running on this phone.")
     }

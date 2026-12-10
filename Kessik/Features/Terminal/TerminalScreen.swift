@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// Full-screen terminal for one host: password prompt, live shell, and clear error states.
 struct TerminalScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(AppStore.self) private var store
     @AppStorage(SettingsKey.terminalFontSize) private var fontSize = 13.0
@@ -147,7 +148,7 @@ struct TerminalScreen: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.footnote.weight(.bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 32, height: 32)
                     .background(Theme.surfaceRaised, in: Circle())
@@ -156,22 +157,23 @@ struct TerminalScreen: View {
             }
             .accessibilityLabel("Close")
 
-            StatusDot(status: dotStatus)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title ?? session.host.address)
-                    .font(title == nil ? Theme.mono : .headline)
+                Text(title ?? "Mac")
+                    .font(.headline)
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let label = busy ?? stateLabel {
                     Text(label)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
-            toolsMenu
+            // The tools need a live shell, so the menu shows only then.
+            if session.state == .connected { toolsMenu }
         }
         .padding(.horizontal, Theme.Space.s)
         .frame(minHeight: 44)
@@ -200,7 +202,7 @@ struct TerminalScreen: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.footnote.weight(.bold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 32, height: 32)
                 .background(Theme.surfaceRaised, in: Circle())
@@ -331,23 +333,14 @@ struct TerminalScreen: View {
         }
     }
 
-    private var dotStatus: Host.Status {
-        switch session.state {
-        case .connected: .online
-        case .failed, .dropped, .disconnected: .unreachable
-        default: .unknown
-        }
-    }
-
-    /// Nil when connected: the dot says it.
+    /// One short line under the title. Nil when connected, and when the card in the middle
+    /// already says what went wrong.
     private var stateLabel: String? {
         switch session.state {
-        case .needsPassword: "Not connected"
-        case .connecting: "Connecting…"
-        case .connected: nil
-        case .disconnected: "Disconnected"
-        case .dropped: "Connection lost"
-        case .failed: "Failed"
+        case .needsPassword: "Enter the password to open the session."
+        case .connecting: "Connecting to Mac..."
+        case .connected, .dropped, .failed: nil
+        case .disconnected: "The session ended."
         }
     }
 
@@ -370,24 +363,22 @@ struct TerminalScreen: View {
         case .connecting:
             VStack(spacing: Theme.Space.s) {
                 ConnectingAnimation()
-                Text("Connecting to \(session.host.address)…")
-                    .font(Theme.mono)
+                Text("Connecting to Mac...")
+                    .font(.body)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, Theme.Space.xl)
         case .failed(let message):
-            messageCard(icon: "exclamationmark.triangle", title: "Could not connect", message: message,
-                        retry: "Try again")
+            messageCard(message: message, retry: "Try again")
         case .dropped(let message):
-            messageCard(icon: "wifi.exclamationmark", title: "Connection lost", message: message,
-                        retry: tmuxName.map { "Reconnect to \($0)" } ?? "Reconnect")
+            messageCard(message: message, retry: "Reconnect")
         case .disconnected:
             VStack {
                 Spacer()
-                Button("Reconnect", systemImage: "arrow.clockwise") { session.reconnect() }
-                    .buttonStyle(.borderedProminent)
+                CalmActionButton(CalmAction("Reconnect") { session.reconnect() })
+                    .padding(.horizontal, Theme.Space.xl)
                     .padding(.bottom, Theme.Space.xl)
             }
         case .connected:
@@ -395,59 +386,54 @@ struct TerminalScreen: View {
         }
     }
 
+    /// The password card: the field, one filled button and a plain "Remember" switch. The
+    /// status line above it carries the sentence, and no user name or address shows.
     private var passwordCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("Password for \(session.host.username)")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            SecureField("Password", text: $password)
-                .textContentType(.password)
-                .focused($passwordFocused)
-                .submitLabel(.go)
-                .onSubmit(connect)
-                .padding(.horizontal, Theme.Space.m)
-                .frame(minHeight: 44)
-                .card()
-            Button(action: connect) {
-                Text("Connect").frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                SecureField("Password", text: $password)
+                    .textContentType(.password)
+                    .focused($passwordFocused)
+                    .submitLabel(.go)
+                    .onSubmit(connect)
+                    .padding(.horizontal, Theme.Space.m)
+                    .frame(minHeight: 44)
+                    .card()
+                Button(action: connect) { Text("Connect") }
+                    .buttonStyle(.calmPrimary)
+                    .disabled(password.isEmpty)
+                PasswordSaveToggle(remember: $remember)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(password.isEmpty)
-            PasswordSaveToggle(remember: $remember)
+            .padding(Theme.Space.l)
+            .card()
+            .padding(Theme.Space.xl)
         }
-        .padding(Theme.Space.l)
-        .card()
-        .padding(Theme.Space.xl)
+        .scrollBounceBehavior(.basedOnSize)
         .onAppear { passwordFocused = true }
     }
 
-    private func messageCard(icon: String, title: String, message: String, retry: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(Theme.warning)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: session.reconnect) {
-                Label(retry, systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+    /// One calm sentence, one filled button and one plain button. The sentence never holds a
+    /// hostname, an address or a raw error.
+    private func messageCard(message: String, retry: String) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Text(verbatim: SSHSession.calm(message, host: session.host))
+                    .font(.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CalmActionButton(CalmAction(retry) { session.reconnect() })
+                if session.ownsClient {
+                    CalmActionButton(CalmAction("Enter password", role: .plain) { session.reset() })
+                } else {
+                    CalmActionButton(CalmAction("Close", role: .plain) { dismiss() })
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            if session.ownsClient {
-                Button("Enter password") { session.reset() }
-                    .frame(maxWidth: .infinity)
-            } else {
-                Button("Close") { dismiss() }
-                    .frame(maxWidth: .infinity)
-            }
+            .padding(Theme.Space.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+            .padding(Theme.Space.xl)
         }
-        .padding(Theme.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-        .padding(Theme.Space.xl)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func connect() {
@@ -457,21 +443,16 @@ struct TerminalScreen: View {
     }
 }
 
-/// "Save in Keychain" switch under a password field. The phone's key, when there is one, is tried first.
+/// The "Remember" switch under a password field: it saves the password in the Keychain.
 struct PasswordSaveToggle: View {
     @Binding var remember: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("Save password in Keychain", isOn: $remember)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-            if PhoneKey.exists {
-                Text("This phone's SSH key is tried first.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        }
+        Toggle("Remember", isOn: $remember)
+            .tint(Theme.textSecondary)
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
+            .accessibilityHint("Saves the password in the Keychain")
     }
 }
 

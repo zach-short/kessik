@@ -20,8 +20,11 @@ struct ReadySession: Identifiable {
 struct SessionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
+    @Environment(ConnectionState.self) private var connection
+    @Environment(\.showTab) private var showTab
     @State private var home: String?
     @State private var tmuxMissing = false
+    @State private var showTmuxHelp = false
     @State private var loadError: String?
     @State private var loading = false
     @State private var showPicker = false
@@ -45,14 +48,17 @@ struct SessionsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    MacMenu {
-                        shellHost = link.host
-                    } onConnectOther: {
-                        quickConnect = true
-                    } onRefresh: {
-                        Task { await refresh() }
+                    PageHeader(title: "Sessions", connection: connection, ready: pageState) {
+                        MacMenu {
+                            shellHost = link.host
+                        } onConnectOther: {
+                            quickConnect = true
+                        } onRefresh: {
+                            Task { await refresh() }
+                        }
                     }
-                    if link.state == .connected {
+                    .padding(.horizontal, -Theme.Space.l)
+                    if link.host.isSet, link.state == .connected {
                         connectedContent
                     } else {
                         ConnectCard(link: link)
@@ -63,7 +69,15 @@ struct SessionsView: View {
             }
             .refreshable { await refresh() }
             .background(Theme.background)
-            .navigationTitle("Sessions")
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showTmuxHelp) {
+                SheetScaffold(title: "Mac needs one more tool",
+                              context: "Sessions run in tmux. Open Terminal on the Mac, run brew install tmux, then pull down here to refresh.",
+                              primary: CalmAction("Done") { showTmuxHelp = false }) {
+                    InsetQuote(text: "brew install tmux", mono: true)
+                }
+                .presentationDetents([.medium, .large])
+            }
             .task(id: link.state) {
                 if link.state == .connected { await refresh() }
             }
@@ -110,7 +124,7 @@ struct SessionsView: View {
             .overlay {
                 if let starting { StartingCard(name: starting) }
             }
-            .alert("Could not start the session", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
+            .alert("Mac could not do that", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(startError ?? "")
@@ -131,7 +145,7 @@ struct SessionsView: View {
                 titleVisibility: .visible,
                 presenting: pendingSnippet
             ) { snippet in
-                Button("Run on \(link.host.name)") {
+                Button("Run on Mac") {
                     launch = SessionLaunch(command: snippet.text, title: snippet.label)
                 }
             } message: { snippet in
@@ -140,56 +154,56 @@ struct SessionsView: View {
         }
     }
 
+    /// The one sentence under the title while the Mac answers. It is one state at a time, picked
+    /// in the order loading, tmux missing, error, empty, ready.
+    private var pageState: PageState {
+        if !link.host.isSet {
+            return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac") { showTab(.settings) })
+        }
+        let count = store.sessions.count
+        return PageState.pick(
+            loading: loading && count == 0, loadingText: "Loading sessions...",
+            failed: tmuxMissing || loadError != nil,
+            errorText: tmuxMissing ? "Mac needs one more tool." : "Could not list sessions. Pull to try again.",
+            errorAction: tmuxMissing ? CalmAction("Show how", role: .plain) { showTmuxHelp = true } : nil,
+            isEmpty: count == 0, emptyText: "No sessions on Mac. Start one to run Claude.",
+            readyText: "\(count) session\(count == 1 ? "" : "s") on Mac.")
+    }
+
     @ViewBuilder
     private var connectedContent: some View {
-        TailscaleOffer()
-
-        NewClaudeSessionButton { showPicker = true }
-
-        HStack {
-            SectionLabel("Sessions")
-            Spacer()
-            if loading {
-                ProgressView().controlSize(.small).tint(Theme.textTertiary)
-            }
-        }
-        .padding(.top, Theme.Space.m)
-
         if tmuxMissing {
-            Notice("tmux is not installed on the Mac. Run `brew install tmux` there, then refresh.",
-                   icon: "exclamationmark.triangle")
-        } else if let loadError {
-            Notice(loadError, icon: "exclamationmark.triangle")
-        } else if store.sessions.isEmpty, !loading {
-            EmptyState(art: "EmptyTmux", title: "No sessions",
-                       message: "Start a Claude session above. It keeps running on the Mac after you close the app.")
+            CalmActionButton(CalmAction("Show how", role: .plain) { showTmuxHelp = true })
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
 
-        ForEach(store.sessions) { session in
-            let attach = { launch = SessionLaunch(command: Tmux.attachCommand(session.name), title: session.name, tmuxName: session.name) }
-            SwipeToDelete {
-                pendingKill = session
-            } onTap: {
-                attach()
-            } content: {
-                SessionRow(session: session, onAttach: attach) {
+        CalmCard(header: CardHeaderRow(icon: "terminal", title: "Sessions",
+                                       subtitle: store.sessions.isEmpty ? nil : "Tap one to open it")) {
+            ForEach(store.sessions) { session in
+                let attach = { launch = SessionLaunch(command: Tmux.attachCommand(session.name), title: session.name, tmuxName: session.name) }
+                SwipeToDelete {
                     pendingKill = session
+                } onTap: {
+                    attach()
+                } content: {
+                    SessionRow(session: session, onAttach: attach) {
+                        pendingKill = session
+                    }
                 }
             }
+            NewClaudeSessionButton { showPicker = true }
         }
 
         let commands = store.snippets(.command)
         if !commands.isEmpty {
-            SectionLabel("Snippets")
-                .padding(.top, Theme.Space.m)
-            VStack(spacing: 0) {
-                ForEach(Array(commands.enumerated()), id: \.element.id) { index, snippet in
-                    if index > 0 { Divider().padding(.leading, Theme.Space.l) }
+            CalmCard(header: CardHeaderRow(icon: "bolt", title: "Snippets", subtitle: "Saved commands")) {
+                ForEach(commands) { snippet in
                     SnippetRow(snippet: snippet) { pendingSnippet = snippet }
                 }
             }
-            .card()
         }
+
+        TailscaleOffer()
     }
 
     private func refresh() async {
@@ -209,7 +223,7 @@ struct SessionsView: View {
                 store.sessions = sessions
             }
         } catch {
-            loadError = "Could not list sessions: \(SSHSession.message(for: error, host: link.host))"
+            loadError = SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host)
         }
     }
 
@@ -230,14 +244,14 @@ struct SessionsView: View {
                 readyAfterTerminal = ReadySession(name: name, alreadyRunning: false)
                 launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
             case .exitedAtOnce:
-                startError = "Claude Code ended as soon as it started on \(link.host.name). Check that `claude` runs in Terminal on the Mac, then try again."
+                startError = "Claude Code ended as soon as it started on the Mac. Check that `claude` runs in Terminal on the Mac, then try again."
             case .noTmux:
                 startError = "tmux is not installed on the Mac. Run `brew install tmux` there, then try again."
             case nil:
                 startError = "The Mac did not say whether the session started. Refresh the list to check."
             }
         } catch {
-            startError = "Could not start the session: \(SSHSession.message(for: error, host: link.host))"
+            startError = "Could not start the session: \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
         }
         starting = nil
         await refresh()
@@ -257,14 +271,16 @@ struct SessionsView: View {
         do {
             _ = try await link.run(Tmux.killCommand(session.name))
         } catch {
-            loadError = "Could not kill \(session.name): \(SSHSession.message(for: error, host: link.host))"
+            startError = "Could not stop \(session.name). \(SSHSession.calm(SSHSession.message(for: error, host: link.host), host: link.host))"
         }
         await refresh()
     }
 }
 
 /// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings, and so is
-/// the switch that saves passwords in the Keychain.
+/// the switch that saves passwords in the Keychain. The sentence about the connection lives in the
+/// page header, so this card holds only the password, one filled button and a plain help button.
+/// With no Mac saved, the page header says so and the card has one button.
 struct ConnectCard: View {
     var link: MacLink
     @Environment(\.showTab) private var showTab
@@ -275,10 +291,6 @@ struct ConnectCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             if link.host.isSet {
-                if case .failed(let message) = link.state {
-                    Notice(message, icon: "exclamationmark.triangle",
-                           actionTitle: "Connection help") { guide = .connectMac }
-                }
                 loginForm
             } else {
                 setupPrompt
@@ -291,60 +303,17 @@ struct ConnectCard: View {
     }
 
     private var setupPrompt: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Image("EmptyLink")
-                .resizable()
-                .scaledToFit()
-                .frame(maxHeight: 110)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.Space.s)
-                .accessibilityHidden(true)
-            Label("No Mac set", systemImage: "laptopcomputer")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Add the Mac's hostname and username in Settings. Then connect here to see sessions.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { showTab(.settings) } label: {
-                Text("Open Settings").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            Button { guide = .connectMac } label: {
-                Text("How to connect to a Mac").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(Theme.textPrimary)
-            .controlSize(.large)
+        VStack(spacing: Theme.Space.s) {
+            CalmActionButton(CalmAction("Add Mac") { showTab(.settings) })
+            CalmActionButton(CalmAction("Connection help", role: .plain) { guide = .connectMac })
         }
         .padding(Theme.Space.l)
         .card()
     }
 
-    /// One card: the address, the password and Connect as plain rows.
+    /// One card: the password, the one filled button and a plain help button. No address.
     private var loginForm: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if link.state == .connecting {
-                ConnectingAnimation()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, Theme.Space.l)
-            }
-            HStack(spacing: Theme.Space.s) {
-                Text(link.host.address)
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: Theme.Space.s)
-                Button("Edit") { showTab(.settings) }
-                    .font(.subheadline)
-            }
-            .padding(.horizontal, Theme.Space.l)
-            .padding(.vertical, Theme.Space.s)
-            .frame(minHeight: 44)
-            Divider()
-                .padding(.leading, Theme.Space.l)
             SecureField("Password", text: $password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -352,32 +321,27 @@ struct ConnectCard: View {
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.vertical, Theme.Space.s)
                 .frame(minHeight: 44)
-            Divider()
-                .padding(.leading, Theme.Space.l)
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Hairline()
+            VStack(spacing: Theme.Space.xs) {
                 Button(action: connect) {
-                    Group {
-                        if link.state == .connecting {
-                            ProgressView()
-                        } else {
-                            Text("Connect")
-                        }
+                    if link.state == .connecting {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text(isFailed ? "Try again" : "Connect")
                     }
-                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.calmPrimary)
                 .disabled(!canConnect)
-                Text(PhoneKey.exists
-                     ? "Connect to see sessions and start Claude in a folder. This phone's SSH key is tried first."
-                     : "Connect to see sessions and start Claude in a folder.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                CalmActionButton(CalmAction("Connection help", role: .plain) { guide = .connectMac })
             }
             .padding(Theme.Space.l)
         }
         .card()
+    }
+
+    private var isFailed: Bool {
+        if case .failed = link.state { return true }
+        return false
     }
 
     /// An empty password still connects when the key or a saved password can log in.
@@ -393,24 +357,18 @@ struct ConnectCard: View {
     }
 }
 
-/// The way into a new Claude session, at the top of the list.
+/// The one filled button of the sessions card: the way into a new Claude session.
 struct NewClaudeSessionButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            ListRow("New Claude session", subtitle: "Pick a folder", icon: "sparkles", iconTint: Theme.accent) {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .card(tint: Theme.accent)
-        }
-        .buttonStyle(.plain)
+        Button(action: action) { Text("New Claude session") }
+            .buttonStyle(.calmPrimary)
+            .padding(Theme.Space.l)
     }
 }
 
-/// A saved command. Tapping it asks first, then runs it in a new terminal on the Mac.
+/// A saved command. A command is code, so its subtitle keeps the mono font (design 6.3). Tapping it asks first, then runs it in a new terminal on the Mac.
 struct SnippetRow: View {
     var snippet: Snippet
     var onRun: () -> Void
@@ -427,7 +385,8 @@ struct SnippetRow: View {
     }
 }
 
-/// One tmux session on the Mac, in its own card so it can slide to show the kill button.
+/// One tmux session on the Mac, a row of the sessions card. Its path is a path, so the subtitle
+/// keeps the mono font (design 6.3). It slides to show the kill button.
 struct SessionRow: View {
     var session: TmuxSession
     var onAttach: () -> Void = {}
@@ -444,16 +403,12 @@ struct SessionRow: View {
                     .lineLimit(1)
                 if session.attached {
                     Text("attached")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.online)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
-                        .padding(.horizontal, Theme.Space.s)
-                        .padding(.vertical, 2)
-                        .background(Theme.online.opacity(0.12), in: Capsule())
                 }
             }
         }
-        .card()
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         // A tap gesture, not a Button: a Button still fires when a swipe ends, which opened the session.
         .contextMenu {
