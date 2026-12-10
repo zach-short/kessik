@@ -310,12 +310,13 @@ struct Shell: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.background.ignoresSafeArea())
-        // The bottom chrome steps aside while the keyboard is up, so a page's own text field sits
-        // right on the keyboard and nothing floats between them.
+        // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
+        // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
+        // text field (Drafts, About me), so two fields never stack.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Theme.Space.xs) {
                 #if KESSIK_HOME
-                if assistantEnabled { sharedComposer }
+                if assistantEnabled, !(tab == .chat && outbox.boxHidden) { sharedComposer }
                 #endif
                 if !keyboardShown { bottomBar.transition(.opacity) }
             }
@@ -489,10 +490,23 @@ struct Shell: View {
     /// The chat box above the bar on every tab. Sending from another tab opens Chat first, then
     /// hands the text to the open chat. It is one view, so typed text stays when the tab changes.
     private var sharedComposer: some View {
-        ShellGlassGroup {
-            PillComposer(text: $outbox.draft) { text in
-                tab = ShellTab.tabAfterSend(from: tab)
-                outbox.pending = text
+        VStack(spacing: Theme.Space.xs) {
+            if let notice = outbox.notice {
+                Text(verbatim: notice)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.s)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(4))
+                        if outbox.notice == notice { outbox.notice = nil }
+                    }
+            }
+            ShellGlassGroup {
+                PillComposer(text: $outbox.draft) { text in
+                    tab = ShellTab.tabAfterSend(from: tab)
+                    outbox.submit(text)
+                }
             }
         }
         .padding(.horizontal, Theme.Space.l)

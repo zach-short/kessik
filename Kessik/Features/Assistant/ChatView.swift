@@ -8,6 +8,7 @@ struct ChatView: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatOutbox.self) private var outbox
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    let target: ChatTarget
     @State var convID: Int?
     @State private var messages: [Assistant.Message] = []
     @State private var thinking = false
@@ -17,8 +18,9 @@ struct ChatView: View {
     @State private var launch: SessionLaunch?
     @Environment(\.dismiss) private var dismiss
 
-    init(convID: Int?) {
-        _convID = State(initialValue: convID)
+    init(target: ChatTarget) {
+        self.target = target
+        _convID = State(initialValue: target.convID)
     }
 
     var body: some View {
@@ -53,13 +55,11 @@ struct ChatView: View {
             }
         }
         .task {
-            await load()
             await sendPending()
+            await load()
         }
-        .onAppear { outbox.openChats += 1 }
-        .onDisappear { outbox.openChats -= 1 }
-        .onChange(of: outbox.pending) { _, now in
-            if now != nil { Task { await sendPending() } }
+        .onChange(of: outbox.pending) { _, _ in
+            Task { await sendPending() }
         }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
@@ -120,12 +120,12 @@ struct ChatView: View {
         .padding(.top, Theme.Space.s)
     }
 
-    /// Sends what the shell's chat box handed over. While a reply is coming, the text goes back
-    /// into the box instead, so nothing is lost.
+    /// Sends what the shell's chat box aimed at this screen. While a reply is coming, the text
+    /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
-        guard let body = outbox.take() else { return }
+        guard let body = outbox.take(for: target.instance) else { return }
         if thinking {
-            if outbox.draft.isEmpty { outbox.draft = body }
+            outbox.bounce(body)
             return
         }
         await send(body)
@@ -153,7 +153,7 @@ struct ChatView: View {
 
     private func send(_ body: String) async {
         guard let mac = store.activeMac else {
-            if outbox.draft.isEmpty { outbox.draft = body }
+            outbox.restore(body)
             return
         }
         thinking = true
@@ -165,7 +165,7 @@ struct ChatView: View {
             convID = sent.conv
             await poll(mac: mac, conv: sent.conv)
         } catch {
-            if outbox.draft.isEmpty { outbox.draft = body }
+            outbox.restore(body)
             thinking = false
             self.error = describe(error, mac)
         }

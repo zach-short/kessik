@@ -2,11 +2,19 @@ import SwiftUI
 
 /// Screens the Assistant tab pushes.
 enum AssistantRoute: Hashable {
-    case chat(Int?)
+    case chat(ChatTarget)
     case jobs
     case drafts
     case facts
     case deleted
+
+    /// A page with its own text field: the shell's chat box steps aside while it is on top.
+    var hidesSharedBox: Bool {
+        switch self {
+        case .drafts, .facts: true
+        case .chat, .jobs, .deleted: false
+        }
+    }
 }
 
 /// The Assistant tab: a status line, one card of actions and recent chats. The pen button at the
@@ -18,7 +26,7 @@ struct AssistantView: View {
     @Environment(\.showTab) private var showTab
     @Environment(ChatOutbox.self) private var outbox
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
-    @State private var path = NavigationPath()
+    @State private var path: [AssistantRoute] = []
     @State private var convs: [Assistant.Conversation] = []
     @State private var health: Assistant.Health?
     @State private var waitingJobs = 0
@@ -34,6 +42,29 @@ struct AssistantView: View {
     @State private var undoIDs: [Int] = []
     @State private var editMode: EditMode = .inactive
     @State private var selection = Set<Int>()
+
+    private func newChat(_ id: Int?) -> AssistantRoute {
+        .chat(ChatTarget(convID: id, mac: store.activeMac?.id))
+    }
+
+    /// Chooses the screen for the pending message. A message that no screen takes goes back into
+    /// the box a moment later.
+    private func handOff(_ id: UUID) {
+        var top: ChatTarget?
+        if case .chat(let target)? = path.last { top = target }
+        switch ChatOutbox.decide(top: top, activeMac: store.activeMac?.id) {
+        case .deliver(let instance):
+            outbox.route(to: instance)
+        case .startNew:
+            let route = newChat(nil)
+            if case .chat(let target) = route { outbox.route(to: target.instance) }
+            path.append(route)
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            outbox.expire(id)
+        }
+    }
 
     private var selecting: Bool { editMode.isEditing }
 
@@ -68,7 +99,7 @@ struct AssistantView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if !selecting {
-                        Button { path.append(AssistantRoute.chat(nil)) } label: {
+                        Button { path.append(newChat(nil)) } label: {
                             Image(systemName: "square.and.pencil")
                         }
                         .accessibilityLabel("New chat")
@@ -92,7 +123,7 @@ struct AssistantView: View {
             .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: AssistantRoute.self) { route in
                 switch route {
-                case .chat(let id): ChatView(convID: id)
+                case .chat(let target): ChatView(target: target)
                 case .jobs: JobsView()
                 case .drafts: DraftsView()
                 case .facts: FactsView()
@@ -100,10 +131,12 @@ struct AssistantView: View {
                 }
             }
             .task { await refresh() }
-            // A message from the shell's chat box with no chat open starts a new chat, which takes it.
+            // A message from the shell's chat box goes to the chat on top of this path, or to a new
+            // chat pushed for it. Nothing else takes it.
             .onChange(of: outbox.pending) { _, now in
-                if now != nil, outbox.openChats == 0 { path.append(AssistantRoute.chat(nil)) }
+                if let now, now.target == nil { handOff(now.id) }
             }
+            .onChange(of: path) { _, now in outbox.boxHidden = now.last?.hidesSharedBox ?? false }
             .onChange(of: link.state) {
                 guard link.state == .connected, reposSent == false, let mac = store.activeMac else { return }
                 Task { await syncRepos(mac: mac) }
@@ -219,7 +252,7 @@ struct AssistantView: View {
                     .plainRow()
             } else {
                 ForEach(convs) { conv in
-                    Button { path.append(AssistantRoute.chat(conv.id)) } label: {
+                    Button { path.append(newChat(conv.id)) } label: {
                         ConversationRow(conv: conv, chevron: !selecting)
                     }
                     .buttonStyle(.plain)
