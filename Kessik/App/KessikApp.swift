@@ -4,7 +4,9 @@ import SwiftUI
 struct KessikApp: App {
     @State private var store: AppStore
     @State private var link: MacLink
+    #if KESSIK_HOME
     @State private var assistant = AssistantLink()
+    #endif
     @State private var remote = RemoteLink()
     @State private var connection = ConnectionState()
     @State private var showSplash = true
@@ -30,7 +32,9 @@ struct KessikApp: App {
             }
             .environment(store)
             .environment(link)
+            #if KESSIK_HOME
             .environment(assistant)
+            #endif
             .environment(remote)
             .environment(connection)
             .preferredColorScheme(appearance.colorScheme)

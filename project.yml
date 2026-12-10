@@ -26,19 +26,17 @@ packages:
   Lottie:
     url: https://github.com/airbnb/lottie-spm
     exactVersion: 4.6.1
-targets:
-  Kessik:
+# Two editions from one codebase (design 8.1).
+#   Kessik       the public app, for the App Store. It does not compile the Assistant, jobs or the
+#                home agent client: Kessik/Features/Assistant is left out of its sources.
+#   KessikHome   the personal app. Everything in Kessik plus the Assistant, behind the compile-time flag
+#                KESSIK_HOME (Config/Home.xcconfig). Installed by `./scripts/kessik phone` with
+#                development signing only. It is never uploaded to App Store Connect or TestFlight.
+# scripts/check-public.sh proves the public build holds nothing personal; scripts/archive.sh runs it.
+targetTemplates:
+  KessikApp:
     type: application
     platform: iOS
-    sources:
-      - Kessik
-      # The lines the Remote tab and Kessik Remote on the Mac send each other. The Mac helper is
-      # the Swift package in Remote/, which builds without Xcode, and this folder is its library.
-      - Remote/Sources/RemoteWire
-      # What changed in each version. One copy at the root of the repo, bundled here and
-      # imported by the site, so the app and kessik.com cannot disagree about a release.
-      - path: release-notes.json
-        buildPhase: resources
     dependencies:
       - package: SwiftTerm
       - package: Citadel
@@ -51,13 +49,11 @@ targets:
       - package: Lottie
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         # Holds only the launch screen; Xcode adds the INFOPLIST_KEY_ values below to it.
         INFOPLIST_FILE: Config/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: Kessik
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Kessik connects to computers on your local network over SSH.
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
@@ -67,23 +63,96 @@ targets:
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
-  KessikTests:
+  KessikTestBundle:
     type: bundle.unit-test
     platform: iOS
-    sources: [KessikTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        BUNDLE_LOADER: $(TEST_HOST)
+targets:
+  Kessik:
+    templates: [KessikApp]
+    sources:
+      - path: Kessik
+        # The Assistant, jobs and the home agent client are Kessik Home only.
+        excludes:
+          - Features/Assistant
+      # The lines the Remote tab and Kessik Remote on the Mac send each other. The Mac helper is
+      # the Swift package in Remote/, which builds without Xcode, and this folder is its library.
+      - Remote/Sources/RemoteWire
+      # What changed in each version. One copy at the root of the repo, bundled here and
+      # imported by the site, so the app and kessik.com cannot disagree about a release.
+      - path: release-notes.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID)
+        INFOPLIST_KEY_CFBundleDisplayName: Kessik
+  KessikHome:
+    templates: [KessikApp]
+    # Sets KESSIK_HOME, the bundle id <prefix>.kessik.home and the name on the home screen.
+    configFiles:
+      Debug: Config/Home.xcconfig
+      Release: Config/Home.xcconfig
+    sources:
+      - Kessik
+      - Remote/Sources/RemoteWire
+      - path: release-notes.json
+        buildPhase: resources
+    settings:
+      base:
+        # Its own module name: two app targets that both emit Kessik.swiftmodule into the same
+        # products folder collide. Its tests reach it as Kessik through -module-alias.
+        PRODUCT_MODULE_NAME: KessikHome
+  # Tests of the shared code, hosted by the public app.
+  KessikTests:
+    templates: [KessikTestBundle]
+    sources:
+      - path: KessikTests
+        # Tests of Kessik Home only code. They run in KessikHomeTests.
+        excludes:
+          - AssistantTests.swift
+          - DetachedStartTests.swift
     dependencies:
       - target: Kessik
     settings:
       base:
-        GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).tests
-        SWIFT_VERSION: "5.0"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Kessik.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Kessik
-        BUNDLE_LOADER: $(TEST_HOST)
+  # Tests of Kessik Home only code, hosted by Kessik Home. A new test file that uses Assistant
+  # code goes in both lists: the excludes above and the includes here.
+  KessikHomeTests:
+    templates: [KessikTestBundle]
+    configFiles:
+      Debug: Config/Home.xcconfig
+      Release: Config/Home.xcconfig
+    sources:
+      - path: KessikTests
+        includes:
+          - AssistantTests.swift
+          - DetachedStartTests.swift
+          - EditionTests.swift
+    dependencies:
+      - target: KessikHome
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).home.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/KessikHome.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/KessikHome
+        # The test files say `@testable import Kessik`; here that name means Kessik Home.
+        OTHER_SWIFT_FLAGS: $(inherited) -module-alias Kessik=KessikHome
 schemes:
+  # The gate scheme. Its tests run both bundles, so every test runs on the edition it belongs to.
   Kessik:
     build:
       targets:
         Kessik: all
     test:
-      targets: [KessikTests]
+      targets: [KessikTests, KessikHomeTests]
+  Kessik Home:
+    build:
+      targets:
+        KessikHome: all
+    test:
+      targets: [KessikHomeTests]

@@ -1,0 +1,9 @@
+// Kessik Home, the personal edition (design 8.1). Safe to commit: the real prefix stays in
+// Local.xcconfig, which Base.xcconfig includes.
+#include "Base.xcconfig"
+
+// Compiles the Assistant, jobs and the home agent client. The public Kessik target never sets it.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) KESSIK_HOME
+// <prefix>.kessik.home, a development-signed App ID. It has no App Store Connect record.
+PRODUCT_BUNDLE_IDENTIFIER = $(SSHTERM_BUNDLE_ID).home
+INFOPLIST_KEY_CFBundleDisplayName = Kessik Home

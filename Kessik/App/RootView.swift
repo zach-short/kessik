@@ -1,7 +1,32 @@
 import SwiftUI
 
+/// Which of the two builds this is (design 8.1). One codebase makes both.
+///
+/// - Kessik: the public app. Sessions, Terminal, Remote and Settings. It does not compile the
+///   Assistant, jobs or the home agent client (project.yml leaves them out of its sources).
+/// - Kessik Home: the owner's personal app. Everything in Kessik plus the Assistant, compiled only when the
+///   build sets `KESSIK_HOME` (Config/Home.xcconfig). It is never uploaded to the App Store.
+enum Edition: String {
+    case kessik, home
+
+    static var current: Edition {
+        #if KESSIK_HOME
+        .home
+        #else
+        .kessik
+        #endif
+    }
+
+    /// The Assistant tab exists only in Kessik Home. Inside it, Settings still turns it on.
+    var hasAssistant: Bool { self == .home }
+}
+
 enum AppTab: String, CaseIterable, Identifiable {
+    #if KESSIK_HOME
     case sessions, remote, assistant, settings
+    #else
+    case sessions, remote, settings
+    #endif
 
     var id: String { rawValue }
 
@@ -9,7 +34,9 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "Sessions"
         case .remote: "Remote"
+        #if KESSIK_HOME
         case .assistant: "Assistant"
+        #endif
         case .settings: "Settings"
         }
     }
@@ -18,15 +45,23 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .sessions: "terminal"
         case .remote: "av.remote"
+        #if KESSIK_HOME
         case .assistant: "bubble.left.and.text.bubble.right"
+        #endif
         case .settings: "gearshape"
         }
     }
 
     /// The tabs to show. The Assistant tab needs the home assistant on the Mac and the Remote tab
-    /// needs Kessik Remote on the Mac, so Settings turns each one on.
+    /// needs Kessik Remote on the Mac, so Settings turns each one on. The public edition has no
+    /// Assistant tab, so `assistant` changes nothing there.
     static func visible(assistant: Bool, remote: Bool = false) -> [AppTab] {
-        allCases.filter { ($0 != .assistant || assistant) && ($0 != .remote || remote) }
+        allCases.filter { tab in
+            #if KESSIK_HOME
+            if tab == .assistant { return assistant }
+            #endif
+            return tab != .remote || remote
+        }
     }
 }
 
@@ -60,9 +95,11 @@ struct RootView: View {
         .environment(\.showTab) { tab = $0 }
         .sensoryFeedback(.selection, trigger: tab)
         // Turning the Assistant or Remote off while on its tab moves to Settings, where the switch is.
+        #if KESSIK_HOME
         .onChange(of: assistantEnabled) { _, on in
             if !on, tab == .assistant { tab = .settings }
         }
+        #endif
         .onChange(of: remoteEnabled) { _, on in
             if !on, tab == .remote { tab = .settings }
         }
@@ -97,7 +134,9 @@ struct RootView: View {
             switch item {
             case .sessions: SessionsView()
             case .remote: RemoteView()
+            #if KESSIK_HOME
             case .assistant: AssistantView()
+            #endif
             case .settings: SettingsView()
             }
         }
@@ -108,8 +147,19 @@ struct RootView: View {
     RootView()
         .environment(AppStore.preview)
         .environment(MacLink(host: AppStore.preview.hosts[0]))
+        #if KESSIK_HOME
         .environment(AssistantLink())
+        #endif
         .environment(RemoteLink())
         .environment(ConnectionState())
         .preferredColorScheme(.dark)
 }
+
+#if !KESSIK_HOME
+/// Settings names `AssistantSection` on its Tabs page. The public edition does not compile the
+/// Assistant, so this empty page stands in for it there until Settings hides that row behind
+/// `KESSIK_HOME` (Settings is not this file's to change).
+struct AssistantSection: View {
+    var body: some View { EmptyView() }
+}
+#endif
