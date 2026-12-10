@@ -78,7 +78,37 @@ final class SetupFlowTests: XCTestCase {
         let ready = await TailscaleCheck.evaluate(hostname: "mac-mini.local", port: 22,
                                                   output: "Last login\n100.101.102.103\n",
                                                   reach: reach(["100.101.102.103"]))
-        XCTAssertEqual(ready, .ready(address: "100.101.102.103"))
+        XCTAssertEqual(ready, .ready(address: "100.101.102.103", keyLogin: false))
+    }
+
+    /// Audit finding 1: the sentence before the switch says the session connects again, and says
+    /// that a password login asks for the password again. Only a key login proved on the old
+    /// address counts as a key login.
+    func testTailscaleSwitchSaysHowTheSessionConnectsAgain() async {
+        var proved = false
+        let withKey = await TailscaleCheck.evaluate(hostname: "mac-mini.local", port: 22, output: "100.101.102.103",
+                                                    reach: reach(["100.101.102.103"]),
+                                                    keyWorks: { proved = true; return true })
+        XCTAssertTrue(proved)
+        XCTAssertEqual(withKey, .ready(address: "100.101.102.103", keyLogin: true))
+        XCTAssertTrue(withKey.sentence.contains("connect again"), withKey.sentence)
+        XCTAssertTrue(withKey.reconnectsAlone)
+        XCTAssertFalse(withKey.sentence.contains("password"), withKey.sentence)
+
+        let withPassword = await TailscaleCheck.evaluate(hostname: "mac-mini.local", port: 22, output: "100.101.102.103",
+                                                         reach: reach(["100.101.102.103"]), keyWorks: { false })
+        XCTAssertEqual(withPassword, .ready(address: "100.101.102.103", keyLogin: false))
+        XCTAssertTrue(withPassword.sentence.contains("connect again"), withPassword.sentence)
+        XCTAssertTrue(withPassword.sentence.contains("password"), withPassword.sentence)
+        XCTAssertFalse(withPassword.reconnectsAlone)
+    }
+
+    func testTailscaleProvesTheKeyOnlyWhenItCanSwitch() async {
+        var asked = false
+        let missing = await TailscaleCheck.evaluate(hostname: "mac-mini.local", port: 22, output: "",
+                                                    reach: reach([]), keyWorks: { asked = true; return true })
+        XCTAssertEqual(missing, .macMissing)
+        XCTAssertFalse(asked, "no extra login when there is nothing to switch to")
     }
 
     func testTailscaleSeesAnAddressThatIsAlreadyTailscale() async {
@@ -94,7 +124,8 @@ final class SetupFlowTests: XCTestCase {
     }
 
     func testTailscaleSentencesHoldNoAddress() {
-        let all: [TailscaleCheck] = [.works, .ready(address: "100.101.102.103"), .switched, .macMissing,
+        let all: [TailscaleCheck] = [.works, .ready(address: "100.101.102.103", keyLogin: true),
+                                     .ready(address: "100.101.102.103", keyLogin: false), .switched, .macMissing,
                                      .phoneMissing, .noMac, .needsLogin]
         for check in all {
             XCTAssertFalse(check.sentence.contains("100."), check.sentence)
@@ -136,32 +167,64 @@ final class SetupFlowTests: XCTestCase {
     // MARK: Assistant (Kessik Home only)
 
     #if KESSIK_HOME
+    /// The error `AssistantLink.decode` throws for `output`.
+    private func decodeError(_ output: String) -> Error? {
+        do {
+            _ = try AssistantLink.decode(AssistantReply.Empty.self, from: output)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
     func testAssistantCheckNamesWhatIsMissing() async {
-        let noMac = await AssistantCheck.run(hasMac: false, host: host, ping: {}, modelReady: { true })
+        let noMac = await AssistantCheck.run(hasMac: false, host: host, hasKey: true, ping: {}, modelReady: { true })
         XCTAssertEqual(noMac, .noMac)
-        let refused = await AssistantCheck.run(hasMac: true, host: host,
+        let refused = await AssistantCheck.run(hasMac: true, host: host, hasKey: true,
                                                ping: { throw SSHClientError.allAuthenticationOptionsFailed },
                                                modelReady: { true })
-        XCTAssertEqual(refused, .userRefused)
-        let missing = await AssistantCheck.run(hasMac: true, host: host,
-                                               ping: { throw AssistantLink.Refused(message: "not the assistant") },
-                                               modelReady: { true })
-        XCTAssertEqual(missing, .notInstalled)
-        let loading = await AssistantCheck.run(hasMac: true, host: host, ping: {}, modelReady: { false })
+        XCTAssertEqual(refused, .userRefused(hasKey: true))
+        let loading = await AssistantCheck.run(hasMac: true, host: host, hasKey: true, ping: {}, modelReady: { false })
         XCTAssertEqual(loading, .modelNotReady)
-        let works = await AssistantCheck.run(hasMac: true, host: host, ping: {}, modelReady: { true })
+        let works = await AssistantCheck.run(hasMac: true, host: host, hasKey: true, ping: {}, modelReady: { true })
         XCTAssertEqual(works, .works)
     }
 
+    /// Audit finding 2: an answer that is not the assistant's means it is not installed; a refusal
+    /// from the assistant itself gets its own sentence.
+    func testAnAssistantRefusalIsNotNotInstalled() async throws {
+        let notAssistant = try XCTUnwrap(decodeError("Last login: today\n"))
+        let missing = await AssistantCheck.run(hasMac: true, host: host, hasKey: true,
+                                               ping: { throw notAssistant }, modelReady: { true })
+        XCTAssertEqual(missing, .notInstalled)
+        let refusal = try XCTUnwrap(decodeError(#"{"ok": false, "error": "unknown verb"}"#))
+        let refused = await AssistantCheck.run(hasMac: true, host: host, hasKey: true,
+                                               ping: { throw refusal }, modelReady: { true })
+        XCTAssertEqual(refused, .assistantRefused)
+        XCTAssertNotEqual(refused.sentence, AssistantCheck.notInstalled.sentence)
+        XCTAssertFalse(refused.sentence.contains("unknown verb"), refused.sentence)
+    }
+
+    /// Audit finding 2: with no key on this phone, the refused user sentence says to make one.
+    func testARefusedUserWithoutAPhoneKeySaysToMakeOne() async {
+        let refused = await AssistantCheck.run(hasMac: true, host: host, hasKey: false,
+                                               ping: { throw SSHClientError.allAuthenticationOptionsFailed },
+                                               modelReady: { true })
+        XCTAssertEqual(refused, .userRefused(hasKey: false))
+        XCTAssertTrue(refused.sentence.contains("no key"), refused.sentence)
+        XCTAssertFalse(refused.sentence.contains("Add this phone's key"), refused.sentence)
+    }
+
     func testAHealthFailureAfterAGoodPingStillWorks() async {
-        let works = await AssistantCheck.run(hasMac: true, host: host, ping: {}, modelReady: { throw Raw() })
+        let works = await AssistantCheck.run(hasMac: true, host: host, hasKey: true, ping: {}, modelReady: { throw Raw() })
         XCTAssertEqual(works, .works)
     }
 
     func testAssistantSentencesHoldNoHostnameOrCommand() async {
-        let raw = await AssistantCheck.run(hasMac: true, host: host, ping: { throw Raw() }, modelReady: { true })
+        let raw = await AssistantCheck.run(hasMac: true, host: host, hasKey: true, ping: { throw Raw() }, modelReady: { true })
         XCTAssertFalse(raw.sentence.contains("mac-mini"), raw.sentence)
-        let all: [AssistantCheck] = [.works, .modelNotReady, .notInstalled, .userRefused, .noMac]
+        let all: [AssistantCheck] = [.works, .modelNotReady, .notInstalled, .assistantRefused,
+                                     .userRefused(hasKey: true), .userRefused(hasKey: false), .noMac]
         for check in all {
             XCTAssertFalse(check.sentence.contains("make "), check.sentence)
             XCTAssertFalse(check.sentence.contains("`"), check.sentence)

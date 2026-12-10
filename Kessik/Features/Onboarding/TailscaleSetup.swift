@@ -6,7 +6,9 @@ enum TailscaleCheck: Equatable {
     /// The saved address is already the Mac's Tailscale address, and this phone reaches it.
     case works
     /// The Mac has a Tailscale address that this phone reaches. Kessik can switch to it.
-    case ready(address: String)
+    /// `keyLogin` is true when a login with the phone's key alone worked on the old address, so
+    /// the session can connect again on the new one without a password.
+    case ready(address: String, keyLogin: Bool)
     /// Kessik switched the saved Mac to its Tailscale address.
     case switched
     /// The Mac has no Tailscale address.
@@ -23,7 +25,8 @@ enum TailscaleCheck: Equatable {
     var sentence: String {
         switch self {
         case .works: "The Mac already uses Tailscale. It works away from home while Tailscale is on."
-        case .ready: "The Mac answers on Tailscale. Use its Tailscale address to reach it away from home."
+        case .ready(_, true): "The Mac answers on Tailscale. Open sessions connect again on the new address with this phone's key."
+        case .ready(_, false): "The Mac answers on Tailscale. Open sessions connect again on the new address, and Sessions asks for the Mac password."
         case .switched: "Kessik now uses the Tailscale address. It works on any network while Tailscale is on."
         case .macMissing: "The Mac is not on Tailscale yet. Open Tailscale on the Mac and log in, then check again."
         case .phoneMissing: "The Mac is on Tailscale, but this phone does not reach it. Turn on Tailscale on this phone, then check again."
@@ -33,24 +36,36 @@ enum TailscaleCheck: Equatable {
         }
     }
 
+    /// True when the switch can connect again alone: the phone's key was proved on the old address.
+    var reconnectsAlone: Bool {
+        if case .ready(_, true) = self { return true }
+        return false
+    }
+
     /// Reads the Mac's answer to `TailscaleAddress.command`. A saved name under `.ts.net`, or a
     /// saved address that is the Mac's own Tailscale address, is already a Tailscale address.
+    /// `keyWorks` logs in with the phone's key alone on the old address; it runs only when there
+    /// is an address to switch to.
     static func evaluate(hostname: String, port: Int, output: String,
-                         reach: (String, Int) async -> Bool) async -> TailscaleCheck {
+                         reach: (String, Int) async -> Bool,
+                         keyWorks: () async -> Bool = { false }) async -> TailscaleCheck {
         let address = TailscaleAddress.parse(output)
         let saved = hostname.lowercased()
         if saved.hasSuffix(".ts.net") || (address != nil && address == hostname) {
             return await reach(hostname, port) ? .works : .phoneMissing
         }
         guard let address else { return .macMissing }
-        return await reach(address, port) ? .ready(address: address) : .phoneMissing
+        guard await reach(address, port) else { return .phoneMissing }
+        return .ready(address: address, keyLogin: await keyWorks())
     }
 
     /// Runs the check. `fetch` logs in and runs `TailscaleAddress.command` on the Mac; `reach`
-    /// tries a connection from this phone. Both are seams for tests.
+    /// tries a connection from this phone; `keyWorks` logs in with the key alone. All three are
+    /// seams for tests.
     @MainActor static func run(hasMac: Bool, canLogIn: Bool, host: Host,
                                fetch: () async throws -> String,
-                               reach: (String, Int) async -> Bool) async -> TailscaleCheck {
+                               reach: (String, Int) async -> Bool,
+                               keyWorks: () async -> Bool = { false }) async -> TailscaleCheck {
         guard hasMac else { return .noMac }
         guard canLogIn else { return .needsLogin }
         let output: String
@@ -61,7 +76,8 @@ enum TailscaleCheck: Equatable {
         } catch {
             return .other(SSHSession.calm(SSHSession.message(for: error, host: host), host: host))
         }
-        return await evaluate(hostname: host.hostname, port: host.port, output: output, reach: reach)
+        return await evaluate(hostname: host.hostname, port: host.port, output: output, reach: reach,
+                              keyWorks: keyWorks)
     }
 
     /// The saved Mac with its Tailscale address in place of the old one. The name, the user name,
@@ -123,7 +139,8 @@ struct TailscaleSetupFlow: View {
     private var checkAction: CalmAction {
         switch check {
         case nil: CalmAction("Check") { Task { await runCheck() } }
-        case .ready(let address)?: CalmAction("Use the Tailscale address") { use(address) }
+        case .ready(let address, let keyLogin)?:
+            CalmAction("Use the Tailscale address") { use(address, reconnect: keyLogin) }
         case .works?, .switched?: CalmAction("Done", run: onClose)
         default: CalmAction("Check again") { Task { await runCheck() } }
         }
@@ -146,19 +163,21 @@ struct TailscaleSetupFlow: View {
                 _ = try await link.ensureConnected()
                 return try await link.run(TailscaleAddress.command)
             },
-            reach: { await MacFinder.canReach($0, port: $1) })
+            reach: { await MacFinder.canReach($0, port: $1) },
+            keyWorks: { await OnboardingFlow.checkKey(on: host) == .works })
     }
 
     /// Saves the Mac with its Tailscale address. The saved host key carries over, so the next login
     /// does not ask to trust the Mac again. A saved password does not carry over: this flow saves
-    /// no password, and the key logs in on the new address.
-    private func use(_ address: String) {
+    /// no password. The session connects again alone only when the check proved the key; otherwise
+    /// Sessions asks for the password, as the sentence before the tap said.
+    private func use(_ address: String, reconnect: Bool) {
         let old = link.host
         let host = TailscaleCheck.switching(old, to: address)
         TOFUHostKeyValidator.copyTrust(from: old, to: host)
         store.saveMac(host, activate: true)
         link.use(host)
-        if Credentials.available(for: host) { link.connect(password: nil) }
+        if reconnect { link.connect(password: nil) }
         check = .switched
     }
 }

@@ -11,10 +11,12 @@ enum AssistantCheck: Equatable {
     case works
     /// The assistant answered, but its model is not loaded yet.
     case modelNotReady
-    /// The assistant's Mac user logged in, but the assistant did not answer.
+    /// The assistant's Mac user logged in, but no assistant answered.
     case notInstalled
-    /// The Mac refused the assistant's user: this phone's key is not on that user.
-    case userRefused
+    /// The assistant answered, but it refused the check.
+    case assistantRefused
+    /// The Mac refused the assistant's user. `hasKey` is false when this phone has no key yet.
+    case userRefused(hasKey: Bool)
     /// No Mac is saved yet.
     case noMac
     /// Any other failure, as the calm sentence Sessions shows for it.
@@ -25,31 +27,41 @@ enum AssistantCheck: Equatable {
         case .works: "The assistant runs on the Mac, and the model is ready."
         case .modelNotReady: "The assistant runs on the Mac, but the model is not ready yet. Check again in a minute."
         case .notInstalled: "The assistant user logs in, but the assistant is not installed on the Mac."
-        case .userRefused: "The Mac refused the assistant user. Add this phone's key to that user on the Mac."
+        case .assistantRefused: "The assistant answered, but it refused the check. Update the assistant on the Mac, then check again."
+        case .userRefused(hasKey: true): "The Mac refused the assistant user. Add this phone's key to that user on the Mac."
+        case .userRefused(hasKey: false): "The Mac refused the assistant user, and this phone has no key yet. Make one in Settings > Security > SSH key, then add it to that user on the Mac."
         case .noMac: "No Mac yet. Add a Mac in Sessions, then check again."
         case .other(let text): text
         }
     }
 
+    /// The start of the text `AssistantLink.decode` throws when no line of the output is a reply:
+    /// something other than the assistant answered.
+    static let notAssistantPrefix = "The Mac did not answer as the assistant"
+
     /// Maps an error from the ping. A refused login means the key is not on the assistant's user;
-    /// a reply that is not the assistant's, or a command that fails, means it is not installed.
-    @MainActor static func classify(_ error: Error, host: Host) -> AssistantCheck {
-        if case SSHClientError.allAuthenticationOptionsFailed = error { return .userRefused }
-        if error is AssistantLink.Refused || error is SSHClient.CommandFailed { return .notInstalled }
+    /// an answer that is not the assistant's, or a command that fails, means it is not installed;
+    /// a reply with `ok: false` is the assistant's own refusal.
+    @MainActor static func classify(_ error: Error, host: Host, hasKey: Bool) -> AssistantCheck {
+        if case SSHClientError.allAuthenticationOptionsFailed = error { return .userRefused(hasKey: hasKey) }
+        if error is SSHClient.CommandFailed { return .notInstalled }
+        if let refused = error as? AssistantLink.Refused {
+            return refused.message.hasPrefix(notAssistantPrefix) ? .notInstalled : .assistantRefused
+        }
         return .other(SSHSession.calm(SSHSession.message(for: error, host: host), host: host))
     }
 
-    /// Runs the check: a ping, then the model state. `ping` and `modelReady` are seams for tests.
-    /// A health reply that fails after a good ping does not fail the check: the ping proves the
-    /// assistant runs.
-    @MainActor static func run(hasMac: Bool, host: Host,
+    /// Runs the check: a ping, then the model state. `ping` and `modelReady` are seams for tests;
+    /// `hasKey` says whether this phone has a key. A health reply that fails after a good ping
+    /// does not fail the check: the ping proves the assistant runs.
+    @MainActor static func run(hasMac: Bool, host: Host, hasKey: Bool,
                                ping: () async throws -> Void,
                                modelReady: () async throws -> Bool) async -> AssistantCheck {
         guard hasMac else { return .noMac }
         do {
             try await ping()
         } catch {
-            return classify(error, host: host)
+            return classify(error, host: host, hasKey: hasKey)
         }
         guard let ready = try? await modelReady() else { return .works }
         return ready ? .works : .modelNotReady
@@ -65,7 +77,10 @@ struct AssistantSetupFlow: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantEnabled) private var enabled = false
-    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    /// The saved assistant user. The flow writes it only after a passed check.
+    @AppStorage(SettingsKey.assistantUser) private var savedUser = "agent"
+    /// The user name as typed in this flow, read from the setting when the flow opens.
+    @State private var user = ""
     @State private var index = 0
     @State private var busy = false
     @State private var check: AssistantCheck?
@@ -74,7 +89,11 @@ struct AssistantSetupFlow: View {
 
     var body: some View {
         StepFlow(steps: steps, index: $index, onClose: onClose)
-            .onChange(of: user) { assistant.disconnect() }
+            .onAppear { if user.isEmpty { user = savedUser } }
+            .onChange(of: user) {
+                check = nil
+                assistant.disconnect()
+            }
     }
 
     private var steps: [FlowStep] {
@@ -135,9 +154,11 @@ struct AssistantSetupFlow: View {
         defer { busy = false }
         check = nil
         let mac = store.activeMac
+        let user = user
         let host = mac.map { AssistantLink.host(for: $0, user: user) } ?? .unset
-        check = await AssistantCheck.run(
-            hasMac: mac != nil, host: host,
+        let hasKey = ((try? PhoneKey.publicLine(LoginKeyKind.current)) ?? nil) != nil
+        let result = await AssistantCheck.run(
+            hasMac: mac != nil, host: host, hasKey: hasKey,
             ping: {
                 guard let mac else { return }
                 _ = try await assistant.call(AssistantReply.Ping.self, to: mac, user: user, "ping")
@@ -146,6 +167,9 @@ struct AssistantSetupFlow: View {
                 guard let mac else { return false }
                 return try await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health.primaryModel
             })
+        // Only a passed check saves the typed user, so a wrong name never replaces a working one.
+        if result == .works { savedUser = user }
+        check = result
     }
 
     private func finish() {

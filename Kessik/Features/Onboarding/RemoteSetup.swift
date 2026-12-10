@@ -183,7 +183,9 @@ struct AccessibilityPicture: View {
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
                 Capsule()
-                    .fill(Color(uiColor: .systemBlue))
+                    // Neutral, so the one accent stays on the primary button. The knob on the
+                    // right still reads as "on".
+                    .fill(Theme.textSecondary)
                     .frame(width: 36, height: 22)
                     .overlay(alignment: .trailing) {
                         Circle().fill(.white).frame(width: 18, height: 18).padding(.trailing, 2)
