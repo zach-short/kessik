@@ -19,8 +19,25 @@ enum Assistant {
         var cardId: Int?
         var createdAt: String
         var card: Card?
+        /// The card the reply names (home-server item 187): a name only, never data. Absent, null,
+        /// another type or an unknown name all read as no card.
+        var view: ViewName?
 
         var isUser: Bool { role == "user" }
+        /// The chat card to draw under this message. Only an assistant message has one.
+        var cardKind: ChatCardKind? { role == "assistant" ? view?.kind : nil }
+    }
+
+    /// The `view` field as sent. It never fails a decode: a value outside the fixed set is nil.
+    struct ViewName: Decodable, Equatable {
+        var kind: ChatCardKind?
+
+        init(kind: ChatCardKind?) { self.kind = kind }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.singleValueContainer()
+            kind = (try? box.decode(String.self)).flatMap(ChatCardKind.init(rawValue:))
+        }
     }
 
     struct Turn: Decodable, Equatable {

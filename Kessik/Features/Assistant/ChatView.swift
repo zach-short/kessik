@@ -18,18 +18,32 @@ struct ChatView: View {
     @State private var editing: Assistant.Card?
     @State private var busyCard: Int?
     @State private var launch: SessionLaunch?
+    /// The data of the cards that replies name. Fetched with read verbs, never through the model.
+    @State private var cards = ChatCardFeed()
+    @State private var showHealth = false
+    /// True once this chat's messages came back (a new chat has none to wait for).
+    @State private var loaded: Bool
+    /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
+    @State private var pollTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     init(target: ChatTarget) {
         self.target = target
         _convID = State(initialValue: target.convID)
+        _loaded = State(initialValue: target.convID == nil)
+    }
+
+    /// The starter shows only in an empty chat. An old chat shows nothing until its messages
+    /// came, so a chip never sends into it by mistake.
+    static func showsStarter(isEmpty: Bool, thinking: Bool, convID: Int?, loaded: Bool) -> Bool {
+        isEmpty && !thinking && (convID == nil || loaded)
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if messages.isEmpty, !thinking { starter }
+                    if Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                     ForEach(messages) { message in
                         row(message).id(message.id)
                     }
@@ -40,6 +54,7 @@ struct ChatView: View {
                 .padding(.vertical, Theme.Space.m)
             }
             .scrollDismissesKeyboard(.interactively)
+            .refreshable { await refresh() }
             .onChange(of: messages.count) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
         }
@@ -60,6 +75,7 @@ struct ChatView: View {
             await sendPending()
             await load()
         }
+        .onDisappear { pollTask?.cancel() }
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
         }
@@ -69,6 +85,7 @@ struct ChatView: View {
                 Task { await approve(card, edits: ["task": task, "tier": tier]) }
             }
         }
+        .sheet(isPresented: $showHealth) { HealthSheet() }
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
@@ -90,7 +107,12 @@ struct ChatView: View {
                             onReject: { Task { await reject(card) } },
                             onOpen: { open(job: card.id) })
         } else if message.role == "user" || message.role == "assistant" {
-            Bubble(text: message.text, mine: message.isUser)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Bubble(text: message.text, mine: message.isUser)
+                if let kind = message.cardKind {
+                    ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
+                }
+            }
         }
     }
 
@@ -99,12 +121,15 @@ struct ChatView: View {
 
     private var starter: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
+            ChatStarterChips { outbox.submit($0) }
+                .padding(.bottom, Theme.Space.m)
             SectionLabel("Try asking")
             VStack(spacing: 0) {
                 ForEach(Array(Self.samples.enumerated()), id: \.element) { index, sample in
                     if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
                     Button {
                         outbox.draft = sample
+                        outbox.wantsFocus = true
                     } label: {
                         Text(sample)
                             .font(.appSubheadline)
@@ -145,13 +170,47 @@ struct ChatView: View {
 
     // MARK: Requests
 
-    private func load() async {
+    /// Pull to refresh: new messages (unless a reply is coming, which polls already) and every
+    /// card on screen.
+    private func refresh() async {
+        let kinds = ChatCardKind.allCases.filter { kind in messages.contains { $0.cardKind == kind } }
+        await cards.reload(kinds, using: fetchCard)
+        if !thinking { await load(pollInline: false) }
+    }
+
+    /// The data of one card, from its read verb. Nil when no Mac is chosen.
+    private func fetchCard(_ kind: ChatCardKind) async throws -> ChatCardData? {
+        guard let mac = store.activeMac else { return nil }
+        switch kind {
+        case .jobs:
+            return .jobs(try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, kind.verb, kind.numbers).jobs)
+        case .drafts:
+            return .drafts(try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, kind.verb, kind.numbers).drafts)
+        case .facts:
+            return .facts(try await assistant.call(AssistantReply.Facts.self, to: mac, user: user, kind.verb, kind.numbers).facts)
+        case .health:
+            return .health(try await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, kind.verb, kind.numbers).health)
+        }
+    }
+
+    /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
+    /// its own task, so the refresh ends at once.
+    private func load(pollInline: Bool = true) async {
         guard let mac = store.activeMac, let convID else { return }
         do {
             let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID])
             messages = r.messages
-            if r.turn?.isRunning == true { thinking = true; await poll(mac: mac, conv: convID) }
+            loaded = true
             error = nil
+            if r.turn?.isRunning == true {
+                thinking = true
+                if pollInline {
+                    await poll(mac: mac, conv: convID)
+                } else {
+                    pollTask?.cancel()
+                    pollTask = Task { await poll(mac: mac, conv: convID) }
+                }
+            }
         } catch {
             self.error = describe(error, mac)
         }
