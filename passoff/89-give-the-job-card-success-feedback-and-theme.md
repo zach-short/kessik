@@ -102,3 +102,25 @@ Source: `docs/design/reference-observation-2026-12-10.md`, sections 3.1 and 4.
 - Quiet success: the check and the success haptic of F6 replace any toast.
 - The repo tint on the card uses the channel color of the repo's channel (item 63's `ChannelPalette.swift`) when that exists, else `RepoLook` as today. The Approve button itself stays `Theme.accent` in every channel.
 - Kessik Home is chat-first (design section 1): item 95 moves "Open terminal" off this card into the job's detail as a quiet link, and gives the card the compact agent activity form. If this row runs first, leave that button as it is for item 95.
+
+## Close-out, 2026-12-10
+
+Done by a Mechanical (Sonnet 5.5) builder on branch `row-89-build`.
+
+What changed:
+
+- `HandoffCardView.swift`: Approve keeps its label. Progress shows inside the pill, then a check with `.symbolEffect(.bounce)` and `.sensoryFeedback(.success)`. The card holds the old stage for about 0.65 s so the check shows, then changes stage. The three-part bar fill animates with `Theme.Motion.settle`. Reduce Motion drops the bounce and the animations and shortens the hold.
+- A failed approval (the card is still proposed after the request ends) brings the label back and shows "Could not start the job." in `Theme.danger` with a "Try again" link, plus `.sensoryFeedback(.error)`. Only a tap sends; retry sends once per tap.
+- The approve and Answer pill is `Theme.accent` with white text (answer A: approval stays brand red). Both card button styles use `.pressed(...)` from `PressStyle.swift`.
+- Colors: waiting, done and failed read `Theme.warning`, `Theme.online` and `Theme.danger`. The bar passed and track marks read `Theme.textQuaternary` and `Theme.surfaceRaised`. Card radius reads `Theme.Radius.control`.
+- Icons use `.appFootnote` and a scaled icon width, so they follow Dynamic Type.
+- Copy: "Ready to start", "Needs you", "Could not start". `AssistantStyle.swift` chips use the same words and colors.
+
+Not done or owed:
+
+- The working blue is still defined in `JobLook` (`JobLook.working`, a dark and a light value) because `Theme.swift` is not owned by this row. Move it into `Theme` when a row opens that file.
+- I edited three expected strings in `KessikTests/AssistantTests.swift` (`testJobLookMapsEveryStatusTheMacSends`) because the C5 and C1 copy change would fail them. That file is not named by the item.
+- `RepoLook.palette` keeps its fixed colors (the test requires it). The channel color from `ChannelPalette.swift` waits for item 63.
+- The "Open terminal" button stays on the card for item 95.
+- `SessionsSheet.swift:327` and `MacMenu.swift:40` are left alone, as the item says.
+- Simulator screenshots at the default size and AX5, with Reduce Motion off and on, were not taken in this run. A person should look at the card in every status.
