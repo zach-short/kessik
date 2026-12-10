@@ -48,7 +48,8 @@ struct KessikApp: App {
             .tint(Theme.accent)
             .font(.appBody)
             .onChange(of: store.snippets) { _, snippets in SavedSnippets.save(snippets) }
-            // First run (design 7): four steps, Close on each. It ends on Sessions, the first tab.
+            // First run (design 7): four steps, Close on each. It ends on the start tab of the
+            // shell (`ShellTab.start`): Sessions in Kessik, Chat in Kessik Home.
             .fullScreenCover(isPresented: $showOnboarding) {
                 OnboardingFlow {
                     onboardingDone = true

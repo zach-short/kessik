@@ -17,19 +17,90 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(Edition.current.hasAssistant, expected == .home)
     }
 
-    func testOnlyKessikHomeHasAnAssistantTab() {
-        let all = AppTab.allCases.map(\.rawValue)
-        XCTAssertEqual(all.contains("assistant"), expected == .home)
-        // Even with the Settings switch on, the public edition shows no Assistant tab.
-        let shown = AppTab.visible(assistant: true, remote: true).map(\.rawValue)
-        XCTAssertEqual(shown.contains("assistant"), expected == .home)
-        XCTAssertEqual(Array(shown.prefix(1)), ["sessions"])
-        XCTAssertEqual(shown.last, "settings")
+    func testEachEditionHasItsOwnTabs() {
+        let all = ShellTab.allCases.map(\.rawValue)
+        switch expected {
+        case .home: XCTAssertEqual(all, ["chat", "tasks", "work"])
+        case .kessik: XCTAssertEqual(all, ["chat", "sessions", "remote"])
+        }
+        // The public edition opens on Sessions, so a fresh install looks as it did before.
+        XCTAssertEqual(ShellTab.start.rawValue, expected == .home ? "chat" : "sessions")
     }
 
-    func testTheSwitchOffHidesTheAssistantInBothEditions() {
-        let shown = AppTab.visible(assistant: false, remote: false).map(\.rawValue)
-        XCTAssertEqual(shown, ["sessions", "settings"])
+    func testRemoteIsShownOnlyWhenItIsOn() {
+        let off = ShellTab.visible(remote: false).map(\.rawValue)
+        let on = ShellTab.visible(remote: true).map(\.rawValue)
+        let placesOff = ShellPlace.visible(remote: false, assistant: true).map(\.rawValue)
+        let placesOn = ShellPlace.visible(remote: true, assistant: true).map(\.rawValue)
+        switch expected {
+        case .home:
+            // Remote is in the drawer, not in the pill bar.
+            XCTAssertEqual(off, on)
+            XCTAssertFalse(on.contains("remote"))
+            XCTAssertEqual(placesOff, ["drafts", "aboutMe", "health", "archived"])
+            XCTAssertEqual(placesOn, ["remote", "drafts", "aboutMe", "health", "archived"])
+        case .kessik:
+            XCTAssertEqual(off, ["chat", "sessions"])
+            XCTAssertEqual(on, ["chat", "sessions", "remote"])
+            XCTAssertEqual(placesOn, ["macs", "archived", "guides"])
+            XCTAssertEqual(placesOff, placesOn)
+        }
+    }
+
+    func testTheAssistantIsAbsentFromThePublicEnums() {
+        let isHome = expected == .home
+        XCTAssertEqual(AppTab.allCases.map(\.rawValue).contains("assistant"), isHome)
+        XCTAssertEqual(ShellTab.allCases.map(\.rawValue).contains("work"), isHome)
+        XCTAssertEqual(ShellTab.allCases.map(\.rawValue).contains("tasks"), isHome)
+        let places = ShellPlace.allCases.map(\.rawValue)
+        for name in ["drafts", "aboutMe", "health"] {
+            XCTAssertEqual(places.contains(name), isHome, name)
+        }
+    }
+
+    func testTheAssistantSwitchHidesItsDrawerPlaces() {
+        let places = ShellPlace.visible(remote: true, assistant: false).map(\.rawValue)
+        XCTAssertFalse(places.contains("drafts"))
+        XCTAssertFalse(places.contains("aboutMe"))
+        XCTAssertFalse(places.contains("health"))
+        XCTAssertTrue(places.contains("archived"))
+    }
+
+    /// Every old link (`showTab` in Guides, Remote and the Assistant) still lands on its place.
+    func testOldRoutesStillOpenTheirPlaces() {
+        XCTAssertEqual(ShellDestination.of(.settings, remoteOn: false), .sheet(.settings))
+        #if KESSIK_HOME
+        XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .sheet(.sessions))
+        XCTAssertEqual(ShellDestination.of(.remote, remoteOn: true), .sheet(.remote))
+        XCTAssertEqual(ShellDestination.of(.assistant, remoteOn: false), .tab(.chat))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.archived), .sheet(.sessions))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.remote), .sheet(.remote))
+        #else
+        XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .tab(.sessions))
+        XCTAssertEqual(ShellDestination.of(.remote, remoteOn: true), .tab(.remote))
+        // With Remote off there is no Remote tab; the link goes to the switch in Settings.
+        XCTAssertEqual(ShellDestination.of(.remote, remoteOn: false), .sheet(.settings))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.archived), .tab(.sessions))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.macs), .sheet(.macs))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.guides), .sheet(.guides))
+        #endif
+    }
+
+    /// The parts that later rows replace sit behind one route each (items 62, 66, 67 and 71).
+    func testShellRoutesPointAtTodaysScreens() {
+        XCTAssertEqual(ShellRoute.work, .jobsList)
+        XCTAssertEqual(ShellRoute.tasks, .tasksNotice)
+        XCTAssertEqual(ShellRoute.sessionsButton, .sessionsSheet)
+        XCTAssertEqual(ShellRoute.macsButton, .macMenu)
+        XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
+    }
+
+    func testTheStatusButtonFollowsTheSharedConnectionState() {
+        XCTAssertEqual(ShellStatusTone(.connected), .online)
+        XCTAssertEqual(ShellStatusTone(.connecting), .waitsForYou)
+        XCTAssertEqual(ShellStatusTone(.needsLogin), .waitsForYou)
+        XCTAssertEqual(ShellStatusTone(.phoneOffline), .offline)
+        XCTAssertEqual(ShellStatusTone(.macNotAnswering), .offline)
     }
 
     func testEachEditionHasItsOwnBundleIdAndName() throws {

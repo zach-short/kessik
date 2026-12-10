@@ -96,3 +96,37 @@ Hand back: append a `## Close-out, <date>` section to this file (done when, whic
 ## Owner's call answered, 2026-12-10
 
 Zach: in the public edition, Chat is a tab (tabs: Chat, Sessions, Remote), with the same look as Kessik Home. A user with no agent connected sees a short setup card in Chat.
+
+## Close-out, 2026-12-10
+
+Done on 2026-12-10 by Default (Opus 5.5) on branch `row-60-build`. Not merged and not pushed; the board runner lands it.
+
+**What changed and why.**
+
+- `Kessik/App/Shell.swift` (new): the floating shell for both editions, built from the item 59 parts. It does not use the system tab bar (the overlay route of item 59). It holds:
+  - `ShellTab`: Chat, Tasks and Work in Kessik Home; Chat, Sessions and Remote in Kessik (the owner's call answered on 2026-12-10). Remote is a public tab only while Settings turns it on. `ShellTab.start` is Chat in Kessik Home and Sessions in Kessik, so a fresh public install opens on the screen it opened on before.
+  - `ShellPlace`: the drawer places. Kessik Home: Remote (only when on), Drafts, About me, Health (only while the assistant is on), Archived sessions. Kessik: Macs, Archived sessions, Guides.
+  - `ShellRoute`: one line each for the parts that later rows replace. Work is today's `JobsView` (item 67), Tasks is one `CalmState` sentence with no fake data (item 66), the round Sessions button opens today's Sessions screen as a sheet (item 62), the Macs button opens today's Mac menu (item 62), the status button opens the connection detail (item 71).
+  - `ShellDestination`: maps every old link (`showTab` from Guides, Remote and the Assistant) and every drawer place to a tab or a sheet.
+  - `ShellStatusTone`: the status button tint from the one shared `ConnectionStatus` (online, waits for you, offline).
+  - The layout: the top bar (drawer button, the Kessik mark with a ring in the status tint, and a capsule with the Macs menu and the avatar in Kessik Home, the avatar only in Kessik) sits above the pages, not over them, so each page keeps its own header. The pill bar floats at the bottom through `safeAreaInset`, with the round Sessions button at its trailing side in Kessik Home only. Tabs opened once stay alive, so a tab keeps its navigation when the user comes back.
+  - Sheets: Sessions (with a Remote button in its header while Remote is on), Settings (the avatar), Remote, Connection, Macs, Guides, Use another Mac, and in Kessik Home Drafts, About me and Health. A sheet asked for while another is open opens after the first one closes.
+  - The public Chat tab is a short setup card: no agent is connected, and Chat works with an agent on the user's own Mac. Item 75 replaces it.
+  - The Settings gate stays: in Kessik Home, with the assistant switch off, Chat, Tasks and Work each say so and link to Settings, and the assistant drawer places hide.
+- `Kessik/App/RootView.swift`: `RootView` now hosts `Shell` and keeps only the liveness checks that feed the shared connection status. `AppTab` stays as the list of places an old link can open, so Guides, Remote and the Assistant work without a change. `AppTab.visible` stays only because `AssistantTests.swift` and `RemoteTests.swift` (outside this item) still call it.
+- `Kessik/App/KessikApp.swift`: one comment (onboarding ends on the start tab of the shell).
+- `KessikTests/EditionTests.swift`: the tabs of each edition and the start tab; Remote shown only when on (tab in Kessik, drawer place in Kessik Home); the assistant absent from every public enum; the assistant switch hides its drawer places; every old route lands on its place; the `ShellRoute` lines; the status tone for each connection status.
+
+**Item 59 findings.** Finding 3 is fixed: the top bar and the bottom bar each sit in a `GlassEffectContainer` on iOS 26 (checked in the iPhoneSimulator 27.2 SDK `SwiftUICore.swiftinterface`; Context7 was not present in this session). Finding 8 is handled for the shell only: the pill bar and the Sessions button step aside while the keyboard is up, so a page's own text field sits on the keyboard with nothing between. The `PillComposer` is not placed yet, because the Chat page (`ChatView.swift`) is not a file of this item; its focus binding goes with the row that rebuilds the Chat page (item 64 or 68).
+
+**Gates.** `xcodebuild test -scheme Kessik` on iPhone 17: exit 65, KessikTests "Executed 317 tests, with 1 failure", the one failure `ImageUploadTests.testOtherImagesBecomeJPEG`; KessikHomeTests "Executed 115 tests, with 1 test skipped and 0 failures". `xcodebuild build -scheme 'Kessik Home'`: exit 0. `scripts/check-public.sh`: exit 0, clean; the personal words half was skipped because no `Config/personal-words.txt` exists in this checkout or the main one.
+
+**Screenshots.** On a scratch simulator (iPhone 17, iOS 27.2): the Kessik Home Chat tab at the default size and at AX5, the Kessik Home Chat tab with the assistant switch off, and the public Sessions tab at the default size and at AX5. The drawer, the sheets and the public Chat card need a tap, and the simulator control tool had no access to the device in this session, so those were not taken.
+
+**Still owed.**
+
+- Screenshots of the drawer, the sheets and the public Chat card, at the default size and at AX5, for Zach's check.
+- Delete `AppTab.visible` together with the two old assertions in `AssistantTests.swift` and `RemoteTests.swift` (files outside this item).
+- The Archived sessions place opens the Sessions screen, because the archived list is private to `SessionsView` until item 62.
+- The public Guides list passes `from: .remote` to `GuideView` so that both "Open" buttons show; a neutral source value would need a change in `Guides.swift`.
+- At AX5 the Chat page scrolls under the floating pill bar, as the design intends; the last row scrolls clear of it.

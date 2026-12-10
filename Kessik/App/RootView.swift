@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Which of the two builds this is (design 8.1). One codebase makes both.
 ///
-/// - Kessik: the public app. Sessions, Terminal, Remote and Settings. It does not compile the
-///   Assistant, jobs or the home agent client (project.yml leaves them out of its sources).
+/// - Kessik: the public app. Chat (a setup card until item 75), Sessions, Terminal, Remote and
+///   Settings. It does not compile the Assistant, jobs or the home agent client (project.yml
+///   leaves them out of its sources).
 /// - Kessik Home: the owner's personal app. Everything in Kessik plus the Assistant, compiled only when the
 ///   build sets `KESSIK_HOME` (Config/Home.xcconfig). It is never uploaded to the App Store.
 enum Edition: String {
@@ -17,10 +18,15 @@ enum Edition: String {
         #endif
     }
 
-    /// The Assistant tab exists only in Kessik Home. Inside it, Settings still turns it on.
+    /// The assistant (Chat, Tasks and Work) exists only in Kessik Home. Settings still turns it on.
     var hasAssistant: Bool { self == .home }
 }
 
+/// A place that a link inside a page can open, such as "Open Settings" in a guide or "Open
+/// Sessions" in Remote. These were the tabs before the floating shell (item 60). The shell maps
+/// each one to its new home with `ShellDestination.of(_:remoteOn:)`: Settings is the avatar,
+/// Sessions is the round button in Kessik Home and a tab in Kessik, Remote is in the drawer in
+/// Kessik Home and a tab in Kessik.
 enum AppTab: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
     case sessions, remote, assistant, settings
@@ -35,38 +41,30 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .sessions: "Sessions"
         case .remote: "Remote"
         #if KESSIK_HOME
-        case .assistant: "Assistant"
+        case .assistant: "Chat"
         #endif
         case .settings: "Settings"
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .sessions: "terminal"
-        case .remote: "av.remote"
-        #if KESSIK_HOME
-        case .assistant: "bubble.left.and.text.bubble.right"
-        #endif
-        case .settings: "gearshape"
-        }
-    }
-
-    /// The tabs to show. The Assistant tab needs the home assistant on the Mac and the Remote tab
-    /// needs Kessik Remote on the Mac, so Settings turns each one on. The public edition has no
-    /// Assistant tab, so `assistant` changes nothing there.
+    /// The places that their Settings switches turn on, in the order of the old tab bar. Kept
+    /// only because AssistantTests and RemoteTests (files outside item 60) still read it; the
+    /// shell uses `ShellTab.visible(remote:)` and `ShellPlace.visible(remote:assistant:)`.
     static func visible(assistant: Bool, remote: Bool = false) -> [AppTab] {
-        allCases.filter { tab in
+        allCases.filter { place in
+            switch place {
             #if KESSIK_HOME
-            if tab == .assistant { return assistant }
+            case .assistant: return assistant
             #endif
-            return tab != .remote || remote
+            case .remote: return remote
+            case .sessions, .settings: return true
+            }
         }
     }
 }
 
 extension EnvironmentValues {
-    /// Switches the tab, for links such as "Set up in Settings".
+    /// Opens a place, for links such as "Set up in Settings".
     @Entry var showTab: (AppTab) -> Void = { _ in }
 }
 
@@ -74,35 +72,13 @@ struct RootView: View {
     @Environment(MacLink.self) private var link
     @Environment(ConnectionState.self) private var connection
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: AppTab = .sessions
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
 
-    private var tabs: [AppTab] { AppTab.visible(assistant: assistantEnabled, remote: remoteEnabled) }
-
-    /// The system tab bar. It floats on iOS 26, gives every stack the right bottom inset, stays
-    /// under the keyboard and follows Dynamic Type, so no screen has to make room for it by hand.
-    /// A screen that owns the bottom edge, such as a chat, hides it with
-    /// `.toolbar(.hidden, for: .tabBar)`.
+    /// The floating shell (Shell.swift) holds the tabs, the chrome and the sheets. This view
+    /// keeps the liveness checks that feed the one shared connection status.
     var body: some View {
-        TabView(selection: $tab) {
-            ForEach(tabs) { item in
-                page(item)
-                    .tabItem { Label(item.title, systemImage: item.symbol) }
-                    .tag(item)
-            }
-        }
-        .environment(\.showTab) { tab = $0 }
-        .sensoryFeedback(.selection, trigger: tab)
-        // Turning the Assistant or Remote off while on its tab moves to Settings, where the switch is.
-        #if KESSIK_HOME
-        .onChange(of: assistantEnabled) { _, on in
-            if !on, tab == .assistant { tab = .settings }
-        }
-        #endif
-        .onChange(of: remoteEnabled) { _, on in
-            if !on, tab == .remote { tab = .settings }
-        }
+        Shell(assistantEnabled: assistantEnabled, remoteEnabled: remoteEnabled)
         // A socket can die in silence during sleep or a network switch. Check the Sessions link
         // then, and on a timer, so a dead Mac shows a message instead of a hang.
         .onChange(of: scenePhase) { _, phase in
@@ -110,7 +86,7 @@ struct RootView: View {
         }
         .onChange(of: NetworkMonitor.shared.changes) { link.checkAlive() }
         // The one shared connection status follows the link and the network, so every page
-        // header reads the same answer.
+        // header and the status button read the same answer.
         .onChange(of: link.state) { refreshConnection() }
         .onChange(of: NetworkMonitor.shared.isOnline) { refreshConnection() }
         .onAppear { refreshConnection() }
@@ -125,21 +101,6 @@ struct RootView: View {
 
     private func refreshConnection() {
         connection.update(link: link.state, phoneOnline: NetworkMonitor.shared.isOnline)
-    }
-
-    @ViewBuilder
-    private func page(_ item: AppTab) -> some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            switch item {
-            case .sessions: SessionsView()
-            case .remote: RemoteView()
-            #if KESSIK_HOME
-            case .assistant: AssistantView()
-            #endif
-            case .settings: SettingsView()
-            }
-        }
     }
 }
 
