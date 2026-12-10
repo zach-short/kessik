@@ -24,6 +24,16 @@ final class AssistantTests: XCTestCase {
         XCTAssertThrowsError(try AssistantRequest.line("conv", [-1]))
     }
 
+    func testChatDeleteVerbsTakeSeveralIdsAndDecodeTheDeletedTime() throws {
+        XCTAssertEqual(try AssistantRequest.line("delete-conv", [4, 9]), "delete-conv 4 9")
+        XCTAssertEqual(try AssistantRequest.line("restore-conv", [4]), "restore-conv 4")
+        XCTAssertEqual(try AssistantRequest.line("purge-conv", [9]), "purge-conv 9")
+        XCTAssertEqual(try AssistantRequest.line("deleted-convs"), "deleted-convs")
+        let reply = try AssistantLink.decode(AssistantReply.Convs.self, from:
+            #"{"ok": true, "convs": [{"id": 4, "title": "Mail", "updated_at": "2026-12-10T10:00:00-05:00", "deleted_at": "2026-12-10T12:00:00-05:00", "last": null}]}"#)
+        XCTAssertEqual(reply.convs.first?.deletedAt, "2026-12-10T12:00:00-05:00")
+    }
+
     func testDecodeReadsTheLastJSONLineAndRaisesRefusals() throws {
         let ok = try AssistantLink.decode(AssistantReply.Ping.self, from: "motd line\n{\"ok\": true, \"version\": 1, \"facts\": 2, \"repos\": 3}\n")
         XCTAssertEqual(ok.repos, 3)

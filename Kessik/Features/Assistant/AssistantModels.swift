@@ -8,6 +8,8 @@ enum Assistant {
         var title: String
         var updatedAt: String
         var last: String?
+        /// Set when the chat is in Recently deleted.
+        var deletedAt: String?
     }
 
     struct Message: Decodable, Identifiable, Equatable {
@@ -153,7 +155,7 @@ enum AssistantRequest {
     }
 
     static let verbs: Set<String> = [
-        "ping", "convs", "conv", "send", "turn", "delete-conv", "facts", "fact-add", "fact-edit", "fact-del",
+        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest",
     ]

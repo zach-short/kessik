@@ -6,6 +6,7 @@ enum AssistantRoute: Hashable {
     case jobs
     case drafts
     case facts
+    case deleted
 }
 
 /// The Assistant tab: a status line, one card of actions and recent chats. The pen button at the
@@ -28,36 +29,73 @@ struct AssistantView: View {
     @State private var showHealth = false
     @State private var confirmDigest = false
     @State private var toast: String?
+    /// Chats deleted by the last swipe or batch, kept so the toast can undo it.
+    @State private var undoIDs: [Int] = []
+    @State private var editMode: EditMode = .inactive
+    @State private var selection = Set<Int>()
+
+    private var selecting: Bool { editMode.isEditing }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    header
-                    actions
-                    recent
+            // A List, not a ScrollView, so a chat row can swipe and the chats can be selected.
+            // The header and the actions card keep their own look as one clear row each.
+            List(selection: $selection) {
+                if !selecting {
+                    Section { header.plainRow() }
+                    Section { actions.plainRow() }
                 }
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.bottom, Theme.Space.xl)
+                recent
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .environment(\.editMode, $editMode)
             .refreshable { await refresh() }
-            .navigationTitle("Assistant")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle(selecting ? (selection.isEmpty ? "Select chats" : "\(selection.count) selected") : "Assistant")
+            .navigationBarTitleDisplayMode(selecting ? .inline : .large)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { path.append(AssistantRoute.chat(nil)) } label: {
-                        Image(systemName: "square.and.pencil")
+                ToolbarItem(placement: .topBarLeading) {
+                    if !convs.isEmpty {
+                        Button(selecting ? "Done" : "Select") {
+                            withAnimation {
+                                editMode = selecting ? .inactive : .active
+                                selection = []
+                            }
+                        }
                     }
-                    .accessibilityLabel("New chat")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !selecting {
+                        Button { path.append(AssistantRoute.chat(nil)) } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .accessibilityLabel("New chat")
+                    }
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    if selecting {
+                        Button(selection.count == convs.count ? "Select none" : "Select all") {
+                            selection = selection.count == convs.count ? [] : Set(convs.map(\.id))
+                        }
+                        Spacer()
+                        Button("Delete", role: .destructive) {
+                            let ids = Array(selection)
+                            withAnimation { editMode = .inactive; selection = [] }
+                            Task { await delete(ids) }
+                        }
+                        .disabled(selection.isEmpty)
+                    }
                 }
             }
+            .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: AssistantRoute.self) { route in
                 switch route {
                 case .chat(let id): ChatView(convID: id)
                 case .jobs: JobsView()
                 case .drafts: DraftsView()
                 case .facts: FactsView()
+                case .deleted: DeletedChatsView()
                 }
             }
             .task { await refresh() }
@@ -73,14 +111,22 @@ struct AssistantView: View {
             }
             .overlay(alignment: .bottom) {
                 if let toast {
-                    Text(toast)
-                        .font(.appSubheadline.weight(.medium))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, Theme.Space.l)
-                        .padding(.vertical, Theme.Space.m)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, Theme.Space.l)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    HStack(spacing: Theme.Space.m) {
+                        Text(toast)
+                            .font(.appSubheadline.weight(.medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        if !undoIDs.isEmpty {
+                            Button("Undo") { Task { await restore(undoIDs) } }
+                                .font(.appSubheadline.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Space.l)
+                    .padding(.vertical, undoIDs.isEmpty ? Theme.Space.m : 0)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, Theme.Space.l)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
@@ -157,8 +203,7 @@ struct AssistantView: View {
 
     @ViewBuilder
     private var recent: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            SectionLabel("Recent chats")
+        Section {
             if convs.isEmpty {
                 Text(loading ? "Loading…" : "No chats yet. Tap the pen at the top to start one.")
                     .font(.appSubheadline)
@@ -166,18 +211,46 @@ struct AssistantView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Space.l)
                     .card()
+                    .plainRow()
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(convs.prefix(12).enumerated()), id: \.element.id) { index, conv in
-                        if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, Theme.Space.l) }
-                        Button { path.append(AssistantRoute.chat(conv.id)) } label: {
-                            ConversationRow(conv: conv)
+                ForEach(convs) { conv in
+                    Button { path.append(AssistantRoute.chat(conv.id)) } label: {
+                        ConversationRow(conv: conv, chevron: !selecting)
+                    }
+                    .buttonStyle(.plain)
+                    .tag(conv.id)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Theme.surface)
+                    .listRowSeparatorTint(Theme.stroke)
+                    // A full swipe deletes at once. The chat goes to Recently deleted, and the
+                    // toast can undo it, so there is no question first.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) { Task { await delete([conv.id]) } } label: {
+                            Label("Delete", systemImage: "trash")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                .card()
             }
+            if !selecting {
+                Button { path.append(AssistantRoute.deleted) } label: {
+                    HStack {
+                        Label("Recently deleted", systemImage: "trash")
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.appCaption.weight(.semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                    .padding(.horizontal, Theme.Space.l)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .plainRow()
+            }
+        } header: {
+            if !selecting { SectionLabel("Recent chats") }
         }
     }
 
@@ -252,17 +325,50 @@ struct AssistantView: View {
         }
     }
 
-    private func show(_ text: String) {
+    /// Removes the chats from the list at once, then tells the Mac. A failure puts them back.
+    private func delete(_ ids: [Int]) async {
+        guard let mac = store.activeMac, !ids.isEmpty else { return }
+        let before = convs
+        withAnimation { convs.removeAll { ids.contains($0.id) } }
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "delete-conv", ids)
+            undoIDs = ids
+            show(ids.count == 1 ? "Chat deleted" : "\(ids.count) chats deleted", seconds: 4)
+        } catch {
+            withAnimation { convs = before }
+            show(SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user)))
+        }
+    }
+
+    private func restore(_ ids: [Int]) async {
+        guard let mac = store.activeMac else { return }
+        undoIDs = []
+        withAnimation { toast = nil }
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "restore-conv", ids)
+            convs = try await assistant.call(AssistantReply.Convs.self, to: mac, user: user, "convs").convs
+        } catch {
+            show(SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user)))
+        }
+    }
+
+    private func show(_ text: String, seconds: Double = 2.5) {
         withAnimation { toast = text }
         Task {
-            try? await Task.sleep(for: .seconds(2.5))
-            withAnimation { toast = nil }
+            try? await Task.sleep(for: .seconds(seconds))
+            if toast == text {
+                withAnimation { toast = nil }
+                undoIDs = []
+            }
         }
     }
 }
 
 struct ConversationRow: View {
     var conv: Assistant.Conversation
+    var chevron = true
+    /// The time shown on the right: when the chat changed, or when it was deleted.
+    var time: String?
 
     var body: some View {
         HStack(spacing: Theme.Space.m) {
@@ -279,16 +385,27 @@ struct ConversationRow: View {
                 }
             }
             Spacer(minLength: Theme.Space.s)
-            Text(Assistant.shortTime(conv.updatedAt))
+            Text(time ?? Assistant.shortTime(conv.updatedAt))
                 .font(.appCaption)
                 .foregroundStyle(Theme.textTertiary)
-            Image(systemName: "chevron.right")
-                .font(.appCaption.weight(.semibold))
-                .foregroundStyle(Theme.textTertiary)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.appCaption.weight(.semibold))
+                    .foregroundStyle(Theme.textTertiary)
+            }
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.m)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// A List row that keeps the view's own look: no inset, no background, no separator.
+    func plainRow() -> some View {
+        listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }

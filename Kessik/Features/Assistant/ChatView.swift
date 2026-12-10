@@ -15,7 +15,6 @@ struct ChatView: View {
     @State private var editing: Assistant.Card?
     @State private var busyCard: Int?
     @State private var launch: SessionLaunch?
-    @State private var confirmDelete = false
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -50,15 +49,10 @@ struct ChatView: View {
             if convID != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More", systemImage: "ellipsis.circle") {
-                        Button("Delete chat", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        Button("Delete chat", systemImage: "trash", role: .destructive) { Task { await deleteChat() } }
                     }
                 }
             }
-        }
-        .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete chat", role: .destructive) { Task { await deleteChat() } }
-        } message: {
-            Text("It is removed from the Mac. Facts the assistant saved stay in About me.")
         }
         .task { await load() }
         .sheet(item: $editing) { card in
