@@ -47,3 +47,14 @@ Write `docs/design/agent-places-and-settings-2026-12-10.md` (the scope document)
 The owner added: "change x task to opus", "change x task's thinking mode" (the agent proposes which mode), "turn on dark mode", "show me archived chats". And the key rule, verbatim: "its important though that i want to try and not just hard code things under the hood everytime i want a feature like this but that the agent looks through the app and see what it can access which should be everything and finds a way to do that thing if possible".
 
 So the scope designs a discoverable surface, not a hand-kept list: each place, setting and action is described once where it is defined (App Intents or a Swift registry, compared), with its parameters, allowed values and safety class; the phone sends that manifest to the mini; the model finds the item and proposes a card; the owner taps. A new feature that registers is reachable with no change on the agent side. The safety class, not omission, enforces the deny list. Actions on mini-side objects (a job's model tier and effort) are in scope.
+## Close-out, 2026-12-10
+
+Scoped on 2026-12-10 by Opus 5.5 (the assigned Default tier), on branch `row-103-scope`. The scope document is `docs/design/agent-places-and-settings-2026-12-10.md`. It takes in two owner directions that came during the scope: the worked examples ("turn on dark mode", "show me archived chats", "change x task to opus", "change x task's thinking mode") and the rule that the agent finds what the app can do, with no agent-side code for each new feature.
+
+- Design: one Swift registry (`AgentSurface`), derived from the existing enums through exhaustive switches, with a safety class on every entry (`open`, `change`, `act`, `signed`, `deny`). The deny list is in the registry with class `deny`, not left out. App Intents is a later adapter (row K-D), not the source.
+- Wire: the phone sends the manifest when its hash changes (`surface-set`); each turn carries an index of about 380 tokens; the model reads a full entry with `app_lookup` and proposes with `propose_app_card`; the message stores `surface` or null.
+- Ground truth found: Kessik Home has no chat archive (Recently deleted, 30 days); Appearance is `dark`, `light` or `system`, default `dark`, applied at the app root; a job's tier changes only while its card is `proposed`; effort is in no job spec today.
+- Rows proposed (section 8): HS-A, K-A, K-B, HS-B, K-C, K-D. Items 40 and 65 are file locks, not waits.
+- Questions for the owner: section 9, nine questions, each with a recommendation.
+
+`scripts/check-public.sh` ran before the commit. No code changed.
