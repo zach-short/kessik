@@ -139,3 +139,22 @@ Built on 2026-12-10 by Opus 5.5 (the assigned Default tier) on branch `row-11-bu
 - The Deep review of this diff.
 - Zach's steps: on the phone, About me, Approval key, Make keys; copy the two lines into `approval-keys.txt` in the library and push. Until then every signed action is refused by the bridge.
 - `BridgeLink` is not yet called for permission decisions or starts (items 12, 13).
+
+### Fixes at land (Deep review by Fable 5.2, no blocking finding)
+
+The sharing rules moved out of the view into `FactSharing` (FactsView.swift) behind a `PreferenceBridge` protocol, so they test with a fake bridge. That seam did not exist before, so the new tests could not fail first on the old code; instead a mutation run (reload removed after a failed call, `load` clearing the message, the unknown-list sentence removed) turned 4 of the 6 new FactSharing tests red.
+
+- Finding 2: after a share or unshare that throws, the list is read again before anything else, and the switches hide until it is known. A share runs only while the list is known and does not already hold the text, so a second `prefs-add` never follows an unknown first one. Tests: `testFailedShareReadsTheListAgainAndSendsNoSecondAdd`, `testFailedUnshareKeepsTheSwitchOn`.
+- Finding 3: a failed stale-line `prefs-del` sets `FactSharing.message`, which reading the list never clears; the next share or unshare that works clears it. Test: `testFailedStaleUnshareKeepsItsMessageAfterALoad`.
+- Finding 4: when the list is unknown, editing (text changed) or deleting a fact shows "The old text may still be shared with Claude. Check the Claude section when it shows again." Test: `testUnknownListTellsThatTheOldLineMayStillBeShared`.
+- Finding 5: `Approval.HostPin` pins the Mac's host id on the phone at first use, keyed by the saved Mac's id. A different id is kept as pending and nothing is signed; the Approval key sheet shows "Trust this Mac's new id", one tap. Test: `testHostPinPinsAtFirstUseAndRefusesAChangedID`.
+- Finding 7: `testEditingNeverSharesTheNewText`, `testFailedUnshareKeepsTheSwitchOn`, and `testAnotherFactWithTheSameTextKeepsTheLineShared`.
+- Label: the switch label says the state ("Shared with Claude" when on, "Share with Claude" when off); the subtitle shows the source and time. `aboutme-default.png` is taken again.
+
+### Recorded, not fixed
+
+- Finding 1: the `prefs-del` id comes from `export/preferences.json`, which a job can write. The real fix is a bridge verb that reads origin/main, or `prefs-del` with id and expected text checked by the bridge: a home-server item, Zach decides.
+- Finding 6: clock skew between the phone and the Mac gives a refusal that does not clear until the clock is right. Items 12 and 13 must call `BridgeLink.signed` only from a tap handler, because the tap key signs with no prompt.
+- The reuse of the evaluated LAContext for the biometric signature is not verified on a device.
+
+Sign-off, 2026-12-10: built by Opus 5.5 on row-11-build. Deep review by Fable 5.2: no blocking finding; findings 2, 3, 4, 5, 7 and the label fixed at land with no further Deep review; 1 and 6 recorded. Accepted extra file: project.yml (2 lines). Not verified: a real Secure Enclave signature and Face ID on a device; live prefs-add, prefs-del and breaker off. Zach's step: About me > Approval key > Make keys, then add the lines to approval-keys.txt after the key pin decision.
