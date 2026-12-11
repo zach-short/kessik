@@ -93,8 +93,10 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(args[5], "auto")
         XCTAssertEqual(args[6], "--setting-sources")
         XCTAssertEqual(args[7], "project,local")
+        XCTAssertEqual(args[8], "--append-system-prompt")
+        XCTAssertEqual(args[9], JobStart.instructions)
         XCTAssertEqual(Array(args.suffix(2)), ["--", job.task])
-        XCTAssertEqual(args.count, 10)
+        XCTAssertEqual(args.count, 12)
         let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]
         let hooks = settings?["hooks"] as? [String: Any]
         XCTAssertEqual(Set(hooks.map { Array($0.keys) } ?? []), ["UserPromptSubmit", "Stop", "Notification", "SessionEnd", "PreToolUse", "PostToolUse"])
@@ -127,13 +129,15 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(sandbox["autoAllowBashIfSandboxed"] as? Bool, true)
         let network = try XCTUnwrap(sandbox["network"] as? [String: Any])
         XCTAssertEqual(Set(network.keys), ["allowedDomains", "strictAllowlist"])
-        XCTAssertEqual(network["allowedDomains"] as? [String], [], "no network")
+        XCTAssertEqual(network["allowedDomains"] as? [String], ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"],
+                       "the package registries only (item 134)")
         XCTAssertEqual(network["strictAllowlist"] as? Bool, true)
         let filesystem = try XCTUnwrap(sandbox["filesystem"] as? [String: Any])
         XCTAssertEqual(Set(filesystem.keys), ["denyRead", "denyWrite", "allowRead"],
                        "no allowWrite: writes stay in the working and temporary folders")
         XCTAssertEqual(filesystem["denyRead"] as? [String], ["~/", "~/Library", "~/.ssh", "~/Developer/*/library",
-                                                             "/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"])
+                                                             "/private/tmp/claude-*/s", "/private/tmp/claude-*/-*",
+                                                             "/private/var/folders"])
         XCTAssertEqual(filesystem["denyWrite"] as? [String], ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"],
                        "other sessions' scratch folders and task output")
         // The job folder as `~/<path under home>`, then the git config files that git needs on every command.
@@ -149,13 +153,70 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(permissions["deny"] as? [String], [
             "Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)",
             "WebFetch", "WebSearch",
+            "SendMessage", "ListAgents", "RemoteTrigger", "Workflow", "Monitor", "DesignSync",
+            "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "PushNotification",
             "Read(~/.ssh/**)", "Read(~/Library/**)", "Read(~/Developer/*/library/**)",
             "Edit(.claude/settings.json)", "Edit(.claude/settings.local.json)",
             "Edit(.claude/hooks/**)", "Edit(.claude/skills/**)", "Edit(.claude/agents/**)", "Edit(.claude/commands/**)",
             "Edit(.mcp.json)", "Edit(.envrc)", "Edit(.husky/**)", "Edit(.git/hooks/**)", "Edit(.git/config)",
             "Edit(**/.personal-config.json)",
+            "Edit(**/.git/hooks/**)", "Edit(**/.git/config)", "Edit(**/.git/modules/**/config)",
+            "Edit(**/.git/modules/**/hooks/**)",
         ], "not Edit(.git/**), which stops git commit; not Edit(.claude/**), which holds the worktrees")
         XCTAssertFalse(args[3].contains("/Users/me"), "no home folder name in the settings")
+    }
+
+    /// Item 134: the tools that the home-server bridge jobs deny by name (items 217 and 229), one assertion each.
+    func testJobDeniesTheAgentScheduleAndPushTools() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
+        let deny = try XCTUnwrap((settings["permissions"] as? [String: Any])?["deny"] as? [String])
+        XCTAssertTrue(deny.contains("SendMessage"), "no messages to other agents")
+        XCTAssertTrue(deny.contains("ListAgents"), "no list of other agents")
+        XCTAssertTrue(deny.contains("RemoteTrigger"), "no remote agent runs")
+        XCTAssertTrue(deny.contains("Workflow"), "no multi-agent workflows")
+        XCTAssertTrue(deny.contains("Monitor"), "no command run next to the job")
+        XCTAssertTrue(deny.contains("DesignSync"), "no design sync")
+        XCTAssertTrue(deny.contains("CronCreate"), "no scheduled work after the job")
+        XCTAssertTrue(deny.contains("CronDelete"), "no change to scheduled work")
+        XCTAssertTrue(deny.contains("CronList"), "no list of scheduled work")
+        XCTAssertTrue(deny.contains("ScheduleWakeup"), "no wakeup after the job")
+        XCTAssertTrue(deny.contains("PushNotification"), "no push to the owner's devices")
+        XCTAssertFalse(deny.contains("Edit(**/.claude/**)"), "it would match the root .claude/worktrees too")
+    }
+
+    /// Item 134 (from home-server item 217): a nested repo's or a submodule's config and hooks, next to the root forms.
+    func testJobDeniesNestedGitConfigAndHooks() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
+        let deny = try XCTUnwrap((settings["permissions"] as? [String: Any])?["deny"] as? [String])
+        for rule in ["Edit(.git/hooks/**)", "Edit(.git/config)", "Edit(**/.git/hooks/**)", "Edit(**/.git/config)",
+                     "Edit(**/.git/modules/**/config)", "Edit(**/.git/modules/**/hooks/**)"] {
+            XCTAssertTrue(deny.contains(rule), rule)
+        }
+        XCTAssertFalse(deny.contains("Edit(**/.git/**)"), "it would stop git add and git commit")
+        XCTAssertFalse(deny.contains("Edit(.git/**)"))
+    }
+
+    /// Item 134: the registries are the only hosts, the job is told to keep build output in the repo, and the
+    /// per-user temporary folders are closed to reads.
+    func testJobSandboxOpensOnlyTheRegistriesAndKeepsBuildsInTheRepo() throws {
+        let sandbox = JobStart.sandbox(for: job, home: "/Users/me")
+        let network = try XCTUnwrap(sandbox["network"] as? [String: Any])
+        let domains = try XCTUnwrap(network["allowedDomains"] as? [String])
+        XCTAssertEqual(Set(domains), ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"])
+        XCTAssertFalse(domains.contains { $0.contains("github") || $0.contains("*") }, "no github.com, no wildcard")
+        XCTAssertEqual(network["strictAllowlist"] as? Bool, true)
+        let filesystem = try XCTUnwrap(sandbox["filesystem"] as? [String: Any])
+        XCTAssertTrue((filesystem["denyRead"] as? [String] ?? []).contains("/private/var/folders"))
+        XCTAssertFalse((filesystem["allowRead"] as? [String] ?? []).contains { $0.hasPrefix("~/Library") },
+                       "no toolchain folder under ~/Library is reopened")
+        XCTAssertNil(filesystem["allowWrite"])
+        let text = JobStart.instructions
+        XCTAssertTrue(text.contains("xcodebuild -derivedDataPath .build/DerivedData"))
+        XCTAssertTrue(text.contains("Do not run simulator tests"))
+        XCTAssertTrue(text.contains("--use-deprecated=legacy-certs"))
+        XCTAssertFalse(text.contains("github") || text.contains("/Users/"))
     }
 
     func testJobSandboxOpensOnlyTheJobFolder() throws {
@@ -196,6 +257,62 @@ final class AssistantTests: XCTestCase {
         // `parseRepos` fills the list.
         _ = JobStart.parseRepos("/Users/me\n/Users/me/Developer/org/app\n")
         XCTAssertEqual(JobStart.knownRepos(home: "/Users/me"), ["/Users/me/Developer/org/app"])
+    }
+
+    /// MC (item 134): the repo list is kept per home folder, so one Mac's list never admits a folder on another.
+    func testRepoListsAreKeptPerHomeFolder() throws {
+        JobStart.remember(repos: ["/Users/me/Developer/org/app"], home: "/Users/me")
+        JobStart.remember(repos: ["/Users/other/Developer/org/tool"], home: "/Users/other")
+        var mine = job; mine.path = "/Users/me/Developer/org/app"
+        var theirs = job; theirs.path = "/Users/other/Developer/org/tool"
+        XCTAssertNoThrow(try JobStart.claudeArguments(for: mine, home: "/Users/me"))
+        XCTAssertNoThrow(try JobStart.claudeArguments(for: theirs, home: "/Users/other"))
+        var crossed = job; crossed.path = "/Users/other/Developer/org/app"
+        XCTAssertThrowsError(try JobStart.claudeArguments(for: crossed, home: "/Users/other"), "listed for the other home only")
+        crossed.path = "/Users/me/Developer/org/tool"
+        XCTAssertThrowsError(try JobStart.claudeArguments(for: crossed, home: "/Users/me"), "listed for the other home only")
+        // A new list for one home leaves the other as it was.
+        _ = JobStart.parseRepos("/Users/other\n/Users/other/Developer/org/new\n")
+        XCTAssertEqual(JobStart.knownRepos(home: "/Users/me"), ["/Users/me/Developer/org/app"])
+        XCTAssertEqual(JobStart.knownRepos(home: "/Users/other"), ["/Users/other/Developer/org/new"])
+        XCTAssertThrowsError(try JobStart.claudeArguments(for: theirs, home: "/Users/other"))
+    }
+
+    /// N9 (item 134): the empty-part check was dead, because a path with an empty part is not in standard form.
+    func testAJobFolderWithAnEmptyPartIsRefused() {
+        for path in ["/Users/me/Developer//app", "/Users/me/Developer/app/", "/Users/me/Projects//app"] {
+            var bad = job; bad.path = path
+            JobStart.remember(repos: [path], home: "/Users/me")
+            XCTAssertThrowsError(try JobStart.claudeArguments(for: bad, home: "/Users/me"), path)
+        }
+    }
+
+    /// N8 (item 134): a symlinked repo or org folder is not listed, and a repo inside a listed repo is dropped.
+    func testReposSkipLinksAndNestedRepos() {
+        XCTAssertTrue(JobStart.reposCommand.contains(#"[ ! -L "$p" ] && [ ! -L "${p%/*}" ] && echo "$p""#))
+        let out = "/Users/me\n/Users/me/Developer/org/app\n/Users/me/Developer/outer\n/Users/me/Developer/outer/inner\n"
+            + "/Users/me/Developer/outer-two\n"
+        let parsed = JobStart.parseRepos(out)
+        XCTAssertEqual(parsed?.repos.compactMap { $0["path"] },
+                       ["/Users/me/Developer/org/app", "/Users/me/Developer/outer", "/Users/me/Developer/outer-two"],
+                       "outer/inner sits inside outer; outer-two only shares the prefix")
+    }
+
+    /// N7 (item 134): a job starts only when its folder holds `.git` and is not a symlink, checked before
+    /// `tmux new-session`, which would run the job in the home folder for a missing folder.
+    func testAJobStartsOnlyInARepoThatIsThere() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let script = Tmux.startDetachedScript(name: job.session, path: job.path, claudeArguments: args)
+        let parent = (job.path as NSString).deletingLastPathComponent
+        let check = try XCTUnwrap(script.range(of: "[ -e '\(job.path)/.git' ] && [ ! -L '\(job.path)' ] && [ ! -L '\(parent)' ] || "
+            + "{ echo \(Tmux.noRepoMarker); exit 0; }\ntmux new-session"))
+        let existing = try XCTUnwrap(script.range(of: "if tmux has-session"))
+        XCTAssertLessThan(existing.lowerBound, check.lowerBound, "a running job is left as it is")
+        XCTAssertNil(Tmux.parseStart(Tmux.noRepoMarker + "\n"), "no answer, so the job is not started")
+        // Plain sessions and resumes keep their start as it was.
+        XCTAssertFalse(Tmux.startDetachedScript(name: "app", path: "/Users/me/app").contains(Tmux.noRepoMarker))
+        XCTAssertFalse(Tmux.startDetachedScript(name: "app", path: "/Users/me/app", claudeArguments: ["--resume", "x"])
+            .contains(Tmux.noRepoMarker))
     }
 
     func testJobChecksRejectBadFields() {

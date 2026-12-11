@@ -112,6 +112,7 @@ enum Tmux {
     static let runningMarker = "__KESSIK_RUNNING__"
     static let exitedMarker = "__KESSIK_EXITED__"
     static let trustMarker = "__KESSIK_TRUST__"
+    static let noRepoMarker = "__KESSIK_NO_REPO__"
 
     /// Starts a Claude session with Remote Control on, in the background, so the phone does not attach to it.
     /// A session with this name that exists is left as it is. The Mac's own login shell runs it with `-i`,
@@ -131,8 +132,16 @@ enum Tmux {
     /// banner once it is ready. A screen with neither after eight seconds counts as started.
     /// `claudeArguments` go after `--remote-control <name>`, each quoted, such as an assistant job's
     /// model, hooks and first prompt.
+    /// An assistant job (its arguments carry `--settings`, which only `JobStart.claudeArguments` builds) starts only
+    /// in a git repo that is not a symlink (item 134, N7 and N8). `tmux new-session -c` with a missing folder runs the
+    /// command in the home folder, so the check comes before it, and a refused start prints `noRepoMarker`, which
+    /// `parseStart` reads as no answer: the job does not start.
     static func startDetachedScript(name: String, path: String, claudeArguments: [String] = []) -> String {
         let extra = claudeArguments.map { " " + quote($0) }.joined()
+        let parent = (path as NSString).deletingLastPathComponent
+        let repoCheck = claudeArguments.contains("--settings")
+            ? "[ -e \(quote(path + "/.git")) ] && [ ! -L \(quote(path)) ] && [ ! -L \(quote(parent)) ] || { echo \(noRepoMarker); exit 0; }\n"
+            : ""
         let session = quote(name)
         let target = quote("=" + name)
         // capture-pane needs the trailing colon, or tmux reads `=name` as a pane and finds no session.
@@ -142,7 +151,7 @@ enum Tmux {
         asks() { case "$(tmux capture-pane -p -t \#(pane) 2>/dev/null)" in *"I trust this folder"*|*"trust the files in this folder"*) return 0;; esac; return 1; }
         if tmux has-session -t \#(target) 2>/dev/null; then
         if asks; then echo \#(trustMarker); else echo \#(runningMarker); fi; exit 0; fi
-        tmux new-session -d -s \#(session) -c \#(quote(path)) claude --remote-control \#(session)\#(extra)
+        \#(repoCheck)tmux new-session -d -s \#(session) -c \#(quote(path)) claude --remote-control \#(session)\#(extra)
         i=0
         while [ $i -lt 16 ]; do
         sleep 0.5

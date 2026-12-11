@@ -20,12 +20,25 @@ enum JobStart {
     /// `settings(for:home:)` bounds what an approved Bash command can read, write and reach. `--setting-sources project,local`
     /// leaves out the user settings, so the user allow rules (push, release) do not apply in the job. That also drops the
     /// user hooks, rules text, plugins and connectors; item 121 brings the needed hooks back. `--` ends the options,
-    /// so the task can never be read as a flag such as a second `--settings`.
+    /// so the task can never be read as a flag such as a second `--settings`. `--append-system-prompt` tells the job
+    /// what its sandbox allows (item 134), so it does not spend its turns on a build that cannot run.
     static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
         try check(job, home: home)
         return ["--model", job.model, "--settings", try settings(for: job, home: home), "--permission-mode", "auto",
-                "--setting-sources", "project,local", "--", job.task]
+                "--setting-sources", "project,local", "--append-system-prompt", instructions, "--", job.task]
     }
+
+    /// What a job is told about its sandbox (item 134). Build output stays in the repo (`-derivedDataPath`), package
+    /// caches go to `$TMPDIR`, and the simulator gates stay outside the job. The proof of item 134 showed that
+    /// `xcodebuild` and `swift build` still fail in the sandbox (they write to the per-user folder in
+    /// `/private/var/folders`), so the job reports a refused build instead of trying other ways around it. pip checks
+    /// certificates with the macOS trust store, which the sandbox closes; its legacy certificate bundle works (proof).
+    static let instructions = "This job runs in a sandbox. It can write only inside this repo and $TMPDIR. The network "
+        + "is closed except the npm and PyPI registries (registry.npmjs.org, pypi.org, files.pythonhosted.org). "
+        + "Keep build output in the repo: xcodebuild -derivedDataPath .build/DerivedData. Keep package caches in "
+        + "$TMPDIR: npm --cache \"$TMPDIR/npm\", PIP_CACHE_DIR=\"$TMPDIR/pip\". pip needs "
+        + "--use-deprecated=legacy-certs here. Do not run simulator tests; the owner runs them. If the sandbox "
+        + "refuses a build or a command, say so in your reply and do not look for a way around it."
 
     /// A first prompt that starts with `-` could be read as a flag, `/` runs a slash command and `!` runs
     /// bash. The assistant refuses these too; this is the check on the side that runs the command.
@@ -48,9 +61,10 @@ enum JobStart {
         guard path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]{}\\")) == nil else {
             throw Rejected(reason: "the folder name holds a glob character")
         }
+        // `path == job.path` above means the path is in standard form, so no part is empty (item 134, N9).
         let parts = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: false)
         let shaped = (parts.first == "Developer" && (2...3).contains(parts.count)) || (parts.first == "Projects" && parts.count == 2)
-        guard shaped, parts.allSatisfy({ !$0.isEmpty }), parts.last?.lowercased() != "library" else {
+        guard shaped, parts.last?.lowercased() != "library" else {
             throw Rejected(reason: "the folder is not a project folder in ~/Developer or ~/Projects")
         }
         guard knownRepos(home: home).contains(path) else {
@@ -68,7 +82,12 @@ enum JobStart {
     static let denyRules = ["Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)"]
 
     /// Tools a direct job never gets (item 123, fix round 1): the network stays closed, for the model tools too.
-    static let toolDenyRules = ["WebFetch", "WebSearch"]
+    /// Item 134 adds the tools that the home-server bridge jobs deny by name (items 217 and 229): they message or list
+    /// other agents, schedule work that runs after the job, start remote or multi-agent runs, push to the owner's
+    /// devices, or run a command next to the job (`Monitor`). A direct job needs none of them.
+    static let toolDenyRules = ["WebFetch", "WebSearch",
+                                "SendMessage", "ListAgents", "RemoteTrigger", "Workflow", "Monitor", "DesignSync",
+                                "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "PushNotification"]
 
     /// Reads and edits a job never needs (item 123), as in the bridge job template. The reads keep keys, app data and
     /// the owner's library folder (`~/Developer/<org>/library`, written with `*` so no folder name is in this public
@@ -78,17 +97,22 @@ enum JobStart {
     /// and `.personal-config.json` (the owner's completion gate runs its `gateCommand`). Not `.claude/**`: worktrees
     /// live under `.claude/worktrees`. Not `.git/**`: that also stops `git add` and `git commit` (the index lock).
     /// Read and Edit rules also bind sandboxed Bash (proof of item 123: a Bash write to `.git/hooks` was refused).
+    /// The `**/.git` forms (item 134, from home-server item 217) cover a nested repo or a submodule: a plain `git status`
+    /// in the job folder runs a nested repo's `core.fsmonitor` and hooks. Not `**/.claude/**` (home-server item 229):
+    /// it matches the root `.claude/worktrees` too.
     static let fileDenyRules = ["Read(~/.ssh/**)", "Read(~/Library/**)", "Read(~/Developer/*/library/**)",
                                 "Edit(.claude/settings.json)", "Edit(.claude/settings.local.json)",
                                 "Edit(.claude/hooks/**)", "Edit(.claude/skills/**)", "Edit(.claude/agents/**)",
                                 "Edit(.claude/commands/**)", "Edit(.mcp.json)", "Edit(.envrc)", "Edit(.husky/**)",
-                                "Edit(.git/hooks/**)", "Edit(.git/config)", "Edit(**/.personal-config.json)"]
+                                "Edit(.git/hooks/**)", "Edit(.git/config)", "Edit(**/.personal-config.json)",
+                                "Edit(**/.git/hooks/**)", "Edit(**/.git/config)", "Edit(**/.git/modules/**/config)",
+                                "Edit(**/.git/modules/**/hooks/**)"]
 
     /// The Claude Code sandbox for a job's Bash commands (item 123), a second boundary next to auto mode. Writes go only
-    /// to the working folder and the temporary folder (the sandbox default, so no write path is needed), no network,
-    /// and a sandboxed command runs without a prompt. Without the sandbox the job does not start (`failIfUnavailable`),
-    /// and a blocked command is never run again outside it (`allowUnsandboxedCommands: false`). `strictAllowlist` with
-    /// no domains refuses every host, and it also stops auto mode from opening a host for one command.
+    /// to the working folder and the temporary folder (the sandbox default, so no write path is needed), no network
+    /// but the package registries (item 134), and a sandboxed command runs without a prompt. Without the sandbox the job does not start (`failIfUnavailable`),
+    /// and a blocked command is never run again outside it (`allowUnsandboxedCommands: false`). `strictAllowlist` refuses
+    /// every other host, and it also stops auto mode from opening a host for one command.
     /// Reads: the whole home folder is closed (`~/`), then `allowRead` opens the job folder and the git config files
     /// only. Git stops on every command when it cannot read `~/.gitconfig` (proof of fix round 1); those files hold
     /// the name, email and credential helper names, no secret. `~/Library`, `~/.ssh` and the library folder stay in
@@ -99,6 +123,14 @@ enum JobStart {
     /// scratch folders (`s/...`) and task output (`-<project>/...`), which run or are read outside the sandbox later.
     /// Both are closed to reads and writes; `$TMPDIR` itself stays open (second Deep review, probe G; fix round 2).
     static let otherSessionFolders = ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"]
+    /// The package registries a job may reach (item 134, a board decision on item 123): npm and PyPI, so a job can
+    /// install its dependencies. They take no credential the job can read (`~/.npmrc` and `~/.pypirc` are in the
+    /// closed home folder). Not `github.com`: git credentials are not closed yet, and the starter fetches before a job.
+    static let registryDomains = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+    /// The per-user folders in `/private/var/folders` hold other apps' temporary files and caches; the sandbox left
+    /// them readable (item 123, N4). The job's own temporary folder is `$TMPDIR` under `/private/tmp`, so closing them
+    /// costs nothing that works today (proof of item 134).
+    static let systemTempFolders = ["/private/var/folders"]
 
     static func sandbox(for job: Assistant.JobSpec, home: String) -> [String: Any] {
         let folder = "~/" + job.path.dropFirst(home.count + 1)
@@ -107,8 +139,9 @@ enum JobStart {
             "failIfUnavailable": true,
             "allowUnsandboxedCommands": false,
             "autoAllowBashIfSandboxed": true,
-            "network": ["allowedDomains": [String](), "strictAllowlist": true],
-            "filesystem": ["denyRead": ["~/", "~/Library", "~/.ssh", "~/Developer/*/library"] + otherSessionFolders,
+            "network": ["allowedDomains": registryDomains, "strictAllowlist": true],
+            "filesystem": ["denyRead": ["~/", "~/Library", "~/.ssh", "~/Developer/*/library"] + otherSessionFolders
+                               + systemTempFolders,
                            "denyWrite": otherSessionFolders,
                            "allowRead": [folder, "~/.gitconfig", "~/.config/git/config", "~/.config/git/ignore",
                                          "~/.config/git/attributes"]],
@@ -167,16 +200,21 @@ enum JobStart {
     /// The git repos the assistant may hand work to: folders in ~/Developer/<org>/, ~/Developer and ~/Projects
     /// that hold `.git`. First line is $HOME. `/bin/sh` runs it, because zsh stops the whole loop at a glob
     /// that matches nothing, such as ~/Projects/*/.git on a Mac with no ~/Projects.
-    static let reposCommand = "/bin/sh -c " + Tmux.quote(#"echo "$HOME"; for d in "$HOME"/Developer/*/*/.git "$HOME"/Developer/*/.git "$HOME"/Projects/*/.git; do [ -e "$d" ] && echo "${d%/.git}"; done; true"#)
+    /// A symlinked repo folder or org folder is skipped (item 134, N8): the job folder would be the link target,
+    /// which can be any folder on the Mac. `parseRepos` drops a repo that sits inside another listed repo.
+    static let reposCommand = "/bin/sh -c " + Tmux.quote(#"echo "$HOME"; for d in "$HOME"/Developer/*/*/.git "$HOME"/Developer/*/.git "$HOME"/Projects/*/.git; do p="${d%/.git}"; [ -e "$d" ] && [ ! -L "$p" ] && [ ! -L "${p%/*}" ] && echo "$p"; done; true"#)
 
     static func parseRepos(_ output: String) -> (home: String, repos: [[String: String]])? {
         var lines = output.split(separator: "\n").map(String.init)
         guard !lines.isEmpty else { return nil }
         let home = lines.removeFirst()
         var seen = Set<String>()
+        // A repo inside another listed repo (a nested clone or a repo that is also an org folder) is the outer repo's
+        // content, so it is not a job folder of its own (item 134, N8).
+        let nested = { (path: String) in lines.contains { $0 != path && path.hasPrefix($0 + "/") } }
         let repos = lines.compactMap { path -> [String: String]? in
             let name = (path as NSString).lastPathComponent
-            guard path.hasPrefix(home + "/"), name.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil,
+            guard path.hasPrefix(home + "/"), !nested(path), name.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil,
                   seen.insert(name.lowercased()).inserted else { return nil }
             return ["name": name, "path": path]
         }
