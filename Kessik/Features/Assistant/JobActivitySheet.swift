@@ -54,10 +54,39 @@ struct JobActivityTarget: Identifiable, Equatable {
     }
 }
 
-/// The sheet around the full activity form. A swipe down closes it; it has no Done button.
+/// The sheet around the full activity form. A swipe down closes it; it has no Done button. While
+/// the job starts, works or waits, the sheet reads the card and the job's pane again every few
+/// seconds (`JobFollow`, item 122), so it shows the state now and, for a waiting job, what the job
+/// asks. It answers nothing: the terminal link is the way to answer.
 struct JobActivitySheet: View {
     var target: JobActivityTarget
     var onOpenTerminal: () -> Void
+
+    @Environment(AppStore.self) private var store
+    @Environment(AssistantLink.self) private var assistant
+    @Environment(MacLink.self) private var link
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var read: Assistant.Card?
+    @State private var ask: JobAsk?
+
+    /// The target's activity with the newest status, step and question.
+    private var activity: AgentActivity {
+        Self.activity(target.activity, read: read, ask: ask)
+    }
+
+    /// Pure, so a test can check it: the read card's status and step replace the target's, a pane
+    /// question makes a working job waiting, and the session stays only while the job can have one.
+    static func activity(_ base: AgentActivity, read: Assistant.Card?, ask: JobAsk?) -> AgentActivity {
+        var activity = base
+        if let read {
+            activity.status = read.status
+            activity.currentStep = read.lastEvent
+        }
+        activity.status = JobFollow.status(activity.status, asks: ask != nil)
+        if !JobActivityTarget.canHaveSession(status: activity.status) { activity.session = nil }
+        activity.question = ask?.lines.joined(separator: "\n")
+        return activity
+    }
 
     var body: some View {
         ScrollView {
@@ -73,7 +102,7 @@ struct JobActivitySheet: View {
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                AgentActivityView(activity: target.activity, form: .full, onOpenTerminal: onOpenTerminal)
+                AgentActivityView(activity: activity, form: .full, onOpenTerminal: onOpenTerminal)
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.top, Theme.Space.xl)
@@ -85,5 +114,30 @@ struct JobActivitySheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.background)
         .presentationCornerRadius(Theme.Radius.sheet)
+        .task(id: JobFollow.follows(status: activity.status)) {
+            guard JobFollow.follows(status: activity.status) else { return }
+            while !Task.isCancelled {
+                await follow()
+                try? await Task.sleep(for: JobFollow.interval)
+            }
+        }
+    }
+
+    /// One read of the card, and of the pane while the job has a session. Reads only.
+    private func follow() async {
+        guard let mac = store.activeMac else { return }
+        if let fresh = try? await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [target.id]).card,
+           fresh.id == target.id {
+            read = fresh
+        }
+        let status = read?.status ?? target.activity.status
+        guard JobActivityTarget.canHaveSession(status: status), let session = target.activity.session,
+              !session.isEmpty else {
+            ask = nil
+            return
+        }
+        if let screen = try? await link.run(JobFollow.paneCommand(session: session)) {
+            ask = JobAsk(screen: screen)
+        }
     }
 }

@@ -41,8 +41,14 @@ struct ClaudeMenu: Equatable {
 extension ClaudeMenu {
     /// Every menu in Claude Code 2.1 ends with a hint such as "Enter to select · ↑/↓ to navigate ·
     /// Esc to cancel". The input box also starts with `❯`, so a typed numbered list would look like
-    /// a menu without this check. "esc to interrupt" while Claude works is lower case.
-    private static let hints = ["Esc to", "Enter to"]
+    /// a menu without this check. Newer versions write the hint in lower case ("tab to amend · esc
+    /// to cancel", item 122), so case does not count, and "esc to interrupt", which shows while
+    /// Claude works, is not a menu hint.
+    private static func isHint(_ line: String) -> Bool {
+        let line = line.lowercased()
+        if line.contains("enter to") { return true }
+        return line.contains("esc to") && !line.contains("esc to interrupt")
+    }
     /// Options sit at most this many lines apart: a wrapped label, a description or a rule.
     private static let maxGap = 4
 
@@ -51,7 +57,7 @@ extension ClaudeMenu {
     init?(screen: [String]) {
         guard let row = screen.lastIndex(where: { Self.unboxed($0).first == "❯" }),
               let marked = Self.option(in: screen[row]), marked.marked,
-              screen[(row + 1)...].contains(where: { line in Self.hints.contains { line.contains($0) } })
+              screen[(row + 1)...].contains(where: Self.isHint)
         else { return nil }
 
         var options = [Option(number: marked.number, label: marked.label)]
@@ -73,7 +79,7 @@ extension ClaudeMenu {
         gap = 0
         index = row + 1
         while let last = options.last, index < screen.count, gap <= Self.maxGap,
-              !Self.hints.contains(where: { screen[index].contains($0) }) {
+              !Self.isHint(screen[index]) {
             if let found = Self.option(in: screen[index]) {
                 guard found.number == last.number + 1 else { break }
                 options.append(Option(number: found.number, label: found.label))

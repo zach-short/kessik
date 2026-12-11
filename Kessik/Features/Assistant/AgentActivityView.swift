@@ -15,14 +15,17 @@ struct AgentActivity: Equatable {
     var place: String?
     /// The job's tmux session. Nil or empty means no terminal link.
     var session: String?
+    /// What a waiting job asks, read from its pane (item 122). Nil when it is not known.
+    var question: String?
 
     init(status: String, currentStep: String? = nil, updatedAt: String? = nil,
-         place: String? = nil, session: String? = nil) {
+         place: String? = nil, session: String? = nil, question: String? = nil) {
         self.status = status
         self.currentStep = currentStep
         self.updatedAt = updatedAt
         self.place = place
         self.session = session
+        self.question = question
     }
 
     init(card: Assistant.Card) {
@@ -36,9 +39,19 @@ struct AgentActivity: Equatable {
 
     var look: JobLook { JobLook(status: status) }
 
+    /// The event names the Mac stores as the last event (`started`, `working`, `stop`, `needs`,
+    /// `end`). They are internal values that the state word already says, so they draw no line.
+    static let eventWords: Set<String> = ["started", "working", "stop", "needs", "end"]
+    /// The step of a waiting job when what it asks is not known.
+    static let waitingLine = "Waiting for your answer in the terminal"
+
     var step: String? {
+        if look.stage == .waiting {
+            let asked = question?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return asked.isEmpty ? Self.waitingLine : asked
+        }
         let text = currentStep?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? nil : text
+        return text.isEmpty || Self.eventWords.contains(text) ? nil : text
     }
 
     var date: Date? {

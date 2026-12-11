@@ -64,7 +64,10 @@ enum JobStart {
         ("PostToolUse", "Bash", "~/.claude/hooks/no-em-dash.sh bash", 15),
     ]
 
-    /// Claude Code settings for one job: four hooks that report its state to the assistant, the owner hooks, auto mode turned off, and deny rules.
+    /// Claude Code settings for one job: the hooks that report its state to the assistant, the owner hooks, auto mode turned off, and deny rules.
+    /// `Notification` with `permission_prompt` reports that the job waits for a permission answer. A tool that ran
+    /// reports working again (`PostToolUse`, no matcher, item 122): after the answer the tool runs, so the card goes
+    /// back to working. Without it a job stayed waiting until its next prompt.
     static func settings(jobID: Int) throws -> String {
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
@@ -76,6 +79,7 @@ enum JobStart {
             "Stop": group("stop"),
             "Notification": group("needs", matcher: "permission_prompt"),
             "SessionEnd": group("end"),
+            "PostToolUse": group("working"),
         ]
         for owner in ownerHooks {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": owner.command, "timeout": owner.timeout]]]
