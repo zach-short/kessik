@@ -39,6 +39,12 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @State private var userScrolling = false
     /// The tabs whose page asked to hide the bottom bars (`ShellBottomBarsHidden`).
     @State private var barsHidden: Set<ShellTab> = []
+    /// Where the selected page starts when a tab changes; it moves to 0.
+    @State private var enterOffset: CGFloat = 0
+    @State private var enterOpacity: Double = 1
+    /// The tabs that show a pushed page (`ShellPagePushedKey`). A pushed page shows only its back
+    /// button: no round buttons and no bottom bars (owner, 2026-12-11).
+    @State private var pushedTabs: Set<ShellTab> = []
     /// True while the on-screen keyboard is up.
     @State private var keyboardUp = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -48,6 +54,10 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
             ForEach(tabs) { item in
                 Tab(value: item) {
                     page(item)
+                        // A new tab's page slides in a short way and fades in (owner, 2026-12-11).
+                        // Only the page moves: the bars stay where they are.
+                        .offset(x: item == selection ? enterOffset : 0)
+                        .opacity(item == selection ? enterOpacity : 1)
                         .onScrollPhaseChange { _, phase in
                             guard item == selection else { return }
                             userScrolling = phase == .interacting || phase == .decelerating
@@ -66,14 +76,20 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                                 if hidden { barsHidden.insert(item) } else { barsHidden.remove(item) }
                             }
                         }
-                        .modifier(ShellTopLayer(bar: topBar))
+                        .onPreferenceChange(ShellPagePushedKey.self) { value in
+                            guard let value else { return }
+                            withAnimation(motion) {
+                                if value { pushedTabs.insert(item) } else { pushedTabs.remove(item) }
+                            }
+                        }
+                        .modifier(ShellTopLayer(hidden: pushedTabs.contains(item), bar: topBar))
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
                         // The system bar cannot match the chat box in width and height and cannot
                         // follow the box on scroll (owner, 2026-12-11), so the shell draws its own.
                         .toolbarVisibility(.hidden, for: .tabBar)
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             // Only the selected tab draws the bars, so one text field holds the draft.
-                            if item == selection && !barsHidden.contains(item) { bottomBars }
+                            if item == selection && !barsHidden.contains(item) && !pushedTabs.contains(item) { bottomBars }
                         }
                 } label: {
                     // Icon only. The name is the VoiceOver label.
@@ -83,7 +99,10 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                 .badge(badge(item))
             }
         }
-        .onChange(of: selection) { _, _ in expand() }
+        .onChange(of: selection) { old, new in
+            expand()
+            slideIn(from: old, to: new)
+        }
         // The box rides the keyboard, and the tab bar steps aside while it is up.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             expand()
@@ -98,13 +117,25 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     /// `BottomBarMetrics.height` high. Minimized: one round button for the current tab, with the box
     /// beside it on the same line. A tap on the round button brings the tab bar back.
     private var bottomBars: some View {
-        ZStack(alignment: .bottomLeading) {
+        // The bars keep one height whether minimized or not: the box moves down by an offset and the
+        // tab bar fades in place. A change of height would change the page's bottom inset, move its
+        // offset, and read as a scroll that undoes the change (the jitter on a scroll up, 2026-12-11).
+        let drop = BottomBarMetrics.height + Theme.Space.s
+        return ZStack(alignment: .bottomLeading) {
             VStack(spacing: Theme.Space.s) {
+                let down = bar.minimized && !keyboardUp ? drop : 0
                 composer()
-                    .padding(.leading, bar.minimized ? BottomBarMetrics.height + Theme.Space.s : 0)
-                if !bar.minimized && !keyboardUp {
+                    .padding(.leading, down)
+                    // Drawn lower, measured in place: the chat's bottom margin reads the box top, and a
+                    // measured move changed that margin and scrolled the chat down.
+                    .visualEffect { content, _ in content.offset(y: down) }
+                    .zIndex(1)
+                if !keyboardUp {
                     PillTabBar(tabs: pillTabs, selection: $selection, bottomGap: Theme.Space.xs, fills: true)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .opacity(bar.minimized ? 0 : 1)
+                        .offset(y: bar.minimized ? Theme.Space.l : 0)
+                        .allowsHitTesting(!bar.minimized)
+                        .accessibilityHidden(bar.minimized)
                 }
             }
             if bar.minimized && !keyboardUp {
@@ -148,6 +179,26 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
 
     private var motion: Animation? { reduceMotion ? nil : Theme.Motion.standard }
 
+    /// The distance a new tab's page slides, from the side of the tab it came from.
+    private let slide: CGFloat = 48
+
+    private func slideIn(from old: ShellTab, to new: ShellTab) {
+        guard !reduceMotion,
+              let from = tabs.firstIndex(of: old), let to = tabs.firstIndex(of: new), from != to else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            enterOffset = to > from ? slide : -slide
+            enterOpacity = 0
+        }
+        Task { @MainActor in
+            withAnimation(.smooth(duration: 0.32)) {
+                enterOffset = 0
+                enterOpacity = 1
+            }
+        }
+    }
+
     private func expand() {
         guard bar.minimized else { return }
         withAnimation(motion) { bar.expand() }
@@ -170,7 +221,13 @@ struct TabBarMinimizer: Equatable {
     static let travel: CGFloat = 6
     static let topZone: CGFloat = 40
 
+    /// After a change, this much travel must pass before the next change, so one bounce or one
+    /// inset change never undoes it.
+    static let settle: CGFloat = 24
+
     private(set) var minimized = false
+    /// The offset of the last change of state.
+    private var changedAt: CGFloat?
     /// Where the current run of scrolling in one direction started.
     private var anchor: CGFloat = 0
     private var last: CGFloat = 0
@@ -189,6 +246,7 @@ struct TabBarMinimizer: Equatable {
         if (y > last && last < anchor) || (y < last && last > anchor) { anchor = last }
         last = y
         let before = minimized
+        if let changedAt, y > 0, abs(y - changedAt) < Self.settle { return false }
         if y <= 0 {
             minimized = false
         } else if !minimized, y - anchor > Self.travel, y > Self.topZone {
@@ -196,7 +254,10 @@ struct TabBarMinimizer: Equatable {
         } else if minimized, anchor - y > Self.travel {
             minimized = false
         }
-        if minimized != before { anchor = y }
+        if minimized != before {
+            anchor = y
+            changedAt = y
+        }
         return minimized != before
     }
 
@@ -204,5 +265,6 @@ struct TabBarMinimizer: Equatable {
     mutating func expand() {
         minimized = false
         anchor = last
+        changedAt = nil
     }
 }

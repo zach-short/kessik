@@ -43,7 +43,7 @@ struct JobsView: View {
                     .plainRow()
             }
             if archivedList {
-                if !jobs.isEmpty { section("Archived", jobs) }
+                if !jobs.isEmpty { section(nil, jobs) }  // The page title names the list.
             } else {
                 if !active.isEmpty { section("Now", active) }
                 if !past.isEmpty { section("Earlier", past) }
@@ -67,9 +67,10 @@ struct JobsView: View {
         .navigationTitle(selecting ? (selection.isEmpty ? "Select jobs" : "\(selection.count) selected")
                          : (archivedList ? "Archived jobs" : "Jobs"))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                // Select mode starts from a job's long-press menu (owner, 2026-12-11); Done ends it.
-                if selecting {
+            // Select mode starts from a job's long-press menu (owner, 2026-12-11); Done ends it. The
+            // item exists only in select mode: an empty item still took a row above the title.
+            if selecting {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         withAnimation { editMode = .inactive; selection = [] }
                     }
@@ -129,7 +130,7 @@ struct JobsView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [Assistant.Job]) -> some View {
+    private func section(_ title: String?, _ items: [Assistant.Job]) -> some View {
         Section {
             ForEach(items) { job in
                 row(job)
@@ -166,7 +167,7 @@ struct JobsView: View {
                     }
             }
         } header: {
-            if !selecting { SectionLabel(title) }
+            if !selecting, let title { SectionLabel(title) }
         }
     }
 

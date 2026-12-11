@@ -34,3 +34,7 @@ Kessik/Features/Assistant/JobStart.swift, Kessik/SSH/Tmux.swift, KessikTests/Ass
 ## Hand back
 
 `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); the same with `-scheme 'Kessik Home'` exits 0; `scripts/check-public.sh` clean. Append `## Close-out, <date>` with the proof exit codes.
+
+## Note, 2026-12-11 (from the Deep reviews of home-server item 217)
+
+Kessik direct jobs carry `Edit(.git/hooks/**)` and `Edit(.git/config)` (`Kessik/Features/Assistant/JobStart.swift:85`). Those match only the job folder's root. The second Deep review of home-server item 217 showed that a plain `git status` in a superproject runs a nested repository's `core.fsmonitor` and hooks, so a file-tool write to `sub/.git/config` rests on the classifier alone. Home-server item 217 fix round 2 added `Edit(**/.git/hooks/**)`, `Edit(**/.git/config)`, `Edit(**/.git/modules/**/config)` and `Edit(**/.git/modules/**/hooks/**)` beside the root forms. Add the same four to the direct job settings in this row, with a test. Do not use `Edit(**/.git/**)`: Edit rules also bind sandboxed Bash, so it would stop `git commit`. The same reviews also denied `SendMessage`, `RemoteTrigger`, `CronCreate`, `CronDelete`, `ScheduleWakeup`, `PushNotification` and `Workflow` by name in bridge jobs; consider the same for direct jobs.

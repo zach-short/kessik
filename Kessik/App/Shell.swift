@@ -96,8 +96,14 @@ enum ShellTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The tab that a send from `tab` lands on: always Chat.
-    static func tabAfterSend(from tab: ShellTab) -> ShellTab { .chat }
+    /// The tab that a send from `tab` lands on: Chat, except Tasks, where the box adds a task and
+    /// the page stays (owner, 2026-12-11).
+    static func tabAfterSend(from tab: ShellTab) -> ShellTab {
+        #if KESSIK_HOME
+        if tab == .tasks { return .tasks }
+        #endif
+        return .chat
+    }
 
     /// The tabs to show. Remote is a tab only in the public edition, and only while it is on.
     static func visible(remote: Bool) -> [ShellTab] {
@@ -649,12 +655,13 @@ struct Shell: View {
             // One top layer: the round buttons float over the pages, which scroll under them and
             // fade at the top edge (item 84, finding L1). The pages sit in this view's own safe
             // area, so each one starts below the buttons.
-            .modifier(ShellTopLayer { topBar })
+            // A pushed page shows only its back button: no round buttons and no bottom bars.
+            .modifier(ShellTopLayer(hidden: pushed[tab] == true) { topBar })
             // The bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
             // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
             // text field (Drafts, About me), so two fields never stack.
             .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in withAnimation { bottomHidden = hidden } }
-            .modifier(ShellBottomLayer { if !bottomHidden { bottomLayer } })
+            .modifier(ShellBottomLayer { if !bottomHidden && pushed[tab] != true { bottomLayer } })
         }
     }
 
@@ -1016,8 +1023,20 @@ struct Shell: View {
         let focus: Binding<Bool>? = usesSystemTabBar
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : nil
-        return PillComposer(text: $outbox.draft, isFocused: focus, inAccessory: inAccessory) { text in
-            tab = ShellTab.tabAfterSend(from: tab)
+        #if KESSIK_HOME
+        let prompt = tab == .tasks ? "Add a task" : "Message"
+        #else
+        let prompt = "Message"
+        #endif
+        return PillComposer(text: $outbox.draft, prompt: prompt, isFocused: focus, inAccessory: inAccessory) { text in
+            let next = ShellTab.tabAfterSend(from: tab)
+            #if KESSIK_HOME
+            if next == .tasks {
+                outbox.taskDraft = text
+                return
+            }
+            #endif
+            tab = next
             outbox.submit(text)
         }
     }
@@ -1156,12 +1175,14 @@ extension View {
 /// it). So the layer measures where the buttons end and `ShellNavigationInset` gives each stack
 /// of the page the part of that room its own safe area does not already hold (item 96).
 struct ShellTopLayer<Bar: View>: ViewModifier {
+    /// True on a pushed page: no round buttons, only the page's own back button (owner, 2026-12-11).
+    var hidden = false
     @ViewBuilder var bar: () -> Bar
     @State private var safeTop: CGFloat = 0
     @State private var barHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
-        layered(content.background { ShellNavigationInset(edge: safeTop + barHeight) })
+        layered(content.background { ShellNavigationInset(edge: safeTop + (hidden ? 0 : barHeight)) })
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
     }
 
@@ -1170,11 +1191,11 @@ struct ShellTopLayer<Bar: View>: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, spacing: 0) { measuredBar }
+                .safeAreaBar(edge: .top, spacing: 0) { if !hidden { measuredBar } }
         } else {
             content
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    measuredBar.background(alignment: .top) { EdgeFade(edge: .top) }
+                    if !hidden { measuredBar.background(alignment: .top) { EdgeFade(edge: .top) } }
                 }
         }
     }
