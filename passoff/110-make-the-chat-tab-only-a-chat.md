@@ -92,3 +92,16 @@ Seen in the simulator: the edge swipe on the pushed Recently deleted page went b
 A real Mac (sends, replies, the spinner from a live reply, delete with Undo, Send digest), the Search filter on screen (another session took the shared simulator while it was being checked; the filter is covered by a test), Select mode, AX5, light mode, VoiceOver, iOS 17 and 18, the public edition at run time.
 
 Owed: the spinner is known only for a chat whose screen is open. When another chat replaces it on screen, its spinner stops, although the Mac may still write the reply; the dot then shows on the next drawer load.
+
+## Fix round, 2026-12-10
+
+From the board session's read of the screenshots.
+
+1. The empty chat no longer shows the four place tiles (`ChatStarterChips`: Active jobs, Drafts, About me, Health digest). Those places are in the drawer. The "Try asking" prompts and the no-Mac line with Open Settings stay. `ChatView.swift` was the only caller; the struct stays in `ChatCardView.swift` (not this row's file) with its picture test in `ChatCardTests`. No test checked the tiles in the chat.
+2. The first `row-110-drawer-several-chats-fixture.png` was taken after another session's app took the shared simulator. It was taken again with the same temporary fixture, which is again not in the commit.
+
+Gates after the change: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 484 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`); KessikHomeTests Executed 180 tests, 1 skipped, 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 180 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: exit 0, clean.
+
+New screenshots in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-110-fix-chat-empty.png` (a new empty chat from the drawer pen: no tiles, the no-Mac line, Try asking), `row-110-fix-drawer-several-chats.png` (the drawer with five chats, the chat on screen highlighted, a spinner and two dots), `row-110-fix-chat-fixture.png` (the newest chat on screen).
+
+`ChatStarterChips` now has no caller in the app. A row that owns `ChatCardView.swift` can remove it with its test.

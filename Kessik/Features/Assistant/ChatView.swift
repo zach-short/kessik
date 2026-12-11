@@ -200,10 +200,10 @@ struct ChatView: View {
     private static let samples = ["When was my last oil change?", "What is on my calendar tomorrow?",
                                   "Remember that my gym closes at 10 pm", "Update the settings screen in kessik"]
 
+    /// The empty chat shows only prompts that put chat text in the box. The place tiles of the
+    /// old starter are gone: those places are in the drawer (item 110).
     private var starter: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            ChatStarterChips { outbox.submit($0) }
-                .padding(.bottom, Theme.Space.m)
             SectionLabel("Try asking")
             VStack(spacing: 0) {
                 ForEach(Array(Self.samples.enumerated()), id: \.element) { index, sample in
