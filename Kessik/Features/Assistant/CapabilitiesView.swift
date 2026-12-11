@@ -399,12 +399,12 @@ private struct AccessRowLayout<Trailing: View>: View {
             if !typeSize.isAccessibilitySize {
                 trailing()
             }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .accessibilityHidden(true)
-            }
+            // A row with no chevron keeps its slot, so the trailing icons line up in one column.
+            Image(systemName: "chevron.right")
+                .font(.appFootnote.weight(.semibold))
+                .foregroundStyle(Theme.textTertiary)
+                .opacity(chevron ? 1 : 0)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, Theme.Space.m)
         .padding(.horizontal, Theme.Space.l)
