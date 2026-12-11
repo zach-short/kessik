@@ -93,3 +93,37 @@ Answer: a context that passed Face ID is "previously authenticated", so the docu
 - The public Kessik also locks by default, so a new user sees the Face ID permission sheet at first launch, before onboarding. The owner decides if the public edition should keep that default.
 - About me does not ask again if the app locks and unlocks while it stays open. The app unlock covers that case.
 - A Default review is due on the approval signature path (`BridgeLink.signed`, `ApprovalKey.unlock`, `KeySignAccess`).
+
+## Fix round 1, 2026-12-11
+
+Main (items 122 and 131) merged into `row-132-build` first, with no conflicts. Code commit `da91cdb`.
+
+### Findings fixed
+
+- B1. The away time now uses `CLOCK_MONOTONIC_RAW` (`clock_gettime_nsec_np`), which counts sleep and does not move with the time of day. It is injected as `now: () -> TimeInterval?`. `AppLock.shouldLock` locks when the time away is more than 5 minutes, when the clock went back, or when the clock could not be read at either end.
+- N5. `LoginGate` now reads one `appState` (`AppLock.loginState()`): the context and the decision come from one step on the main actor, after any wait. `isRequired` alone is used only by gates with no app lock (tests, `SessionsSheet`).
+- N6. The root view draws the cover too, and each change of the scene calls `LockWindow.show` again. A cover with no scene window still has its Unlock button.
+- N7. About me: `PageGate.showsContent` is the one decision. The view uses it, and `load()` returns early unless it is true. The fallback after a signature is now one shared function, `KeySignAccess.run`, and `BridgeLink.signed` (through `ApprovalKey.withKey`) and `EnclaveKey.unlock` both use it. The tests now use the `isRequired` rule of `LoginGate.live` (`AppLock.loginRequired`).
+- Owed item 3 (coordinator decision for the owner). The lock stays on by default. On a new install it waits for the first-run flow: no cover and no prompt, and logins act as with the lock off. `setupFinished` starts the lock when `onboardingDone` turns true. An install with the flow done locks at once.
+- Owed item 2. `NSFaceIDUsageDescription` now names the app unlock, About me, the login key and the approval key.
+- N4. About me closes on each app lock (`PageGate.appLockChanged`), and the unlock that follows asks for About me again.
+
+### Gates
+
+- `xcodegen generate`: project created.
+- Kessik: exit 65. 518 tests, 1 failure, the known `ImageUploadTests.testOtherImagesBecomeJPEG`. AppLockTests has 34 tests and all pass.
+- Kessik Home: exit 0, `** TEST SUCCEEDED **`.
+- `scripts/check-public.sh`: clean (the generic half only; the worktree has no personal-words file).
+
+### Mutants run (all at once, AppLockTests only, then reverted)
+
+1. `> awayLimit` to `>=`: killed by `testExactlyFiveMinutesDoesNotLock` and `testShouldLockRule`.
+2. The `now >= leftAt` guard removed: killed by `testClockGoingBackLocks`.
+3. `showsContent` as `state != .locked` (the list shows while checking): killed by `testAboutMeShowsNothingBeforeTheCheckPasses` and `testAboutMeAsksAgainAfterAnAppLock`.
+4. No retry after a failed signature with the app context: killed by `testSignatureThatFailsWithTheAppContextAsksOnce`.
+5. `isRequired` read again after `appState`: killed by `testGateReadsTheAppStateOnce`.
+
+### Still owed
+
+- The phone check from the first close-out: after a Face ID unlock, a Secure Enclave login and a job approval show no prompt.
+- The comment line above `NSFaceIDUsageDescription` in `Config/Base.xcconfig` still names the old "Require Face ID setting". Only the value line was in scope.
