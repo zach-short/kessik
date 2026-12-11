@@ -33,3 +33,7 @@ Gates: Kessik scheme exit 65 with only `ImageUploadTests.testOtherImagesBecomeJP
 Open questions:
 1. The card has no update time, so "opened" means any seen record exists for the job. A job that changed again after the open and ended again would show Done on the card while the list shows Ready for review. Fixing it needs the job's update time on the card (ChatView or the Card model).
 2. `JobLook.word` still says "Needs you" and "Could not start" in the job sheet (JobActivitySheet, item 113's file) and in AssistantTests line 372.
+
+## Sign-off, 2026-12-11
+
+Builder: Sonnet 5.5, branch row-139-build. No relay passes. Not audited: UI row, lands on its gates. Landed on main by fast-forward, base unmoved. Open: the card counts any seen record as opened (a job that ends a second time after it was opened reads Done on the card); the job sheet still says "Needs you" and "Could not start" through `AgentActivity.stateLine`, a follow-up after item 113 lands.
