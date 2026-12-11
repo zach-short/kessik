@@ -100,6 +100,13 @@ struct ChatTabState: Equatable {
     }
 }
 
+/// The drawer's request to show the Tasks tab for one project (nil repo: every project). Each
+/// request is new, so the same project twice still applies.
+struct TasksGroupRequest: Equatable {
+    var repo: String?
+    var id = UUID()
+}
+
 /// The small mark after a chat's title in the drawer.
 enum ChatMark: Equatable {
     case none
@@ -129,6 +136,11 @@ final class ChatList {
     var writing: Set<Int> = []
     /// Set by the drawer's Send digest place; the drawer asks first.
     var confirmDigest = false
+    /// The repo names the last repo sync read from the Mac, sorted. The drawer's projects.
+    var repos: [String] = []
+    /// A project the drawer asked the Tasks tab to show. `TasksView` sets its group filter from it
+    /// once, then clears it.
+    var tasksGroup: TasksGroupRequest?
     /// Per Mac, the hash of the app list the mini holds, as this run last saw it (item 105).
     private(set) var surfaceHeld: [UUID: String] = [:]
     /// When each chat was last on screen, per Mac: the key is the Mac id and the chat id, so two
@@ -180,6 +192,19 @@ final class ChatList {
     }
 
     nonisolated static func title(of conv: Assistant.Conversation) -> String { conv.title.isEmpty ? "Chat" : conv.title }
+
+    /// The names from a parsed repo list, sorted without case.
+    nonisolated static func repoNames(_ repos: [[String: String]]) -> [String] {
+        repos.compactMap { $0["name"] }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// The most projects the drawer lists before "All projects".
+    nonisolated static let drawerProjectLimit = 8
+
+    /// The projects the drawer lists, and whether "All projects" follows them.
+    nonisolated static func drawerProjects(_ repos: [String]) -> (shown: [String], more: Bool) {
+        (Array(repos.prefix(drawerProjectLimit)), repos.count > drawerProjectLimit)
+    }
 
     /// A chat with a reply being written shows a spinner. A chat that changed after it was last on
     /// screen shows a dot, unless it is on screen now. A chat never seen on this Mac counts as
@@ -267,6 +292,7 @@ final class ChatList {
         guard let output = try? await link.run(JobStart.reposCommand),
               let parsed = JobStart.parseRepos(output) else { return }
         assistant.macHome = parsed.home
+        repos = Self.repoNames(parsed.repos)
         if (try? await assistant.call(AssistantReply.Repos.self, to: mac, user: user, "repos-set",
                                       payload: ["repos": parsed.repos])) != nil {
             reposSent = true
@@ -408,8 +434,25 @@ enum DrawerTint {
     }
 }
 
+/// One piece of the drawer's tree line: down the leading edge (to the middle for the last row)
+/// and across to the row at its middle.
+struct TreeBranch: Shape {
+    var last: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX, y: last ? rect.midY : rect.maxY))
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}
+
 /// A colored icon in a small rounded tinted square, as every drawer row shows its icon.
 struct DrawerIcon: View {
+    static let size: CGFloat = 30
+
     var symbol: String
     var tint: Color
 
@@ -418,7 +461,7 @@ struct DrawerIcon: View {
             .font(.appSubheadline.weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(tint)
-            .frame(width: 30, height: 30)
+            .frame(width: Self.size, height: Self.size)
             .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
             .accessibilityHidden(true)
     }
@@ -436,6 +479,7 @@ struct ChatDrawer: View {
     @Environment(ChatList.self) private var chats
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openAgentTarget) private var openTarget
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
     @Binding var isOpen: Bool
@@ -577,7 +621,12 @@ struct ChatDrawer: View {
                 .accessibilityHidden(true)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    if assistantOn { everythingRow }
+                    if assistantOn {
+                        VStack(alignment: .leading, spacing: 0) {
+                            everythingRow
+                            projectRows
+                        }
+                    }
                     placeGroup
                 }
                 .padding(Theme.Space.l)
@@ -683,6 +732,61 @@ struct ChatDrawer: View {
         .accessibilityLabel("Everything")
         .accessibilityValue("Your one chat")
         .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: Projects
+
+    /// One row per repo the Mac has, joined to Everything by a thin tree line, each with its
+    /// `RepoLook` icon and color. A tap shows the Tasks tab filtered to that repo. After eight,
+    /// "All projects" shows the Tasks tab with every project.
+    @ViewBuilder
+    private var projectRows: some View {
+        let projects = ChatList.drawerProjects(chats.repos)
+        if !projects.shown.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(projects.shown.enumerated()), id: \.element) { index, repo in
+                    let look = RepoLook(repo: repo)
+                    branch(last: !projects.more && index == projects.shown.count - 1) {
+                        showTasks(repo)
+                    } label: {
+                        row(icon: look.symbol, tint: look.color, label: repo) { EmptyView() }
+                    }
+                    .accessibilityLabel(repo)
+                    .accessibilityHint("Shows the tasks of this project.")
+                }
+                if projects.more {
+                    branch(last: true) {
+                        showTasks(nil)
+                    } label: {
+                        row(icon: "square.grid.2x2", tint: Theme.textSecondary, label: "All projects") { EmptyView() }
+                    }
+                    .accessibilityLabel("All projects")
+                    .accessibilityHint("Shows the tasks of every project.")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Projects")
+        }
+    }
+
+    /// A project row hung on the tree line under the Everything icon.
+    private func branch<Label: View>(last: Bool, action: @escaping () -> Void,
+                                     @ViewBuilder label: () -> Label) -> some View {
+        HStack(spacing: 0) {
+            TreeBranch(last: last)
+                .stroke(Theme.textQuaternary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                .frame(width: Theme.Space.m)
+                .padding(.leading, Theme.Space.m + DrawerIcon.size / 2)
+                .accessibilityHidden(true)
+            Button(action: action, label: label)
+                .buttonStyle(.rowPress(in: rowShape))
+        }
+    }
+
+    private func showTasks(_ repo: String?) {
+        chats.tasksGroup = TasksGroupRequest(repo: repo)
+        close()
+        openTarget(.tab(.tasks))
     }
 
     // MARK: Places

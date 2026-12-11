@@ -93,3 +93,22 @@ Not seen: a real Mac (status colors other than gray, Earlier chats with chats, d
 - The old chats are read only on the mini only after phase 2 (HS 218); on the phone, a chat opened from Earlier chats can still take a send. Item 127 owns the chat view.
 
 Drawer landed 2026-12-11 without step 3, no audit (UI row, owner direction). Owed: step 3 the projects after item 126.
+
+## Close-out, step 3, 2026-12-11
+
+Built after item 126 landed (main merged at 32e2a86 and later). Commit 80290d2 on `row-130-build`.
+
+- `ChatDrawer.swift`: `ChatList.repos` keeps the repo names that `syncRepos` reads (sorted without case; `ChatList.repoNames`). Under the Everything row, one row per repo with its `RepoLook` icon and color, hung on a thin tree line (`TreeBranch`, `Theme.textQuaternary`) that starts under the Everything icon. At most 8 (`ChatList.drawerProjects`), then "All projects". A tap sets `ChatList.tasksGroup` (`TasksGroupRequest`), closes the drawer and switches to Tasks through `openAgentTarget(.tab(.tasks))`, the route the chat's "Show tasks" uses, so `Shell.swift` is not touched. With no repos, the drawer shows no project rows.
+- `TasksView.swift` (the hook, 9 lines): reads `ChatList` from the environment; on a request it sets its group filter to the repo (nil for "All projects"), switches to All for a repo so its older tasks show too, and clears the request. A SwiftUI menu cannot be opened from code, so "All projects" shows every project in place of opening the filter menu.
+- Tests in `ChatTabTests.swift`: the repo names sorted, eight then "All projects", and each request is new.
+- The repo list is not saved between launches. It fills when the drawer opens and the Mac login is open, as the repo sync works today.
+
+Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 485 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`). `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 248 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: exit 0, clean (generic half).
+
+Screenshots in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-130-projects-dark-default.png`, `row-130-projects-light-default.png`, `row-130-projects-dark-ax5.png`, `row-130-projects-light-ax5.png` (three fixture repos: home-server, kessik, sandbox), `row-130-noprojects-dark-default.png`, `row-130-noprojects-light-default.png`. Taken on a private simulator, deleted after, with a temporary launch hook that is not committed. The first shots showed the tree line too faint in dark (`Theme.stroke`); it now uses `Theme.textQuaternary`. At AX5, "home-server" breaks at its hyphen only.
+
+Not seen: a tap on a project on screen (the simulator here takes no taps; the hook is covered by reading and the request test), nine or more repos on screen, a real Mac's repo list.
+
+## Sign-off, 2026-12-11
+
+Step 3 (the projects) landed by fast-forward to 98fdebf, no audit (UI row, owner direction). Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (250 tests, 1 skipped), check-public clean. Open: a tap on a project is checked by reading only; the repo list is not saved between launches.
