@@ -67,3 +67,7 @@ Builder Sonnet 5.5 (matches the Mechanical row). Branch `row-124-build`, from ma
 ### Owed
 
 - No screenshots: the Home app in the simulator stops at the device passcode lock screen, and entering a passcode is not allowed. A person check on the phone: a long chat at the bottom with one line, three lines and the keyboard up, with the tab bar shown and minimized. The fix is built from the cause above, not seen running.
+
+## Sign-off, 2026-12-11
+
+Landed by fast-forward, no audit (UI row, owner direction). Gates on the final code: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (259 tests, 1 skipped), check-public clean. Not seen on screen: the owner checks a long chat with a one-line and a three-line composer and the keyboard up. Open: the iOS 17 and 18 shell path does not report its composer top.
