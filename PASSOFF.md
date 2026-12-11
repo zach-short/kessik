@@ -133,7 +133,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 136 | Start work from the Tasks box at once, without a hand-off card | `OPEN` | Default (Opus 5.5); Deep review | CB | /Users/zachshort/Developer/home-server/passoff/README.md item 228 | Kessik/App/Shell.swift, Kessik/Features/Assistant/TasksView.swift, Kessik/Features/Assistant/ChatOutbox.swift |
 | 137 | Mark a task done when the owner has seen its result, and keep done tasks out of Today | `DONE, 2026-12-11` | Default (Opus 5.5) | CC | - | Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/TasksView.swift, Kessik/Features/Assistant/TaskThreadView.swift, KessikTests/TaskUITests.swift |
 | 138 | Bring back Sessions as a corner button that lists every Claude session and opens it in the chat view | `DONE, 2026-12-11` | Default (Opus 5.5) | CD | - | Kessik/App/SystemTabShell.swift, Kessik/Features/Sessions/SessionsView.swift, Kessik/Features/Terminal/ReaderView.swift |
-| 139 | Make the thread card use the same state words as the task list | `OPEN` | Mechanical (Sonnet 5.5) | CE | - | Kessik/Features/Assistant/HandoffCardView.swift, KessikTests/TaskUITests.swift |
+| 139 | Make the thread card use the same state words as the task list | `IN FLIGHT` | Mechanical (Sonnet 5.5) | CE | - | Kessik/Features/Assistant/HandoffCardView.swift, KessikTests/TaskUITests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

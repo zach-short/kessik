@@ -1,5 +1,7 @@
 # 139. Make the thread card use the same state words as the task list
 
+> **Claimed `IN FLIGHT` 2026-12-11.**
+
 *Opened 2026-12-11 by the Kessik coordinator session, from open question 1 of item 137's close-out.*
 
 **Model: Mechanical (Sonnet 5.5). Lane CE. Waits on nothing. UI row: lands on its gates, no audit.**
