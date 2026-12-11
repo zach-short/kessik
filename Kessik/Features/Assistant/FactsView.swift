@@ -79,7 +79,7 @@ final class FactSharing {
         busy.insert(pref.id)
         defer { busy.remove(pref.id) }
         do {
-            try await bridge.unshare(pref.id)
+            try await bridge.unshare(pref)
             if case .list(let list) = shared { shared = .list(list.filter { $0.id != pref.id }) }
             message = nil
             return true

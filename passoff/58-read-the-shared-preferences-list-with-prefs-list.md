@@ -50,3 +50,17 @@ xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 
 ```
 
 Hand back: append a `## Close-out, <date>` section to this file (what changed and why, what is now fixed, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-10
+
+What changed:
+
+- `BridgeLink.preferences()` now calls the bridge verb `prefs-list` (home-server item 160, 5524608) and decodes `{"ok": true, "commit", "items": [{"id", "text"}]}`. The old read of the export file is no longer called. A refusal, a bad reply or a missing bridge throws, so About me shows its existing note (the `unreadable` state is kept). A reply with a bad id, a duplicate id or a text that is not one clean line reads as `.unreadable`.
+- `prefs-list` has no payload, so the call is built with `Bridge.command("prefs-list")` in `BridgeLink.swift` (new `Bridge.PrefsList`, `Bridge.prefsListLine`, `Bridge.checkedPreferences`). This avoids editing `AssistantModels.swift`, which item 105 owns.
+- Item 160 made `prefs-del` need `{id, text}`. `PreferenceBridge.unshare` now takes the `Preference`, and `BridgeLink.unshare` sends both. `FactsView.swift` passes the preference. Without this, every unshare would be refused.
+- Tests: two new decode tests in `KessikTests/BridgeTests.swift` (the item 160 reply shape, refusal, bad shapes, the command line). The fake bridge follows the new `unshare` signature.
+
+What is left:
+
+- `Bridge.preferencesFile`, `Bridge.readPreferencesCommand` and `Bridge.parsePreferences` in `AssistantModels.swift` are now unused by the app (one old test still uses `parsePreferences`). Remove them after item 105 lands, in a small follow-up.
+- Zach must run `make bridge-install` on the Mac and check `~/Services/home-bridge/bin/bridge prefs-list` (home-server item 160 step) before the phone can read a list.

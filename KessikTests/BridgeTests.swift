@@ -68,6 +68,29 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(Bridge.parsePreferences("[]\n"), .list([]))
     }
 
+    func testPrefsListReplyDecodes() throws {
+        let reply = """
+        warning on stderr
+        {"ok": true, "commit": "0123456789abcdef0123456789abcdef01234567", "items": [{"id": "p1", "text": "Prefers tea"}, {"id": "p4", "text": "Likes short answers"}]}
+        """
+        let list = try Bridge.decode(Bridge.PrefsList.self, from: reply)
+        XCTAssertEqual(list.commit, "0123456789abcdef0123456789abcdef01234567")
+        XCTAssertEqual(Bridge.checkedPreferences(list.items),
+                       .list([Bridge.Preference(id: "p1", text: "Prefers tea"), Bridge.Preference(id: "p4", text: "Likes short answers")]))
+        let empty = try Bridge.decode(Bridge.PrefsList.self, from: #"{"ok": true, "commit": "abc", "items": []}"#)
+        XCTAssertEqual(Bridge.checkedPreferences(empty.items), .list([]))
+    }
+
+    func testPrefsListRefusalAndBadReplyDoNotGiveAList() {
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PrefsList.self, from: #"{"ok": false, "error": "no clone"}"#))
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PrefsList.self, from: "not json"))
+        XCTAssertThrowsError(try Bridge.decode(Bridge.PrefsList.self, from: #"{"ok": true, "commit": "abc"}"#))
+        XCTAssertEqual(Bridge.checkedPreferences([Bridge.Preference(id: "p1", text: "a"), Bridge.Preference(id: "p1", text: "b")]), .unreadable)
+        XCTAssertEqual(Bridge.checkedPreferences([Bridge.Preference(id: "p0", text: "a")]), .unreadable)
+        XCTAssertEqual(Bridge.checkedPreferences([Bridge.Preference(id: "p1", text: "two\nlines")]), .unreadable)
+        XCTAssertEqual(Bridge.command(Bridge.prefsListLine), #""$HOME"/Services/home-bridge/bin/bridge prefs-list || true"#)
+    }
+
     func testAnythingButACleanListIsUnreadable() {
         XCTAssertEqual(Bridge.parsePreferences(#"{"unreadable": true}"#), .unreadable)
         XCTAssertEqual(Bridge.parsePreferences(""), .unreadable)
@@ -362,8 +385,8 @@ final class FactSharingTests: XCTestCase {
             return "p9"
         }
 
-        func unshare(_ id: String) async throws {
-            calls.append("del \(id)")
+        func unshare(_ pref: Bridge.Preference) async throws {
+            calls.append("del \(pref.id)")
             if delFails { throw Refused() }
         }
     }

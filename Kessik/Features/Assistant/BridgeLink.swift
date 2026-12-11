@@ -12,7 +12,7 @@ import Security
 protocol PreferenceBridge {
     func preferences() async throws -> Bridge.Shared
     func share(_ text: String) async throws -> String
-    func unshare(_ id: String) async throws
+    func unshare(_ pref: Bridge.Preference) async throws
 }
 
 @MainActor
@@ -27,10 +27,12 @@ struct BridgeLink: PreferenceBridge {
         return try Bridge.decode(type, from: try await link.run(Bridge.command(line)))
     }
 
-    /// The shareable preferences as the bridge last exported them.
+    /// The shareable preferences on the library's origin/main, read by the bridge's `prefs-list` verb
+    /// (home-server item 160). A reply that is not a clean list reads as `.unreadable`; a failed call throws.
     func preferences() async throws -> Bridge.Shared {
         _ = try await link.ensureConnected()
-        return Bridge.parsePreferences(try await link.run(Bridge.readPreferencesCommand))
+        let reply = try Bridge.decode(Bridge.PrefsList.self, from: try await link.run(Bridge.command(Bridge.prefsListLine)))
+        return Bridge.checkedPreferences(reply.items)
     }
 
     /// Adds the text as a shareable preference and returns its id. Only text Zach marked leaves the phone.
@@ -39,9 +41,12 @@ struct BridgeLink: PreferenceBridge {
         return try await call(Bridge.PreferenceID.self, "prefs-add", payload: ["text": text]).id
     }
 
-    func unshare(_ id: String) async throws {
-        guard id.range(of: Bridge.preferenceID, options: .regularExpression) != nil else { throw Bridge.BadArgument() }
-        _ = try await call(Bridge.PreferenceID.self, "prefs-del", payload: ["id": id])
+    /// Removes one shared line. The bridge needs the id and the text, and refuses the call when the
+    /// text on origin/main is not the text the phone showed (home-server item 160).
+    func unshare(_ pref: Bridge.Preference) async throws {
+        guard pref.id.range(of: Bridge.preferenceID, options: .regularExpression) != nil,
+              Bridge.shareableText(pref.text) == pref.text else { throw Bridge.BadArgument() }
+        _ = try await call(Bridge.PreferenceID.self, "prefs-del", payload: ["id": pref.id, "text": pref.text])
     }
 
     /// Turns the breaker off with a signature at level 3, so Face ID runs first.
@@ -187,5 +192,27 @@ enum ApprovalKey {
             throw error.map { $0.takeRetainedValue() as Error } ?? Failure(errorDescription: "Could not set up the approval key.")
         }
         return access
+    }
+}
+
+/// The `prefs-list` verb (home-server item 160). It takes no payload, so it is built here and not
+/// through `Bridge.line`, which only builds the verbs that carry one.
+extension Bridge {
+    static let prefsListLine = "prefs-list"
+
+    /// The reply: `{"ok": true, "commit": "<sha>", "items": [{"id", "text"}]}`.
+    struct PrefsList: Decodable {
+        var commit: String
+        var items: [Preference]
+    }
+
+    /// A list only when every id is valid and unique and every text is one clean line; otherwise `.unreadable`.
+    static func checkedPreferences(_ items: [Preference]) -> Shared {
+        var seen = Set<String>()
+        for item in items {
+            guard item.id.range(of: preferenceID, options: .regularExpression) != nil, seen.insert(item.id).inserted,
+                  shareableText(item.text) == item.text else { return .unreadable }
+        }
+        return .list(items)
     }
 }
