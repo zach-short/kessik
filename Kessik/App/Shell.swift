@@ -1075,9 +1075,7 @@ struct Shell: View {
             }
         case .macs:
             ShellSheetStack(title: "Macs") {
-                Form { MacsSection() }
-                    .scrollContentBackground(.hidden)
-                    .background(Theme.background)
+                CalmPage { MacsSection() }
             }
         case .guides:
             ShellSheetStack(title: "Guides") { GuidesList(start: start.guide) }

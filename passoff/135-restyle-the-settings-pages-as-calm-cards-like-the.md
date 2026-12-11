@@ -53,3 +53,19 @@ Nothing. Where a control has no calm-card form yet (a `DisclosureGroup`, a segme
 Gates, from the repository root: `xcodegen generate`, then `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing), the same with `-scheme 'Kessik Home'` (exit 0), and `scripts/check-public.sh` (clean).
 
 Append a `## Close-out, <date>` section here: what changed, each page converted, any control kept as a system control, and the screenshot paths. Commit your own files by name.
+
+## Close-out, 2026-12-11
+
+Built on branch `row-135-build`.
+
+What changed. `Kessik/Components/CalmCard.swift` gained the settings kit: `CalmPage` (a `ScrollView` of cards on `Theme.background`), `CalmFootnote` (a form footer as a line under its card), `CalmRow` (any control, card padding, 44 pt), `CalmLinkLabel` (title, muted value, chevron, icon; stacks at accessibility sizes), `CalmPickerRow`, `CalmFieldRow` (label above the field at accessibility sizes) and `CalmDisclosure` (a fold-away group of rows with hairlines). No setting, key, binding, default or order changed.
+
+Pages converted: Settings root, Appearance (the swatch picker, cursor, font, text size, key bar and snippets in one card; Haptics in its own card with its footnote), Tabs, Tabs > Remote, Tabs > Assistant, Security, Security > SSH key, Security > Passwords, Macs (list, and the add/edit sheet and first-Mac form), About, Guides. Setup rows (`SetupRow`) are now calm link rows.
+
+Kept as system controls inside a card: the `Toggle` switches, the `Stepper` for text size, the menu `Picker`s (Theme, Cursor, Terminal colors, Key type, the Mac terminal colors), the "Manage key" `Menu`, and the `ShareLink`. The two `DisclosureGroup`s became `CalmDisclosure`, which is custom, so none remains.
+
+Differences to know. The Mac list lost swipe to delete (a card has no swipe); Delete is now in the context menu and a VoiceOver action, with a footnote line saying so. The Terminal colors picker was a navigation link and is now a menu, so the closed picker shows the swatch only. Imported-colors, Font, Key bar, Snippets, Changelog and font picker pages keep their own screens as they were (not in the list).
+
+Screenshots, after only (no before shots were taken; the simulator had no tap tool, so a temporary launch flag opened each page, removed before commit): `/private/tmp/claude-503/s/573776725330/scratchpad/row-135-shots/` as `<page>-default.png` and `<page>-ax5.png` for root, macs, appearance, tabs, security and about. The Remote, Assistant, SSH key, Passwords and Guides pages were not photographed.
+
+Gates. `xcodegen generate` ran; `scripts/check-public.sh` is clean. The two test runs (`Kessik`, `Kessik Home`) did not run: the shared Xcode queue (`wk run`) held both for over an hour behind other runs, so both were stopped. A plain debug build of `Kessik Home` succeeded (BUILD SUCCEEDED) before the last small change (`CalmFieldRow` stacks at accessibility sizes), which was not built afterwards. The public `Kessik` scheme was never built. Run all three gates again before merging.

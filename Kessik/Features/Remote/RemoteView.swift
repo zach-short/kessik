@@ -292,19 +292,16 @@ struct RemoteSection: View {
     @State private var settingUp = false
 
     var body: some View {
-        Section {
-            Toggle("Remote tab", isOn: $enabled)
-        } header: {
-            Text("Remote")
-        } footer: {
-            Text("A remote control for a Mac that is connected to a TV or monitor: a trackpad, arrow keys, volume and playback. It needs Kessik Remote on the Mac.")
+        SectionLabel("Remote")
+        CalmCard {
+            CalmRow { Toggle("Remote tab", isOn: $enabled) }
         }
-        Section {
+        CalmFootnote("A remote control for a Mac that is connected to a TV or monitor: a trackpad, arrow keys, volume and playback. It needs Kessik Remote on the Mac.")
+        CalmCard {
             SetupRow(title: "Set up Remote") { settingUp = true }
-        } footer: {
-            Text("Install Kessik Remote, allow it on the Mac, and check that it answers.")
         }
-        .fullScreenCover(isPresented: $settingUp) {
+        CalmFootnote("Install Kessik Remote, allow it on the Mac, and check that it answers.")
+            .fullScreenCover(isPresented: $settingUp) {
             RemoteSetupFlow {
                 // The check leaves the remote connected. The Remote tab connects it again when it shows.
                 remote.disconnect()
