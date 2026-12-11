@@ -128,6 +128,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 131 | Redesign the agent page and the top centre button | `DONE, 2026-12-11` | Default (Opus 5.5) | BW | 126 | Kessik/Features/Assistant/CapabilitiesView.swift, Kessik/Components/AgentMarkStyles.swift, Kessik/App/Shell.swift, KessikTests/CapabilitiesTests.swift |
 | 132 | Ask for Face ID only when the app opens and in About me | `DONE, 2026-12-11` | Default (Opus 5.5); Default review | BX | | Kessik/Security/AppLock.swift, Kessik/App/KessikApp.swift, Kessik/App/RootView.swift, Kessik/SSH/LoginGate.swift, Kessik/SSH/EnclaveKey.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/FactsView.swift, Kessik/Features/Settings/SecuritySection.swift, KessikTests/AppLockTests.swift |
 | 133 | Refuse a setting card from a tainted topic, and close the item 106 notes | `DONE, 2026-12-11` | Mechanical (Sonnet 5.5) | BY | 106 | Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/AgentSurfaceTests.swift, docs/agent-protocol.md |
+| 134 | Close the item 123 follow-ups for auto mode jobs | `OPEN` | Default (Opus 5.5); Deep review | BZ | 113, 123 | Kessik/Features/Assistant/JobStart.swift, Kessik/SSH/Tmux.swift, KessikTests/AssistantTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
