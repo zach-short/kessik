@@ -33,3 +33,17 @@ Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatView.
 ## Hand back
 
 `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); the same with `-scheme 'Kessik Home'` exits 0; `scripts/check-public.sh` clean. Append `## Close-out, <date>`.
+
+## Close-out, 2026-12-11
+
+Built on branch row-133-build.
+
+- `Assistant.Message.tainted: Bool?` decodes the flag. `Message.appCard(remote:)` draws a `change` card only when `tainted` is present and false. An `open` card ignores the flag. ChatView calls it.
+- N2: `AppCardView` takes `newerMessageExists` (ChatView passes `ChatCardRules.newerMessageExists`). `SettingCardView.isPassed` shows "Not changed" with no Change button for an old proposal that was never acted on. A done change keeps its Undo.
+- N6: `makeActions` has no default `box`; the tests pass one.
+- N7: `SettingCardView` carries `.id(change)` (`SettingChange` is now Hashable).
+- Tests: tainted draws no change card and still an open card; missing flag draws none; false draws one; passed state hides Change.
+- docs/agent-protocol.md names the `tainted` flag and the client rule.
+- Gates: `Kessik` test exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; `Kessik Home` exit 0 (TEST SUCCEEDED); `check-public.sh` clean (personal-words file absent, generic half ran).
+- Mutants: `tainted != false` to `tainted == true` killed by testAMissingTaintedFlagDrawsNoChangeCard; `isPassed` forced false killed by testAPassedSettingCardHidesChange. Both reverted.
+- Owed: the `Turn` object does not decode `tainted` (the item asked for the message only). The phone does not use the turn flag.

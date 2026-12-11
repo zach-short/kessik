@@ -212,7 +212,7 @@ enum AppSetting: String, CaseIterable {
 }
 
 /// One proposed setting change, as plain values so it tests without the app.
-struct SettingChange: Equatable {
+struct SettingChange: Hashable {
     var setting: AppSetting
     var new: String
 
@@ -253,6 +253,8 @@ struct AppCard: Equatable {
 
 struct AppCardView: View {
     var card: AppCard
+    /// A newer message exists in the chat: an old setting proposal shows its passed state (item 133).
+    var newerMessageExists = false
     /// Opens a job's activity sheet; the chat holds that sheet. Throws when the job is not found.
     var openJob: (Int) async throws -> Void
 
@@ -281,7 +283,8 @@ struct AppCardView: View {
 
     var body: some View {
         if let change = card.change {
-            SettingCardView(card: card, change: change)
+            SettingCardView(card: card, change: change, newerMessageExists: newerMessageExists)
+                .id(change)
         } else {
             placeCard
         }
@@ -345,6 +348,7 @@ struct SettingCardView: View {
     var card: AppCard
     var change: SettingChange
     var defaults: UserDefaults = .standard
+    var newerMessageExists = false
 
     @Environment(\.openAgentTarget) private var openTarget
     @State private var old: String
@@ -353,15 +357,23 @@ struct SettingCardView: View {
     /// What Change replaced. It lives as long as the card, so a redraw between Change and Undo keeps it.
     @State private var box = SettingSnapshotBox()
 
-    init(card: AppCard, change: SettingChange, defaults: UserDefaults = .standard) {
+    init(card: AppCard, change: SettingChange, defaults: UserDefaults = .standard, newerMessageExists: Bool = false) {
         self.card = card
         self.change = change
         self.defaults = defaults
+        self.newerMessageExists = newerMessageExists
         _old = State(initialValue: change.setting.read(defaults))
     }
 
     private var setting: AppSetting { change.setting }
     private var alreadySet: Bool { old == change.new && run.phase == .idle }
+    private var passed: Bool { Self.isPassed(newerMessageExists: newerMessageExists, phase: run.phase) }
+
+    /// An old proposal, never acted on, draws no live Change button. A run that started or finished
+    /// keeps its state, so Undo stays.
+    static func isPassed(newerMessageExists: Bool, phase: ChatCardActionModel.Phase) -> Bool {
+        newerMessageExists && phase == .idle
+    }
 
     var body: some View {
         CalmCard(header: CardHeaderRow(icon: card.entry.symbol, title: card.entry.title, subtitle: card.path)) {
@@ -392,7 +404,7 @@ struct SettingCardView: View {
                         .buttonStyle(.calmPlain)
                         .padding(.horizontal, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)
-                } else if dismissed && run.phase == .idle {
+                } else if (dismissed || passed) && run.phase == .idle {
                     Text("Not changed")
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
@@ -408,13 +420,14 @@ struct SettingCardView: View {
 
     private var actions: ChatCardActions {
         Self.makeActions(setting: setting, new: change.new, defaults: defaults, shownOld: old, box: box,
-                         changed: { old = $0 }, dismiss: { dismissed = true })
+                         newerMessageExists: newerMessageExists, changed: { old = $0 }, dismiss: { dismissed = true })
     }
 
     /// The card's actions, apart from the view so a test can run them. Change keeps the allowed-list
     /// check. Undo restores the raw stored value that Change replaced (an imported palette or font
     /// is not on the allowed list), and throws when the restore did not hold.
-    static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String, box: SettingSnapshotBox = SettingSnapshotBox(),
+    static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String, box: SettingSnapshotBox,
+                            newerMessageExists: Bool = false,
                             changed: @escaping (String) -> Void, dismiss: @escaping () -> Void) -> ChatCardActions {
         var out = ChatCardActions(
             primary: ChatCardAction(title: "Change", failureText: "Could not change \(setting.title.lowercased()).") {
@@ -426,6 +439,7 @@ struct SettingCardView: View {
                 changed(current)
             },
             secondary: CalmAction("Not now", role: .plain, run: dismiss))
+        out.newerMessageExists = newerMessageExists
         out.doneLine = "\(setting.title) is \(setting.label(new))"
         out.undo = ChatCardAction(title: "Undo", failureText: "Could not undo.") {
             guard box.taken, setting.restore(box.raw, defaults) else { throw SettingChangeError.notRestored }

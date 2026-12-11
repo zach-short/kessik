@@ -394,7 +394,7 @@ final class AgentSurfaceTests: XCTestCase {
                      _ d: UserDefaults) async -> (model: ChatCardActionModel, actions: ChatCardActions) {
         if let stored { d.set(stored, forKey: setting.storageKey) }
         let actions = SettingCardView.makeActions(setting: setting, new: new, defaults: d,
-                                                  shownOld: setting.read(d), changed: { _ in }, dismiss: {})
+                                                  shownOld: setting.read(d), box: SettingSnapshotBox(), changed: { _ in }, dismiss: {})
         let model = ChatCardActionModel()
         model.tap(actions.primary)
         await model.finish()
@@ -508,7 +508,7 @@ final class AgentSurfaceTests: XCTestCase {
 
     func testUndoThatCannotRestoreThrowsSoTheFailureShows() async throws {
         let d = freshDefaults()
-        let actions = SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: d, shownOld: "light",
+        let actions = SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: d, shownOld: "light", box: SettingSnapshotBox(),
                                                   changed: { _ in }, dismiss: {})
         let model = ChatCardActionModel(phase: .done)
         model.undo(try XCTUnwrap(actions.undo))
@@ -535,5 +535,44 @@ final class AgentSurfaceTests: XCTestCase {
     func testTheVerbIsAllowed() throws {
         XCTAssertTrue(AssistantRequest.verbs.contains("surface-set"))
         XCTAssertNoThrow(try AssistantRequest.line("surface-set", payload: ["hash": "00", "entries": []]))
+    }
+
+    // MARK: Item 133: a tainted topic draws no setting card
+
+    private func proposalMessage(tainted: String?, id: String, value: String?) throws -> Assistant.Message {
+        let flag = tainted.map { ", \"tainted\": \($0)" } ?? ""
+        let params = value.map { "{\"value\": \"\($0)\"}" } ?? "{}"
+        return try message("{\(base), \"surface\": {\"id\": \"\(id)\", \"params\": \(params)}\(flag)}")
+    }
+
+    func testATaintedMessageDrawsNoChangeCardButStillDrawsAnOpenCard() throws {
+        let change = try proposalMessage(tainted: "true", id: "appearance", value: "dark")
+        XCTAssertEqual(change.tainted, true)
+        XCTAssertNil(change.appCard(remote: false), "a tainted topic never draws a setting card")
+        let open = try proposalMessage(tainted: "true", id: "guides", value: nil)
+        XCTAssertNotNil(open.appCard(remote: false), "an open card is unchanged")
+    }
+
+    func testAMissingTaintedFlagDrawsNoChangeCard() throws {
+        let change = try proposalMessage(tainted: nil, id: "appearance", value: "dark")
+        XCTAssertNil(change.tainted)
+        XCTAssertNil(change.appCard(remote: false), "an older mini sends no flag")
+        XCTAssertNotNil(try proposalMessage(tainted: nil, id: "guides", value: nil).appCard(remote: false))
+    }
+
+    func testAnUntaintedMessageDrawsTheChangeCard() throws {
+        let change = try proposalMessage(tainted: "false", id: "appearance", value: "dark")
+        XCTAssertEqual(change.appCard(remote: false)?.change, SettingChange(setting: .appearance, new: "dark"))
+    }
+
+    func testAPassedSettingCardHidesChange() {
+        XCTAssertTrue(SettingCardView.isPassed(newerMessageExists: true, phase: .idle))
+        XCTAssertFalse(SettingCardView.isPassed(newerMessageExists: false, phase: .idle))
+        XCTAssertFalse(SettingCardView.isPassed(newerMessageExists: true, phase: .done), "a done change keeps its Undo")
+        let actions = SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: freshDefaults(),
+                                                  shownOld: "light", box: SettingSnapshotBox(),
+                                                  newerMessageExists: true, changed: { _ in }, dismiss: {})
+        XCTAssertTrue(actions.isPassed)
+        XCTAssertTrue(ChatCardRules.newerMessageExists(cardMessageID: 9, topicMessageIDs: [9, 10]))
     }
 }
