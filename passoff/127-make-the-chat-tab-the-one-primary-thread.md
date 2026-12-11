@@ -76,3 +76,7 @@ The Chat tab opens on Everything with nothing at the top but the shell's floatin
 - Screenshots of the Chat tab, the drawer and an earlier chat were not taken (UI row, owner direction: the owner reviews it on the phone). A person check of paging on a long thread and of the scroll place after an older page loads.
 - `AgentSurface.swift` still lists the agent place "chat.new" ("Menu > New chat") and `Shell.swift` routes it to `ChatTabState.newChat`. With this item that shows Everything (an empty root takes the primary id), but the place's name and path are stale. A later row retires or renames it.
 - The Shell's "chat" place still says "on the chat on screen"; a wording change belongs with the agent surface row.
+
+## Sign-off, 2026-12-11
+
+Landed by fast-forward to f672e1d, no audit (UI row, owner direction). The Kessik gate built the final code: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, its Home tests 259 with 1 skipped and 0 failures; check-public clean. Files outside the list: `ChatOutboxTests.swift` (one assertion) and more of `ChatDrawer.swift` than named; accepted. Open: the agent place `chat.new` in `AgentSurface.swift` still says "Menu > New chat", and the Shell "chat" place text is out of date.
