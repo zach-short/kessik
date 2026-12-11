@@ -136,9 +136,11 @@ targets:
           - BridgeTests.swift
           - CapabilitiesTests.swift
           - ChatCardTests.swift
+          - ChatTabTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - JobActivitySheetTests.swift
+          - TaskUITests.swift
     dependencies:
       - target: Kessik
     settings:
@@ -161,12 +163,14 @@ targets:
           - BridgeTests.swift
           - CapabilitiesTests.swift
           - ChatCardTests.swift
+          - ChatTabTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift
           - JobActivitySheetTests.swift
           - OnboardingTests.swift
           - SetupFlowTests.swift
+          - TaskUITests.swift
     dependencies:
       - target: KessikHome
     settings:

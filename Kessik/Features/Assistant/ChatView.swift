@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(ChatOutbox.self) private var outbox
     @Environment(ChatList.self) private var chats
     @Environment(\.showTab) private var showTab
+    @Environment(\.openAgentTarget) private var openTarget
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     let target: ChatTarget
@@ -31,6 +32,11 @@ struct ChatView: View {
     /// The data of the cards that replies name. Fetched with read verbs, never through the model.
     @State private var cards = ChatCardFeed()
     @State private var showHealth = false
+    /// The jobs list, read beside the chat: it gives the task lines their newest state and makes
+    /// the needs-input lines at the end of the chat (item 126). Shown on the phone only.
+    @State private var jobs: [Assistant.Job] = []
+    /// The task whose thread is open over the chat.
+    @State private var thread: TaskThreadTarget?
     /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
     /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
@@ -54,13 +60,20 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if root, store.activeMac == nil {
+                    if root, store.activeMac == nil, !Self.sampleMode {
                         Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                actionTitle: "Open Settings") { showTab(.settings) }
                     }
                     if Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
-                    ForEach(messages) { message in
-                        row(message).id(message.id)
+                    ForEach(TaskChatRow.rows(messages)) { item in
+                        chatRow(item).id(item.id)
+                    }
+                    // A job that waits for the owner gets one line at the end of the chat. It is
+                    // drawn from the jobs list, not stored.
+                    if root {
+                        ForEach(needsInput) { item in
+                            NeedsInputLine(item: item) { openThread(item) }
+                        }
                     }
                     if thinking { TypingBubble().id("typing") }
                     if let error { Notice.failure(error) }
@@ -72,6 +85,10 @@ struct ChatView: View {
             .refreshable { await refresh() }
             .onChange(of: messages.count) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
+            // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
+            .fullScreenCover(item: $thread) { target in
+                TaskThreadView(target: target)
+            }
         }
         .background(Theme.background)
         // The shell's floating buttons sit over the top of the page, so the system navigation bar
@@ -183,6 +200,38 @@ struct ChatView: View {
 
     // MARK: Rows
 
+    /// True while a Debug launch argument fills the chat with synthetic tasks for screenshots.
+    private static var sampleMode: Bool {
+        #if DEBUG
+        TaskSamples.any
+        #else
+        false
+        #endif
+    }
+
+    /// The jobs that wait for the owner, newest first, as tasks.
+    private var needsInput: [TaskItem] {
+        jobs.filter { $0.status == "waiting" }.compactMap(TaskItem.init(job:))
+    }
+
+    /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
+    /// proposed card and a rejected card keep the full card (`row`).
+    @ViewBuilder
+    private func chatRow(_ item: TaskChatRow) -> some View {
+        switch item {
+        case .message(let message):
+            row(message)
+        case .tasks(let list):
+            TaskLineList(items: list.compactMap { message in
+                message.card.flatMap { card in TaskItem(card: card, job: jobs.first { $0.id == card.id }) }
+            }, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
+        }
+    }
+
+    private func openThread(_ item: TaskItem) {
+        thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
+    }
+
     @ViewBuilder
     private func row(_ message: Assistant.Message) -> some View {
         if let card = message.card {
@@ -275,6 +324,7 @@ struct ChatView: View {
         let kinds = ChatCardKind.allCases.filter { kind in messages.contains { $0.cardKind == kind } }
         await cards.reload(kinds, using: fetchCard)
         if !thinking { await load(pollInline: false) }
+        await loadJobs()
     }
 
     /// The data of one card, from its read verb. Nil when no Mac is chosen.
@@ -304,13 +354,28 @@ struct ChatView: View {
     /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
     /// its own task, so the refresh ends at once.
     private func load(pollInline: Bool = true) async {
-        guard let mac = store.activeMac, let convID else { return }
+        #if DEBUG
+        if Self.sampleMode {
+            messages = TaskSamples.proposed ? TaskSamples.proposedChat : TaskSamples.chat
+            jobs = TaskSamples.proposed ? [] : TaskSamples.jobs
+            loaded = true
+            if root, TaskSamples.openTasks { openTarget(.tab(.tasks)) }
+            return
+        }
+        #endif
+        guard let mac = store.activeMac else { return }
+        // A new chat has no messages to read; the needs-input lines still come from the jobs.
+        guard let convID else {
+            if pollInline { await loadJobs() }
+            return
+        }
         do {
             let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID])
             messages = r.messages
             loaded = true
             error = nil
             chats.noteSeen(conv: convID, mac: target.mac)
+            if pollInline { await loadJobs() }
             if r.turn?.isRunning == true {
                 thinking = true
                 if pollInline {
@@ -370,6 +435,14 @@ struct ChatView: View {
         }
     }
 
+    /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.
+    private func loadJobs() async {
+        guard let mac = store.activeMac,
+              let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs else { return }
+        jobs = list
+        TaskSeenStore.observe(list, mac: mac.id)
+    }
+
     private func reload(card id: Int) async {
         guard let mac = store.activeMac, let convID,
               let r = try? await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID]) else { return }
@@ -397,6 +470,7 @@ struct ChatView: View {
             _ = try? await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "card-started", [card.id],
                                           payload: ["ok": ok, "note": note])
             await reload(card: card.id)
+            await loadJobs()
         } catch {
             self.error = describe(error, mac)
         }

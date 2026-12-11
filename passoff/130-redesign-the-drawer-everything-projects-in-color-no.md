@@ -56,3 +56,40 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: the first exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; the second exits 0; the check is clean. Append `## Close-out, <date>` to this file with the screenshot paths.
+
+## Close-out, 2026-12-11
+
+Builder Opus 5.5 (the item asks for Default; they match). Branch `row-130-build`: 4abceb8 (the redesign), 87f6318 (the AX5 layout), then a merge of main (item 122 landed). Item 126 was not on main, so step 3 (projects) is owed.
+
+### What changed
+
+- `ChatDrawer.swift`: the drawer is rebuilt. Header: the agent mark (`AgentMark`, standard style, still pose) in a 40 pt accent circle, "Kessik" in the headline style, and under it the status line with a colored dot (`ChatList.statusColor`: green online, amber model loading or failed, gray offline) and `statusText`; the repo-list link stays. A thin divider. The Everything row: raised fill, the stacked-layers icon in the accent, "Everything" and "Your one chat". Places: Shadow drafts (blue), About me (purple), Sessions (green), each icon in a small tinted rounded square (`DrawerIcon`, `DrawerTint`; the blue, purple, pink, orange and gold come from `RepoLook.palette`, green and red from `Theme`). More keeps its chevron and holds Server health, Remote, Send digest, Earlier chats and Recently deleted. One round Settings button at the bottom left. At the accessibility sizes each icon sits above its text, so a word is never broken.
+- Removed: Recents, Select and its bulk actions, the search pill and the pen. `ChatList.toggleAll` and `allSelected` had no caller left and are retired with their test.
+- `ChatTabState.openPrimary`: the Everything row's rule. Until the mini keeps one primary thread (phase 2), it is the newest chat that is not being deleted, or a new empty chat when there is none. Pushed pages close; the chat on screen keeps its screen when it is that chat.
+- `EarlierChatsView.swift` (new): a sheet from More with the old chats, newest first, a title search, the spinner and dot marks, a tap that shows the chat in the Chat tab, and a swipe or context-menu Delete through `ChatList.delete` (Undo toast included), so `beginDelete`, `endDelete` and `aimSend` keep their callers. It is a sheet because a new pushed route would need `AssistantView.swift` and `ChatView.swift` (item 126's files).
+- Tests: `KessikTests/ChatTabTests.swift` (class `ChatDrawerTests`, because `AssistantTests.swift` already has a `ChatTabTests` class): Everything shows the newest chat and closes pushed pages, keeps the chat on screen, keeps the empty chat and gives another Mac its own, skips a chat being deleted (and a send then lands in the shown chat), and the three places have three colors.
+
+### Files outside the owned list
+
+- `project.yml`: two lines, the new test file in the `KessikTests` excludes and the `KessikHomeTests` includes (the repo's rule for a Home-only test file).
+- `KessikTests/AssistantTests.swift`: the Select all test removed with the two retired helpers.
+
+### Gates (on the tree merged with main)
+
+- `xcodegen generate`: ok.
+- `xcodebuild test -scheme Kessik`: exit 65, Executed 485 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, the known one); its KessikHomeTests run Executed 220 tests, 1 skipped, 0 failures.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 220 tests, with 1 test skipped and 0 failures.
+- `scripts/check-public.sh`: exit 0, clean (generic half only; no personal word list in a worktree).
+
+### Screenshots
+
+In `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-130-dark-default.png`, `row-130-light-default.png`, `row-130-dark-default-more.png`, `row-130-light-default-more.png`, `row-130-dark-ax5.png`, `row-130-light-ax5-more.png`. All with no Mac (gray dot, "Add your Mac in Settings"). Taken on a private simulator made for this row and deleted after, because other sessions' tests held the shared iPhone 17 the whole time; a temporary launch hook opened the drawer and is not in the commits. The first AX5 shots showed a cut status line and "Every-thing" broken; 87f6318 fixed both, and the shots were taken again.
+
+Not seen: a real Mac (status colors other than gray, Earlier chats with chats, delete with Undo there), VoiceOver, iOS 17 and 18. The projects shots (three and none) wait on step 3.
+
+### Owed
+
+- Step 3, the projects: one row per repo the drawer syncs (`ChatList.syncRepos` parses them but does not keep them yet), joined to Everything by a thin tree line, the `RepoLook` icon and color, at most 8 then "All projects", a tap that opens Tasks filtered to that repo (item 126's filter, plus the smallest hook in `TasksView.swift` if needed). Needs 126 on main; then the shots with three projects and with none.
+- The old chats are read only on the mini only after phase 2 (HS 218); on the phone, a chat opened from Earlier chats can still take a send. Item 127 owns the chat view.
+
+Drawer landed 2026-12-11 without step 3, no audit (UI row, owner direction). Owed: step 3 the projects after item 126.
