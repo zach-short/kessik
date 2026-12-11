@@ -49,19 +49,39 @@ enum JobStart {
     /// (home-server item 173, then Kessik item 12).
     static let denyRules = ["Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)"]
 
-    /// Claude Code settings for one job: four hooks that report its state to the assistant, auto mode turned off, and deny rules.
+    /// The owner hooks that a job keeps, because `--setting-sources project,local` stops the user hooks (item 121).
+    /// They are the Stop completion gate, the PreToolUse guards and the PostToolUse writing checks, copied with their
+    /// matchers from the owner's user settings file. Not the banner, hours or terminal agent hooks: they serve the
+    /// owner's own sessions. The `~` form keeps the home folder name out of this public file; the shell that runs a
+    /// hook command expands it. A missing script makes that one hook fail without a block (non-blocking error exit
+    /// code), so the job still starts.
+    static let ownerHooks: [(event: String, matcher: String?, command: String, timeout: Int)] = [
+        ("Stop", nil, #"bash "$HOME/.claude/hooks/personal-config/completion-gate.sh""#, 600),
+        ("PreToolUse", "Edit|Write", "~/.claude/hooks/ratchet-guard.sh", 10),
+        ("PreToolUse", "Edit|Write|NotebookEdit", "~/.claude/hooks/freeze-guard.sh", 10),
+        ("PreToolUse", "Edit|Write", "~/.claude/hooks/test-guard.sh", 10),
+        ("PostToolUse", "Write|Edit", "~/.claude/hooks/no-em-dash.sh post", 10),
+        ("PostToolUse", "Bash", "~/.claude/hooks/no-em-dash.sh bash", 15),
+    ]
+
+    /// Claude Code settings for one job: four hooks that report its state to the assistant, the owner hooks, auto mode turned off, and deny rules.
     static func settings(jobID: Int) throws -> String {
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
             if let matcher { entry["matcher"] = matcher }
             return [entry]
         }
-        let hooks: [String: Any] = [
+        var hooks: [String: Any] = [
             "UserPromptSubmit": group("working"),
             "Stop": group("stop"),
             "Notification": group("needs", matcher: "permission_prompt"),
             "SessionEnd": group("end"),
         ]
+        for owner in ownerHooks {
+            var entry: [String: Any] = ["hooks": [["type": "command", "command": owner.command, "timeout": owner.timeout]]]
+            if let matcher = owner.matcher { entry["matcher"] = matcher }
+            hooks[owner.event] = (hooks[owner.event] as? [[String: Any]] ?? []) + [entry]
+        }
         let settings: [String: Any] = ["hooks": hooks, "permissions": ["disableAutoMode": "disable", "deny": denyRules]]
         let data = try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)

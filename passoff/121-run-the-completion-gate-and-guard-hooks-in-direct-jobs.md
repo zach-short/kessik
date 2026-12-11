@@ -49,3 +49,35 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Append a `## Close-out, <date>` section to this file.
+
+## Close-out, 2026-12-10
+
+Builder: Sonnet 5.5 (matches the Mechanical header). Branch `row-121-build`, fast-forwarded to main.
+
+**Hooks copied from the user settings** (event, matcher, command, timeout). Only these six:
+
+| Event | Matcher | Command | Timeout |
+|---|---|---|---|
+| Stop | none | `bash "$HOME/.claude/hooks/personal-config/completion-gate.sh"` | 600 |
+| PreToolUse | Edit\|Write | `~/.claude/hooks/ratchet-guard.sh` | 10 |
+| PreToolUse | Edit\|Write\|NotebookEdit | `~/.claude/hooks/freeze-guard.sh` | 10 |
+| PreToolUse | Edit\|Write | `~/.claude/hooks/test-guard.sh` | 10 |
+| PostToolUse | Write\|Edit | `~/.claude/hooks/no-em-dash.sh post` | 10 |
+| PostToolUse | Bash | `~/.claude/hooks/no-em-dash.sh bash` | 15 |
+
+Left out on purpose: SessionStart banner, hours, and the terminal agent hook (the Notification, PermissionRequest, SessionEnd, Stop, StopFailure, SubagentStop, UserPromptSubmit entries).
+
+**Paths.** The user file holds the completion gate as an absolute path with the owner's home folder name. That cannot go in this public repo, so the job settings use `~/.claude/hooks/...` and `$HOME/...`. The proof shows the shell that runs a hook command expands both. No personal name is in the file; the test asserts it. The folder name `personal-config` already appears in other public docs, so it is not treated as private. The scripts are symlinks into the owner's claude-home folder, so they follow the owner's current version.
+
+**What changed.** `JobStart.ownerHooks` (one constant list) and `settings(jobID:)` appends them after the four job event hooks. The Stop event now has the job `stop` hook first, then the gate. The four job event hooks are unchanged. The test checks the six events, both Stop entries, each matcher, and that no owner hook command holds `/Users/`.
+
+**Proof run.** `claude -p --model haiku --permission-mode manual --setting-sources project,local --settings <file>` in `~/Developer/sandbox/kessik-test`, with a JSON of the same shape (job event hooks replaced by `touch` markers), built in the scratch folder. Debug log:
+- The job event markers fired (working, stop, end).
+- `Hooks: Stop [bash "$HOME/.claude/hooks/personal-config/completion-gate.sh"] finished with status 0 (71ms)`: the completion gate runs at Stop with `project,local`. It exits 0 because nothing was unfinished, so it printed nothing.
+- `PostToolUse:Bash [~/.claude/hooks/no-em-dash.sh bash] finished with status 0`: the `~` form works (a hook command starting with `~/` is expanded; a `name=~/x` word is not, which does not matter here).
+- A deliberately missing script (`~/.claude/hooks/does-not-exist.sh`) logged `status code 127` as a hook error and the run still ended normally (exit 0, reply received). A missing hook script does not stop a job from starting or finishing.
+- No push in the sandbox; no bypass flags.
+
+**Gates.** `xcodegen generate` ok. Kessik scheme: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed (the known one). Kessik Home scheme: exit 0, `testJobArgumentsAreModelHooksThenTask` passed. `scripts/check-public.sh`: clean (words file absent, generic half ran).
+
+**Left.** The gate runs unchanged in direct jobs only on a Mac that has the owner's hook files. The bridge start and the claude-home job template stay out of scope.
