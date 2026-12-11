@@ -35,3 +35,18 @@ Builder: Opus 5.5, branch row-143-build, base main 66c8739. JobStart.swift and S
 Gates: `xcodegen generate`; Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exit 0 (352 tests, 1 skipped); `scripts/check-public.sh` clean. No claude or tmux session was started.
 
 Open: a job restored from the Sessions page leaves its assistant job record where it was (archived or not); only the Jobs page moves the record.
+
+## Deep review and sign-off, 2026-12-11
+
+Builder: Opus 5.5, branch row-143-build. No relay passes, no fix rounds. Reviewer: Fable 5.2, independent, read only. Verdict: non-blocking. No path restores a job-N session with a bare `--resume`; every Sessions page caller goes through one restore; the active Mac, name and folder must match before a job record is used; Undo runs no tmux command; test-weakening: none, and the changed refusal test asserts exact reasons.
+
+Open findings:
+- A (open): the Undo comment in JobsView.swift (lines 117, 247, 301) is untrue; Undo moves only the assistant's record back, not the session. Older than this item.
+- B (open): a job-N session already waiting at the trust question counts as started.
+- C (open): when no session starts, the record already moved to Jobs and there is no Undo.
+- D (open): the public app's refusal names the Jobs page, which the public app does not have.
+- E (open): a job session renamed in tmux restores bare (needs a rename and an owner archive and restore).
+- F (open): the name test lacks job-012, trailing white space, Job-12 and Unicode digit cases.
+- G (open): after a Sessions page restore, the Jobs page says the job has no saved session.
+
+Landed on main by fast-forward, base unmoved, gates as the builder ran them.
