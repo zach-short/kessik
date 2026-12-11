@@ -71,3 +71,7 @@ Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Execut
 Screenshots (iPhone 17, iOS 27.2, dark, default size), in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-104-chat-top.png`, `row-104-card-sheet-running.png`, `row-104-card-sheet-done-nolink.png`, `row-104-work-sheet.png`. The simulator has no Mac, so job data came from a temporary local harness (a launch argument that filled sample jobs and chat cards). It was removed before the commit and is not in the repo.
 
 Not seen: the terminal opening from the link (no Mac); AX5, light mode, Reduce Motion, VoiceOver; the Archived jobs edge swipe (the simulator edge swipe did not pop any page, so it is not a valid test here; the value link is unchanged); the edge swipe on the chat page.
+
+## Sign-off, 2026-12-10
+
+Landed on its gates with no auditor: the board session read the report and looked at `row-104-chat-top.png` (title and Back below the floating buttons). Owed: the 52 pt top padding in `ChatView.swift` is the same stopgap as item 101; the chat edge swipe did not pop in the simulator with the bar hidden, so the Back button is the sure way back until the `Shell.swift` fix; the terminal link and the Archived jobs edge swipe were not seen. Open owner question: should "Answer" on a waiting job open the terminal directly?
