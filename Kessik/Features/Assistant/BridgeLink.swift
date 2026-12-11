@@ -31,8 +31,7 @@ struct BridgeLink: PreferenceBridge {
     /// (home-server item 160). A reply that is not a clean list reads as `.unreadable`; a failed call throws.
     func preferences() async throws -> Bridge.Shared {
         _ = try await link.ensureConnected()
-        let reply = try Bridge.decode(Bridge.PrefsList.self, from: try await link.run(Bridge.command(Bridge.prefsListLine)))
-        return Bridge.checkedPreferences(reply.items)
+        return try Bridge.sharedPreferences(fromReply: try await link.run(Bridge.command(Bridge.prefsListLine)))
     }
 
     /// Adds the text as a shareable preference and returns its id. Only text Zach marked leaves the phone.
@@ -44,9 +43,9 @@ struct BridgeLink: PreferenceBridge {
     /// Removes one shared line. The bridge needs the id and the text, and refuses the call when the
     /// text on origin/main is not the text the phone showed (home-server item 160).
     func unshare(_ pref: Bridge.Preference) async throws {
-        guard pref.id.range(of: Bridge.preferenceID, options: .regularExpression) != nil,
-              Bridge.shareableText(pref.text) == pref.text else { throw Bridge.BadArgument() }
-        _ = try await call(Bridge.PreferenceID.self, "prefs-del", payload: ["id": pref.id, "text": pref.text])
+        let line = try Bridge.prefsDelLine(pref)
+        _ = try await link.ensureConnected()
+        _ = try Bridge.decode(Bridge.PreferenceID.self, from: try await link.run(Bridge.command(line)))
     }
 
     /// Turns the breaker off with a signature at level 3, so Face ID runs first.
@@ -204,6 +203,19 @@ extension Bridge {
     struct PrefsList: Decodable {
         var commit: String
         var items: [Preference]
+    }
+
+    /// The whole `prefs-list` step after the run: decode the reply, then check the list.
+    static func sharedPreferences(fromReply output: String) throws -> Shared {
+        checkedPreferences(try decode(PrefsList.self, from: output).items)
+    }
+
+    /// The `prefs-del` line: the id and the exact text, as sorted-key base64url JSON.
+    static func prefsDelLine(_ pref: Preference) throws -> String {
+        guard pref.id.range(of: preferenceID, options: .regularExpression) != nil,
+              shareableText(pref.text) == pref.text else { throw BadArgument() }
+        let data = try JSONSerialization.data(withJSONObject: ["id": pref.id, "text": pref.text], options: [.sortedKeys])
+        return "prefs-del " + AssistantRequest.base64url(data)
     }
 
     /// A list only when every id is valid and unique and every text is one clean line; otherwise `.unreadable`.
