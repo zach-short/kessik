@@ -102,3 +102,7 @@ Findings, open:
 - N3: item 199 needs the owner's `make bridge-install` before the installed bridge refuses the tap key; the close-out assumed it was installed.
 - N4: `docs/design/calm-workflow-2026-12-10.md` lines 271, 308 and 319 still say "signed tap".
 - N5: `ApprovalKey.keychain` and `account` are internal now, for the tests.
+
+## Owner steps done, 2026-12-10
+
+The owner ran `make bridge-install` (bridge 4b4d810), the board session removed the tap line from the library (7a70b84), and the owner re-pinned from the mini. `scripts/19-key-pin.sh check` lists one key: `biometric`, owner 0. The home-server step (remove `tap` from `USES` and from `19-key-pin.sh`) can now run: home-server item 212.
