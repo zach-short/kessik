@@ -119,6 +119,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 122 | Show a job that waits for approval as waiting, not working | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | BP | - | Kessik/Features/Assistant/JobStart.swift, Kessik/Features/Assistant/HandoffCardView.swift, Kessik/Features/Assistant/AssistantStyle.swift, KessikTests/AssistantTests.swift |
 | 123 | Let direct jobs edit inside their repo without asking | `OPEN` | Default (Opus 5.5); Deep review | BQ | 122 | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
 | 124 | Keep the last chat message above the composer | `OPEN` | Mechanical (Sonnet 5.5) | BR | 105 | Kessik/App/Shell.swift, Kessik/Features/Assistant/ChatView.swift |
+| 125 | One primary chat thread, with tasks as their own threads in the Tasks tab (scope first) | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | BS | - | docs/design/primary-thread-and-task-threads-2026-12-10.md |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
