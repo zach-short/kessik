@@ -50,8 +50,8 @@ struct BridgeLink: PreferenceBridge {
         _ = try await call(AssistantReply.Empty.self, "breaker", "off", payload: payload)
     }
 
-    /// A signed payload for one action on this Mac. Every signature carries level 3 or more, so the
-    /// key is `biometric` and `ApprovalKey.unlock` asks for Face ID before the signature.
+    /// A signed payload for one action on this Mac. The key is always `biometric`, so
+    /// `ApprovalKey.unlock` asks for Face ID before the signature.
     func signed(kind: String, target: String, level: Int, reason: String) async throws -> [String: Any] {
         let host = try await hostID()
         let use = try Approval.use(for: kind, level: level)
@@ -77,24 +77,36 @@ struct BridgeLink: PreferenceBridge {
     }
 }
 
-/// The approval keys: two P-256 keys made in the Secure Enclave, apart from the SSH login key, so a
-/// login key that leaks or is replaced never signs an approval. `tap` signs with no prompt, only below
-/// `Approval.faceIDLevel`, so no signature picks it today; `biometric` needs Face ID as it is set up
-/// now (`.biometryCurrentSet`, level 3 and 4). The private
-/// keys never leave the Enclave; the Keychain holds only each key's handle for this phone. Kessik
-/// shows the public lines; Zach adds them to `approval-keys.txt` in his library himself.
+/// The approval key: one P-256 key made in the Secure Enclave, apart from the SSH login key, so a
+/// login key that leaks or is replaced never signs an approval. It needs Face ID as it is set up now
+/// (`.biometryCurrentSet`) for every signature. The old tap key, which signed with no prompt, is
+/// retired (item 102): it is never made, listed or used, and `retireTapKey` deletes its Keychain item.
+/// The private key never leaves the Enclave; the Keychain holds only its handle for this phone.
+/// Kessik shows the public line; Zach adds it to `approval-keys.txt` in his library himself.
 enum ApprovalKey {
     struct Failure: LocalizedError {
         var errorDescription: String?
     }
 
-    private static let keychain = Keychain(service: "Kessik.approval")
+    static let keychain = Keychain(service: "Kessik.approval")
 
-    private static func account(_ use: Approval.Use) -> String { "approval-\(use.rawValue)" }
+    static func account(_ use: Approval.Use) -> String { "approval-\(use.rawValue)" }
+
+    /// The UserDefaults key set once the old tap key is deleted.
+    static let tapRetiredKey = "approvalTapKeyRetired"
 
     static var isAvailable: Bool { SecureEnclave.isAvailable }
 
-    static var exists: Bool { Approval.Use.allCases.allSatisfy { keychain.data(for: account($0)) != nil } }
+    static var exists: Bool { Approval.Use.made.allSatisfy { keychain.data(for: account($0)) != nil } }
+
+    /// Deletes the old tap key's Keychain item, once: the first launch after item 102 runs it, and
+    /// later launches skip it. To run it twice is safe: the delete of an item that is gone does
+    /// nothing, and the biometric key is never touched. Its pin line on the Mac is for the owner to remove.
+    static func retireTapKey(keychain: Keychain = ApprovalKey.keychain, defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: tapRetiredKey) else { return }
+        keychain.delete(account(.tap))
+        defaults.set(true, forKey: tapRetiredKey)
+    }
 
     /// The key without unlocking it: it gives its public key, and a biometric key asks for Face ID to sign.
     private static func load(_ use: Approval.Use, context: LAContext? = nil) -> SecureEnclave.P256.Signing.PrivateKey? {
@@ -102,24 +114,25 @@ enum ApprovalKey {
         return try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context)
     }
 
-    /// The lines for `approval-keys.txt`, tap first, or nil when the keys are not made.
+    /// The line for `approval-keys.txt` (the biometric key only), or nil when the key is not made.
     static func lines() -> [String]? {
-        let lines = Approval.Use.allCases.compactMap { use in
+        let lines = Approval.Use.made.compactMap { use in
             load(use).map { Approval.keyLine(use: use, x963: $0.publicKey.x963Representation) }
         }
-        return lines.count == Approval.Use.allCases.count ? lines : nil
+        return lines.count == Approval.Use.made.count ? lines : nil
     }
 
-    /// Makes both keys in place of any old ones and returns their lines. The old lines stop working.
+    /// Makes the biometric key in place of an old one and returns its line. The old line stops
+    /// working. Only Zach starts this, from About me: a new key needs a new pin on the Mac.
     @discardableResult
     static func generate() throws -> [String] {
         guard isAvailable else { throw Failure(errorDescription: "This iPhone has no Secure Enclave, so it cannot sign approvals.") }
         var error: NSError?
         guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            throw Failure(errorDescription: "Set up Face ID on this iPhone first. Level 3 and 4 approvals need it.")
+            throw Failure(errorDescription: "Set up Face ID on this iPhone first. Every approval needs it.")
         }
         var made: [(Approval.Use, SecureEnclave.P256.Signing.PrivateKey)] = []
-        for use in Approval.Use.allCases {
+        for use in Approval.Use.made {
             made.append((use, try SecureEnclave.P256.Signing.PrivateKey(accessControl: try accessControl(use))))
         }
         for (use, key) in made {
@@ -130,9 +143,9 @@ enum ApprovalKey {
     }
 
     /// For the biometric key: asks for Face ID and returns the context that signs without asking
-    /// again. Face ID runs here, before the signature, as in EnclaveKey.unlock. Nil for the tap key.
-    static func unlock(_ use: Approval.Use, reason: String) async throws -> LAContext? {
-        guard use == .biometric else { return nil }
+    /// again. Face ID runs here, before the signature, as in EnclaveKey.unlock. Throws for the tap key.
+    static func unlock(_ use: Approval.Use, reason: String) async throws -> LAContext {
+        try requireBiometric(use)
         let context = LAContext()
         do {
             guard try await context.evaluateAccessControl(accessControl(use), operation: .useKeySign, localizedReason: reason) else {
@@ -144,20 +157,31 @@ enum ApprovalKey {
         return context
     }
 
-    /// The 64-byte raw signature (r || s) of `message`, hashed with SHA-256 inside ECDSA.
+    /// The 64-byte raw signature (r || s) of `message`, hashed with SHA-256 inside ECDSA. Only the
+    /// biometric key signs: a call with any other use throws before a key is read (review N2).
     static func sign(_ use: Approval.Use, _ message: Data, context: LAContext?) throws -> Data {
+        try requireBiometric(use)
         guard let key = load(use, context: context) else {
-            throw Failure(errorDescription: "Make the approval keys in About me first.")
+            throw Failure(errorDescription: "Make the approval key in About me first.")
         }
         do {
             return try key.signature(for: message).rawRepresentation
         } catch {
-            throw Failure(errorDescription: "The approval key no longer signs. Make new keys in About me and add them to the Mac again.")
+            throw Failure(errorDescription: "The approval key no longer signs. Make a new key in About me and add its line to the Mac again.")
         }
     }
 
+    /// Throws unless `use` is the biometric key, the one key made with biometric access control.
+    static func requireBiometric(_ use: Approval.Use) throws {
+        guard use == .biometric else {
+            throw Failure(errorDescription: "Only the Face ID approval key signs. The tap key is retired.")
+        }
+    }
+
+    /// Every approval key is made with biometric access control, so Face ID guards each signature.
     private static func accessControl(_ use: Approval.Use) throws -> SecAccessControl {
-        let flags: SecAccessControlCreateFlags = use == .biometric ? [.privateKeyUsage, .biometryCurrentSet] : [.privateKeyUsage]
+        try requireBiometric(use)
+        let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &error) else {
             throw error.map { $0.takeRetainedValue() as Error } ?? Failure(errorDescription: "Could not set up the approval key.")

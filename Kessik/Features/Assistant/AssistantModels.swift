@@ -435,22 +435,23 @@ enum Approval {
         var errorDescription: String? { "The app could not sign this: \(reason)." }
     }
 
-    /// `tap` signs with no prompt, only below `faceIDLevel`; `biometric` asks for Face ID and signs
-    /// at `faceIDLevel` and above. The bridge accepts either key at level 3 and only `biometric` at
-    /// level 4 (bridge/signature.py); the phone is stricter and uses `biometric` from level 3.
-    enum Use: String, CaseIterable {
+    /// The approval key's use, the first word of its pin line. `biometric` is the one key: it asks for
+    /// Face ID and signs every approval (decision 10, items 56 and 102). The Mac accepts only it
+    /// (home-server item 199). `tap`, the old key that signed with no prompt, is retired: the phone
+    /// never makes, lists, pins or signs with it. The case stays only so that an old pin line can be
+    /// read and the old Keychain item can be named and deleted; `ApprovalKey.sign` refuses it.
+    enum Use: String {
         case tap
         case biometric
+
+        /// The keys the phone makes, lists and pins: only the biometric key.
+        static let made: [Use] = [.biometric]
     }
 
     static let magic = "kessik-approval-v1"
     /// The lowest level a signature carries: every signed action is taken to at least this level,
     /// on the phone and on the bridge (bridge/kinds.py SIGNED_LEVEL).
     static let signedLevel = 3
-    /// The level from which the phone signs only with the biometric key, so Face ID runs (decision
-    /// 10, item 56: a phone left unlocked must not approve a level 3 action). It is not the bridge's
-    /// BIOMETRIC_LEVEL (4), the level from which the bridge refuses the tap key.
-    static let faceIDLevel = 3
     /// The floors of the agent kinds and the fixed levels of Zach's own actions, as in
     /// bridge/kinds.py. The bridge holds the list that counts; this copy picks the key.
     static let floors: [String: Int] = [
@@ -475,15 +476,11 @@ enum Approval {
         return max(floor, level, signedLevel)
     }
 
-    /// The key for a signed level: `biometric` (Face ID) at `faceIDLevel` and above, `tap` below.
-    static func use(atLevel signed: Int) -> Use {
-        signed >= faceIDLevel ? .biometric : .tap
-    }
-
-    /// The key a signature for `kind` at `level` needs. Every signature carries level 3 or more,
-    /// so this is always `biometric`: each approval asks for Face ID.
+    /// The key a signature for `kind` at `level` needs, after the kind and the level are checked.
+    /// It is always `biometric`: each approval asks for Face ID (decision 10, items 56 and 102).
     static func use(for kind: String, level: Int) throws -> Use {
-        use(atLevel: try signedLevel(for: kind, level: level))
+        _ = try signedLevel(for: kind, level: level)
+        return .biometric
     }
 
     /// The IOPlatformUUID from `ioreg` output, or nil.
@@ -535,7 +532,8 @@ enum Approval {
         return try payload(kind: kind, target: target, nonce: nonce, time: time, signature: try signer(use, bytes))
     }
 
-    /// One line for `approval-keys.txt`: `<tap|biometric> ecdsa-sha2-nistp256 <base64 blob> <comment>`.
+    /// One line for `approval-keys.txt`: `<use> ecdsa-sha2-nistp256 <base64 blob> <comment>`. The phone
+    /// makes only the `biometric` line.
     /// The blob is the OpenSSH public key: the strings "ecdsa-sha2-nistp256" and "nistp256", then
     /// the 65-byte uncompressed point.
     static func keyLine(use: Use, x963 point: Data, comment: String = "kessik-approval") -> String {

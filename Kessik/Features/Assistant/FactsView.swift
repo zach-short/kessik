@@ -379,7 +379,7 @@ struct FactEditSheet: View {
     }
 }
 
-/// Makes the approval keys once and shows the lines Zach adds to `approval-keys.txt` himself.
+/// Makes the approval key once and shows the one line Zach adds to `approval-keys.txt` himself.
 /// Kessik never writes the library file: a key is trusted only after Zach pushes it. When the Mac
 /// reported a new host id, the sheet also offers to trust it, with one tap.
 struct ApprovalKeySheet: View {
@@ -397,12 +397,12 @@ struct ApprovalKeySheet: View {
                               primary: CalmAction("Close") { dismiss() }) { EmptyView() }
             } else if let lines {
                 SheetScaffold(title: "Approval key",
-                              context: "Add these two lines to approval-keys.txt in your library, then push it. Kessik signs your approvals with these keys, and the keys stay on this iPhone.",
-                              primary: CalmAction("Copy lines") {
+                              context: "Add this line to approval-keys.txt in your library, then push it. Kessik signs your approvals with this key after Face ID, and the key stays on this iPhone.",
+                              primary: CalmAction("Copy line") {
                                   UIPasteboard.general.string = lines.joined(separator: "\n")
                                   note = "Copied."
                               },
-                              secondary: CalmAction("Make new keys", role: .plain) { confirmNew = true }) {
+                              secondary: CalmAction("Make a new key", role: .plain) { confirmNew = true }) {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         InsetQuote(text: lines.joined(separator: "\n"), mono: true)
                         pinNotice
@@ -411,8 +411,8 @@ struct ApprovalKeySheet: View {
                 }
             } else {
                 SheetScaffold(title: "Approval key",
-                              context: "Kessik signs the approvals that need you with keys made on this iPhone. They are apart from your login key.",
-                              primary: CalmAction("Make keys") { make() }) {
+                              context: "Kessik signs the approvals that need you with a key made on this iPhone, after Face ID. It is apart from your login key.",
+                              primary: CalmAction("Make key") { make() }) {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         pinNotice
                         noteText
@@ -421,10 +421,10 @@ struct ApprovalKeySheet: View {
             }
         }
         .onAppear { pending = store.activeMac.flatMap { Approval.HostPin().pending(for: $0.id) } }
-        .confirmationDialog("Make new keys?", isPresented: $confirmNew, titleVisibility: .visible) {
-            Button("Make new keys", role: .destructive) { make() }
+        .confirmationDialog("Make a new key?", isPresented: $confirmNew, titleVisibility: .visible) {
+            Button("Make a new key", role: .destructive) { make() }
         } message: {
-            Text("The old keys stop working. Replace the lines in approval-keys.txt with the new ones.")
+            Text("The old key stops working. Replace its line in approval-keys.txt with the new one.")
         }
     }
 

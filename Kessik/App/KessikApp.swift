@@ -20,6 +20,10 @@ struct KessikApp: App {
         // Before AppStore reads the Mac list: a fresh install gets the settings of the last one back.
         SettingsBackup.restoreIfNeeded()
         SettingsBackup.start()
+        #if KESSIK_HOME
+        // Item 102: the old tap approval key is retired. Its Keychain item goes, once.
+        ApprovalKey.retireTapKey()
+        #endif
         let store = AppStore()
         _store = State(initialValue: store)
         _link = State(initialValue: MacLink(host: store.activeMac ?? .unset))

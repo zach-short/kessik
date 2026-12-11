@@ -176,7 +176,7 @@ Test cases the boundary test must hold (rows 8 and 9):
 
 Zach's view. An auto-answer is a quiet line under the job card, opened to show the question, the option and the preference. A question for Zach is one card: the job, the question, the choices as choice rows, a reply field, and for a permission request Allow and Deny. It sends a Telegram line with the job number and repo only (A13 notify rule; HS/agent/assistant/jobs.py:93-96 already sends only these).
 
-The kill switch is the circuit breaker (B6): one Zach-owned file, `breaker` in the state folder. On means the bridge drops every agent answer and every agent start, schedules wait, running jobs continue and their questions go to Zach. It trips itself on a canary hit, on an agent answer for a permission request, on two rejected files in 10 minutes, and on a bridge error. Kessik shows it in the status sentence and turns it off with one signed tap.
+The kill switch is the circuit breaker (B6): one Zach-owned file, `breaker` in the state folder. On means the bridge drops every agent answer and every agent start, schedules wait, running jobs continue and their questions go to Zach. It trips itself on a canary hit, on an agent answer for a permission request, on two rejected files in 10 minutes, and on a bridge error. Kessik shows it in the status sentence and turns it off with Face ID and a signature.
 
 ### 2.6 Job settings template and preamble (A5, B5)
 
@@ -266,7 +266,7 @@ The bridge has a fixed list of kinds in code. An unknown kind is refused.
 | delete | 4 | 4 | 4 | 4 |
 | spend | 4 | 4 | 4 | 4 |
 
-Levels: 1 act and log; 2 act, then a quiet line; 3 one signed tap in Kessik; 4 Face ID and a signature with the biometric key. The mapping lives in `LIB/agent-policy.json`, read from `origin/main`. The effective level is the higher of the file's value and the floor. A missing or unreadable file means level 3 for every kind with a floor below 3. The repository tier comes from LIB/projects.md (column "Tier", checked at :19). The agent's copy in `export/policy.json` is advisory; the bridge decides.
+Levels: 1 act and log; 2 act, then a quiet line; 3 and 4 Face ID and a signature with the biometric key (items 56 and 102, home-server item 199). The mapping lives in `LIB/agent-policy.json`, read from `origin/main`. The effective level is the higher of the file's value and the floor. A missing or unreadable file means level 3 for every kind with a floor below 3. The repository tier comes from LIB/projects.md (column "Tier", checked at :19). The agent's copy in `export/policy.json` is advisory; the bridge decides.
 
 `agent-policy.json` also holds the switches that ship off: `{"auto": {"start": false, "answers": false, "schedules": false}}`. Turning one on is a library commit that Kessik makes after a signed tap.
 

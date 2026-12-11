@@ -126,3 +126,12 @@ Owed before the rows are built: M1 to M10 of review 3 go into the row prompts wh
 
 - Q-A: the narrow paths (a root broker for named commands, a password manager hand-off approved per item on the phone, scoped tokens). No general password or sudo power.
 - Review 3, M4: the passwordless, increment-only epoch helper is allowed, as a named exception to the no-passwordless-root rule. It can only switch autonomy off.
+
+## Rows written, 2026-12-10
+
+The rows of section 14 are on both boards: Kessik items 111 to 120 (K-0, K-0b, K-A, K-B, K-C, K-D, K-E, K-G, K-H, K-I; K-F was done by the library Stakes section) and home-server items 205 to 211 (HS-A to HS-G). Written by Opus 5.5 on branch `row-109-rows`. M1 to M10 are placed as the sign-off says. Board calls, made on the owner's behalf:
+
+- The home-server rows start at 205 (204 was taken). The epoch helper script is `scripts/21-epoch-helper.sh`.
+- Two circular waits are removed: 211 does not wait on Kessik 118, and 208 does not wait on Kessik 118. Item 208 carries an added rule: with an empty class set, the start target stays valid, so starts work as today until 118 lands. Accepted, because an empty set promotes nothing and every request still asks. Reversal: add the waits back and drop the rule.
+- The ledger, epoch, class, hook and quiet-window rows (205, 206, 207, 208, 211, 116, 118, 119) are Deep, because a wrong answer there is silent. Under the routing rule a Deep row is built by a Deep session or by a Deep subagent only when the owner names the row.
+- Open owner call in 112, only if proof P7 shows that dropping the user settings source loses something jobs use.
