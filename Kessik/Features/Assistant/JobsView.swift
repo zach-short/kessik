@@ -254,7 +254,12 @@ struct JobsView: View {
             await load()
             return
         }
-        if (try? await link.ensureConnected()) != nil {
+        // The jobs whose session started again. Only these count as a restore for the toast (item 143).
+        var started: [Int] = []
+        var refused: [String] = []
+        if (try? await link.ensureConnected()) == nil {
+            if !on { refused.append("the Mac did not answer over the Sessions login") }
+        } else {
             if on {
                 for job in moved { _ = try? await link.run(Tmux.archiveCommand(job.session)) }
             } else {
@@ -264,9 +269,11 @@ struct JobsView: View {
                    let output = try? await link.run(JobStart.reposCommand), let parsed = JobStart.parseRepos(output) {
                     assistant.macHome = parsed.home
                 }
-                var refused: [String] = []
                 for job in moved {
-                    guard let saved = archived.first(where: { $0.name == job.session }) else { continue }
+                    guard let saved = archived.first(where: { $0.name == job.session }) else {
+                        refused.append("\(job.session): no saved session on the Mac")
+                        continue
+                    }
                     // A job restores with its job settings, never bare (item 142). A refused one stays archived on the Mac.
                     let arguments: [String]
                     do {
@@ -276,21 +283,23 @@ struct JobsView: View {
                         continue
                     }
                     let out = (try? await link.run(Tmux.startDetachedCommand(name: saved.name, path: saved.path, claudeArguments: arguments))) ?? ""
-                    if Tmux.parseStart(out) != nil {
+                    let outcome = JobRestoreOutcome(Tmux.parseStart(out), session: job.session)
+                    if outcome.started {
                         _ = try? await link.run(Tmux.forgetArchivedCommand(saved))
-                    } else {
-                        refused.append("\(job.session): the Mac did not start it; the folder may not be a git repo any more")
+                        started.append(job.id)
                     }
-                }
-                if !refused.isEmpty {
-                    self.error = "The session was not started again. " + refused.joined(separator: "; ") + "."
+                    if let problem = outcome.problem { refused.append(problem) }
                 }
             }
         }
+        if !refused.isEmpty {
+            self.error = "The session was not started again. " + refused.joined(separator: "; ") + "."
+        }
         if undo { await load(); return }
-        let noun = ids.count == 1 ? "Job" : "\(ids.count) jobs"
-        undoIDs = ids
-        show("\(noun) \(on ? "archived" : "restored")")
+        // A restore toast only for sessions that started; the line above says what happened to the rest.
+        guard let text = JobRestoreOutcome.toast(archived: on, ids: ids, started: started) else { return }
+        undoIDs = ids  // Undo takes back the whole action, as the assistant restored every job record.
+        show(text)
     }
 
     private func show(_ text: String) {
@@ -334,5 +343,43 @@ private struct ArchivedJobsDestination: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// What one `Tmux.parseStart` result means for a job restore (item 143). Only a session that started
+/// counts: its archive entry is forgotten and the toast may show. A session that waits on the trust
+/// question started too, as on the Sessions page. Every other result keeps the archive entry and says what happened, as the
+/// Sessions page does. Pure, so a test drives it.
+struct JobRestoreOutcome: Equatable {
+    var started: Bool
+    /// The line for the job's part of the error notice, or nil when there is nothing to say.
+    var problem: String?
+
+    init(started: Bool, problem: String?) {
+        self.started = started
+        self.problem = problem
+    }
+
+    init(_ result: Tmux.StartResult?, session: String) {
+        switch result {
+        case .started, .needsTrust:
+            self.init(started: true, problem: nil)
+        case .alreadyRunning:
+            self.init(started: false, problem: "\(session): a session with this name is running already, so it stays archived")
+        case .exitedAtOnce:
+            self.init(started: false, problem: "\(session): Claude Code ended as soon as it started; the folder may be gone")
+        case .noTmux:
+            self.init(started: false, problem: "\(session): tmux was not found on the Mac")
+        case nil:
+            self.init(started: false, problem: "\(session): the Mac did not start it; the folder may not be a git repo any more")
+        }
+    }
+
+    /// The toast after an archive or a restore. An archive names every job; a restore names only the
+    /// jobs whose session started, and shows nothing when none did.
+    static func toast(archived: Bool, ids: [Int], started: [Int]) -> String? {
+        let shown = archived ? ids : started
+        guard !shown.isEmpty else { return nil }
+        return "\(shown.count == 1 ? "Job" : "\(shown.count) jobs") \(archived ? "archived" : "restored")"
     }
 }

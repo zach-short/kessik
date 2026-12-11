@@ -147,18 +147,91 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(plain.contains(Tmux.noRepoMarker), "a plain session restores as before")
     }
 
+    /// The reason `restoreArguments` refuses with, or nil when it does not refuse (item 143: the tests assert the reason).
+    private func refusal(_ saved: ArchivedSession, home: String = "/Users/me") -> String? {
+        do {
+            _ = try JobStart.restoreArguments(for: archivedJob, saved: saved, home: home)
+            return nil
+        } catch {
+            return (error as? JobStart.Rejected)?.reason ?? "not a Rejected: \(error)"
+        }
+    }
+
     /// Item 142: a restore that cannot carry the job settings is refused, never run bare.
     func testJobRestoreRefusesRatherThanRunningBare() {
-        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(name: "job-13"), home: "/Users/me"))
-        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(path: "/Users/me/Developer/other"),
-                                                           home: "/Users/me"))
+        XCTAssertEqual(refusal(saved(name: "job-13")), "the saved session is not job-12")
+        XCTAssertEqual(refusal(saved(path: "/Users/me/Developer/other")), "the saved session is in another folder than the job")
         for id in ["--settings", "-x", "a b", "a;b", String(repeating: "a", count: 129)] {
-            XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(id: id), home: "/Users/me"), id)
+            XCTAssertEqual(refusal(saved(id: id)), "the saved conversation id is not a plain id", id)
         }
-        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: ""), "no repo list yet")
+        XCTAssertEqual(refusal(saved(), home: ""), "the folder is not inside your home folder", "no home folder read yet")
         JobStart.remember(repos: [], home: "/Users/me")
-        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me"),
-                             "a folder no longer in the Mac's repo list")
+        XCTAssertEqual(refusal(saved()), "the folder is not in the Mac's repo list; open the chat drawer to refresh it")
+    }
+
+    /// Item 143: the Sessions page restores a `job-N` session with the job options, or refuses with a line
+    /// that points to the Jobs page. It never plans a bare `--resume` for a job name.
+    func testSessionsPageJobRestoreBuildsTheJobArgumentsOrRefuses() throws {
+        let built = try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me")
+        XCTAssertEqual(SessionRestore.plan(for: saved(), jobs: [archivedJob], home: "/Users/me"), .run(built))
+        XCTAssertTrue(built.contains("--settings") && built.contains("--strict-mcp-config"))
+        let jobsPage = "Restore it from Jobs, Archived jobs, so it keeps its job rules."
+        let cases: [(SessionRestore.Plan, String)] = [
+            (SessionRestore.plan(for: saved()), "this app cannot read the job"),
+            (SessionRestore.plan(for: saved(), jobs: nil, home: "/Users/me"), "the assistant's job list could not be read"),
+            (SessionRestore.plan(for: saved(), jobs: [archivedJob], home: nil), "the Mac's repo list could not be read"),
+            (SessionRestore.plan(for: saved(), jobs: [archivedJob], home: ""), "the Mac's repo list could not be read"),
+            (SessionRestore.plan(for: saved(), jobs: [], home: "/Users/me"), "the assistant has no job with this session"),
+            (SessionRestore.plan(for: saved(path: "/Users/me/Developer/other"), jobs: [archivedJob], home: "/Users/me"),
+             "the saved session is in another folder than the job"),
+            (SessionRestore.plan(for: saved(id: "--settings"), jobs: [archivedJob], home: "/Users/me"),
+             "the saved conversation id is not a plain id"),
+        ]
+        for (plan, reason) in cases {
+            XCTAssertEqual(plan, .refuse("Could not restore job-12 here: \(reason). " + jobsPage), reason)
+        }
+        JobStart.remember(repos: [], home: "/Users/me")
+        XCTAssertEqual(SessionRestore.plan(for: saved(), jobs: [archivedJob], home: "/Users/me"),
+                       .refuse("Could not restore job-12 here: the folder is not in the Mac's repo list; open the chat drawer to refresh it. "
+                               + jobsPage))
+    }
+
+    /// Item 143: a session that is not a job's restores as before, with a bare `--resume` or nothing.
+    func testSessionsPagePlainRestoreIsAsBefore() {
+        for name in ["kessik", "job-", "job-12a", "my-job-12", "job-x"] {
+            XCTAssertFalse(SessionRestore.isJob(name), name)
+            XCTAssertEqual(SessionRestore.plan(for: saved(name: name)), .run(["--resume", "0b6f3c1e-1d2a-4f5b-9c7d-2e8a6b4c1f00"]), name)
+            XCTAssertEqual(SessionRestore.plan(for: saved(name: name), jobs: nil, home: nil),
+                           .run(["--resume", "0b6f3c1e-1d2a-4f5b-9c7d-2e8a6b4c1f00"]), name)
+        }
+        XCTAssertEqual(SessionRestore.plan(for: saved(name: "kessik", id: "")), .run([]))
+        XCTAssertTrue(SessionRestore.isJob("job-12"))
+        XCTAssertTrue(SessionRestore.isJob("job-7"))
+    }
+
+    /// Item 143: a job restore forgets the archive entry only when the session started; every other
+    /// result keeps it and says what happened.
+    func testJobRestoreOutcomeKeepsTheArchiveEntryUnlessStarted() {
+        XCTAssertEqual(JobRestoreOutcome(.started, session: "job-12"), JobRestoreOutcome(started: true, problem: nil))
+        XCTAssertEqual(JobRestoreOutcome(.needsTrust, session: "job-12"), JobRestoreOutcome(started: true, problem: nil))
+        XCTAssertEqual(JobRestoreOutcome(.alreadyRunning, session: "job-12"),
+                       JobRestoreOutcome(started: false, problem: "job-12: a session with this name is running already, so it stays archived"))
+        XCTAssertEqual(JobRestoreOutcome(.exitedAtOnce, session: "job-12"),
+                       JobRestoreOutcome(started: false, problem: "job-12: Claude Code ended as soon as it started; the folder may be gone"))
+        XCTAssertEqual(JobRestoreOutcome(.noTmux, session: "job-12"),
+                       JobRestoreOutcome(started: false, problem: "job-12: tmux was not found on the Mac"))
+        XCTAssertEqual(JobRestoreOutcome(nil, session: "job-12"),
+                       JobRestoreOutcome(started: false, problem: "job-12: the Mac did not start it; the folder may not be a git repo any more"))
+    }
+
+    /// Item 143: the restore toast shows only for jobs whose session started.
+    func testJobRestoreToastOnlyOnARealStart() {
+        XCTAssertNil(JobRestoreOutcome.toast(archived: false, ids: [12], started: []))
+        XCTAssertNil(JobRestoreOutcome.toast(archived: false, ids: [12, 13], started: []))
+        XCTAssertEqual(JobRestoreOutcome.toast(archived: false, ids: [12, 13], started: [13]), "Job restored")
+        XCTAssertEqual(JobRestoreOutcome.toast(archived: false, ids: [12, 13], started: [12, 13]), "2 jobs restored")
+        XCTAssertEqual(JobRestoreOutcome.toast(archived: true, ids: [12, 13], started: []), "2 jobs archived")
+        XCTAssertEqual(JobRestoreOutcome.toast(archived: true, ids: [12], started: []), "Job archived")
     }
 
     func testJobSettingsHoldTheSandbox() throws {

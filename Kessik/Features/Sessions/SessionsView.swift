@@ -131,6 +131,12 @@ struct SessionsView: View {
     /// A Claude session opens in the reader, the chat view of the terminal screen (item 138). The
     /// terminal screen reads the same setting, and its Reader and Terminal picker stays one tap away.
     @AppStorage(SettingsKey.readerView) private var opensReader = true
+    #if KESSIK_HOME
+    /// The assistant's login, for the job record a `job-N` restore needs (item 143). Optional, so a
+    /// view without it refuses a job restore instead of failing.
+    @Environment(AssistantLink.self) private var assistant: AssistantLink?
+    @AppStorage(SettingsKey.assistantUser) private var assistantUser = "agent"
+    #endif
 
     /// Item 63's channel filter. Nil lists every session.
     var channel: ((TmuxSession) -> Bool)?
@@ -407,12 +413,21 @@ struct SessionsView: View {
     }
 
     /// Starts the session again in its folder under its name, resuming the same Claude conversation,
-    /// then takes it out of the archive. A name that is running already is left as it is.
+    /// then takes it out of the archive. A name that is running already is left as it is. A `job-N`
+    /// session restores with its job options or not at all (item 143); see `SessionRestore`.
     private func restore(_ session: ArchivedSession) async {
         toast = nil
-        let resume = session.sessionId.isEmpty ? [] : ["--resume", session.sessionId]
+        let arguments: [String]
+        switch await restorePlan(for: session) {
+        case .run(let planned):
+            arguments = planned
+        case .refuse(let line):
+            fail(line)
+            await refresh()
+            return
+        }
         do {
-            let output = try await link.run(Tmux.startDetachedCommand(name: session.name, path: session.path, claudeArguments: resume))
+            let output = try await link.run(Tmux.startDetachedCommand(name: session.name, path: session.path, claudeArguments: arguments))
             switch Tmux.parseStart(output) {
             case .started, .alreadyRunning, .needsTrust:
                 _ = try await link.run(Tmux.forgetArchivedCommand(session))
@@ -427,6 +442,78 @@ struct SessionsView: View {
         }
         await refresh()
     }
+
+    /// The arguments a restore runs with. A plain session needs nothing from the Mac. A `job-N` session
+    /// needs its job record from the assistant and the Mac's repo list, as the Jobs page reads them;
+    /// anything missing refuses it.
+    private func restorePlan(for session: ArchivedSession) async -> SessionRestore.Plan {
+        guard SessionRestore.isJob(session.name) else { return SessionRestore.plan(for: session) }
+        #if KESSIK_HOME
+        // The assistant answers for the active Mac, so the job record is only this Mac's when the page is on it.
+        guard let assistant, let mac = store.activeMac, mac.sameLogin(as: link.host) else {
+            return SessionRestore.plan(for: session, jobs: nil, home: nil)
+        }
+        var jobs: [Assistant.Job]?
+        if let live = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs,
+           let archived = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "archived-jobs").jobs {
+            jobs = live + archived
+        }
+        let home = (try? await link.run(JobStart.reposCommand)).flatMap { JobStart.parseRepos($0)?.home }
+        if let home { assistant.macHome = home }
+        return SessionRestore.plan(for: session, jobs: jobs, home: home)
+        #else
+        return SessionRestore.plan(for: session)
+        #endif
+    }
+}
+
+/// How the Sessions page restores an archived session (item 143). A plain session resumes its Claude
+/// conversation as before. A `job-N` session is an assistant job: it restores only with the options
+/// `JobStart.restoreArguments` builds (item 142), or it is refused with a line that points to the Jobs
+/// page. It never runs with a bare `--resume`, which gave the job the owner's settings and no sandbox.
+/// Pure, so a test drives it.
+enum SessionRestore {
+    enum Plan: Equatable {
+        case run([String])
+        case refuse(String)
+    }
+
+    /// `job-` and digits: the name the assistant gives a job's tmux session.
+    static func isJob(_ name: String) -> Bool {
+        name.range(of: #"^job-[0-9]+$"#, options: .regularExpression) != nil
+    }
+
+    /// A plain session: resume the saved conversation, or start a new one when there is none.
+    static func plainArguments(_ session: ArchivedSession) -> [String] {
+        session.sessionId.isEmpty ? [] : ["--resume", session.sessionId]
+    }
+
+    /// The line a refused job restore shows.
+    static func refusal(_ name: String, _ reason: String) -> String {
+        "Could not restore \(name) here: \(reason). Restore it from Jobs, Archived jobs, so it keeps its job rules."
+    }
+
+    /// The plan with no job record to read (the public app has no assistant): a job session is refused.
+    static func plan(for session: ArchivedSession) -> Plan {
+        isJob(session.name) ? .refuse(refusal(session.name, "this app cannot read the job")) : .run(plainArguments(session))
+    }
+
+    #if KESSIK_HOME
+    /// The plan with the assistant's jobs and the Mac's home folder. Nil for either means it could not be read.
+    static func plan(for session: ArchivedSession, jobs: [Assistant.Job]?, home: String?) -> Plan {
+        guard isJob(session.name) else { return .run(plainArguments(session)) }
+        guard let jobs else { return .refuse(refusal(session.name, "the assistant's job list could not be read")) }
+        guard let home, !home.isEmpty else { return .refuse(refusal(session.name, "the Mac's repo list could not be read")) }
+        guard let job = jobs.first(where: { $0.session == session.name }) else {
+            return .refuse(refusal(session.name, "the assistant has no job with this session"))
+        }
+        do {
+            return .run(try JobStart.restoreArguments(for: job, saved: session, home: home))
+        } catch {
+            return .refuse(refusal(session.name, (error as? JobStart.Rejected)?.reason ?? error.localizedDescription))
+        }
+    }
+    #endif
 }
 
 /// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings, and so is
