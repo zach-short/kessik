@@ -42,3 +42,5 @@ Owed:
 - The Kessik Home tab badge for tasks that need input is not set (the shell's `badge` is in `Shell.swift`).
 - Phase 2 (K 127, K 128): the job's question, inline links, the target pill and the reply send. K 93: the zoom. K 66: Suggested, Hand off, Rename, Move, the collapsed Done group and channel groups.
 - A person check on the phone: swipe to delete, finish and Undo, and add with the mini, which the simulator samples do not reach.
+
+Landed 2026-12-11, no audit (UI row, owner direction). Owed: the Needs you / Needs input wording; the Tasks tab badge in Shell.swift (item 131 takes it with the centre button); the owner's phone check of add, finish, Undo and swipe-delete.
