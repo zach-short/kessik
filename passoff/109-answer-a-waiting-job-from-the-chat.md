@@ -58,6 +58,66 @@ The model tier of the scope rises to Default with a Deep review, as above. Write
 
 The board session's reasons against a general password and sudo power: the agent reads untrusted text (mail, web pages, job output), so a prompt injection that reaches an agent holding passwords or root can steal every secret or undo every boundary on the mini at once, including the `agent` user isolation and the privacy boundary; and a root action cannot be audited or undone by the agent's own log. Narrow alternatives to compare: fixed sudoers entries for named commands through the planned root-owned broker (home-server decision 14); a password manager hand-off that the owner approves on the phone per item, where the agent never sees the value; scoped tokens in the keychain for named services.
 
+## Close-out, 2026-12-10
+
+Scoped on Opus 5.5 (the board tier), branch `row-109-scope`. No code. The scope is `docs/design/answer-jobs-from-chat-2026-12-10.md`, one document for both parts of the item. It answers questions 1 to 10, lists the rows for both boards (section 14) and ends with the threat model (section 15). A Deep review of the scope is still owed.
+
+Context7 was not present in this session; Claude Code flags were checked with the installed `claude --help`, version 2.1.345. Hook behaviour is taken from the calm workflow design (docs at 2.1.341) and has proof steps P6 to P10.
+
+Findings for the board session:
+
+- F1. Jobs that Kessik starts today (`JobStart.swift:18-20`) pass no permission mode and no deny list. If the mini starts terminal sessions in auto mode, as calm workflow section 11 records, a model classifier already approves prompts in those jobs, and every job inherits the user allow list. Row K-0 is the one-line fix.
+- F2. `default` is accepted but no longer listed as a permission mode in 2.1.345 (`manual` is). Proof P8.
+- F3. `--setting-sources` can drop the user settings from a job, which the calm design said `--settings` cannot do. Proof P7.
+- F5. "10 of 10" in shadow mode has a Wilson lower bound of 0.72. The scope replaces it with risk-graded gates.
+
+Open questions for the owner (section 12.3 of the scope):
+
+- Q-A. Passwords and sudo: a general power, or the narrow paths (named root commands through the root-owned export, password manager hand-off per item, scoped tokens per service)? Recommendation: the narrow paths.
+- Q-B. When a project and action class pass the agreement gate, does autonomy turn on by itself, or after one Face ID tap? Recommendation: one tap.
+- Q-C. Which projects are passion and which are paid (a new Stakes column in `projects.md`, set once; evidence may only move a project to paid)?
+- Q-D. `acceptEdits` for own-tier jobs from day one, in their disposable clones? Recommendation: yes.
+- Q-E. The quiet window before an autonomous store submission for a passion project. Recommendation: 30 minutes with Cancel.
+
+Smallest first row: K-0, then K-A (answer a waiting job's plain question from its sheet, by pane read and a verbatim `send-keys -l`, no server change). First row toward learned autonomy: HS-A (the bridge ledger).
+
+## Fix round 1, 2026-12-10
+
+The Deep review (`docs/design/answer-jobs-from-chat-review-2026-12-10.md`) returned six blocking findings. The scope is revised on Opus 5.5; each changed place in it names its finding.
+
+- B1 (K-A send race): the send is one Mac-side script in one call: fresh job list, one window and one pane running Claude Code, sent to the pane id; a strict classifier that accepts only an empty idle box with no dialog, spinner or menu; text, then an echo check, then Enter, else backspaces and "not sent". HS 108 adds a per-job lock between `reply` and the hooks. Proof P11 is a gate of K-A; the residual is stated in section 15.
+- B2 (K-0): K-0 is the mode half only: `--permission-mode manual` plus `disableAutoMode` in the settings, the test is `KessikTests/AssistantTests.swift:81-90`, and proof P13 is its gate. New row K-0b (Mechanical, after P7) drops the user settings source and adds deny rules, stating that the real close is the bridge start.
+- B3 (unsigned evidence): a decision counts only when the owner's signature covers it; unsigned choices count only inside a signed evidence set. The promotion target binds project, class, grade, rule table hash, tier, stakes and evidence set, and is verified from stored bytes at every use. Stakes come from a signed verb (K-F, HS-C), absent means paid, and the library may only make a project stricter. A ledger anchor outside the file keeps demotions. Q-B is no longer open: the Face ID tap is required.
+- B4 (learned rules): a promoted class is decided at call time by the bridge PreToolUse hook with the same classifier, with each use recorded and sampled; static rules are a fallback only. `web-fetch`, `bash-package` and `mcp-context7` are out; `read-outside` and ungraded classes are never. Bridge jobs start with no settings source and `.claude` and `.mcp.json` write-denied (K-I). The start card shows the promoted classes (K-G). Proof P12.
+- B5 (never list): a protected repository list in code (home-server, Kessik, claude-home, the library and the tools the bridge runs); a public push stays with the owner; the partial undo of a public push and a store submission is shown on the card.
+- B6 (quiet window): the window starts only on a display receipt from an unlocked phone (K-H), never in quiet hours, is re-checked and bound to the named commit and build at the end, restarts on an outage, runs at most once per project per day with manual release; R3 evidence raised to the R2 count. Q-E now recommends no autonomous submission until the receipt exists.
+- Non-blocking: N1 independence limits and distinct jobs; N2 choice classes by tag and `none` not counted, and what the gate measures; N3 full gate after demotion; N4 no disagreement in the last 25 for R1; N5 control characters defined; N6 non-verbatim cases as tests; N7 full input on the card and full SHA-256; N8 untrusted draft inputs; N9 capped lines and expiring mail freezes; N10 `acceptEdits` never on the direct path; N11 locks with K 102, HS 199 no longer a wait, HS-A with no wait, HS-D with K-G; N12 proofs P7, P9, P11, P12; N13 line drift and the next free home-server number (204).
+
+Changed rows: K-0 (rewritten), K-A (waits K-0, gates P10 and P11), K-C, K-D, K-E (lock with 102), K-F (now a signed stakes tap, Default), new K-0b, K-G, K-H, K-I (claude-home); HS-A (anchor, protected list), HS-B (independence, verification at use), HS-C (signed stakes, protected list, no wait on 199), HS-D (call-time hook decision, waits 108, K-I, P7, P12), HS-E (capped lines), HS-G (receipt verb, waits K-H).
+
+Open questions for the owner after this round: Q-A (passwords and sudo), Q-C (which projects are passion), Q-D (`acceptEdits` for bridge jobs), Q-E (the window; recommended none until the receipt exists). Q-B is closed by design.
+
 ## Owner answer, 2026-12-10: question Q-C
 
 The owner named their paid projects; every other project is a passion project. The list is in the owner's private library (`projects.md`, section "Stakes"), not in this public repo. A project not on the list counts as paid. Row K-F is done by that edit.
+
+## Fix round 2, 2026-12-10
+
+The second Deep review (`docs/design/answer-jobs-from-chat-review-2-2026-12-10.md`) found B1 and B2 fixed and four new blocking findings. The scope is revised on Opus 5.5; each changed place names its finding (the review's non-blocking items are cited as R2-N1 to R2-N9).
+
+- C1 (edits outside the clone): the sandbox covers Bash only, so `edit-worktree` gets no hook `allow` until new proof P14 (an Edit outside the clone, through a symlink, through a swapped symlink, and into `.git` or `.claude`) shows Claude Code confines it. P14 gates HS-D. If it fails, unprompted edits come only from a mode where Claude Code confines file tools. The threat row now says the sandbox bounds Bash only.
+- C2 (protected list and private remote): protected repositories are matched by root commit hash, with the folder id as a second match, at start and at every allow. If an entry cannot be resolved, no autonomy runs in any project. The hook takes the project from the bridge's job record, never from the hook input. Autonomous push is dropped from the first set: every push stays with the owner.
+- C3 (unsigned receipt): the display receipt is signed by a second Secure Enclave key that needs an unlocked device and no biometry. It is pinned with the use word `receipt` and accepted only for `window-receipt`. Kessik signs it only in the foreground with the notice on screen. The receipt verb is CLI only; a spool file that names a receipt trips the breaker. Q-E text says this.
+- C4 (dead promotions still verify): chosen fix: an epoch per class and per project's stakes, in a root-owned file, raised only by a root-owned increment-only helper through one fixed sudoers entry. The epoch is bound in the promotion target. Every demotion, expiry, switch-off and stakes change raises it first; a failed raise trips the breaker. Kessik warns when an epoch goes down. Chosen over "state the limit" because the completion gate hole keeps unsandboxed owner processes possible even after K 12. Cost: one root install step (HS-A).
+- Non-blocking: R2-N1 a 150 ms deadline, the whole idle state re-checked, and background indicators read as unknown. R2-N2 no key unless the screen is the idle box. R2-N3 the pane check uses the executable path, not `pane_current_command`. R2-N4 fault injection in P11, the paste placeholder case, and a "not confirmed" state. R2-N5 the hook fail-closed rules, P12 extended, and the reply lock bounded at 5 seconds. R2-N6 random sampling. R2-N7 the classifier reads the whole input and the zsh forms, the read row is corrected, and `denyRead` widens before the first Bash promotion. R2-N8 the hook allows only classes in the signed start set and on now. R2-N9 tier and stakes shown and flagged on the promotion card, and bound with the epoch.
+- Q-C is marked answered in the scope: the stakes live in the owner's private library, and a project not on the list counts as paid. Because a job can write the library, a stakes value takes effect only bound in a promotion signature, on a card that shows it.
+
+Changed rows: K-A (deadline, path check, clear rules, P11 with fault injection), K-F (done by the owner's library edit), K-H (receipt key, foreground only), HS-A (epoch helper and `scripts/20-epoch-helper.sh`, a root install step), HS-B (epoch checks), HS-C (root commit match, fail closed, stakes from the library), HS-D (P14 gate, fail-closed hook, `denyRead`), HS-G (`receipt` use word in `bridge/signature.py` and `scripts/19-key-pin.sh`, lock with HS 203).
+
+Open owner's calls: Q-A (passwords and sudo), Q-D (`acceptEdits` for bridge jobs, after P14), Q-E (the quiet window; recommended none until the signed receipt exists). Q-B is closed by design; Q-C is answered.
+
+## Sign-off, 2026-12-10
+
+Scope by Opus 5.5 (two fix rounds). Deep reviews by Fable 5.2: review 1 blocking (B1 to B6), review 2 blocking (C1 to C4), review 3 non-blocking (M1 to M10), all in `docs/design/answer-jobs-from-chat-review*-2026-12-10.md`. Landed by the board session.
+
+Owed before the rows are built: M1 to M10 of review 3 go into the row prompts when the rows are written (M1, M2, M4, M7, M10 into HS-A; M5 into HS-C; M6 into HS-G and K-H; M8 into K-A; M9 into HS-D; M3 is the Q-D wording). Decided by the board session on the owner's behalf, with the recommendations: Q-D, `acceptEdits` for bridge jobs only after P14 passes; Q-E, no autonomous store submission until the signed display receipt exists. Open owner calls: Q-A (passwords and sudo) and the passwordless epoch helper (review 3, M4). The rows of section 14 are not yet on the boards.
