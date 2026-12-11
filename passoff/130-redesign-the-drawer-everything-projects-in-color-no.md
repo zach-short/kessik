@@ -108,3 +108,7 @@ Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Execut
 Screenshots in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-130-projects-dark-default.png`, `row-130-projects-light-default.png`, `row-130-projects-dark-ax5.png`, `row-130-projects-light-ax5.png` (three fixture repos: home-server, kessik, sandbox), `row-130-noprojects-dark-default.png`, `row-130-noprojects-light-default.png`. Taken on a private simulator, deleted after, with a temporary launch hook that is not committed. The first shots showed the tree line too faint in dark (`Theme.stroke`); it now uses `Theme.textQuaternary`. At AX5, "home-server" breaks at its hyphen only.
 
 Not seen: a tap on a project on screen (the simulator here takes no taps; the hook is covered by reading and the request test), nine or more repos on screen, a real Mac's repo list.
+
+## Sign-off, 2026-12-11
+
+Step 3 (the projects) landed by fast-forward to 98fdebf, no audit (UI row, owner direction). Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (250 tests, 1 skipped), check-public clean. Open: a tap on a project is checked by reading only; the repo list is not saved between launches.
