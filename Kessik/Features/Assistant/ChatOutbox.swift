@@ -26,6 +26,9 @@ struct PendingSend: Equatable {
 @Observable
 final class ChatOutbox {
     static let waitNotice = "Wait for the reply to finish."
+
+    /// A task typed in the shell's box on the Tasks tab. The Tasks page takes it and adds it.
+    var taskDraft: String?
     static let deletingNotice = "This chat is being deleted."
     static let noMacNotice = "Choose a Mac first."
     static let lostNotice = "The message did not reach a chat. It is back in the box."

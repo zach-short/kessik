@@ -41,8 +41,14 @@ final class EditionTests: XCTestCase {
         }
     }
 
-    func testSendingFromAnyTabSelectsChat() {
-        for tab in ShellTab.allCases { XCTAssertEqual(ShellTab.tabAfterSend(from: tab), .chat) }
+    func testSendingSelectsChatExceptOnTasks() {
+        for tab in ShellTab.allCases {
+            #if KESSIK_HOME
+            XCTAssertEqual(ShellTab.tabAfterSend(from: tab), tab == .tasks ? .tasks : .chat)
+            #else
+            XCTAssertEqual(ShellTab.tabAfterSend(from: tab), .chat)
+            #endif
+        }
     }
 
     func testRemoteIsShownOnlyWhenItIsOn() {

@@ -23,10 +23,23 @@ final class TabBarMinimizerTests: XCTestCase {
         var bar = TabBarMinimizer()
         bar.scrolled(to: 200)
         XCTAssertTrue(bar.minimized)
-        bar.scrolled(to: 196)
+        bar.scrolled(to: 400)
+        bar.scrolled(to: 396)
         XCTAssertTrue(bar.minimized, "less than the travel keeps it minimized")
-        bar.scrolled(to: 190)
+        bar.scrolled(to: 390)
         XCTAssertFalse(bar.minimized)
+    }
+
+    func testAMoveRightAfterAChangeDoesNotUndoIt() {
+        var bar = TabBarMinimizer()
+        bar.scrolled(to: 200)
+        XCTAssertTrue(bar.minimized)
+        bar.scrolled(to: 180)
+        XCTAssertTrue(bar.minimized, "inside the settle distance of the change")
+        bar.scrolled(to: 170)
+        XCTAssertFalse(bar.minimized, "past the settle distance a scroll up expands")
+        bar.scrolled(to: 185)
+        XCTAssertFalse(bar.minimized, "an inset bounce back down does not minimize at once")
     }
 
     func testAScrollThatCodeMadeChangesNothing() {

@@ -26,8 +26,8 @@ struct TasksView: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var collapsed: Set<String> = []
-    @State private var newTitle = ""
-    @FocusState private var addFocused: Bool
+    /// The shell's box: on this tab a send adds a task here (owner, 2026-12-11).
+    @Environment(ChatOutbox.self) private var outbox
     @State private var adding: [PendingNote] = []
     /// Notes finished in the last 8 seconds: their row shows Undo.
     @State private var justFinished: Set<Int> = []
@@ -72,11 +72,6 @@ struct TasksView: View {
             if searching { searchField.plainRow() }
             if let error { Notice.failure(error).plainRow() }
             content
-            addField
-                .listRowInsets(EdgeInsets(top: Theme.Space.l, leading: Theme.Space.l,
-                                          bottom: Theme.Space.l, trailing: Theme.Space.l))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -84,6 +79,11 @@ struct TasksView: View {
         .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await load() }
         .task { await load() }
+        .onChange(of: outbox.taskDraft) { _, text in
+            guard let text else { return }
+            outbox.taskDraft = nil
+            add(text)
+        }
         // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
             guard let request else { return }
@@ -442,26 +442,6 @@ struct TasksView: View {
         }
     }
 
-    /// The pill at the bottom that makes a note. Return adds it; no work starts.
-    private var addField: some View {
-        HStack(spacing: Theme.Space.s) {
-            Image(systemName: "plus")
-                .font(.appBody.weight(.semibold))
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            TextField("Add a task...", text: $newTitle)
-                .font(.appBody)
-                .foregroundStyle(Theme.textPrimary)
-                .focused($addFocused)
-                .submitLabel(.done)
-                .onSubmit { add() }
-        }
-        .padding(.horizontal, Theme.Space.l)
-        .frame(minHeight: 48)
-        .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.cardStroke))
-    }
-
     // MARK: Requests
 
     private func load() async {
@@ -495,10 +475,9 @@ struct TasksView: View {
         loaded = true
     }
 
-    private func add() {
-        let title = PillComposer.sendable(newTitle)
+    private func add(_ text: String) {
+        let title = PillComposer.sendable(text)
         guard !title.isEmpty else { return }
-        newTitle = ""
         let pending = PendingNote(title: title)
         withAnimation(Theme.Motion.standard) { adding.append(pending) }
         Task { await send(pending) }
