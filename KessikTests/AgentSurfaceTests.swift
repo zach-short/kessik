@@ -178,7 +178,7 @@ final class AgentSurfaceTests: XCTestCase {
 
     func testPlainKeepsTheMinisCharacterSet() {
         XCTAssertEqual(AgentSurface.plain("Run `claude` in *Terminal*\nnow"), "Run claude in Terminal now")
-        XCTAssertTrue(AgentSurface.isPlain("Zach\u{2019}s page: (A > B)"))
+        XCTAssertTrue(AgentSurface.isPlain("Owner\u{2019}s page: (A > B)"))
         XCTAssertFalse(AgentSurface.isPlain("a \"quote\""))
     }
 
@@ -224,6 +224,31 @@ final class AgentSurfaceTests: XCTestCase {
         XCTAssertNil(guides.cardKind, "a place with no list draws the place card")
         let both = try message(#"{\#(base), "view": "health", "surface": {"id": "work", "params": {}}}"#)
         XCTAssertEqual(both.cardKind, .health, "the view name of item 187 comes first")
+    }
+
+    func testAListCardNeedsTheRouterToo() throws {
+        let wrong = try message(#"{\#(base), "surface": {"id": "work", "params": {"x": "1"}, "reason": null}}"#)
+        XCTAssertNil(wrong.cardKind, "a wrong parameter draws no list card")
+        for id in ["work", "drafts", "about-me", "health"] {
+            XCTAssertNil(AppCardView.listKind(for: .init(id: id, params: ["job": "3"]), remote: true), id)
+            XCTAssertNotNil(AppCardView.listKind(for: .init(id: id), remote: false), id)
+        }
+        let reasoned = try message(#"{\#(base), "surface": {"id": "drafts", "params": {}, "reason": "two wait for review"}}"#)
+        XCTAssertEqual(reasoned.cardKind, .drafts)
+        XCTAssertEqual(reasoned.proposal?.reason, "two wait for review", "the list card keeps the reason line")
+    }
+
+    func testASendWithAnotherHashResendsTheList() throws {
+        let ours = AgentSurface.manifest(remote: false).hash
+        XCTAssertFalse(ChatList.needsResend(held: ours, ours: ours))
+        XCTAssertTrue(ChatList.needsResend(held: nil, ours: ours), "a reset mini holds none")
+        XCTAssertTrue(ChatList.needsResend(held: "00000000", ours: ours))
+        let sent = try Assistant.decoder().decode(AssistantReply.SentSurface.self, from: Data(
+            #"{"conv": 3, "turn": 4, "message": 5, "queued_behind": false, "surface": null}"#.utf8))
+        XCTAssertNil(sent.surface)
+        let old = try Assistant.decoder().decode(AssistantReply.SentSurface.self, from: Data(
+            #"{"conv": 3, "turn": 4, "message": 5, "queued_behind": false}"#.utf8))
+        XCTAssertEqual(old.conv, 3, "a mini without the field still decodes")
     }
 
     func testTheVerbIsAllowed() throws {

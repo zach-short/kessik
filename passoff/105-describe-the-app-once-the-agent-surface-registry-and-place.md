@@ -66,3 +66,5 @@ Published classes: `open` and `deny` only. `digest` is in the registry as `act` 
 
 Screenshots (simulator, a temporary fixture since removed):
 `row-105-cards-top.png` (Guides and Recently deleted cards), `row-105-cards-middle.png` (Appearance with the reason line, Security, the jobs list card), `row-105-cards-bottom.png` (the guide card; the deny proposal draws nothing), `row-105-open-appearance.png`, `row-105-open-guide.png`, `row-105-open-recently-deleted.png` (what each Open does).
+
+Audit fixes, 2026-12-10 (non-blocking findings): a list card now passes `AgentRouter.resolve` first, so a wrong parameter draws nothing, and it keeps the reason line; a test name holds no personal name; `send` now reads the `surface` hash the mini holds, and another hash drops the cache for that Mac and sends the list once more (one check per send, no loop). Tests: `testAListCardNeedsTheRouterToo`, `testASendWithAnotherHashResendsTheList`.

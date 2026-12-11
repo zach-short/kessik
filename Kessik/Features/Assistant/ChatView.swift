@@ -199,6 +199,14 @@ struct ChatView: View {
                 Bubble(text: message.text, mine: message.isUser)
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
+                    // A list card from a proposed place keeps the model's reason line.
+                    if message.view?.kind == nil, let reason = message.proposal?.reason {
+                        Text(verbatim: reason)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, Theme.Space.l)
+                    }
                 } else if let proposal = message.proposal, let card = AppCard.make(proposal, remote: remoteEnabled) {
                     // A place the reply proposes (item 105). Only the owner's tap opens it.
                     AppCardView(card: card, openJob: openJob)
@@ -327,7 +335,10 @@ struct ChatView: View {
         do {
             var payload: [String: Any] = ["text": body]
             if let convID { payload["conv"] = convID }
-            let sent = try await assistant.call(AssistantReply.Sent.self, to: mac, user: user, "send", payload: payload)
+            let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
+            // The mini says which app list it holds; another one (a reset mini) gets the list again.
+            let held = sent.surface
+            Task { await chats.noteSurface(held, mac: mac, assistant: assistant, user: user, remote: remoteEnabled) }
             convID = sent.conv
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)

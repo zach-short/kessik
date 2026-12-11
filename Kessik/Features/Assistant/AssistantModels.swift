@@ -33,7 +33,7 @@ enum Assistant {
         /// card for a place with a short list (jobs, drafts) shows that list with its See all.
         var cardKind: ChatCardKind? {
             guard role == "assistant" else { return nil }
-            return view?.kind ?? proposal.flatMap { AppCardView.listKind(for: $0.id) }
+            return view?.kind ?? proposal.flatMap { AppCardView.listKind(for: $0) }
         }
     }
 
@@ -681,4 +681,12 @@ extension AssistantReply {
     struct SurfacePing: Decodable { var surface: String? }
     /// What `surface-set` answers: the stored hash and the number of entries.
     struct SurfaceSet: Decodable { var surface: String; var entries: Int }
+    /// What `send` answers, with the hash of the app list the mini holds (null when none).
+    struct SentSurface: Decodable {
+        var conv: Int
+        var turn: Int
+        var message: Int
+        var queuedBehind: Bool
+        var surface: String?
+    }
 }

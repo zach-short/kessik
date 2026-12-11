@@ -36,7 +36,14 @@ struct AppCardView: View {
     @State private var failure: String?
 
     /// A place with a short list shows that list as the chat card of item 187, with its See all,
-    /// in place of a bare Open card (the owner's direction for item 105).
+    /// in place of a bare Open card (the owner's direction for item 105). The proposal must pass
+    /// the router first, as every card does: a wrong parameter draws nothing.
+    static func listKind(for proposal: Assistant.SurfaceProposal,
+                         remote: Bool = UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled)) -> ChatCardKind? {
+        guard AgentRouter.resolve(id: proposal.id, params: proposal.params, remote: remote) != nil else { return nil }
+        return listKind(for: proposal.id)
+    }
+
     static func listKind(for id: String) -> ChatCardKind? {
         switch id {
         case "work": .jobs

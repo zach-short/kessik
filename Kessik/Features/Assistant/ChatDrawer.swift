@@ -285,6 +285,18 @@ final class ChatList {
         }
     }
 
+    /// What `send` said the mini holds. When it is not this phone's list (the mini was reset or
+    /// lost it), the cache for that Mac is dropped and the list goes once more. One check per send,
+    /// so there is no loop.
+    func noteSurface(_ held: String?, mac: Host, assistant: AssistantLink, user: String, remote: Bool) async {
+        guard Self.needsResend(held: held, ours: AgentSurface.manifest(remote: remote).hash) else { return }
+        surfaceHeld[mac.id] = nil
+        await syncSurface(mac: mac, assistant: assistant, user: user, remote: remote)
+    }
+
+    /// True when the hash the mini reports is not the phone's own.
+    nonisolated static func needsResend(held: String?, ours: String) -> Bool { held != ours }
+
     /// Removes the chats from the list at once, then tells the Mac. A failure puts them back. The
     /// chat on screen, when deleted, gives way to a new empty chat.
     func delete(_ ids: [Int], mac: Host?, assistant: AssistantLink, user: String) async {
