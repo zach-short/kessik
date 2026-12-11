@@ -23,7 +23,7 @@ Row K-A in section 8: the `AgentSurface` registry built from the existing enums 
 
 ## Files it owns
 
-Kessik/App/AgentSurface.swift, Kessik/App/AgentRouter.swift, Kessik/App/Shell.swift, Kessik/Features/Settings/SettingsView.swift, Kessik/Features/Assistant/AssistantView.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AssistantModels.swift, docs/agent-protocol.md, KessikTests/AgentSurfaceTests.swift, project.yml
+Kessik/App/AgentSurface.swift, Kessik/App/AgentRouter.swift, Kessik/App/Shell.swift, Kessik/Features/Assistant/ChatDrawer.swift, Kessik/Features/Settings/SettingsView.swift, Kessik/Features/Assistant/AssistantView.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AssistantModels.swift, docs/agent-protocol.md, KessikTests/AgentSurfaceTests.swift, project.yml
 
 ## Hand back
 
@@ -38,3 +38,7 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 ## Owner direction, 2026-12-10 (item 110)
 
 The owner wants to ask in the chat for any place ("jobs", "shadow drafts") and have it either shown in the chat or opened. Item 110 moves the places into the drawer; this item makes them reachable from chat text. Where a place has a short list (jobs, drafts), prefer showing it as a card in the chat with an Open link.
+
+## Note from the board session, 2026-12-10 (after item 110 landed)
+
+Item 110 moved every place out of the Chat tab into the drawer, `Kessik/Features/Assistant/ChatDrawer.swift` (Kessik Home), with the places in `ShellPlace` in `Kessik/App/Shell.swift`. The registry describes those places and the drawer reads its rows from it where that is simple. `ChatDrawer.swift` is added to this item's files.
