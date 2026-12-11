@@ -5,3 +5,7 @@
 **Model: Default (Opus 5.5). Lane BU. Waits on 126, home-server 218. Never runs with 124.**
 
 Design input: `docs/design/primary-thread-and-task-threads-2026-12-10.md` sections 3, 6 and 10.2 (row 127). A full prompt is written before the build.
+
+## Owner direction, 2026-12-10
+
+The primary thread has no title, no three-dot menu, no way to delete it, and no write (new chat) button. There is no top menu and no New topic item (scope section 15). Earlier chats are reached from the drawer only, read only.
