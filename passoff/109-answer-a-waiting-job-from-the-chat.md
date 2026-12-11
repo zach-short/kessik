@@ -115,3 +115,9 @@ The second Deep review (`docs/design/answer-jobs-from-chat-review-2-2026-12-10.m
 Changed rows: K-A (deadline, path check, clear rules, P11 with fault injection), K-F (done by the owner's library edit), K-H (receipt key, foreground only), HS-A (epoch helper and `scripts/20-epoch-helper.sh`, a root install step), HS-B (epoch checks), HS-C (root commit match, fail closed, stakes from the library), HS-D (P14 gate, fail-closed hook, `denyRead`), HS-G (`receipt` use word in `bridge/signature.py` and `scripts/19-key-pin.sh`, lock with HS 203).
 
 Open owner's calls: Q-A (passwords and sudo), Q-D (`acceptEdits` for bridge jobs, after P14), Q-E (the quiet window; recommended none until the signed receipt exists). Q-B is closed by design; Q-C is answered.
+
+## Sign-off, 2026-12-10
+
+Scope by Opus 5.5 (two fix rounds). Deep reviews by Fable 5.2: review 1 blocking (B1 to B6), review 2 blocking (C1 to C4), review 3 non-blocking (M1 to M10), all in `docs/design/answer-jobs-from-chat-review*-2026-12-10.md`. Landed by the board session.
+
+Owed before the rows are built: M1 to M10 of review 3 go into the row prompts when the rows are written (M1, M2, M4, M7, M10 into HS-A; M5 into HS-C; M6 into HS-G and K-H; M8 into K-A; M9 into HS-D; M3 is the Q-D wording). Decided by the board session on the owner's behalf, with the recommendations: Q-D, `acceptEdits` for bridge jobs only after P14 passes; Q-E, no autonomous store submission until the signed display receipt exists. Open owner calls: Q-A (passwords and sudo) and the passwordless epoch helper (review 3, M4). The rows of section 14 are not yet on the boards.
