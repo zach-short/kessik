@@ -41,7 +41,9 @@ struct DeviceOwnerUnlocker: AppUnlocker {
 @MainActor
 @Observable
 final class AppLock {
-    static let shared = AppLock(store: sharedStore)
+    /// Made after the settings are restored and migrated (see `KessikApp.init`). A new install waits
+    /// for the first-run flow before it asks.
+    static let shared = AppLock(setupDone: UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone), store: sharedStore)
     /// The context store of `shared`, readable from any thread: the login gate runs off the main actor.
     nonisolated static let sharedStore = ContextStore()
 
@@ -60,13 +62,27 @@ final class AppLock {
     /// True while the scene is not active. The cover then hides the content, also in the app switcher.
     private(set) var inactive = false
 
+    /// True on a new install until the first-run flow is finished. The lock is on, but it neither covers
+    /// nor asks yet, so the first-run flow shows with no Face ID sheet in front of it. Logins in that
+    /// flow do not wait for an unlock.
+    private(set) var waitingForSetup: Bool
+    /// Counts the locks. About me watches it and asks again after each one.
+    private(set) var lockCount = 0
+
     /// The cover is on screen: while locked, and while the app is inactive or in the background.
-    var covered: Bool { isLocked || inactive }
+    var covered: Bool { (isLocked && !waitingForSetup) || inactive }
+
+    /// A login or a key must wait: the lock is on, the app is locked, and the first-run flow is done.
+    private var blocked: Bool { isLocked && !waitingForSetup && isOn() }
 
     @ObservationIgnored private let isOn: () -> Bool
     @ObservationIgnored private let unlocker: AppUnlocker
-    @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private var leftAt: Date?
+    /// Seconds on a clock that counts sleep and ignores the wall clock, or nil when it cannot be read.
+    @ObservationIgnored private let now: () -> TimeInterval?
+    /// When the app went to the background, on `now`. Nil while in the foreground.
+    @ObservationIgnored private var leftAt: TimeInterval?
+    /// True from the background to the next active scene, also when `now` could not be read.
+    @ObservationIgnored private var away = false
     /// True after a cold launch or a lock: the next time the scene is active, the unlock prompt shows
     /// by itself. A canceled prompt clears it, so the cover waits for the Unlock button.
     @ObservationIgnored private var promptWhenActive: Bool
@@ -76,8 +92,11 @@ final class AppLock {
     /// The context, readable from any thread.
     nonisolated let store: ContextStore
 
+    /// `setupDone` is false on a new install until the first-run flow ends; `setupFinished()` then
+    /// starts the lock.
     init(isOn: @escaping () -> Bool = AppLock.isEnabled, unlocker: AppUnlocker = DeviceOwnerUnlocker(),
-         now: @escaping () -> Date = Date.init, store: ContextStore = ContextStore()) {
+         now: @escaping () -> TimeInterval? = AppLock.monotonicNow, setupDone: Bool = true,
+         store: ContextStore = ContextStore()) {
         self.store = store
         self.isOn = isOn
         self.unlocker = unlocker
@@ -86,6 +105,24 @@ final class AppLock {
         isLocked = on
         hasUnlocked = !on
         promptWhenActive = on
+        waitingForSetup = on && !setupDone
+        // Until the first-run flow ends, a login asks as with the lock off: the open store makes
+        // `isRequired` false, and the empty context makes each key ask for itself.
+        if waitingForSetup { store.set(nil, open: true) }
+    }
+
+    /// Seconds since boot on `CLOCK_MONOTONIC_RAW`, which keeps counting while the phone sleeps and does
+    /// not move when the time of day is changed. Nil when the clock cannot be read.
+    nonisolated static func monotonicNow() -> TimeInterval? {
+        let nanoseconds = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+        return nanoseconds == 0 ? nil : TimeInterval(nanoseconds) / 1_000_000_000
+    }
+
+    /// True when the time away locks the app: more than `awayLimit`, a clock that went back, or a
+    /// clock that could not be read at either end.
+    nonisolated static func shouldLock(leftAt: TimeInterval?, now: TimeInterval?) -> Bool {
+        guard let leftAt, let now, now >= leftAt else { return true }
+        return now - leftAt > awayLimit
     }
 
     /// The context of the last unlock, or nil while locked, with the lock off, or after a lock.
@@ -111,15 +148,19 @@ final class AppLock {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            if leftAt == nil { leftAt = now() }
+            if !away {
+                away = true
+                leftAt = now()
+            }
             inactive = true
         case .inactive:
             inactive = true
         case .active:
-            if let leftAt, now().timeIntervalSince(leftAt) > Self.awayLimit { lock() }
+            if away, Self.shouldLock(leftAt: leftAt, now: now()) { lock() }
+            away = false
             leftAt = nil
             inactive = false
-            if promptWhenActive { pendingUnlock = Task { await unlock() } }
+            if promptWhenActive && !waitingForSetup { pendingUnlock = Task { await unlock() } }
         @unknown default:
             inactive = true
         }
@@ -127,6 +168,7 @@ final class AppLock {
 
     /// Asks for Face ID, with the passcode as the fallback, and keeps the context it gives.
     func unlock() async {
+        guard !waitingForSetup else { return }
         promptWhenActive = false
         guard isOn() else { open(with: nil); return }
         guard isLocked, !unlocking else { return }
@@ -148,10 +190,22 @@ final class AppLock {
 
     /// Locks the app and drops the context. The next active scene asks for Face ID.
     func lock() {
+        guard !waitingForSetup else { return }
         drop()
         guard isOn() else { return }
         isLocked = true
         promptWhenActive = true
+        lockCount += 1
+    }
+
+    /// The first-run flow ended (or was never needed). The lock starts: it covers the app and, when
+    /// the scene is active, asks for Face ID.
+    func setupFinished(sceneActive: Bool) {
+        guard waitingForSetup else { return }
+        waitingForSetup = false
+        guard isOn() else { return }
+        store.set(nil, open: false)
+        if sceneActive && promptWhenActive { pendingUnlock = Task { await unlock() } }
     }
 
     /// Settings turned the lock on. The prompt that turns it on is the unlock, so the next login asks
@@ -169,17 +223,29 @@ final class AppLock {
     /// The context for a login or a key. With the lock on, it waits until the app is unlocked, so a
     /// login that starts behind the cover shows no prompt of its own. Nil with the lock off.
     func contextWhenUnlocked() async -> LAContext? {
-        guard isOn() else { return nil }
-        while isLocked {
+        await loginState().context
+    }
+
+    /// The context and whether a login must still ask for Face ID, read in one step after any wait,
+    /// so a lock cannot fall between the two reads.
+    func loginState() async -> (context: LAContext?, required: Bool) {
+        guard isOn() else { return (nil, false) }
+        while blocked {
             await withCheckedContinuation { waiters.append($0) }
         }
-        return context
+        return (context, Self.loginRequired(on: isOn(), store: store))
+    }
+
+    /// The rule of `LoginGate.live.isRequired`: the lock is on and nothing has opened it.
+    nonisolated static func loginRequired(on: Bool, store: ContextStore) -> Bool {
+        on && !store.isOpen
     }
 
     private func open(with context: LAContext?) {
         store.set(context, open: true)
         isLocked = false
         hasUnlocked = true
+        waitingForSetup = false
         failure = nil
         let waiting = waiters
         waiters = []
@@ -234,6 +300,19 @@ struct KeySignAccess {
         return (try await prompt(for: access, reason: reason), false)
     }
 
+    /// Runs `body` (a signature) with the context from `context(for:app:reason:)`. When the app context
+    /// passed the check but `body` still fails with it, `body` runs once more on a context from the
+    /// key's own prompt. A failure with a context of its own is not retried.
+    func run<T>(for access: SecAccessControl, app: LAContext?, reason: String,
+                _ body: (LAContext) throws -> T) async throws -> T {
+        let (context, shared) = try await self.context(for: access, app: app, reason: reason)
+        do {
+            return try body(context)
+        } catch where shared {
+            return try body(try await prompt(for: access, reason: reason))
+        }
+    }
+
     /// One Face ID prompt for this key on a fresh context.
     func prompt(for access: SecAccessControl, reason: String) async throws -> LAContext {
         let context = makeContext()
@@ -284,6 +363,19 @@ final class PageGate {
     func close() {
         state = .checking
     }
+
+    /// The one decision of the page: its content shows, and is read, only after a check passed.
+    var showsContent: Bool { state == .open }
+
+    /// The app locked or unlocked. A lock hides the page at once; the unlock that follows asks for
+    /// the page again, so About me never opens on the app unlock alone.
+    func appLockChanged(locked: Bool) async {
+        if locked {
+            close()
+        } else {
+            await check()
+        }
+    }
 }
 
 /// The plain cover. It hides all content while the app is locked, inactive or in the background, so
@@ -319,7 +411,8 @@ struct LockCoverView: View {
 }
 
 /// Shows the cover in a window above the app's own window, so it covers sheets and full-screen
-/// covers as well.
+/// covers as well. When no scene is connected yet, it does nothing; the root view draws the cover too,
+/// and each change of the scene calls this again.
 @MainActor
 enum LockWindow {
     private static var window: UIWindow?

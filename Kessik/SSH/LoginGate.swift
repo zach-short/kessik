@@ -86,26 +86,34 @@ struct LoginGate {
     /// check when not, or nil when it is not in use. Throws a `Failure` when Face ID is canceled or
     /// fails, or the key is locked.
     var unlockEnclaveKey: (Host, LAContext?) async throws -> SecureEnclave.P256.Signing.PrivateKey? = { _, _ in nil }
-    /// The context of the app unlock (item 132), or nil with the lock off. The live one waits while
-    /// the app is locked, so a login that starts behind the cover asks nothing of its own.
-    var appContext: () async -> LAContext? = { nil }
+    /// The context of the app unlock (item 132) and whether the login must still ask, read in one step.
+    /// The live one waits while the app is locked, so a login that starts behind the cover asks nothing
+    /// of its own. Nil: no app lock, and `isRequired` decides alone.
+    var appState: (() async -> (context: LAContext?, required: Bool))? = nil
 
     static let live = LoginGate(
-        isRequired: { AppLock.isEnabled() && !AppLock.sharedStore.isOpen },
+        isRequired: { AppLock.loginRequired(on: AppLock.isEnabled(), store: AppLock.sharedStore) },
         authenticator: DeviceOwnerAuthenticator(),
         readKey: { LoginKeyKind.current == .ed25519 ? DeviceKey.load() : nil },
         readSavedPassword: SavedPassword.get(for:),
         usesEnclaveKey: { LoginKeyKind.current == .secureEnclave && EnclaveKey.exists },
         unlockEnclaveKey: { host, context in try await EnclaveKey.unlock(for: host, appContext: context) },
-        appContext: { await AppLock.shared.contextWhenUnlocked() }
+        appState: { await AppLock.shared.loginState() }
     )
 
     /// One check per connection attempt. `typed` is a password typed for this login; without one,
     /// the saved password is used. Nothing is read from the Keychain when the check fails.
     func secrets(for host: Host, typed: String?) async throws -> LoginSecrets {
-        // With the lock on, the app unlock is the check. It comes first; after it `isRequired` is false.
-        let context = await appContext()
-        let required = isRequired()
+        // With the lock on, the app unlock is the check. The context and the decision come from one
+        // read, so a lock between them cannot bring back the old prompt behind the cover.
+        var state: (context: LAContext?, required: Bool) = (nil, false)
+        if let appState {
+            state = await appState()
+        } else {
+            state.required = isRequired()
+        }
+        let context = state.context
+        let required = state.required
         // The Secure Enclave key asks for Face ID itself, which is a stricter check than the gate's,
         // so a login with that key shows one prompt and not two.
         let enclaveIsGate = required && usesEnclaveKey()

@@ -154,7 +154,7 @@ struct FactsView: View {
     /// with a retry. Each new open asks again.
     var body: some View {
         Group {
-            if gate.state == .open {
+            if gate.showsContent {
                 factList
             } else {
                 VStack {
@@ -172,6 +172,8 @@ struct FactsView: View {
         }
         .task { await gate.check() }
         .onDisappear { gate.close() }
+        // A lock of the app closes About me too; the unlock that follows asks for it again.
+        .onChange(of: AppLock.shared.isLocked) { _, locked in Task { await gate.appLockChanged(locked: locked) } }
     }
 
     private var factList: some View {
@@ -313,6 +315,8 @@ struct FactsView: View {
     }
 
     private func load() async {
+        // No fact is read before the Face ID check of this open passed.
+        guard gate.showsContent else { return }
         #if DEBUG
         // Synthetic facts for simulator screenshots, where no Mac answers. Debug builds only.
         if ProcessInfo.processInfo.arguments.contains("-KessikSampleFacts") {

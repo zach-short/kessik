@@ -55,13 +55,26 @@ struct KessikApp: App {
                     .transition(.opacity.combined(with: .scale(scale: 1.04)))
                     .zIndex(1)
                 }
+                // The cover in this window too, for the moment before the cover window has a scene.
+                if lock.covered {
+                    LockCoverView(lock: lock)
+                        .zIndex(2)
+                }
             }
             // Without the splash, the first-run check runs now. With it, the splash runs it when it ends.
             .onAppear { if !showSplash { startOnboarding() } }
             // The lock follows the scene: it locks after more than five minutes away and asks for
-            // Face ID when the scene is active again. The cover sits in its own window above sheets.
-            .onChange(of: scenePhase, initial: true) { _, phase in lock.scenePhaseChanged(phase) }
+            // Face ID when the scene is active again. The cover sits in its own window above sheets;
+            // each change of the scene tries that window again, in case no scene was there before.
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                lock.scenePhaseChanged(phase)
+                LockWindow.show(lock.covered, lock: lock)
+            }
             .onChange(of: lock.covered, initial: true) { _, covered in LockWindow.show(covered, lock: lock) }
+            // A new install asks for Face ID first when the first-run flow ends, not in front of it.
+            .onChange(of: onboardingDone, initial: true) { _, done in
+                if done { lock.setupFinished(sceneActive: scenePhase == .active) }
+            }
             .environment(store)
             .environment(link)
             #if KESSIK_HOME

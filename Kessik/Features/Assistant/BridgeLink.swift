@@ -55,25 +55,18 @@ struct BridgeLink: PreferenceBridge {
     }
 
     /// A signed payload for one action on this Mac. The key is always `biometric`, so
-    /// `ApprovalKey.unlock` needs Face ID before the signature: the app unlock when its context opens
-    /// the key (item 132), and a prompt of its own when not.
+    /// `ApprovalKey.withKey` needs Face ID before the signature: the app unlock when its context opens
+    /// the key (item 132), and a prompt of its own when not, also when the key does not sign with the
+    /// app context after its check passed (`KeySignAccess.run`).
     func signed(kind: String, target: String, level: Int, reason: String) async throws -> [String: Any] {
         let host = try await hostID()
         let use = try Approval.use(for: kind, level: level)
         let app = await AppLock.shared.contextWhenUnlocked()
-        let context = try await ApprovalKey.unlock(use, reason: reason, appContext: app)
-        let sign = { (context: LAContext) in
+        return try await ApprovalKey.withKey(use, reason: reason, appContext: app) { context in
             try Approval.sign(kind: kind, target: target, level: level, host: host,
                               time: Int(Date().timeIntervalSince1970)) { use, message in
                 try ApprovalKey.sign(use, message, context: context)
             }
-        }
-        do {
-            return try sign(context)
-        } catch where app != nil && context === app {
-            // The app context passed the check but the key did not sign with it: ask for this one
-            // signature with its own Face ID prompt, as with the lock off.
-            return try sign(try await ApprovalKey.unlock(use, reason: reason))
         }
     }
 
@@ -172,6 +165,20 @@ enum ApprovalKey {
             throw LoginGate.Failure(error)
         }
         return try await access.context(for: control, app: appContext, reason: reason).0
+    }
+
+    /// Runs `body` (the signature) with a context from `unlock`'s rules. When the app context passed
+    /// the check but `body` fails with it, `body` runs once more after a Face ID prompt of its own.
+    static func withKey<T>(_ use: Approval.Use, reason: String, appContext: LAContext?,
+                           access: KeySignAccess = KeySignAccess(), _ body: (LAContext) throws -> T) async throws -> T {
+        try requireBiometric(use)
+        let control: SecAccessControl
+        do {
+            control = try accessControl(use)
+        } catch {
+            throw LoginGate.Failure(error)
+        }
+        return try await access.run(for: control, app: appContext, reason: reason, body)
     }
 
     /// The 64-byte raw signature (r || s) of `message`, hashed with SHA-256 inside ECDSA. Only the

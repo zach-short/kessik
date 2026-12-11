@@ -4,6 +4,6 @@
 // to it (Home.xcconfig), so one value in Local.xcconfig names both editions.
 SSHTERM_BUNDLE_ID = com.example.kessik
 // Shown the first time the Require Face ID setting asks for Face ID.
-INFOPLIST_KEY_NSFaceIDUsageDescription = Kessik uses Face ID to unlock your SSH key and saved passwords before it logs in.
+INFOPLIST_KEY_NSFaceIDUsageDescription = Kessik uses Face ID to unlock the app, to open About me, and to unlock your login key and approval key.
 
 #include? "Local.xcconfig"

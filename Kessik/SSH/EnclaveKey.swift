@@ -138,21 +138,19 @@ enum EnclaveKey {
         guard LoginKeyKind.current == .secureEnclave, isAvailable, let data = keychain.data(for: account) else { return nil }
         let reason = "Log in to \(host.hostname)"
         guard let control = try? accessControl() else { throw LoginGate.Failure.failed }
-        let (context, shared) = try await access.context(for: control, app: appContext, reason: reason)
-        // The check above reads a new access control, so it passes even after a reset of Face ID has
-        // locked the key. One signature here finds that out before the login, off NIOSSH's event loop.
-        if let key = signingKey(data, context: context) { return key }
-        // The app context did not open this key after all: ask for it with its own prompt, once.
-        if shared, let key = signingKey(data, context: try await access.prompt(for: control, reason: reason)) {
-            return key
+        // The check reads a new access control, so it passes even after a reset of Face ID has locked
+        // the key. One signature here finds that out before the login, off NIOSSH's event loop. When
+        // the app context passed the check but the key does not sign with it, `run` asks for the key
+        // with its own prompt, once.
+        return try await access.run(for: control, app: appContext, reason: reason) { context in
+            try signingKey(data, context: context)
         }
-        throw LoginGate.Failure.enclaveKeyLocked
     }
 
-    /// The key with `context`, after one test signature, or nil when it does not sign.
-    private static func signingKey(_ data: Data, context: LAContext) -> SecureEnclave.P256.Signing.PrivateKey? {
+    /// The key with `context`, after one test signature. Throws `.enclaveKeyLocked` when it does not sign.
+    private static func signingKey(_ data: Data, context: LAContext) throws -> SecureEnclave.P256.Signing.PrivateKey {
         guard let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context),
-              (try? key.signature(for: Data("kessik".utf8))) != nil else { return nil }
+              (try? key.signature(for: Data("kessik".utf8))) != nil else { throw LoginGate.Failure.enclaveKeyLocked }
         return key
     }
 
