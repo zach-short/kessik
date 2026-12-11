@@ -597,6 +597,9 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
+    /// The top edge of the chat box in screen coordinates; nil while no box is on screen (item 124).
+    @State private var composerTop: CGFloat?
+
     /// True when the selected tab shows its root page. A tab that can push and has not reported
     /// counts as pushed, so the left edge keeps its swipe to go back.
     private var isRootPage: Bool { !(pushed[tab] ?? tab.pushesPages) }
@@ -658,6 +661,7 @@ struct Shell: View {
         trackedPage(item)
             .contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
+            .environment(\.shellComposerTop, composerTop)
     }
 
     var body: some View {
@@ -995,6 +999,10 @@ struct Shell: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, Theme.Space.xs)
+        // Where the box starts on the screen, so a chat can keep its last message above it, at any
+        // height of the box and with the keyboard up or down (item 124).
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
+        .onDisappear { composerTop = nil }
     }
 
     /// The slot for item 40's `NotificationsNotice` (notifications are off, while a reply is
@@ -1113,6 +1121,19 @@ struct ShellPagePushedKey: PreferenceKey {
 
     static func reduce(value: inout Bool?, nextValue: () -> Bool?) {
         if let next = nextValue() { value = (value ?? false) || next }
+    }
+}
+
+private struct ShellComposerTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// The top edge of the shell's chat box in screen coordinates, or nil when no box is shown.
+    /// A scrolling page that the box floats over uses it to keep its last row above the box (item 124).
+    var shellComposerTop: CGFloat? {
+        get { self[ShellComposerTopKey.self] }
+        set { self[ShellComposerTopKey.self] = newValue }
     }
 }
 
