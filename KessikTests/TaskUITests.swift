@@ -26,6 +26,31 @@ final class TaskUITests: XCTestCase {
         Assistant.Task(id: id, title: "Note \(id)", repo: repo, due: due, done: done, createdAt: created, finishedAt: finished)
     }
 
+    /// Item 139: the thread card says the same word as the task list and the pill, for each state,
+    /// and a failed job that was opened says Done.
+    func testTheCardSaysTheWordOfTheTaskList() throws {
+        let cases: [(String, String?, String)] = [
+            ("approved", nil, "Working"), ("started", nil, "Working"), ("waiting", "needs", "Needs input"),
+            ("waiting", nil, "Needs input"), ("waiting", "stop", "Your turn"),
+            ("finished", nil, "Ready for review"), ("failed", nil, "Could not finish")]
+        for (status, event, word) in cases {
+            let state = CardState(status: status, lastEvent: event, opened: false)
+            XCTAssertEqual(state.word, word, status)
+            XCTAssertEqual(state.word, TaskItem(job: job(status, event: event))?.look.word, status)
+            XCTAssertEqual(state.color, TaskLook(jobStatus: status, lastEvent: event)?.color, status)
+        }
+        for status in ["finished", "failed"] {
+            let item = try XCTUnwrap(TaskItem(job: job(status)))
+            XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, item.opened.look.word, status)
+            XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, "Done", status)
+        }
+        // A job still running is not Done whatever was opened.
+        XCTAssertEqual(CardState(status: "started", lastEvent: nil, opened: true).word, "Working")
+        // Proposed and rejected are not tasks and keep the card's own words.
+        XCTAssertEqual(CardState(status: "proposed", lastEvent: nil, opened: false).word, "Ready to start")
+        XCTAssertEqual(CardState(status: "rejected", lastEvent: nil, opened: false).word, "Declined")
+    }
+
     // MARK: TaskLook
 
     func testEveryJobStatusMapsToItsState() {

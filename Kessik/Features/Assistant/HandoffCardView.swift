@@ -59,6 +59,52 @@ struct HandoffCardView: View {
     /// The status to show: the newest card's, or waiting when its pane shows a question.
     private var liveStatus: String { JobFollow.status(current.status, asks: ask != nil) }
     private var repo: RepoLook { RepoLook(repo: card.repo) }
+
+    /// The activity of the card: the same status, step and question the compact activity view took.
+    private var activity: AgentActivity {
+        AgentActivity(status: shownStatus, currentStep: current.lastEvent, place: card.repo,
+                      question: ask.map { "Job \(card.id) asks: \($0.summary)" })
+    }
+
+    /// The state the card names: the word and tint of the task list and the thread pill (item 139).
+    private var state: CardState {
+        CardState(status: shownStatus, lastEvent: ask == nil ? current.lastEvent : nil, opened: opened)
+    }
+
+    /// True when this phone has a seen record for the job on the active Mac, so an ended job is Done.
+    private var opened: Bool {
+        TaskSeenStore.record(mac: store.activeMac?.id, job: card.id) != nil
+    }
+
+    private var stateBlock: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            HStack(spacing: 6) {
+                Image(systemName: state.symbol)
+                    .font(.appFootnote.weight(.medium))
+                    .foregroundStyle(state.color)
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+                (Text(state.word)
+                    .font(.appCaption.weight(.semibold))
+                    .foregroundStyle(state.isAsking ? state.color : Theme.textPrimary)
+                 + Text(" in \(card.repo)")
+                    .font(.appCaption)
+                    .foregroundStyle(Theme.textSecondary))
+                    .contentTransition(.numericText())
+            }
+            .accessibilityElement(children: .combine)
+            if let step = activity.step {
+                Text(step)
+                    .font(.appCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.standard, value: activity.step)
+        .sensoryFeedback(.warning, trigger: look.stage) { _, now in now == .waiting }
+    }
     private var settle: Animation? { reduceMotion ? nil : Theme.Motion.settle }
 
     var body: some View {
@@ -88,10 +134,7 @@ struct HandoffCardView: View {
                 .accessibilityHidden(true)
             }
 
-            AgentActivityView(activity: AgentActivity(status: shownStatus, currentStep: current.lastEvent,
-                                                      place: card.repo,
-                                                      question: ask.map { "Job \(card.id) asks: \($0.summary)" }),
-                              form: .compact)
+            stateBlock
 
             ForEach(card.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.shield")
@@ -228,6 +271,34 @@ struct HandoffCardView: View {
         default:
             EmptyView()
         }
+    }
+}
+
+/// The word, tint and icon of the state line on the card. Jobs that are tasks take word and tint from
+/// `TaskLook`, so the card says what the list and the thread pill say, including Done once the job
+/// ended and was opened. A proposed or rejected job is not a task and keeps `JobLook`'s words.
+struct CardState: Equatable {
+    var word: String
+    var color: Color
+    var symbol: String
+    /// True when the job asks the owner something, which tints the word.
+    var isAsking: Bool
+
+    /// `opened` is true when the owner has a seen record for the job on this phone.
+    init(status: String, lastEvent: String?, opened: Bool) {
+        let job = JobLook(status: status, lastEvent: lastEvent)
+        guard var task = TaskLook(jobStatus: status, lastEvent: lastEvent) else {
+            word = job.word
+            color = job.color
+            symbol = job.symbol
+            isAsking = false
+            return
+        }
+        if opened, status == "finished" || status == "failed" { task = TaskLook(state: .done) }
+        word = task.word ?? job.word
+        color = task.color
+        symbol = task.state == .done ? "checkmark.circle" : job.symbol
+        isAsking = task.state == .needsInput
     }
 }
 

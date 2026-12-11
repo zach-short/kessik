@@ -21,3 +21,15 @@ Kessik/Features/Assistant/HandoffCardView.swift, KessikTests/TaskUITests.swift
 ## Hand back
 
 The four Kessik gates as in item 135. Append a close-out section and commit your files by name.
+
+## Close-out, 2026-12-11
+
+The card now draws its own state line from `CardState` (new, in HandoffCardView.swift): the word and tint of `TaskLook`, with `JobLook.symbol` for the icon. Proposed and rejected jobs are not tasks, so they keep the `JobLook` words. A job that ended and has a seen record on this phone reads Done, as the pill does. `JobLook` stays: the stage, the bar and the sheet still use it. The card no longer uses `AgentActivityView`; it draws the state row and the step itself.
+
+Test: `testTheCardSaysTheWordOfTheTaskList` in TaskUITests.swift.
+
+Gates: Kessik scheme exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home passes; check-public clean.
+
+Open questions:
+1. The card has no update time, so "opened" means any seen record exists for the job. A job that changed again after the open and ended again would show Done on the card while the list shows Ready for review. Fixing it needs the job's update time on the card (ChatView or the Card model).
+2. `JobLook.word` still says "Needs you" and "Could not start" in the job sheet (JobActivitySheet, item 113's file) and in AssistantTests line 372.
