@@ -333,9 +333,12 @@ struct ChatView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, Theme.Space.l)
                     }
-                } else if let proposal = message.proposal, let card = AppCard.make(proposal, remote: remoteEnabled) {
+                } else if let card = message.appCard(remote: remoteEnabled) {
                     // A place the reply proposes (item 105). Only the owner's tap opens it.
-                    AppCardView(card: card, openJob: openJob)
+                    AppCardView(card: card,
+                                newerMessageExists: ChatCardRules.newerMessageExists(cardMessageID: message.id,
+                                                                                    topicMessageIDs: messages.map(\.id)),
+                                openJob: openJob)
                 }
             }
         }

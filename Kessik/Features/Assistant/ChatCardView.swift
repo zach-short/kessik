@@ -280,6 +280,9 @@ struct ChatCardActions {
     var waitsForOwner = false
     /// The state line that replaces the card's note after the action succeeds.
     var doneLine = "Done"
+    /// Item 106: the Undo in the done state. It runs once; the line after it is `undoneLine`.
+    var undo: ChatCardAction?
+    var undoneLine = "Undone"
 
     var isPassed: Bool { ChatCardRules.isPassed(newerMessageExists: newerMessageExists, waitsForOwner: waitsForOwner) }
 }
@@ -311,6 +314,10 @@ final class ChatCardActionModel {
     /// Each goes up once per success or failure. The check bounce and the haptics watch them.
     private(set) var successes = 0
     private(set) var failures = 0
+    /// True once the done state's Undo has run. It runs once, so the button goes away.
+    private(set) var undone = false
+    /// The plain sentence when the Undo threw.
+    private(set) var undoFailure: String?
 
     private var last: ChatCardAction?
     private var task: Task<Void, Never>?
@@ -341,6 +348,24 @@ final class ChatCardActionModel {
             }
         }
     }
+
+    /// Runs the Undo of a done action, once. Without a done run, or after an Undo, it does nothing.
+    func undo(_ action: ChatCardAction) {
+        guard phase == .done, !undone, !undoing else { return }
+        undoing = true
+        undoFailure = nil
+        task = Task { [weak self] in
+            do {
+                try await action.perform()
+                self?.undone = true
+            } catch {
+                self?.undoFailure = action.failureText
+            }
+            self?.undoing = false
+        }
+    }
+
+    private var undoing = false
 
     /// Sends the same request again, once. Without a failed run it does nothing.
     func retry() {
@@ -383,9 +408,7 @@ struct ChatCardActionBar: View {
             }
             .animation(reduceMotion ? nil : Theme.Motion.standard, value: showsSecondary)
             if model.phase == .done {
-                Text(actions.doneLine)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
+                doneRow
                     .transition(.opacity)
             }
             if model.phase == .failed, let failure = model.failure {
@@ -397,6 +420,33 @@ struct ChatCardActionBar: View {
         .animation(reduceMotion ? nil : Theme.Motion.fade, value: model.phase)
         .sensoryFeedback(trigger: model.successes) { _, _ in hapticsEnabled ? .success : nil }
         .sensoryFeedback(trigger: model.failures) { _, _ in hapticsEnabled ? .error : nil }
+    }
+
+    /// The done line, with the Undo that item 106 adds. After the Undo the line says so and the
+    /// button goes away: the old value is written once.
+    private var doneRow: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.s))
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            layout {
+                Text(model.undone ? actions.undoneLine : actions.doneLine)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let undo = actions.undo, !model.undone {
+                    Button("Undo") { model.undo(undo) }
+                        .buttonStyle(.calmPlain)
+                }
+            }
+            if let failure = model.undoFailure {
+                Text(failure)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var primary: some View {

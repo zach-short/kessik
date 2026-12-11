@@ -94,6 +94,7 @@ enum AgentSurface {
         #if KESSIK_HOME
         out += AssistantRoute.Page.allCases.map { ("AssistantRoute.\($0.rawValue)", $0.agentSource) }
         out += AgentInnerPlace.allCases.map { ("AgentInnerPlace.\($0.rawValue)", $0.agentSource) }
+        out += AppSetting.allCases.map { ("AppSetting.\($0.rawValue)", .entry($0.entry)) }
         #endif
         out += SettingsPage.allCases.map { ("SettingsPage.\($0.rawValue)", $0.agentSource) }
         out += TabSetup.allCases.map { ("TabSetup.\($0.rawValue)", $0.agentSource) }
@@ -115,7 +116,7 @@ enum AgentSurface {
     /// The classes this build draws a card for, so the only ones the mini hears about. A class
     /// joins the manifest with the row that draws its card: `change` with item 106, `act` and
     /// `signed` with item 107. Until then the model cannot propose them.
-    static let published: Set<AgentSurfaceClass> = [.open, .deny]
+    static let published: Set<AgentSurfaceClass> = [.open, .change, .deny]
 
     private static func guideEntry(_ guide: Guide) -> AgentSurfaceEntry {
         .place("guide.\(guide.id)", guide.title, plain(guide.summary), symbol: guide.symbol,
