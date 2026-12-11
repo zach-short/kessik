@@ -48,7 +48,7 @@ struct AgentActivity: Equatable {
     var step: String? {
         if look.stage == .waiting {
             let asked = question?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return asked.isEmpty ? Self.waitingLine : asked
+            return asked.isEmpty ? Self.waitingLine : JobFollow.capped(asked)
         }
         let text = currentStep?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return text.isEmpty || Self.eventWords.contains(text) ? nil : text

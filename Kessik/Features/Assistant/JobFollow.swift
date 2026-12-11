@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Keeps a job card and the job sheet in step with the job while they are on screen (item 122).
 /// The chat reads a card only when the chat loads, so a job that started to wait for a permission
@@ -6,7 +7,12 @@ import Foundation
 /// sheet read the card again every few seconds with the read-only `card` verb, and, while it waits,
 /// read what the job asks from its tmux pane over the admin login. Neither read changes anything.
 enum JobFollow {
-    static let interval: Duration = .seconds(3)
+    /// The task id of a view's follow loop: whether it may run, and a count that starts a loop
+    /// that stopped again.
+    struct Key: Hashable {
+        var runs: Bool
+        var resume: Int
+    }
 
     /// The `card` verb's reply.
     struct CardReply: Decodable { var card: Assistant.Card? }
@@ -33,6 +39,88 @@ enum JobFollow {
     static func paneCommand(session: String) -> String {
         Tmux.pathPrefix + "tmux capture-pane -p -J -t \(Tmux.quote("=" + session + ":")) 2>/dev/null; true"
     }
+
+    /// At most this many characters of ask text show, after the line cut.
+    static let maxText = 300
+
+    /// `text` cut to `maxText` characters, the last one an ellipsis when it was cut.
+    static func capped(_ text: String, max: Int = maxText) -> String {
+        text.count > max ? String(text.prefix(max - 1)) + "…" : text
+    }
+
+    /// What one pass of a follow loop came to.
+    enum Outcome: Equatable {
+        /// The card was read. `changed` is true when its status changed.
+        case read(changed: Bool)
+        /// The read failed.
+        case failed
+        /// A read timed out. A timeout drops the shared login, so the loop stops at once rather
+        /// than drop it again on every pass.
+        case timedOut
+    }
+
+    /// When a follow loop reads next, or that it stops. A good read waits 3 seconds. A failed read
+    /// backs off, 6 then 12 seconds, and the third failed read in a row stops the loop, as the
+    /// chat's reply poll does. A loop also stops after 30 minutes with no change of status. A
+    /// stopped loop starts again when the view appears, the card changes or the app becomes active.
+    struct Schedule: Equatable {
+        static let base: TimeInterval = 3
+        static let maxMisses = 3
+        static let maxQuiet: TimeInterval = 30 * 60
+
+        private(set) var misses = 0
+        private(set) var quietSince: Date
+
+        init(now: Date) { quietSince = now }
+
+        /// The wait before the next read, or nil when the loop stops.
+        mutating func next(after outcome: Outcome, now: Date) -> TimeInterval? {
+            switch outcome {
+            case .timedOut:
+                return nil
+            case .failed:
+                misses += 1
+                guard misses < Self.maxMisses else { return nil }
+                return Self.base * pow(2, Double(misses))
+            case .read(let changed):
+                misses = 0
+                if changed { quietSince = now }
+                return now.timeIntervalSince(quietSince) >= Self.maxQuiet ? nil : Self.base
+            }
+        }
+    }
+
+    /// Runs one follow loop: `pass` reads, `schedule` decides the wait, until it stops or the
+    /// task is cancelled.
+    @MainActor
+    static func loop(_ pass: @MainActor () async -> Outcome) async {
+        var schedule = Schedule(now: .now)
+        while !Task.isCancelled {
+            guard let wait = schedule.next(after: await pass(), now: .now) else { return }
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
+
+    /// The outcome of a read that threw.
+    static func outcome(of error: Error) -> Outcome {
+        error is TimedOut ? .timedOut : .failed
+    }
+}
+
+/// One follow loop per job (item 122): the job sheet owns the loop of its job while it is up, and
+/// the card of that job pauses its own loop until the sheet closes.
+@MainActor
+@Observable
+final class JobFollowers {
+    static let shared = JobFollowers()
+
+    /// The jobs whose sheet is up.
+    private(set) var sheets: Set<Int> = []
+
+    func sheetOpened(_ id: Int) { sheets.insert(id) }
+    func sheetClosed(_ id: Int) { sheets.remove(id) }
+    /// False while the sheet of the same job follows it.
+    func cardFollows(_ id: Int) -> Bool { !sheets.contains(id) }
 }
 
 /// What a waiting job asks, read from the permission menu at the bottom of its pane:
@@ -58,11 +146,14 @@ struct JobAsk: Equatable {
     /// The question right above the options, such as "Do you want to proceed?".
     var question: String?
 
-    /// One line for the card: the command when there is one, else the question.
+    /// One line for the card: the command when there is one, else the question. At most 300 characters.
     var summary: String {
-        if let command { return "run \(command)?" }
-        return question ?? lines.last ?? ""
+        if let command { return JobFollow.capped("run \(command)?") }
+        return JobFollow.capped(question ?? lines.last ?? "")
     }
+
+    /// The whole ask for the sheet, one line each. At most 300 characters.
+    var text: String { JobFollow.capped(lines.joined(separator: "\n")) }
 
     static let solidRule: Set<Character> = ["─", "━", "═"]
     static let dashedRule: Set<Character> = ["╌", "┄", "-"]

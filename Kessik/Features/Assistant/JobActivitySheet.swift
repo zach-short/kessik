@@ -65,6 +65,7 @@ struct JobActivitySheet: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @Environment(MacLink.self) private var link
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var read: Assistant.Card?
     @State private var ask: JobAsk?
@@ -84,7 +85,7 @@ struct JobActivitySheet: View {
         }
         activity.status = JobFollow.status(activity.status, asks: ask != nil)
         if !JobActivityTarget.canHaveSession(status: activity.status) { activity.session = nil }
-        activity.question = ask?.lines.joined(separator: "\n")
+        activity.question = ask?.text
         return activity
     }
 
@@ -114,30 +115,44 @@ struct JobActivitySheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.background)
         .presentationCornerRadius(Theme.Radius.sheet)
-        .task(id: JobFollow.follows(status: activity.status)) {
-            guard JobFollow.follows(status: activity.status) else { return }
-            while !Task.isCancelled {
-                await follow()
-                try? await Task.sleep(for: JobFollow.interval)
-            }
+        // The sheet owns the loop of its job while it is up; the card of the job pauses its own.
+        .onAppear { JobFollowers.shared.sheetOpened(target.id) }
+        .onDisappear { JobFollowers.shared.sheetClosed(target.id) }
+        .task(id: followKey) {
+            guard followKey.runs else { return }
+            await JobFollow.loop { await follow() }
         }
     }
 
+    /// The sheet's loop runs while the job can change and the app is active. Opening the sheet
+    /// again, or the app becoming active, starts a loop that stopped.
+    private var followKey: JobFollow.Key {
+        JobFollow.Key(runs: JobFollow.follows(status: activity.status) && scenePhase == .active, resume: 0)
+    }
+
     /// One read of the card, and of the pane while the job has a session. Reads only.
-    private func follow() async {
-        guard let mac = store.activeMac else { return }
-        if let fresh = try? await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [target.id]).card,
-           fresh.id == target.id {
-            read = fresh
+    private func follow() async -> JobFollow.Outcome {
+        guard let mac = store.activeMac else { return .failed }
+        let before = activity.status
+        do {
+            let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [target.id]).card
+            if let fresh, fresh.id == target.id { read = fresh }
+        } catch {
+            return JobFollow.outcome(of: error)
         }
         let status = read?.status ?? target.activity.status
         guard JobActivityTarget.canHaveSession(status: status), let session = target.activity.session,
               !session.isEmpty else {
             ask = nil
-            return
+            return .read(changed: activity.status != before)
         }
-        if let screen = try? await link.run(JobFollow.paneCommand(session: session)) {
-            ask = JobAsk(screen: screen)
+        do {
+            ask = JobAsk(screen: try await link.run(JobFollow.paneCommand(session: session)))
+        } catch {
+            if error is TimedOut { return .timedOut }
+            // A failed pane read keeps no old question once the Mac says the job no longer waits.
+            if status != "waiting" { ask = nil }
         }
+        return .read(changed: activity.status != before)
     }
 }

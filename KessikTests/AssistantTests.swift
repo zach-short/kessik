@@ -306,6 +306,62 @@ final class AssistantTests: XCTestCase {
         }
     }
 
+    func testTheFollowLoopBacksOffAndStopsAfterThreeMisses() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var schedule = JobFollow.Schedule(now: start)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
+        // A good read resets the count of misses.
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
+        XCTAssertNil(schedule.next(after: .failed, now: start), "the third miss in a row stops the loop")
+        // A timeout stops the loop at once, so the shared login is not dropped on every pass.
+        var timed = JobFollow.Schedule(now: start)
+        XCTAssertNil(timed.next(after: .timedOut, now: start))
+        XCTAssertEqual(JobFollow.outcome(of: TimedOut()), .timedOut)
+        XCTAssertEqual(JobFollow.outcome(of: ConnectionLost()), .failed)
+    }
+
+    func testTheFollowLoopStopsAfterThirtyQuietMinutes() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var schedule = JobFollow.Schedule(now: start)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(29 * 60)), 3)
+        // A change of status starts the 30 minutes again.
+        XCTAssertEqual(schedule.next(after: .read(changed: true), now: start.addingTimeInterval(29 * 60)), 3)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(58 * 60)), 3)
+        XCTAssertNil(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(59 * 60)))
+    }
+
+    @MainActor
+    func testOneFollowLoopPerJob() {
+        let followers = JobFollowers()
+        XCTAssertTrue(followers.cardFollows(6))
+        followers.sheetOpened(6)
+        XCTAssertFalse(followers.cardFollows(6), "the card pauses while the sheet of its job follows it")
+        XCTAssertTrue(followers.cardFollows(7), "another job's card goes on")
+        followers.sheetClosed(6)
+        XCTAssertTrue(followers.cardFollows(6))
+    }
+
+    func testTheAskTextIsCappedAtThreeHundredCharacters() throws {
+        XCTAssertEqual(JobFollow.capped("short"), "short")
+        let exact = String(repeating: "a", count: 300)
+        XCTAssertEqual(JobFollow.capped(exact), exact)
+        let long = JobFollow.capped(String(repeating: "b", count: 900))
+        XCTAssertEqual(long.count, 300)
+        XCTAssertTrue(long.hasSuffix("…"))
+        let pane = Self.waitingPane.replacingOccurrences(of: "git status --short",
+                                                         with: String(repeating: "x ", count: 400))
+        let ask = try XCTUnwrap(JobAsk(screen: pane))
+        XCTAssertLessThanOrEqual(ask.summary.count, 300)
+        XCTAssertLessThanOrEqual(ask.text.count, 300)
+        XCTAssertTrue(ask.summary.hasSuffix("…"))
+        let step = AgentActivity(status: "waiting", question: String(repeating: "c", count: 500)).step
+        XCTAssertEqual(step?.count, 300)
+    }
+
     func testJobHooksReportWaitingAndWorkingAgain() throws {
         let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
         let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]

@@ -82,3 +82,18 @@ No fix is needed for this item. Optional, for a home-server row: the agent chat 
 ### Gates
 
 `xcodegen generate`; `Kessik`: exit 65, 485 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed; `Kessik Home`: exit 0, 188 tests, 0 failures; `scripts/check-public.sh`: clean (generic half; no personal words file in the worktree).
+
+### Fix round, 2026-12-10
+
+Audit findings 3 to 6, fixed on `row-122-build` after `git merge main`:
+
+- 3. The follow loop (card and sheet) runs only while the app is active (`scenePhase == .active`). `JobFollow.Schedule` reads every 3 seconds; a failed read waits 6, then 12 seconds, and the third miss in a row stops the loop, as the chat's reply poll does. A timeout of the card read or of the pane read stops the loop at once, because `MacLink.run` (and `AssistantLink.call`) drop the shared login on a timeout. A loop also stops after 30 minutes with no change of status. A stopped loop starts again when the view appears, when the chat's card changes (a pull to refresh that brings a new card), or when the app becomes active. A pull to refresh that brings the same card does not start it again: that needs a hook in `ChatView.swift` (item 105).
+- 4. One loop per job: `JobFollowers` holds the jobs whose sheet is up, and the card of that job pauses its loop until the sheet closes.
+- 5. The ask text is cut to 300 characters with an ellipsis after the line cut (`JobFollow.capped`, used by `JobAsk.summary`, `JobAsk.text` and `AgentActivity.step`).
+- 6. A failed pane read clears the old ask when the card read says the job no longer waits.
+
+Tests: the backoff and the stop after three misses, the stop on a timeout, the 30 minute stop, the one-loop rule, and the 300 cap (`AssistantTests`).
+
+Findings 1 (the order of two events with the same second) and 2 (the spool is never pruned) are home-server items and are not fixed here.
+
+Gates after the fix round: `xcodegen generate`; `Kessik`: exit 65, 485 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed; `Kessik Home`: exit 0, 216 tests, 0 failures; `scripts/check-public.sh`: clean.

@@ -20,11 +20,14 @@ struct HandoffCardView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @Environment(MacLink.self) private var link
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     /// The card as last read by the follow loop. Nil until a read comes back.
     @State private var read: Assistant.Card?
     /// What the job asks, read from its pane while it runs or waits. Nil when no menu shows.
     @State private var ask: JobAsk?
+    /// Counts the changes of the chat's card, so a loop that stopped starts again.
+    @State private var resume = 0
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 18
     /// The status the card draws. It follows `card.status`, but a successful approval holds the old
     /// stage for a moment so the check shows before the card changes.
@@ -116,14 +119,14 @@ struct HandoffCardView: View {
                 failures += 1
             }
         }
-        .task(id: JobFollow.follows(status: current.status)) {
-            guard JobFollow.follows(status: current.status) else { return }
-            while !Task.isCancelled {
-                await follow()
-                try? await Task.sleep(for: JobFollow.interval)
-            }
+        .task(id: followKey) {
+            guard followKey.runs else { return }
+            await JobFollow.loop { await follow() }
         }
-        .onChange(of: card) { read = nil }
+        .onChange(of: card) {
+            read = nil
+            resume += 1
+        }
         .onChange(of: liveStatus) { _, new in
             guard !approving, !approved else { return }
             withAnimation(settle) { shownStatus = new }
@@ -145,22 +148,38 @@ struct HandoffCardView: View {
         }
     }
 
-    /// One read of the card, and of the pane while the job runs or waits. Both are reads only; a
-    /// failed read keeps what the card shows.
-    private func follow() async {
-        guard let mac = store.activeMac else { return }
-        if let fresh = try? await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [card.id]).card,
-           fresh.id == card.id, fresh != current {
-            read = fresh
+    /// The card's loop runs while the job can change, the app is active and no sheet of the same
+    /// job follows it. A new `resume` starts a loop that stopped.
+    private var followKey: JobFollow.Key {
+        JobFollow.Key(runs: JobFollow.follows(status: current.status) && scenePhase == .active
+                          && JobFollowers.shared.cardFollows(card.id),
+                      resume: resume)
+    }
+
+    /// One read of the card, and of the pane while the job runs or waits. Both are reads only.
+    private func follow() async -> JobFollow.Outcome {
+        guard let mac = store.activeMac else { return .failed }
+        let before = liveStatus
+        do {
+            let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [card.id]).card
+            if let fresh, fresh.id == card.id, fresh != current { read = fresh }
+        } catch {
+            return JobFollow.outcome(of: error)
         }
-        let stage = JobLook(status: current.status).stage
+        let status = current.status
+        let stage = JobLook(status: status).stage
         guard stage == .working || stage == .waiting else {
             ask = nil
-            return
+            return .read(changed: liveStatus != before)
         }
-        if let screen = try? await link.run(JobFollow.paneCommand(session: "job-\(card.id)")) {
-            ask = JobAsk(screen: screen)
+        do {
+            ask = JobAsk(screen: try await link.run(JobFollow.paneCommand(session: "job-\(card.id)")))
+        } catch {
+            if error is TimedOut { return .timedOut }
+            // A failed pane read keeps no old question once the Mac says the job no longer waits.
+            if status != "waiting" { ask = nil }
         }
+        return .read(changed: liveStatus != before)
     }
 
     private func approveTapped() {
