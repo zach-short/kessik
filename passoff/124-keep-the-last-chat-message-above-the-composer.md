@@ -45,3 +45,29 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Append a `## Close-out, <date>` section to this file.
+
+## Close-out, 2026-12-11
+
+Builder Sonnet 5.5 (matches the Mechanical row). Branch `row-124-build`, from main at f5a6f66.
+
+### What changed
+
+- Cause: the chat page sits in a NavigationStack inside the tab, and a stack does not take the safe area bar of the chat box (the same effect item 96 found at the top). So the list could end under the box.
+- `Shell.swift`: `tabComposer` reports its top edge in screen coordinates (`composerTop`, nil when no box shows). `scrollingPage` passes it down as the environment value `shellComposerTop`.
+- `ChatView.swift`: the list measures its own bottom edge, and when the box reaches into it adds the overlap as a bottom content margin (zero when the list already ends above the box). It follows the box height, the keyboard and the tab bar, because it compares screen positions. A change of the overlap scrolls the newest message into view. A read only chat (no box) adds nothing.
+- No change to a send, the drawer, the composer design or the tab bar.
+
+### Gates
+
+- `xcodegen generate`: ok.
+- Kessik: exit 65, Executed 519 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, the known one).
+- Kessik Home: exit 0, Executed 259 tests, 1 skipped, 0 failures, TEST SUCCEEDED.
+- `scripts/check-public.sh`: exit 0, clean.
+
+### Owed
+
+- No screenshots: the Home app in the simulator stops at the device passcode lock screen, and entering a passcode is not allowed. A person check on the phone: a long chat at the bottom with one line, three lines and the keyboard up, with the tab bar shown and minimized. The fix is built from the cause above, not seen running.
+
+## Sign-off, 2026-12-11
+
+Landed by fast-forward, no audit (UI row, owner direction). Gates on the final code: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (259 tests, 1 skipped), check-public clean. Not seen on screen: the owner checks a long chat with a one-line and a three-line composer and the keyboard up. Open: the iOS 17 and 18 shell path does not report its composer top.

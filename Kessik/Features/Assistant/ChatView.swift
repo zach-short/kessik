@@ -78,6 +78,15 @@ struct ChatView: View {
 
     private var readOnly: Bool { Self.isReadOnly(earlier: earlier, replyReadOnly: replyReadOnly) }
 
+    @Environment(\.shellComposerTop) private var composerTop
+    @State private var scrollBottom: CGFloat = 0
+
+    /// How far the chat box reaches up into the list: zero when the list already ends above it.
+    private var boxOverlap: CGFloat {
+        guard let composerTop, !readOnly else { return 0 }
+        return max(0, scrollBottom - composerTop)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -112,6 +121,11 @@ struct ChatView: View {
                 .padding(.vertical, Theme.Space.m)
             }
             .scrollDismissesKeyboard(.interactively)
+            // The chat box floats over the page. If the stack did not give the list the room under
+            // the box, the list takes it here, so the newest message ends above the box (item 124).
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { scrollBottom = $0 }
+            .contentMargins(.bottom, boxOverlap, for: .scrollContent)
+            .onChange(of: boxOverlap) { scrollDown(proxy) }
             .refreshable { await refresh() }
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { scrollDown(proxy) }
