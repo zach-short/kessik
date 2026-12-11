@@ -82,3 +82,7 @@ Owed:
 - The light and AX5 screenshots, the top bar, and the projects detail: the shared simulator stalled on installs, then another session took over the same app.
 
 Page part landed 2026-12-11, no audit (UI row, owner direction). Owed: the Shell.swift centre button after item 126; screenshots light, AX5, top bar and projects page.
+
+## Page part landed, 2026-12-11
+
+The agent page landed on main (fast-forward to 2521cf7) with no audit: UI row, owner direction. Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (223 tests, 1 skipped), check-public clean. The row stays IN FLIGHT for the Shell.swift centre button, which waits on item 126, and for the light, AX5, top bar and projects screenshots.
