@@ -86,3 +86,18 @@ Page part landed 2026-12-11, no audit (UI row, owner direction). Owed: the Shell
 ## Page part landed, 2026-12-11
 
 The agent page landed on main (fast-forward to 2521cf7) with no audit: UI row, owner direction. Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (223 tests, 1 skipped), check-public clean. The row stays IN FLIGHT for the Shell.swift centre button, which waits on item 126, and for the light, AX5, top bar and projects screenshots.
+
+## Close-out, centre button and Tasks badge, 2026-12-11
+
+Built after item 126 landed (main at 32e2a86, merged as a fast-forward).
+
+- `Shell.swift`, the centre button: the agent mark (the stored style for Everything, in the accent color, still) with a 9 pt dot at its lower corner in the connection tone. Kessik Home reads "Kessik, <connection state>"; the public edition keeps "Connection, <connection state>" (`ShellStatusTone.centreLabel`). A tap still opens the agent page.
+- `Shell.swift`, the Tasks tab badge: `ShellTaskBadge` counts the jobs with status "waiting" through `TaskItem(job:)`, the same way the chat reads them. The shell reads the jobs list only while the Mac answers and the app is active, again when the connection, the tab or the app phase changes; it never starts a login. The count goes to `PillTab` (iOS 17 and 18) and to the `SystemTabShell` badge (iOS 26). With `-KessikSampleTasks` it uses the sample jobs.
+- `CapabilitiesTests.swift`: 2 more tests (the badge count, the centre label).
+- `ChatDrawer.swift` and `TasksView.swift` are not edited.
+
+Gates: Kessik exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exits 0 (247 tests, 0 failures); `scripts/check-public.sh` clean.
+
+Screenshot: /private/tmp/claude-503/s/573776725330/scratchpad/shots/row-131-topbar-dark.png (the agent mark with the amber dot, the Tasks badge "1").
+
+Still owed: light, AX5 and projects page screenshots. Other sessions replaced the app and changed the text size on the shared simulator during each attempt.
