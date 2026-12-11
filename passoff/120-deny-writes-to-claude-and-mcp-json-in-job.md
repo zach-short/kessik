@@ -70,3 +70,13 @@ Green: no output from the first command; `template ok` from the second.
 What the owner should see: Nothing visible. A job can no longer write its own settings files.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Held, 2026-12-10
+
+Built by Haiku 5.5 on claude-home branch `row-120-build` (e6c0888, worktree `/Users/zachshort/Developer/zach-short/claude-home-row-120-build`, not merged): `"denyWrite": [".claude", ".mcp.json"]` under `sandbox.filesystem`.
+
+Held because the path form is not proven. The sandbox documentation says a relative `sandbox.filesystem` path resolves against the root of the settings file that declares it (the project root for project settings, `~/.claude` for user settings). It does not say what the root is for a file passed with `--settings`, which is how the bridge loads this template. If that root is the template's folder, the two entries deny the wrong paths and the job can still write its clone's `.claude` folder from Bash. That failure is silent, so the row goes up one tier, to Mechanical, and needs an empirical proof: start a sandboxed `claude -p` job with this template through `--settings` in a scratch clone, try a Bash write to `.claude/x` and to `.mcp.json`, and show both are refused. If relative paths do not resolve to the clone, use the form that does (for example an absolute path the bridge writes into the template at start, which is a bridge change and a new home-server row).
+
+The template already denies `Edit(.claude/settings.json)`, `Edit(.claude/settings.local.json)` and `Edit(.mcp.json)` as permission rules, which resolve against the working folder; those cover the Edit and Write tools.
+
+Found on the way and fixed by the board session: the template lacked `Edit(~/.gitconfig)`, which `bridge/start.py` requires since home-server item 174, so the bridge refused every job start. claude-home 4101977 (pushed) adds `Edit(~/.gitconfig)` and `Edit(~/.config/git/**)`; `check_template` now passes.

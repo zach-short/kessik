@@ -114,7 +114,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 117 | Offer a reply draft above the composer for a plain question | `OPEN` | Mechanical (Sonnet 5.5) | BK | 13, /Users/zachshort/Developer/home-server/passoff/README.md item 210 | Kessik/Features/Assistant/QuestionCardView.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/ReplyDraftTests.swift |
 | 118 | Show the promoted classes on the start card that the owner signs | `OPEN` | Deep (Fable 5.2); Deep review | BL | /Users/zachshort/Developer/home-server/passoff/README.md item 208, 12 | Kessik/Features/Assistant/HandoffCardView.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/BridgeTests.swift |
 | 119 | Show the quiet-window notice in the foreground and sign its display receipt with a no-biometry receipt key | `OPEN` | Deep (Fable 5.2); Deep review | BM | /Users/zachshort/Developer/home-server/passoff/README.md item 211, 102 | Kessik/Features/Assistant/QuietWindowCard.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/QuietWindowTests.swift, project.yml |
-| 120 | Deny writes to .claude and .mcp.json in job clones in the job settings template | `IN FLIGHT, 2026-12-10` | Light (Haiku 5.5) | BN | - | claude-home/jobs/settings.job.json |
+| 120 | Deny writes to .claude and .mcp.json in job clones in the job settings template | `HELD` | Mechanical (Sonnet 5.5) | BN | - | claude-home/jobs/settings.job.json |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
