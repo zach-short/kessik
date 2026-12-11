@@ -66,3 +66,7 @@ The four Kessik gates as in item 135. Append a close-out section and commit your
 **What is left owed.**
 - The thread card words come from `JobLook` in `HandoffCardView.swift`, read only for this row. They differ from the task words: "Needs you" against "Needs input", and "Could not start" against "Could not finish" or Done. A follow-up row that owns `HandoffCardView.swift` or `AgentActivityView.swift` should make the card read `TaskLook`.
 - The seen record is per phone. A job opened on another device stays Ready for review here.
+
+## Sign-off, 2026-12-11
+
+Builder: Opus 5.5, branch row-137-build. No relay passes. Not audited: UI row, lands on its gates. Open: the one-word rule is not met in the thread card (JobLook in HandoffCardView.swift says Needs you and Could not start); a new row owns that. A failed unopened job stays in Today (coordinator keeps this reading of rule 3).
