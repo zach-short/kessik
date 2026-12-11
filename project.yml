@@ -134,7 +134,9 @@ targets:
           - AgentSurfaceTests.swift
           - AssistantTests.swift
           - BridgeTests.swift
+          - CapabilitiesTests.swift
           - ChatCardTests.swift
+          - ChatTabTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - JobActivitySheetTests.swift
@@ -159,7 +161,9 @@ targets:
           - AgentSurfaceTests.swift
           - AssistantTests.swift
           - BridgeTests.swift
+          - CapabilitiesTests.swift
           - ChatCardTests.swift
+          - ChatTabTests.swift
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift

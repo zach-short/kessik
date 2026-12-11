@@ -225,6 +225,157 @@ final class AssistantTests: XCTestCase {
             from: Data(#"{"action": "b", "kind": null, "floor": null, "level": true, "note": "n"}"#.utf8))
         XCTAssertEqual(flag.level, .unknown)
     }
+
+    // MARK: A job that waits for a permission answer (item 122)
+
+    /// The pane of a job at a Bash permission prompt, as Claude Code 2.1 draws it on a narrow
+    /// screen: the hint is lower case and the command wraps inside its box.
+    static let waitingPane = """
+     ▝▝   ▝▝   ~/Developer/sandbox/kessik-test
+
+    ❯ In the kessik-test repo, append the line "hello
+      from a job" to the end of README.md.
+
+    ────────────────────────────────────────────────────
+     Bash command
+     Append line to README.md and show result
+    ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+     │ printf 'hello from a job\\n' >> README.md && tail
+     │  -n 3 README.md && git status --short
+    ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+     Do you want to proceed?
+     ❯ 1. Yes
+       2. Yes, and always allow access to /Users/me/Dev
+          eloper/sandbox/kessik-test from this project
+       3. No
+
+     tab to amend · esc to cancel
+    """
+
+    func testAWaitingPaneGivesWhatTheJobAsks() throws {
+        let ask = try XCTUnwrap(JobAsk(screen: Self.waitingPane))
+        XCTAssertEqual(ask.command, #"printf 'hello from a job\n' >> README.md && tail -n 3 README.md && git status --short"#)
+        XCTAssertEqual(ask.question, "Do you want to proceed?")
+        XCTAssertEqual(ask.lines, ["Bash command", "Append line to README.md and show result", ask.command!, "Do you want to proceed?"])
+        XCTAssertEqual(ask.summary, "run \(ask.command!)?")
+        // A pane with no menu asks nothing; a working pane with "esc to interrupt" is no menu either.
+        XCTAssertNil(JobAsk(screen: "❯ 1. one\n  2. two\n\n esc to interrupt"))
+        XCTAssertNil(JobAsk(screen: ""))
+        XCTAssertTrue(JobFollow.paneCommand(session: "job-6").contains("capture-pane -p -J -t '=job-6:'"))
+    }
+
+    @MainActor
+    func testANeedsEventShowsTheWaitingState() {
+        // The Mac turns a `needs` event into status "waiting", and leaves "needs" as the last event.
+        let started = Assistant.Card(id: 6, repo: "kessik-test", path: "/tmp/repo", tier: "Light", task: "Append a line",
+                                     warnings: [], status: "started", lastEvent: "working")
+        var waiting = started
+        waiting.status = "waiting"
+        waiting.lastEvent = "needs"
+        // The follow loop's read replaces the card the chat holds, and only for the same job.
+        XCTAssertEqual(JobFollow.current(started, read: waiting).status, "waiting")
+        XCTAssertEqual(JobFollow.current(started, read: nil).status, "started")
+        var other = waiting
+        other.id = 7
+        XCTAssertEqual(JobFollow.current(started, read: other).status, "started")
+        XCTAssertEqual(JobLook(status: JobFollow.current(started, read: waiting).status).word, "Needs you")
+        // The loop runs while the job can change, and stops when it ends.
+        XCTAssertTrue(["approved", "started", "waiting"].allSatisfy { JobFollow.follows(status: $0) })
+        XCTAssertFalse(["proposed", "finished", "failed", "rejected"].contains { JobFollow.follows(status: $0) })
+        // A pane that shows a question makes a working job waiting before the event lands.
+        XCTAssertEqual(JobFollow.status("started", asks: true), "waiting")
+        XCTAssertEqual(JobFollow.status("started", asks: false), "started")
+        XCTAssertEqual(JobFollow.status("finished", asks: true), "finished")
+
+        // The sheet: the state word, never the raw event word, and what the job asks.
+        let target = JobActivityTarget(card: started)
+        let unknown = JobActivitySheet.activity(target.activity, read: waiting, ask: nil)
+        XCTAssertEqual(unknown.look.word, "Needs you")
+        XCTAssertEqual(unknown.step, AgentActivity.waitingLine)
+        XCTAssertEqual(unknown.session, "job-6")
+        let ask = JobAsk(screen: Self.waitingPane)
+        let known = JobActivitySheet.activity(target.activity, read: nil, ask: ask)
+        XCTAssertEqual(known.look.stage, .waiting)
+        XCTAssertEqual(known.step, ask?.lines.joined(separator: "\n"))
+        // A working job shows no "working" line; the job goes back to working after the answer.
+        let back = JobActivitySheet.activity(target.activity, read: started, ask: nil)
+        XCTAssertEqual(back.look.word, "Working")
+        XCTAssertNil(back.step)
+        for word in AgentActivity.eventWords {
+            XCTAssertNil(AgentActivity(status: "started", currentStep: word).step, word)
+        }
+    }
+
+    func testTheFollowLoopBacksOffAndStopsAfterThreeMisses() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var schedule = JobFollow.Schedule(now: start)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
+        // A good read resets the count of misses.
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
+        XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
+        XCTAssertNil(schedule.next(after: .failed, now: start), "the third miss in a row stops the loop")
+        // A timeout stops the loop at once, so the shared login is not dropped on every pass.
+        var timed = JobFollow.Schedule(now: start)
+        XCTAssertNil(timed.next(after: .timedOut, now: start))
+        XCTAssertEqual(JobFollow.outcome(of: TimedOut()), .timedOut)
+        XCTAssertEqual(JobFollow.outcome(of: ConnectionLost()), .failed)
+    }
+
+    func testTheFollowLoopStopsAfterThirtyQuietMinutes() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var schedule = JobFollow.Schedule(now: start)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(29 * 60)), 3)
+        // A change of status starts the 30 minutes again.
+        XCTAssertEqual(schedule.next(after: .read(changed: true), now: start.addingTimeInterval(29 * 60)), 3)
+        XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(58 * 60)), 3)
+        XCTAssertNil(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(59 * 60)))
+    }
+
+    @MainActor
+    func testOneFollowLoopPerJob() {
+        let followers = JobFollowers()
+        XCTAssertTrue(followers.cardFollows(6))
+        followers.sheetOpened(6)
+        XCTAssertFalse(followers.cardFollows(6), "the card pauses while the sheet of its job follows it")
+        XCTAssertTrue(followers.cardFollows(7), "another job's card goes on")
+        followers.sheetClosed(6)
+        XCTAssertTrue(followers.cardFollows(6))
+    }
+
+    func testTheAskTextIsCappedAtThreeHundredCharacters() throws {
+        XCTAssertEqual(JobFollow.capped("short"), "short")
+        let exact = String(repeating: "a", count: 300)
+        XCTAssertEqual(JobFollow.capped(exact), exact)
+        let long = JobFollow.capped(String(repeating: "b", count: 900))
+        XCTAssertEqual(long.count, 300)
+        XCTAssertTrue(long.hasSuffix("…"))
+        let pane = Self.waitingPane.replacingOccurrences(of: "git status --short",
+                                                         with: String(repeating: "x ", count: 400))
+        let ask = try XCTUnwrap(JobAsk(screen: pane))
+        XCTAssertLessThanOrEqual(ask.summary.count, 300)
+        XCTAssertLessThanOrEqual(ask.text.count, 300)
+        XCTAssertTrue(ask.summary.hasSuffix("…"))
+        let step = AgentActivity(status: "waiting", question: String(repeating: "c", count: 500)).step
+        XCTAssertEqual(step?.count, 300)
+    }
+
+    func testJobHooksReportWaitingAndWorkingAgain() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]
+        let hooks = settings?["hooks"] as? [String: Any]
+        let notification = hooks?["Notification"] as? [[String: Any]] ?? []
+        XCTAssertEqual(notification.first?["matcher"] as? String, "permission_prompt")
+        XCTAssertTrue(args[3].contains("job-event 12 needs"))
+        // After the answer the tool runs, and a tool that ran reports working.
+        let post = hooks?["PostToolUse"] as? [[String: Any]] ?? []
+        let working = post.filter { $0["matcher"] == nil }
+        XCTAssertEqual(working.count, 1)
+        let command = (working.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String
+        XCTAssertEqual(command, "/Users/Shared/home-agent/bin/job-event 12 working")
+    }
 }
 
 /// Item 110: the Chat tab is one chat, and the drawer lists the chats.
@@ -358,16 +509,6 @@ final class ChatTabTests: XCTestCase {
         state.endDelete([5])
         state.open(conv: 5, mac: macA)
         XCTAssertEqual(state.shown.convID, 5)
-    }
-
-    /// Audit fix: Select all acts on the rows the search shows, never on hidden chats.
-    func testSelectAllActsOnTheVisibleRowsOnly() {
-        let convs = [conv(1, "Oil change", "2026-12-01T10:00:00Z"), conv(2, "Calendar", "2026-12-09T10:00:00Z")]
-        let visible = ChatList.recents(convs, query: "oil")
-        XCTAssertEqual(ChatList.toggleAll([], visible: visible), [1])
-        XCTAssertTrue(ChatList.allSelected([1], visible: visible))
-        XCTAssertEqual(ChatList.toggleAll([1], visible: visible), [])
-        XCTAssertFalse(ChatList.allSelected([], visible: []))
     }
 
     /// Audit fix: seen is kept per Mac, and a chat noted on screen shows no dot for its own change.

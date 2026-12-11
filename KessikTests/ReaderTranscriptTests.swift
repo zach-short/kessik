@@ -127,4 +127,23 @@ final class ReaderTranscriptTests: XCTestCase {
         XCTAssertEqual(menu?.question, "Do you want to make this edit to README.md?")
         XCTAssertEqual(menu?.options.count, 2)
     }
+
+    /// Newer Claude Code writes the menu hint in lower case (item 122). The reader showed no
+    /// question for a job that waited at "Do you want to proceed?" because the hint did not match.
+    func testALowerCaseHintStillFindsTheMenu() {
+        let menu = ClaudeMenu(screen: [
+            "╌╌╌╌╌╌╌╌╌╌╌╌",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. Yes, and always allow access to /Users/me/Dev",
+            "      eloper/sandbox/kessik-test from this project",
+            "   3. No",
+            "",
+            " tab to amend · esc to cancel",
+        ])
+        XCTAssertEqual(menu?.question, "Do you want to proceed?")
+        XCTAssertEqual(menu?.options.map(\.number), [1, 2, 3])
+        // "esc to interrupt" shows while Claude works; a typed list in the input box is no menu.
+        XCTAssertNil(ClaudeMenu(screen: ["❯ 1. one", "  2. two", "", " esc to interrupt"]))
+    }
 }

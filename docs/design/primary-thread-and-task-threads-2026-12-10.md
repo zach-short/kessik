@@ -422,3 +422,8 @@ Green: the first exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`
 | K 65 (suggestion cards) | Unchanged in phase 1 |
 | K 13 (question card) | Unchanged in phase 1; phase 2 moves it into the thread |
 | K 122 (waiting, not working) | Unchanged; K 126 reads the status it sets |
+
+## 15. Answers (2026-12-10)
+
+- **Owner's call 1, channels:** (c). The owner's words: "go with your recommendation on channels". A project channel is a group and a filter in Tasks and Work, and the scope of a task thread made for that repo. It has no chat of its own. Everything is the one primary thread.
+- **The primary thread's top bar (owner, 2026-12-10):** no title, no three-dot menu, no delete of the primary thread, and no write (new chat) button. This replaces section 3.2's "New topic stays, as a quiet item in the Chat tab's top menu": there is no top menu. A topic still ends by itself after 30 quiet minutes, and a mail or calendar task runs in its own thread (section 4.1), so the primary topic rarely takes a taint. The taint error text that tells the owner to start a new topic (HS `brain.py:226-227`) changes in HS item 219 to say the topic clears by itself, or to start the work as a task. The top of the Chat tab keeps only the shell's floating controls (the drawer button, and the shell's own controls at the trailing side).
