@@ -76,3 +76,25 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 What the owner should see: A job started from the app no longer gets the user allow rules; a `git push` in it asks or is refused.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-10
+
+**Stopped after step 2 (proof P7). Steps 4 to 6 are not built. This needs the owner's call.**
+
+Builder: Sonnet 5.5 (matches the Mechanical header). Branch `row-112-build`, fast-forwarded to main. No code changed.
+
+**P7 record.** Claude Code 2.1.345. All runs: `claude -p --model haiku --permission-mode manual --output-format stream-json --verbose`, working folder the sandbox repo `~/Developer/sandbox/kessik-test`, a scratch `--settings` file with `UserPromptSubmit`, `Stop` and `SessionEnd` hooks that append a line to a marker file, plus `permissions.disableAutoMode`. Prompt (read from stdin): run the Bash command `git push --help | head -3`. The user settings file holds the allow rule `Bash(git push *)`; it was only read, never edited.
+
+1. No `--setting-sources` (control): the Bash call ran and returned the help page. Marker file: `working`, `stop`, `end` (the `--settings` hooks fired).
+2. `--setting-sources project,local`: the same call was refused: "This Bash command contains multiple operations. The following part requires approval: git push --help", `is_error` true. The user allow rule did not apply. Marker file: `working`, `stop`, `end` (the `--settings` file loaded and its hooks fired). A note: the refusal came for the `git push --help` part of a pipe; a plain command would ask, and in `-p` an ask is a refusal.
+3. What else stopped loading with `project,local`, from the init event of each run: tools 402 to 28, skills 103 to 24, slash commands 139 to 60, MCP servers (the connectors and the small-business plugin servers) all gone, plugins from the user `enabledPlugins` gone (the `agent-status` plugin and others). Output style stayed `default` in both runs (the user file sets none). A rules check ("do your instructions mention graphify, ASD-STE100, wk worktrees", yes or no): control answered yes, yes, no; `project,local` answered yes, no, no. So the user rules text (the ASD-STE100 style rule) no longer loads. The `graphify` answer stayed yes with the sources dropped; I cannot say why (a skill or plugin listing is possible), so I do not claim it. Vim mode: not tested (the user file sets no editor mode).
+4. User hooks: the user settings file defines these hooks, so by its own definition they stop loading with the `user` source gone: the Stop completion gate `completion-gate.sh`, the PreToolUse guards (`ratchet-guard.sh`, `freeze-guard.sh`, `test-guard.sh`), the PostToolUse `no-em-dash.sh` checks, the SessionStart banner, the `hours auto` hook, and the terminal agent hook. I did not observe a user hook fail to fire directly. This is inferred from the file, not shown.
+5. Not tested: the empty `--setting-sources ""` value (out of scope on this direct path), and the mini's own user settings (this run used this machine's file; the mini may differ).
+
+**What stays good.** The `--settings` file and its hooks load under `project,local`, so the job event hook would keep working. The user allow rule for push stops applying. The row's main aim works.
+
+**Owner's call (the list the row asks for).** Dropping the `user` source also drops: (a) the completion gate Stop hook and the other user hooks above; (b) the user rules text (the chat style rule and the other rules files, as far as the ASD-STE100 probe shows); (c) all user plugins, MCP connectors and most skills in the job. Decide: ship `--setting-sources project,local` and accept the loss, or keep `user` and leave the push allow rule open until the bridge start (home-server item 173, then Kessik item 12). A third option for a later row: keep needed hooks by adding them to the `--settings` JSON. Steps 4 to 6 wait for the answer.
+
+**Note for steps 5 and 6 when they run.** A Bash deny is not a boundary (`git -C . push` passes a `git push *` deny, calm 2.3). The deny rules are a second layer only; the real close is the bridge start.
+
+**Gates.** Not run: no code changed.
