@@ -1,0 +1,61 @@
+# 131. Redesign the agent page and the top centre button
+
+*Opened 2026-12-10, from the owner, with screenshots of Kessik's "What the assistant can do" sheet beside the reference app's agent page and its connectors sheet (private; do not copy their text): "also clean up the top center icon with the assistant management".*
+
+**Model: Default (Opus 5.5). Lane BW. Waits on 126 (in flight; it owns one line of `Shell.swift`). Start on `CapabilitiesView.swift`; do the `Shell.swift` part after 126 is on main.**
+
+## Who you are and what to read first
+
+You are the builder of item 131 on the Kessik board. Read, in order: `Kessik/Features/Assistant/CapabilitiesView.swift` in full, `Kessik/App/Shell.swift` lines 870 to 910 (the floating top bar: the centre `FloatingButton` with `StatusMark`, which opens this sheet through `ShellRoute.statusButton`) and the `.capabilities` sheet case near line 1037, `Kessik/Components/AgentMarkStyles.swift` (the agent mark), `Kessik/Features/Assistant/HandoffCardView.swift` (`RepoLook`, read only), the `Theme` tokens, and where the capability list comes from (`AssistantModels.swift`, and home-server `agent/assistant/capabilities.py`, read only at /Users/zachshort/Developer/home-server).
+
+Session rules, restated here because this prompt may be pasted alone:
+- Files: no em dashes, no contractions, no emojis, straight quotes. Public repo: no personal names or private data; never copy text from the owner's screenshots. Do not draw third-party brand logos; use SF Symbols in color.
+- `Theme` tokens for every color, space and radius. Commit only your own files, by name. No Co-Authored-By trailer, no "Generated with". Do not edit PASSOFF.md or HANDOFF.md. Do not push.
+
+## Why this exists
+
+The top centre button is a plain status dot, and the sheet it opens is a wall: a huge two-line title, a privacy paragraph, and the Code jobs row followed by dozens of repo chips stacked down the right side. The reference, in our own words: the top centre button is the agent's own mark, and its page puts the mark large and centred with the agent's name under it, then one rounded group "What <name> has access to" where each row has a title, one short line, small overlapping source icons at the trailing side and a chevron; a row for something it cannot do yet shows a dashed circle with a plus. A second sheet lists sources as Recommended and Connected with a search field.
+
+## What it builds
+
+1. **Top centre button:** the agent mark (the existing component, in its accent color) in the round floating button, with a small status dot at its corner in the connection tone (green, amber, gray). VoiceOver keeps the connection state in its label. Tapping it opens the agent page as today.
+2. **The agent page** (`CapabilitiesView`):
+   - Header: the agent mark large in a round surface, centred, the name "Kessik" under it. No large title, no paragraph.
+   - One quiet line under the header with the connection and local model state (today's "The Mac answers" and "Local models: ..." merged into one line with a colored dot).
+   - Section "What Kessik has access to": one rounded group, one row per capability the mini reports. Each row: the title, one short line (the mini's text, cut to one line if needed), trailing source icons (up to three overlapping circles, SF Symbols in color: mail sources as envelopes, calendar as a calendar, iCloud as a cloud, code as a terminal), and a chevron to the detail page.
+   - Rows for what the agent never does, shown as fixed phone rows with the dashed plus circle and a plain line: "Payments: never pays for you" and "Passwords: never signs in for you". Not tappable to connect; a tap shows the one-line reason.
+   - The Code jobs row shows a count ("14 projects") in place of chips. Its detail page lists the projects as rows with `RepoLook` icons and colors, searchable.
+   - The proactive section stays below the group as its own quiet section.
+   - The detail page (`CapabilityDetail`) keeps its sections and uses the same row style.
+3. **The privacy text:** replace the current paragraph with one short line under the access group, true to the owner's current policy (library `me.md` "Data and models" is private; write only the public rule): "Health records, passwords and messages stay on your Mac mini." Nothing that names a person.
+
+## What is fixed
+
+- No change to what the agent may do, the levels, or any approval path. No home-server change.
+- The capability data still comes from the mini; unknown capability ids still show, with a generic icon.
+- Dark and light both look right; AX5 type does not clip; VoiceOver reads each row as title, line, sources, button.
+
+## Files it owns
+
+Kessik/Features/Assistant/CapabilitiesView.swift, Kessik/Components/AgentMarkStyles.swift, Kessik/App/Shell.swift (the centre button only, after 126 lands), KessikTests/CapabilitiesTests.swift (new or existing)
+
+## Do these, in order
+
+1. Check your own model against the header line. If they differ, stop and say so.
+2. The agent page and its detail page.
+3. Merge main. When item 126 is on main, the top centre button. If it is not, report and say this step is owed.
+4. Screenshots: dark and light, default and AX5: the top bar, the agent page, the Code jobs detail. Save as `/private/tmp/claude-503/s/573776725330/scratchpad/shots/row-131-*.png`, look at each, and fix anything crowded or gray-on-gray before you report.
+
+## Not in scope, whoever asks
+
+- A connectors sheet that connects new services (the mini has no connect verb). Any home-server file. The drawer (item 130).
+
+## Hand back
+
+```sh
+xcodegen generate
+xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation
+xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation
+scripts/check-public.sh
+```
+Green: the first exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; the second exits 0; the check is clean. Append `## Close-out, <date>` to this file with the screenshot paths.
