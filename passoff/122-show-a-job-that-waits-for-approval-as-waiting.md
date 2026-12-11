@@ -97,3 +97,7 @@ Tests: the backoff and the stop after three misses, the stop on a timeout, the 3
 Findings 1 (the order of two events with the same second) and 2 (the spool is never pruned) are home-server items and are not fixed here.
 
 Gates after the fix round: `xcodegen generate`; `Kessik`: exit 65, 485 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed; `Kessik Home`: exit 0, 216 tests, 0 failures; `scripts/check-public.sh`: clean.
+
+## Sign-off, 2026-12-11
+
+Builder Opus 5.5 on `row-122-build` (fix round af7cda2). Default audit: non-blocking; findings 3 to 6 fixed in one round with tests; findings 1 and 2 went to home-server item 224 (DONE). Gates on the branch after merging main: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing (485 tests), Kessik Home exit 0 (216 tests), check-public clean. Landed on main by merge; main had gained only board files since that gated merge, so the gates were not run again. Open: a pull to refresh restarts the follow loop only when the card changed (a hook in ChatView.swift, owned by item 105 and now 127).
