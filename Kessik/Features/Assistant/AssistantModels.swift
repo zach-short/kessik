@@ -27,10 +27,21 @@ enum Assistant {
         /// The app card the reply proposes (home-server item 200): an id of the phone's own
         /// registry and its parameters. Absent, null or malformed reads as no card.
         var surface: SurfaceField?
+        /// Home-server item 225: true when this message's topic read outside text at any turn (also
+        /// true for no topic or a gone topic). Absent (an older mini) is not false: it draws no setting card.
+        var tainted: Bool? = nil
 
         var isUser: Bool { role == "user" }
         /// The proposed app card. Only an assistant message has one.
         var proposal: SurfaceProposal? { role == "assistant" ? surface?.proposal : nil }
+        /// The app card to draw for this message's proposal (item 133). A setting card draws only
+        /// when `tainted` is present and false: a sender of mail never steers a change. A place
+        /// card is not affected.
+        func appCard(remote: Bool) -> AppCard? {
+            guard let proposal, let card = AppCard.make(proposal, remote: remote) else { return nil }
+            if card.change != nil && tainted != false { return nil }
+            return card
+        }
         /// The chat card to draw under this message. Only an assistant message has one. A place
         /// card for a place with a short list (jobs, drafts) shows that list with its See all.
         var cardKind: ChatCardKind? {

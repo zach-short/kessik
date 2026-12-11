@@ -5,6 +5,12 @@ final class AssistantTests: XCTestCase {
     private let job = Assistant.JobSpec(id: 12, session: "job-12", repo: "kessik", path: "/Users/me/Developer/zach-short/kessik",
                                         tier: "Default", model: "opus", task: "Simplify the settings screen.")
 
+    override func setUp() {
+        super.setUp()
+        // The job folder must be in the repo list that `parseRepos` last gave for this home folder (item 123, fix round 2).
+        JobStart.remember(repos: [job.path], home: "/Users/me")
+    }
+
     func testRequestLineIsVerbNumbersThenBase64url() throws {
         let line = try AssistantRequest.line("conv", [3, 40])
         XCTAssertEqual(line, "conv 3 40")
@@ -84,7 +90,7 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(args[1], "opus")
         XCTAssertEqual(args[2], "--settings")
         XCTAssertEqual(args[4], "--permission-mode")
-        XCTAssertEqual(args[5], "manual")
+        XCTAssertEqual(args[5], "auto")
         XCTAssertEqual(args[6], "--setting-sources")
         XCTAssertEqual(args[7], "project,local")
         XCTAssertEqual(Array(args.suffix(2)), ["--", job.task])
@@ -93,8 +99,9 @@ final class AssistantTests: XCTestCase {
         let hooks = settings?["hooks"] as? [String: Any]
         XCTAssertEqual(Set(hooks.map { Array($0.keys) } ?? []), ["UserPromptSubmit", "Stop", "Notification", "SessionEnd", "PreToolUse", "PostToolUse"])
         let stop = hooks?["Stop"] as? [[String: Any]] ?? []
-        XCTAssertEqual(stop.count, 2)
-        XCTAssertTrue(args[3].contains("completion-gate.sh"))
+        XCTAssertEqual(stop.count, 1, "only the job stop hook (item 123, fix round 1)")
+        XCTAssertFalse(args[3].contains("completion-gate"), "the gate hook runs a job-written command outside the sandbox")
+        XCTAssertFalse(JobStart.ownerHooks.contains { $0.event == "Stop" })
         let pre = hooks?["PreToolUse"] as? [[String: Any]] ?? []
         XCTAssertEqual(pre.compactMap { $0["matcher"] as? String }, ["Edit|Write", "Edit|Write|NotebookEdit", "Edit|Write"])
         let post = hooks?["PostToolUse"] as? [[String: Any]] ?? []
@@ -102,9 +109,93 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(JobStart.ownerHooks.allSatisfy { !$0.command.contains("/Users/") }, "no home folder name in a public file")
         XCTAssertTrue(args[3].contains("/Users/Shared/home-agent/bin/job-event 12 stop"))
         let permissions = settings?["permissions"] as? [String: Any]
-        XCTAssertEqual(permissions?["disableAutoMode"] as? String, "disable")
+        XCTAssertNil(permissions?["disableAutoMode"], "jobs run in auto mode (item 123)")
         let deny = permissions?["deny"] as? [String] ?? []
         for rule in ["Bash(git push *)", "Bash(gh release *)", "Bash(sudo *)"] { XCTAssertTrue(deny.contains(rule), rule) }
+    }
+
+    func testJobSettingsHoldTheSandbox() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
+        XCTAssertEqual(Set(settings.keys), ["hooks", "permissions", "sandbox"])
+        let sandbox = try XCTUnwrap(settings["sandbox"] as? [String: Any])
+        XCTAssertEqual(Set(sandbox.keys), ["enabled", "failIfUnavailable", "allowUnsandboxedCommands", "autoAllowBashIfSandboxed",
+                                           "network", "filesystem"], "no excludedCommands or other widening key")
+        XCTAssertEqual(sandbox["enabled"] as? Bool, true)
+        XCTAssertEqual(sandbox["failIfUnavailable"] as? Bool, true)
+        XCTAssertEqual(sandbox["allowUnsandboxedCommands"] as? Bool, false)
+        XCTAssertEqual(sandbox["autoAllowBashIfSandboxed"] as? Bool, true)
+        let network = try XCTUnwrap(sandbox["network"] as? [String: Any])
+        XCTAssertEqual(Set(network.keys), ["allowedDomains", "strictAllowlist"])
+        XCTAssertEqual(network["allowedDomains"] as? [String], [], "no network")
+        XCTAssertEqual(network["strictAllowlist"] as? Bool, true)
+        let filesystem = try XCTUnwrap(sandbox["filesystem"] as? [String: Any])
+        XCTAssertEqual(Set(filesystem.keys), ["denyRead", "denyWrite", "allowRead"],
+                       "no allowWrite: writes stay in the working and temporary folders")
+        XCTAssertEqual(filesystem["denyRead"] as? [String], ["~/", "~/Library", "~/.ssh", "~/Developer/*/library",
+                                                             "/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"])
+        XCTAssertEqual(filesystem["denyWrite"] as? [String], ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"],
+                       "other sessions' scratch folders and task output")
+        // The job folder as `~/<path under home>`, then the git config files that git needs on every command.
+        let folder = "~/" + job.path.dropFirst("/Users/me/".count)
+        XCTAssertTrue(folder.hasPrefix("~/Developer/") && !folder.contains("/Users/"))
+        XCTAssertEqual(filesystem["allowRead"] as? [String], [folder, "~/.gitconfig", "~/.config/git/config",
+                                                              "~/.config/git/ignore", "~/.config/git/attributes"],
+                       "the git config files one by one, not the ~/.config/git folder")
+        let permissions = try XCTUnwrap(settings["permissions"] as? [String: Any])
+        XCTAssertEqual(Set(permissions.keys), ["deny", "blockReadsOutsideWorkingDirectories", "blockWritesOutsideWorkingDirectories"])
+        XCTAssertEqual(permissions["blockReadsOutsideWorkingDirectories"] as? Bool, true)
+        XCTAssertEqual(permissions["blockWritesOutsideWorkingDirectories"] as? Bool, true)
+        XCTAssertEqual(permissions["deny"] as? [String], [
+            "Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)",
+            "WebFetch", "WebSearch",
+            "Read(~/.ssh/**)", "Read(~/Library/**)", "Read(~/Developer/*/library/**)",
+            "Edit(.claude/settings.json)", "Edit(.claude/settings.local.json)",
+            "Edit(.claude/hooks/**)", "Edit(.claude/skills/**)", "Edit(.claude/agents/**)", "Edit(.claude/commands/**)",
+            "Edit(.mcp.json)", "Edit(.envrc)", "Edit(.husky/**)", "Edit(.git/hooks/**)", "Edit(.git/config)",
+            "Edit(**/.personal-config.json)",
+        ], "not Edit(.git/**), which stops git commit; not Edit(.claude/**), which holds the worktrees")
+        XCTAssertFalse(args[3].contains("/Users/me"), "no home folder name in the settings")
+    }
+
+    func testJobSandboxOpensOnlyTheJobFolder() throws {
+        var other = job; other.path = "/Users/me/Projects/my app"
+        let sandbox = JobStart.sandbox(for: other, home: "/Users/me")
+        let allow = (sandbox["filesystem"] as? [String: Any])?["allowRead"] as? [String]
+        XCTAssertEqual(allow?.first, "~/Projects/my app")
+        for path in ["/Users/me/Developer/*", "/Users/me/Developer/a?b", "/Users/me/Developer/[ab]", "/Users/me/Developer/{a,b}",
+                     "/Users/me/Developer/a]b", "/Users/me/Developer/a}b", #"/Users/me/Developer/a\b"#] {
+            var bad = job; bad.path = path
+            JobStart.remember(repos: [path], home: "/Users/me")   // refused even when listed
+            XCTAssertThrowsError(try JobStart.claudeArguments(for: bad, home: "/Users/me"), path)
+        }
+    }
+
+    func testJobFolderMustBeOneListedProjectFolder() throws {
+        // Folders that would open far more than one project as `allowRead` (second Deep review, B3). Each is refused
+        // even when the repo list names it, so the shape check stands alone.
+        for path in ["/Users/me/Library", "/Users/me/Library/Messages", "/Users/me/Documents", "/Users/me/Developer",
+                     "/Users/me/Developer/org/library", "/Users/me/Developer/org/Library",
+                     "/Users/me/Developer/library", "/Users/me/Projects", "/Users/me/Projects/a/b", "/Users/me/Developer/a/b/c"] {
+            var bad = job; bad.path = path
+            JobStart.remember(repos: [path], home: "/Users/me")
+            XCTAssertThrowsError(try JobStart.claudeArguments(for: bad, home: "/Users/me"), path)
+        }
+        // `~/Developer/<org>` has the shape of `~/Developer/<repo>`, so the repo list refuses it: it lists the org's repos, not the org.
+        var org = job; org.path = "/Users/me/Developer/org"
+        JobStart.remember(repos: ["/Users/me/Developer/org/app", "/Users/me/Developer/org/library"], home: "/Users/me")
+        XCTAssertThrowsError(try JobStart.claudeArguments(for: org, home: "/Users/me"))
+        // Real project shapes are accepted when the repo list names them, and refused when it does not.
+        for path in ["/Users/me/Developer/org/app", "/Users/me/Developer/app", "/Users/me/Projects/app"] {
+            var good = job; good.path = path
+            JobStart.remember(repos: [path], home: "/Users/me")
+            XCTAssertNoThrow(try JobStart.claudeArguments(for: good, home: "/Users/me"), path)
+            JobStart.remember(repos: [], home: "/Users/me")
+            XCTAssertThrowsError(try JobStart.claudeArguments(for: good, home: "/Users/me"), "not listed: \(path)")
+        }
+        // `parseRepos` fills the list.
+        _ = JobStart.parseRepos("/Users/me\n/Users/me/Developer/org/app\n")
+        XCTAssertEqual(JobStart.knownRepos(home: "/Users/me"), ["/Users/me/Developer/org/app"])
     }
 
     func testJobChecksRejectBadFields() {

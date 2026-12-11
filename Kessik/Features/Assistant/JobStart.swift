@@ -14,13 +14,16 @@ enum JobStart {
     static let hook = "/Users/Shared/home-agent/bin/job-event"
 
     /// The arguments after `claude --remote-control <session>`: model, hooks, permission mode, then the task as the first prompt.
-    /// `manual` asks for every prompt that no rule matches, so no classifier approves it. `--setting-sources project,local`
+    /// `auto` is the owner's direction on item 123 (it reverses the mode half of item 111). A Bash command that runs in
+    /// the sandbox is approved by the sandbox (`autoAllowBashIfSandboxed`), not by the classifier; the classifier decides
+    /// the other tool calls that no rule matches. No classifier approves past a deny rule, and the sandbox in
+    /// `settings(for:home:)` bounds what an approved Bash command can read, write and reach. `--setting-sources project,local`
     /// leaves out the user settings, so the user allow rules (push, release) do not apply in the job. That also drops the
     /// user hooks, rules text, plugins and connectors; item 121 brings the needed hooks back. `--` ends the options,
     /// so the task can never be read as a flag such as a second `--settings`.
     static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
         try check(job, home: home)
-        return ["--model", job.model, "--settings", try settings(jobID: job.id), "--permission-mode", "manual",
+        return ["--model", job.model, "--settings", try settings(for: job, home: home), "--permission-mode", "auto",
                 "--setting-sources", "project,local", "--", job.task]
     }
 
@@ -38,6 +41,21 @@ enum JobStart {
         guard !home.isEmpty, path == job.path, path.hasPrefix(home + "/"), !path.contains("/.") else {
             throw Rejected(reason: "the folder is not inside your home folder")
         }
+        // The folder becomes the sandbox `allowRead` entry, and `allowRead` wins over `denyRead` and the Read deny
+        // rules (second Deep review, probes H and I). So it must be one project folder and nothing wider: no glob
+        // character, only the shapes `reposCommand` lists, never the library folder, and one of the repos that
+        // `parseRepos` last listed for this home folder.
+        guard path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]{}\\")) == nil else {
+            throw Rejected(reason: "the folder name holds a glob character")
+        }
+        let parts = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: false)
+        let shaped = (parts.first == "Developer" && (2...3).contains(parts.count)) || (parts.first == "Projects" && parts.count == 2)
+        guard shaped, parts.allSatisfy({ !$0.isEmpty }), parts.last?.lowercased() != "library" else {
+            throw Rejected(reason: "the folder is not a project folder in ~/Developer or ~/Projects")
+        }
+        guard knownRepos(home: home).contains(path) else {
+            throw Rejected(reason: "the folder is not in the Mac's repo list; open the chat drawer to refresh it")
+        }
         guard !job.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, job.task.count <= 4000 else {
             throw Rejected(reason: "the task is empty or too long")
         }
@@ -49,14 +67,63 @@ enum JobStart {
     /// (home-server item 173, then Kessik item 12).
     static let denyRules = ["Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)"]
 
+    /// Tools a direct job never gets (item 123, fix round 1): the network stays closed, for the model tools too.
+    static let toolDenyRules = ["WebFetch", "WebSearch"]
+
+    /// Reads and edits a job never needs (item 123), as in the bridge job template. The reads keep keys, app data and
+    /// the owner's library folder (`~/Developer/<org>/library`, written with `*` so no folder name is in this public
+    /// file) out of a job; `blockReadsOutsideWorkingDirectories` and the sandbox close the rest of the home folder.
+    /// The edits keep a job from changing a file that runs code or sets rules later, outside the sandbox or as the
+    /// owner: its settings, hooks, skills, agents and commands, `.mcp.json`, `.envrc`, husky and git hooks, git config,
+    /// and `.personal-config.json` (the owner's completion gate runs its `gateCommand`). Not `.claude/**`: worktrees
+    /// live under `.claude/worktrees`. Not `.git/**`: that also stops `git add` and `git commit` (the index lock).
+    /// Read and Edit rules also bind sandboxed Bash (proof of item 123: a Bash write to `.git/hooks` was refused).
+    static let fileDenyRules = ["Read(~/.ssh/**)", "Read(~/Library/**)", "Read(~/Developer/*/library/**)",
+                                "Edit(.claude/settings.json)", "Edit(.claude/settings.local.json)",
+                                "Edit(.claude/hooks/**)", "Edit(.claude/skills/**)", "Edit(.claude/agents/**)",
+                                "Edit(.claude/commands/**)", "Edit(.mcp.json)", "Edit(.envrc)", "Edit(.husky/**)",
+                                "Edit(.git/hooks/**)", "Edit(.git/config)", "Edit(**/.personal-config.json)"]
+
+    /// The Claude Code sandbox for a job's Bash commands (item 123), a second boundary next to auto mode. Writes go only
+    /// to the working folder and the temporary folder (the sandbox default, so no write path is needed), no network,
+    /// and a sandboxed command runs without a prompt. Without the sandbox the job does not start (`failIfUnavailable`),
+    /// and a blocked command is never run again outside it (`allowUnsandboxedCommands: false`). `strictAllowlist` with
+    /// no domains refuses every host, and it also stops auto mode from opening a host for one command.
+    /// Reads: the whole home folder is closed (`~/`), then `allowRead` opens the job folder and the git config files
+    /// only. Git stops on every command when it cannot read `~/.gitconfig` (proof of fix round 1); those files hold
+    /// the name, email and credential helper names, no secret. `~/Library`, `~/.ssh` and the library folder stay in
+    /// `denyRead` as pins. The job folder is written `~/<path under home>`, so no home folder name is in the settings.
+    /// The git config files are named one by one, not the `~/.config/git` folder, so a later plain-text
+    /// `~/.config/git/credentials` stays closed (fix round 2).
+    /// Temporary folders: the sandbox gives the job `/tmp/claude-<uid>` as `$TMPDIR`, and under it are other sessions'
+    /// scratch folders (`s/...`) and task output (`-<project>/...`), which run or are read outside the sandbox later.
+    /// Both are closed to reads and writes; `$TMPDIR` itself stays open (second Deep review, probe G; fix round 2).
+    static let otherSessionFolders = ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"]
+
+    static func sandbox(for job: Assistant.JobSpec, home: String) -> [String: Any] {
+        let folder = "~/" + job.path.dropFirst(home.count + 1)
+        return [
+            "enabled": true,
+            "failIfUnavailable": true,
+            "allowUnsandboxedCommands": false,
+            "autoAllowBashIfSandboxed": true,
+            "network": ["allowedDomains": [String](), "strictAllowlist": true],
+            "filesystem": ["denyRead": ["~/", "~/Library", "~/.ssh", "~/Developer/*/library"] + otherSessionFolders,
+                           "denyWrite": otherSessionFolders,
+                           "allowRead": [folder, "~/.gitconfig", "~/.config/git/config", "~/.config/git/ignore",
+                                         "~/.config/git/attributes"]],
+        ]
+    }
+
     /// The owner hooks that a job keeps, because `--setting-sources project,local` stops the user hooks (item 121).
-    /// They are the Stop completion gate, the PreToolUse guards and the PostToolUse writing checks, copied with their
+    /// They are the PreToolUse guards and the PostToolUse writing checks, copied with their
     /// matchers from the owner's user settings file. Not the banner, hours or terminal agent hooks: they serve the
-    /// owner's own sessions. The `~` form keeps the home folder name out of this public file; the shell that runs a
+    /// owner's own sessions. Not the Stop completion gate (item 123, fix round 1): it runs the `gateCommand` of the
+    /// job's `.personal-config.json` outside the sandbox, and a job could write that file. A job runs its gate itself
+    /// with Bash, inside the sandbox. The `~` form keeps the home folder name out of this public file; the shell that runs a
     /// hook command expands it. A missing script makes that one hook fail without a block (non-blocking error exit
     /// code), so the job still starts.
     static let ownerHooks: [(event: String, matcher: String?, command: String, timeout: Int)] = [
-        ("Stop", nil, #"bash "$HOME/.claude/hooks/personal-config/completion-gate.sh""#, 600),
         ("PreToolUse", "Edit|Write", "~/.claude/hooks/ratchet-guard.sh", 10),
         ("PreToolUse", "Edit|Write|NotebookEdit", "~/.claude/hooks/freeze-guard.sh", 10),
         ("PreToolUse", "Edit|Write", "~/.claude/hooks/test-guard.sh", 10),
@@ -64,11 +131,14 @@ enum JobStart {
         ("PostToolUse", "Bash", "~/.claude/hooks/no-em-dash.sh bash", 15),
     ]
 
-    /// Claude Code settings for one job: the hooks that report its state to the assistant, the owner hooks, auto mode turned off, and deny rules.
+    /// Claude Code settings for one job: the hooks that report its state to the assistant, the owner hooks, deny rules
+    /// the read and write blocks outside the working folder, and the sandbox. No `disableAutoMode`: the job runs in
+    /// auto mode (item 123). Call it only after `check`, which proves the folder is under `home`.
     /// `Notification` with `permission_prompt` reports that the job waits for a permission answer. A tool that ran
     /// reports working again (`PostToolUse`, no matcher, item 122): after the answer the tool runs, so the card goes
     /// back to working. Without it a job stayed waiting until its next prompt.
-    static func settings(jobID: Int) throws -> String {
+    static func settings(for job: Assistant.JobSpec, home: String) throws -> String {
+        let jobID = job.id
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
             if let matcher { entry["matcher"] = matcher }
@@ -86,7 +156,10 @@ enum JobStart {
             if let matcher = owner.matcher { entry["matcher"] = matcher }
             hooks[owner.event] = (hooks[owner.event] as? [[String: Any]] ?? []) + [entry]
         }
-        let settings: [String: Any] = ["hooks": hooks, "permissions": ["disableAutoMode": "disable", "deny": denyRules]]
+        let permissions: [String: Any] = ["deny": denyRules + toolDenyRules + fileDenyRules,
+                                          "blockReadsOutsideWorkingDirectories": true,
+                                          "blockWritesOutsideWorkingDirectories": true]
+        let settings: [String: Any] = ["hooks": hooks, "permissions": permissions, "sandbox": sandbox(for: job, home: home)]
         let data = try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
@@ -107,6 +180,23 @@ enum JobStart {
                   seen.insert(name.lowercased()).inserted else { return nil }
             return ["name": name, "path": path]
         }
+        remember(repos: Set(repos.compactMap { $0["path"] }), home: home)
         return (home, repos)
+    }
+
+    /// The repo folders `parseRepos` last listed, per home folder, for the check that a job folder is one of them
+    /// (fix round 2). Every place that learns the Mac's home folder learns it from `parseRepos`, so the list is there
+    /// before a job starts. An empty list refuses every job, which fails closed.
+    nonisolated(unsafe) private static var repoLists: [String: Set<String>] = [:]
+    private static let repoListsLock = NSLock()
+
+    static func remember(repos: Set<String>, home: String) {
+        repoListsLock.lock(); defer { repoListsLock.unlock() }
+        repoLists[home] = repos
+    }
+
+    static func knownRepos(home: String) -> Set<String> {
+        repoListsLock.lock(); defer { repoListsLock.unlock() }
+        return repoLists[home] ?? []
     }
 }
