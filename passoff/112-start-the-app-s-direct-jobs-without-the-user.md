@@ -114,3 +114,7 @@ The owner answered: ship `--setting-sources project,local` now; the hooks return
 **Gates.** `xcodegen generate`: created. Kessik: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed. Kessik Home: exit 0, TEST SUCCEEDED. `scripts/check-public.sh`: exit 0, clean.
 
 **Left.** Jobs lose the user hooks (completion gate, guards), user rules text, plugins and connectors until item 121. Not run: P13-style real job start.
+
+## Sign-off, 2026-12-10
+
+Builder Sonnet 5.5, branch `row-112-build`, stopped at the owner's call after proof P7 and resumed after the answer. Not audited: Mechanical, no trigger (3 files, 29 insertions). Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge. Owed: the hooks come back in item 121; a real direct job with the new arguments is not yet run (proof P13 of item 111 covers it).
