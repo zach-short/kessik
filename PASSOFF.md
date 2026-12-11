@@ -138,6 +138,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 141 | Stop a job from planting a gitfile or a git config that the owner's git status runs | `OPEN` | Default (Opus 5.5); scope first; Deep review | CG | - | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
 | 142 | Restore a job with its job settings, not the owner's | `DONE, 2026-12-11` | Default (Opus 5.5); Deep review | CH | - | Kessik/Features/Assistant/JobsView.swift, Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
 | 143 | Close the Sessions page door to a bare job restore, and report restores truly | `DONE, 2026-12-11` | Default (Opus 5.5); Deep review | CH | - | Kessik/Features/Sessions/SessionsView.swift, Kessik/Features/Assistant/JobsView.swift, KessikTests/AssistantTests.swift |
+| 144 | Sign a bridge start from the app with Face ID, for a test job first | `OPEN` | Default (Opus 5.5); Deep review | CE | /Users/zachshort/Developer/home-server/passoff/README.md item 231 | Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, Kessik/Features/Assistant/JobsView.swift, KessikTests/BridgeStartTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
