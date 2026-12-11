@@ -68,7 +68,7 @@ struct DraftsView: View {
                 }
             }
         }
-        .refreshable { await load() }
+        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
         .sheet(item: $open) { draft in
             DraftReviewSheet(draft: draft) { verdict, classOK, note in
@@ -148,7 +148,7 @@ struct SenderNotesView: View {
         .background(Theme.background)
         .navigationTitle("What it learned")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
+        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
     }
 

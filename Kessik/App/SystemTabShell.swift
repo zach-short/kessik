@@ -37,6 +37,8 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @State private var bar = TabBarMinimizer()
     /// True while a finger scrolls the page or the page glides after it.
     @State private var userScrolling = false
+    /// The tabs whose page asked to hide the bottom bars (`ShellBottomBarsHidden`).
+    @State private var barsHidden: Set<ShellTab> = []
     /// True while the on-screen keyboard is up.
     @State private var keyboardUp = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -59,6 +61,11 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                                 bar = next
                             }
                         }
+                        .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in
+                            withAnimation(motion) {
+                                if hidden { barsHidden.insert(item) } else { barsHidden.remove(item) }
+                            }
+                        }
                         .modifier(ShellTopLayer(bar: topBar))
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
                         // The system bar cannot match the chat box in width and height and cannot
@@ -66,7 +73,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                         .toolbarVisibility(.hidden, for: .tabBar)
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             // Only the selected tab draws the bars, so one text field holds the draft.
-                            if item == selection { bottomBars }
+                            if item == selection && !barsHidden.contains(item) { bottomBars }
                         }
                 } label: {
                     // Icon only. The name is the VoiceOver label.
@@ -145,6 +152,13 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
         guard bar.minimized else { return }
         withAnimation(motion) { bar.expand() }
     }
+}
+
+/// True from a page that needs the bottom of the screen for its own bar, such as the Jobs page in
+/// select mode: the shell then hides the chat box and its tab bar.
+struct ShellBottomBarsHidden: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// When the chat box moves down beside the minimized tab bar, and back up. It copies the rule of the

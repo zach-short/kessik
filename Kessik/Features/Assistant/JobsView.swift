@@ -68,9 +68,10 @@ struct JobsView: View {
                          : (archivedList ? "Archived jobs" : "Jobs"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if !jobs.isEmpty {
-                    Button(selecting ? "Done" : "Select") {
-                        withAnimation { editMode = selecting ? .inactive : .active; selection = [] }
+                // Select mode starts from a job's long-press menu (owner, 2026-12-11); Done ends it.
+                if selecting {
+                    Button("Done") {
+                        withAnimation { editMode = .inactive; selection = [] }
                     }
                 }
             }
@@ -90,6 +91,8 @@ struct JobsView: View {
             }
         }
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+        // The chat box and the shell's tab bar step aside, so Select all and Archive are free.
+        .preference(key: ShellBottomBarsHidden.self, value: selecting)
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $activity, onDismiss: {
@@ -131,6 +134,20 @@ struct JobsView: View {
             ForEach(items) { job in
                 row(job)
                     .tag(job.id)
+                    .contextMenu {
+                        if !selecting {
+                            Button("Select", systemImage: "checkmark.circle") { startSelecting(with: job.id) }
+                            if archivedList {
+                                Button("Restore", systemImage: "arrow.uturn.backward") {
+                                    Task { await setArchived([job.id], false) }
+                                }
+                            } else {
+                                Button("Archive", systemImage: "archivebox", role: .destructive) {
+                                    Task { await setArchived([job.id], true) }
+                                }
+                            }
+                        }
+                    }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Theme.surface)
                     .listRowSeparatorTint(Theme.stroke)
@@ -153,9 +170,26 @@ struct JobsView: View {
         }
     }
 
+    /// Select mode, with the pressed job already selected.
+    private func startSelecting(with id: Int) {
+        withAnimation {
+            editMode = .active
+            selection = [id]
+        }
+    }
+
+    /// In select mode a tap anywhere on a job selects it or clears it; it opens no sheet.
+    private func tapped(_ job: Assistant.Job) {
+        guard selecting else {
+            activity = JobActivityTarget(job: job)
+            return
+        }
+        if selection.contains(job.id) { selection.remove(job.id) } else { selection.insert(job.id) }
+    }
+
     private func row(_ job: Assistant.Job) -> some View {
         Button {
-            activity = JobActivityTarget(job: job)
+            tapped(job)
         } label: {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
@@ -247,6 +281,14 @@ struct JobsView: View {
     }
 
     private func load() async {
+        #if DEBUG
+        // Simulator screenshots, where no Mac answers (`-KessikSampleTasks`).
+        if TaskSamples.on, !archivedList {
+            jobs = TaskSamples.jobs
+            loaded = true
+            return
+        }
+        #endif
         guard let mac = store.activeMac else { return }
         do {
             jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs

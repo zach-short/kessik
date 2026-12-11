@@ -39,11 +39,6 @@ struct CapabilitiesView: View {
                         }
                         SectionLabel("What \(Self.agentName) has access to")
                         accessCard(table)
-                        Text(Self.privacyLine)
-                            .font(.appFootnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, Theme.Space.xs)
                         SectionLabel("What runs proactively")
                             .padding(.top, Theme.Space.s)
                         proactiveCard(table)
@@ -55,10 +50,11 @@ struct CapabilitiesView: View {
                 .padding(Theme.Space.l)
             }
             .background(Theme.background)
-            .refreshable { await load() }
-            .navigationTitle(Self.agentName)
+            // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
+            // The bar stays on this page too, with no title (the header names the agent). A hidden
+            // bar here and a shown bar on each detail page moved the top down on every push.
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
         }
     }
@@ -79,7 +75,6 @@ struct CapabilitiesView: View {
                 .accessibilityAddTraits(.isHeader)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, Theme.Space.xl)
     }
 
     // MARK: Status
@@ -130,8 +125,6 @@ struct CapabilitiesView: View {
 
     // MARK: Access
 
-    /// The one privacy line under the access group. The public rule only.
-    static let privacyLine = "Health records, passwords and messages stay on your Mac mini."
 
     private func accessCard(_ table: Assistant.Capabilities) -> some View {
         CalmCard {
@@ -275,12 +268,6 @@ struct CapabilitiesView: View {
                 .padding(.horizontal, Theme.Space.l)
                 .frame(minHeight: 44)
             }
-            Text("A switch that is off removes that source from the proactive parts only. A question in the chat still works.")
-                .font(.appFootnote)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, Theme.Space.m)
-                .padding(.horizontal, Theme.Space.l)
         }
     }
 

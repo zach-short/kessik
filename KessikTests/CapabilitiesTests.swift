@@ -74,8 +74,4 @@ final class CapabilitiesTests: XCTestCase {
         XCTAssertEqual(ShellStatusTone.centreLabel(.needsLogin), "Kessik, Your Mac needs a login")
         XCTAssertEqual(ShellStatusTone.centreLabel(.macNotAnswering), "Kessik, Mac offline")
     }
-
-    func testThePrivacyLineNamesNoPerson() {
-        XCTAssertEqual(CapabilitiesView.privacyLine, "Health records, passwords and messages stay on your Mac mini.")
-    }
 }

@@ -597,6 +597,8 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
+    /// True while the page asks for the bottom of the screen (`ShellBottomBarsHidden`), iOS 17 and 18.
+    @State private var bottomHidden = false
     /// The top edge of the chat box in screen coordinates; nil while no box is on screen (item 124).
     @State private var composerTop: CGFloat?
 
@@ -651,7 +653,8 @@ struct Shell: View {
             // The bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
             // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
             // text field (Drafts, About me), so two fields never stack.
-            .modifier(ShellBottomLayer { bottomLayer })
+            .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in withAnimation { bottomHidden = hidden } }
+            .modifier(ShellBottomLayer { if !bottomHidden { bottomLayer } })
         }
     }
 
