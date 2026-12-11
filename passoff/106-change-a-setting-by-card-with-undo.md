@@ -34,3 +34,24 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Take simulator screenshots of each new card and name them in the close-out. Append a `## Close-out, <date>` section to this file.
+
+## Close-out, 2026-12-11
+
+Built on branch `row-106-build`. Gates:
+- `xcodegen generate`: project created.
+- `xcodebuild test -scheme Kessik`: exit 65, 268 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed (the known one).
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, 268 tests, 0 failures.
+- `scripts/check-public.sh`: exit 0, clean.
+
+What changed:
+- `AppCardView.swift`: new `AppSetting` enum (appearance, haptics, terminal colors, cursor, cursor blink, text size, font, Remote tab), one exhaustive switch each for id, title, page, symbol, summary, allowed values, label, read and write. New `SettingChange` and `SettingCardView`: old and new values line, optional note ("System follows the phone"), reason line, Change and Not now, "already" state with an Open page link, done line with Undo. `AppCard.make` draws a setting card only for a `change` entry with one allowed `value` and nothing else; a `deny` entry still draws none. `AppCard.target` is now optional (nil for a setting card), so `ChatView.swift` needed no edit.
+- `ChatCardView.swift`: `ChatCardActions` gained `undo` and `undoneLine`; `ChatCardActionModel` gained `undo(_:)`, `undone`, `undoFailure`; the done state shows the line with an Undo button that runs once.
+- `KessikTests/AgentSurfaceTests.swift`: 10 new tests (entries, manifest, card validation, deny, storage, undo once, undo failure) and the manifest class check now expects open, change, deny.
+
+File outside the owned list: `Kessik/App/AgentSurface.swift`, two lines. `AppSetting` joins `sources` (Home only) and `published` now holds `.change`, so the manifest carries the settings. Without it the model could not propose them.
+
+Owed:
+- Simulator screenshots of the new cards: not taken. The card shows only after a live model reply that proposes a setting, and the mini does not yet publish `change` proposals (home-server row 200 must accept class `change`). Previews exist in `AppCardView.swift` (Theme, Text size).
+- Tainted topic: the phone has no taint flag on a message, so the "no settings card in a tainted topic" rule is held by the mini (it stores a class `open` card only). The phone side cannot enforce it until the message carries the flag.
+- Passed state (`newerMessageExists`) is not wired for setting cards: `ChatView.swift` is not in the owned list. The Not now button still works.
+- `docs/agent-protocol.md` line 305 still says the client sends `open` and `deny`; update it to `open`, `change` and `deny`.
