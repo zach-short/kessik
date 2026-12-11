@@ -62,3 +62,7 @@ The four Kessik gates as in item 135. Append a close-out section and commit your
 - In Earlier, by unknown state: a session whose state is `unknown` (no agent-status file and nothing the pane fallback could read), and every plain shell (a tmux session that is not Claude, so it has no Claude state). Rows from the stored summary keep their last known group but carry no time, so they sort in Mac order.
 - The tap sets the saved reader choice on, so a person who chose Terminal gets Reader again on the next tap from Sessions. A per-launch reader flag on `TerminalScreen` would avoid that; that file was not this row's.
 - `ShellChrome.sessionsButton` is now unused (still false, still tested in `EditionTests`); a later row can remove it.
+
+## Sign-off, 2026-12-11
+
+Builder: Opus 5.5, worktree agent-a4628ac0ebf9e6aee, branch row-138-build. No relay passes. Not audited: UI row, lands on its gates (the owner reviews UI rows on the phone); the change to Shell.swift and SessionsSheet.swift outside the listed files was read by the coordinator and judged necessary (the list is drawn in SessionsSheet.swift, and Shell.swift wires the button on iOS 17 and 18). Landed on main at 3d85db7 by fast-forward, base unmoved, gates as the builder ran them. Open: the five questions in the close-out (the Reader setting is turned on by a tap from Sessions; plain shells sit in Earlier; summary rows have no time; ShellChrome.sessionsButton is unused).
