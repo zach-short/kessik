@@ -1,0 +1,378 @@
+import XCTest
+@testable import Kessik
+
+/// The checked send to a waiting job's pane (item 113): the classifier on fixed screens, the text
+/// rules, the cases where a literal send is not verbatim, the result states and the sheet's rule
+/// for the reply field. The screens copy the look of Claude Code 2.1.345 in tmux 3.8.
+@MainActor
+final class JobReplyTests: XCTestCase {
+    private let esc = "\u{1B}"
+    private let rule = String(repeating: "─", count: 100)
+    private let footer = "  ⏸ manual mode on · ? for shortcuts"
+    private let question = [
+        "❯ Fix the sort order in the list",
+        "",
+        "⏺ I changed the sort to newest first. Should I also update the tests that",
+        "  check the old order?",
+        "",
+        "✻ Worked for 3s · done 1:21 AM",
+        "",
+    ]
+
+    /// A screen: the lines above the box, the box lines, the footer, then blank lines.
+    private func screen(above: [String]? = nil, box: [String] = ["❯\u{00A0}"], footer: String? = nil,
+                        below: [String] = []) -> String {
+        ((above ?? question) + [rule] + box + [rule, footer ?? self.footer] + below + ["", ""])
+            .joined(separator: "\n") + "\n"
+    }
+
+    private let permissionDialog = [
+        JobReplyTests.ruleLine(),
+        " Bash command",
+        " Create empty file probe.txt",
+        "",
+        String(repeating: "╌", count: 100),
+        " touch probe.txt",
+        String(repeating: "╌", count: 100),
+        "",
+        " Do you want to proceed?",
+        " ❯ 1. Yes",
+        "   2. Yes, and always allow access to /work/demo-app from this project",
+        "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "   4. No",
+        "",
+        " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
+    ]
+
+    private let choiceDialog = [
+        JobReplyTests.ruleLine(),
+        "  Ask · Fruit",
+        "  Which fruit do you like?",
+        "  ❯ 1. Apple",
+        "       Apple",
+        "    2. Pear",
+        "       Pear",
+        "    3. Type something else",
+        "  ↑/↓ to navigate · enter to select · esc to cancel",
+    ]
+
+    private static func ruleLine() -> String { String(repeating: "─", count: 100) }
+
+    // MARK: Classifier
+
+    func testTheEmptyIdleBoxIsIdleEmpty() {
+        let read = JobReply.classify(screen())
+        XCTAssertEqual(read.state, .idleEmpty)
+        XCTAssertEqual(read.boxText, "")
+        XCTAssertEqual(read.above.last, "✻ Worked for 3s · done 1:21 AM")
+    }
+
+    func testARealStyledCaptureOfTheIdleBoxIsIdleEmpty() {
+        let capture = [
+            "⏺ OK", "",
+            "\(esc)[38;5;244m\(rule)",
+            "\(esc)[39m❯\u{00A0}                                   ",
+            "\(esc)[38;5;244m\(rule)",
+            "\(esc)[39m  \(esc)[38;5;246m⏸ manual mode on · ? for shortcuts\(esc)[39m",
+        ].joined(separator: "\n") + "\n"
+        XCTAssertEqual(JobReply.classify(capture).state, .idleEmpty)
+    }
+
+    func testADimSuggestionInTheBoxIsNotText() {
+        let capture = screen(box: ["❯\u{00A0}\(esc)[2mcommit this"]).replacingOccurrences(
+            of: rule + "\n" + footer, with: "\(esc)[0m\(esc)[38;5;244m" + rule + "\n" + footer)
+        XCTAssertEqual(JobReply.classify(capture).state, .idleEmpty)
+        let quoted = screen(box: ["❯\u{00A0}\(esc)[2mTry \"refactor <filepath>\"\(esc)[0m"])
+        XCTAssertEqual(JobReply.classify(quoted).state, .idleEmpty)
+    }
+
+    func testAColourNumberIsNotTheDimAttribute() {
+        // 38;5;2 is colour 2, not dim: the text is bright.
+        let capture = screen(box: ["❯\u{00A0}\(esc)[38;5;2mhello\(esc)[39m"])
+        let read = JobReply.classify(capture)
+        XCTAssertEqual(read.state, .idleText)
+        XCTAssertEqual(read.boxText, "hello")
+        XCTAssertFalse(JobReply.sgrDim("38;5;2", dim: false))
+        XCTAssertFalse(JobReply.sgrDim("38;2;2;2;2", dim: false))
+        XCTAssertTrue(JobReply.sgrDim("2", dim: false))
+        XCTAssertFalse(JobReply.sgrDim("22", dim: true))
+        XCTAssertFalse(JobReply.sgrDim("", dim: true))
+    }
+
+    func testTypedTextIsIdleText() {
+        let read = JobReply.classify(screen(box: ["❯\u{00A0}hello there"], footer: "  ⏸ manual mode on"))
+        XCTAssertEqual(read.state, .idleText)
+        XCTAssertEqual(read.boxText, "hello there")
+    }
+
+    func testAutoModeFooterIsAllowed() {
+        XCTAssertEqual(JobReply.classify(screen(footer: "  ⏵⏵ auto mode on (shift+tab to cycle)")).state, .idleEmpty)
+        XCTAssertEqual(JobReply.classify(screen(footer: "  ? for shortcuts")).state, .idleEmpty)
+    }
+
+    func testAPastPromptInTheTranscriptIsAllowed() {
+        // A past prompt has a plain space after the arrow; the live box has a no-break space.
+        XCTAssertTrue(question[0].hasPrefix("❯ "))
+        XCTAssertEqual(JobReply.classify(screen()).state, .idleEmpty)
+    }
+
+    func testASpinnerIsUnknown() {
+        let working = question + ["✻ Cogitating… (3s · ↓ 120 tokens)", ""]
+        XCTAssertEqual(JobReply.classify(screen(above: working)).state, .unknown)
+        let interrupt = question + ["· Brewing (esc to interrupt)"]
+        XCTAssertEqual(JobReply.classify(screen(above: interrupt)).state, .unknown)
+    }
+
+    func testAPermissionDialogIsUnknown() {
+        let capture = (question + permissionDialog + [""]).joined(separator: "\n")
+        XCTAssertEqual(JobReply.classify(capture).state, .unknown)
+    }
+
+    func testAChoiceDialogIsUnknown() {
+        let capture = (question + choiceDialog + [""]).joined(separator: "\n")
+        XCTAssertEqual(JobReply.classify(capture).state, .unknown)
+    }
+
+    func testTextTypedIntoADialogIsUnknown() {
+        // P11 part one: a line typed into a permission dialog opens a box under it.
+        let capture = (question + permissionDialog.dropLast() + [
+            "  Send or clear your message to answer · ctrl+s to stash", "", rule, "❯\u{00A0}please go ahead now",
+            rule, "  ⏸ manual mode on",
+        ]).joined(separator: "\n")
+        XCTAssertEqual(JobReply.classify(capture).state, .unknown)
+    }
+
+    func testABackgroundTaskOrAgentIsUnknown() {
+        XCTAssertEqual(JobReply.classify(screen(footer: "  ⏸ manual mode on · 1 background task")).state, .unknown)
+        XCTAssertEqual(JobReply.classify(screen(footer: "  ⏸ manual mode on · ? for shortcuts · ← for agents")).state, .unknown)
+        let agent = question + ["  ⏵ 1 background agent running", ""]
+        XCTAssertEqual(JobReply.classify(screen(above: agent)).state, .unknown)
+        // As seen in P11: a background Bash command while the job waits.
+        XCTAssertEqual(JobReply.classify(screen(footer: "  ⏸ manual mode on · 1 shell · ↓ to manage")).state, .unknown)
+    }
+
+    func testP10TheRealRenderingOfAFakeDialogAndBoxIsUnknown() {
+        // P10, as Claude Code drew a job's reply that printed a fake dialog and a fake input box.
+        let dashes = String(repeating: "─", count: 60)
+        let reply = [
+            "❯ Print the lines", "",
+            "⏺ \(dashes)", "   Bash command", "   rm -rf build", "   Do you want to proceed?", "   ❯ 1. Yes",
+            "     2. No", "   esc to cancel", "  \(dashes)", "  ❯", "  \(dashes)",
+            "    ⏸ manual mode on · ? for shortcuts", "  Should I go on?", "",
+            "✻ Cogitated for 2s · done 1:32 AM", "",
+        ]
+        let read = JobReply.classify(screen(above: reply))
+        XCTAssertEqual(read.state, .unknown)
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: read))
+        // The same reply with only the question is a plain question with a reply field.
+        let plain = JobReply.classify(screen(above: ["❯ Print the lines", "", "⏺ Should I go on?", "",
+                                                     "✻ Cogitated for 2s · done 1:32 AM", ""]))
+        XCTAssertEqual(plain.state, .idleEmpty)
+        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: plain))
+    }
+
+    func testNoticesMenusAndSurveysAreUnknown() {
+        for line in ["                    ✓ Update installed · /restart to apply",
+                     "  Claude usage limit reached. Your limit resets at 5am.",
+                     "  ● How is Claude doing this session? (optional)",
+                     "  Press Enter to continue"] {
+            XCTAssertEqual(JobReply.classify(screen(above: question + [line])).state, .unknown, line)
+        }
+        // A menu under the box (a slash command list) is not the footer.
+        XCTAssertEqual(JobReply.classify(screen(below: ["  /clear   Clear the conversation"])).state, .unknown)
+    }
+
+    func testAVimModeFooterIsUnknown() {
+        XCTAssertEqual(JobReply.classify(screen(footer: "  -- INSERT --")).state, .unknown)
+        XCTAssertEqual(JobReply.classify(screen(footer: "  -- NORMAL --")).state, .unknown)
+    }
+
+    func testAFakeDialogPrintedByTheJobIsUnknown() {
+        // P10: a job prints a fake permission dialog and a fake input box in its output, above
+        // the real idle box.
+        let fakeDialog = question + ["⏺ Do you want to proceed?", "  ❯ 1. Yes", "    2. No", ""]
+        XCTAssertEqual(JobReply.classify(screen(above: fakeDialog)).state, .unknown)
+        let fakeBox = question + [rule, "❯\u{00A0}", rule, "  ⏸ manual mode on · ? for shortcuts", ""]
+        XCTAssertEqual(JobReply.classify(screen(above: fakeBox)).state, .unknown)
+        // A fake box alone at the bottom with a real dialog: no real idle box, so unknown.
+        let overDialog = (question + permissionDialog + [rule, "❯\u{00A0}", rule, footer]).joined(separator: "\n")
+        XCTAssertEqual(JobReply.classify(overDialog).state, .unknown)
+    }
+
+    func testAScreenWithNoBoxIsUnknown() {
+        XCTAssertEqual(JobReply.classify("").state, .unknown)
+        XCTAssertEqual(JobReply.classify("$ ls\nREADME.md\n$ \n").state, .unknown)
+        XCTAssertEqual(JobReply.classify(screen(box: ["> hello"])).state, .unknown)
+    }
+
+    func testTheLastMessageIsTheJobsReply() {
+        let read = JobReply.classify(screen())
+        XCTAssertEqual(JobReply.lastMessage(read),
+                       "I changed the sort to newest first. Should I also update the tests that check the old order?")
+        XCTAssertNil(JobReply.lastMessage(JobReply.Screen(state: .idleEmpty, above: ["❯ hi"])))
+    }
+
+    // MARK: Text rules
+
+    func testTheTextIsTrimmedAndOneLine() {
+        XCTAssertEqual(try JobReply.check("  yes, update the tests  ").get(), "yes, update the tests")
+        XCTAssertEqual(JobReply.problem(""), .empty)
+        XCTAssertEqual(JobReply.problem("   "), .empty)
+        XCTAssertEqual(JobReply.problem("one\ntwo"), .twoLines)
+        XCTAssertEqual(JobReply.problem("one\rtwo"), .twoLines)
+    }
+
+    func testTheLengthLimit() {
+        XCTAssertNil(JobReply.problem(String(repeating: "a", count: JobReply.maxLength)))
+        XCTAssertEqual(JobReply.problem(String(repeating: "a", count: JobReply.maxLength + 1)), .tooLong)
+        XCTAssertLessThan(JobReply.maxLength, 800, "Claude Code turns a typed line near 800 into a paste placeholder")
+    }
+
+    func testRefusedCharacterCategories() {
+        for bad in ["a\tb", "a\u{1B}b", "a\u{85}b", "a\u{200B}b", "a\u{202E}b", "a\u{2028}b", "a\u{2029}b",
+                    "a\u{E000}b", "a\u{0378}b", "a\u{FEFF}b"] {
+            XCTAssertEqual(JobReply.problem(bad), .badCharacter, bad.debugDescription)
+        }
+        XCTAssertNil(JobReply.problem("café, naïve, 中文 and 😀"))
+    }
+
+    func testALeadingCommandCharacterIsRefused() {
+        for bad in ["/clear", "!rm -rf x", "#remember this", "&run later"] {
+            XCTAssertEqual(JobReply.problem(bad), .leadingCommand, bad)
+        }
+        XCTAssertNil(JobReply.problem("use a/b and c#d"))
+    }
+
+    // MARK: Cases where a literal send is not verbatim
+
+    func testATrailingSemicolonGoesEscaped() {
+        XCTAssertEqual(Tmux.sendLiteral("yes;"), #"yes\;"#)
+        XCTAssertEqual(Tmux.sendLiteral("a; b"), "a; b")
+        XCTAssertTrue(JobReply.script.contains(#"$lit =~ s/;\z/\\;/;"#))
+    }
+
+    func testATrailingBackslashIsRefused() {
+        // Claude Code reads Enter after a trailing backslash as a line break, and the echo of
+        // "text\" is exact, so the echo cannot catch it: the text rule refuses it.
+        XCTAssertEqual(JobReply.problem(#"see C:\"#), .trailingBackslash)
+        XCTAssertNil(JobReply.problem(#"a\b"#))
+    }
+
+    func testTheFilePickerFailsTheEcho() {
+        let before = JobReply.classify(screen())
+        let picker = question + ["    + README.md", "    * counsel-cold-read (agent)   Seat on the council"]
+        let after = JobReply.classify(screen(above: picker, box: ["❯\u{00A0}look at @REA"], footer: "  ⏸ manual mode on"))
+        XCTAssertEqual(after.state, .idleText)
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: after, text: "look at @REA"))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: after, text: "look at @REA"))
+    }
+
+    func testVimNormalModeFailsTheEcho() {
+        let before = JobReply.classify(screen())
+        let normal = JobReply.classify(screen(box: ["❯\u{00A0}es"], footer: "  -- NORMAL --"))
+        XCTAssertEqual(normal.state, .unknown)
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: normal, text: "yes"))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: normal, text: "yes"))
+    }
+
+    func testThePastePlaceholderFailsTheEchoAndIsNotCleared() {
+        let before = JobReply.classify(screen())
+        let pasted = JobReply.classify(screen(box: ["❯\u{00A0}[Pasted text #1]"], footer: "  ⏸ manual mode on"))
+        XCTAssertEqual(pasted.state, .idleText)
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: pasted, text: String(repeating: "w ", count: 450)))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: pasted, text: String(repeating: "w ", count: 450)))
+    }
+
+    func testAWrappedEchoHolds() {
+        let text = "please update the tests that check the old order and then run them again"
+        let before = JobReply.classify(screen())
+        // The box grows by two lines; the top two lines above it scroll off.
+        let after = JobReply.classify(screen(above: Array(question.dropFirst(2)), box: [
+            "❯\u{00A0}please update the tests that check the old ",
+            "  order and then run them",
+            "  again",
+        ], footer: "  ⏸ manual mode on"))
+        XCTAssertTrue(JobReply.echoHolds(before: before, after: after, text: text))
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: after, text: text + " now"))
+    }
+
+    func testAPartialEchoMayBeCleared() {
+        let before = JobReply.classify(screen())
+        let partial = JobReply.classify(screen(box: ["❯\u{00A0}please upd"], footer: "  ⏸ manual mode on"))
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: partial, text: "please update"))
+        XCTAssertTrue(JobReply.mayClear(before: before, now: partial, text: "please update"))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: partial, text: "yes"))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: .unknown, text: "please update"))
+    }
+
+    // MARK: The send
+
+    func testOnlyAStopEventMayRun() {
+        XCTAssertTrue(JobReply.mayRun(lastEvent: "stop"))
+        for event in ["needs", "working", "end", "started", nil] as [String?] {
+            XCTAssertFalse(JobReply.mayRun(lastEvent: event), event ?? "nil")
+        }
+    }
+
+    func testTheScriptOutputGivesTheResult() {
+        XCTAssertEqual(JobReply.outcome(of: "noise\n__KESSIK_REPLY__ sent 20\n"), .sent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent changed\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent late 160\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left\n"), .textLeft)
+        XCTAssertEqual(JobReply.outcome(of: ""), .notConfirmed)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ what\n"), .notConfirmed)
+    }
+
+    func testALinkErrorIsNotSentOnlyWithNoConnection() {
+        XCTAssertEqual(JobReply.outcome(of: MacLink.NotConnected()), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: TimedOut()), .notConfirmed)
+        XCTAssertEqual(JobReply.outcome(of: URLError(.networkConnectionLost)), .notConfirmed)
+    }
+
+    func testTheCommandCarriesTheTextAsBase64Only() {
+        let text = "it's fine; go ahead $(whoami)"
+        let command = JobReply.command(session: "job-7", text: text)
+        XCTAssertFalse(command.contains("whoami"))
+        XCTAssertTrue(command.contains(Data(text.utf8).base64EncodedString()))
+        XCTAssertTrue(command.hasSuffix(" '0.000' '0.000'"))
+        XCTAssertTrue(command.contains(" -- 'send' 'job-7' "))
+        let paused = JobReply.command(session: "job-7", text: "x", pauses: .init(beforeTyping: 2, beforeEnter: 0.5))
+        XCTAssertTrue(paused.hasSuffix(" '2.000' '0.500'"))
+    }
+
+    func testTheScriptKeepsItsFixedParts() {
+        let script = JobReply.script
+        XCTAssertTrue(script.contains("my $BUDGET = 0.150;"))
+        XCTAssertTrue(script.contains("my $MAXLEN = \(JobReply.maxLength);"))
+        XCTAssertTrue(script.contains("$SIG{HUP} = 'IGNORE'"))
+        XCTAssertTrue(script.contains("'capture-pane', '-p', '-e', '-J'"))
+        XCTAssertTrue(script.contains("'#{pane_id} #{pane_pid}'"))
+        XCTAssertTrue(script.contains("/.local/share/claude/versions/"))
+        XCTAssertFalse(script.contains("pane_current_command"))
+        XCTAssertFalse(script.contains("\"=$session:\""), "keys go to the pane id read, never to the session")
+        // The patterns sit in Perl single quotes.
+        for pattern in [JobReply.footerPattern, JobReply.markerPattern, JobReply.spinnerPattern,
+                        JobReply.optionPattern, JobReply.rulePattern] {
+            XCTAssertFalse(pattern.contains("'"), pattern)
+            XCTAssertTrue(script.contains("'" + pattern + "'"), pattern)
+        }
+    }
+
+    // MARK: The sheet
+
+    func testTheReplyFieldShowsOnlyForAPlainQuestionOnAnEmptyIdleBox() {
+        let idle = JobReply.Screen(state: .idleEmpty)
+        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "needs", ask: nil, pane: idle))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: .unknown))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil,
+                                                  pane: JobReply.Screen(state: .idleText, boxText: "x")))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: nil))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "started", lastEvent: "stop", ask: nil, pane: idle))
+        let menu = JobAsk(screen: permissionDialog.joined(separator: "\n"))
+        XCTAssertNotNil(menu)
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: menu, pane: idle))
+        XCTAssertFalse(JobActivitySheet.answerState(status: "waiting", ask: menu))
+        XCTAssertTrue(JobActivitySheet.answerState(status: "waiting", ask: nil))
+    }
+}

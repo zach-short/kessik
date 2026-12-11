@@ -57,7 +57,13 @@ struct JobActivityTarget: Identifiable, Equatable {
 /// The sheet around the full activity form. A swipe down closes it; it has no Done button. While
 /// the job starts, works or waits, the sheet reads the card and the job's pane again every few
 /// seconds (`JobFollow`, item 122), so it shows the state now and, for a waiting job, what the job
-/// asks. It answers nothing: the terminal link is the way to answer.
+/// asks.
+///
+/// The answer state (item 113): a job that waits on a plain question shows its last message from
+/// the pane and, only while the pane is the empty idle input box and the Mac's last event is
+/// `stop`, a reply field. The owner's typed line goes to the job through `JobReply`'s one checked
+/// send, as typed. A permission prompt or a choice dialog gets no field and no buttons: the
+/// terminal link is the way to answer it.
 struct JobActivitySheet: View {
     var target: JobActivityTarget
     var onOpenTerminal: () -> Void
@@ -69,6 +75,11 @@ struct JobActivitySheet: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var read: Assistant.Card?
     @State private var ask: JobAsk?
+    @State private var pane: JobReply.Screen?
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var outcome: JobReply.Outcome?
+    @FocusState private var fieldFocused: Bool
 
     /// The target's activity with the newest status, step and question.
     private var activity: AgentActivity {
@@ -89,6 +100,124 @@ struct JobActivitySheet: View {
         return activity
     }
 
+    /// Pure, so a test can check it: the reply field shows only for a waiting job with no
+    /// permission or choice menu in its pane, whose pane is the empty idle input box, and whose
+    /// last event on the Mac is `stop`.
+    static func replyOpen(status: String, lastEvent: String?, ask: JobAsk?, pane: JobReply.Screen?) -> Bool {
+        JobLook(status: status).stage == .waiting && ask == nil && pane?.state == .idleEmpty
+            && JobReply.mayRun(lastEvent: lastEvent)
+    }
+
+    /// Pure: the answer state shows for a waiting job whose pane shows no menu.
+    static func answerState(status: String, ask: JobAsk?) -> Bool {
+        JobLook(status: status).stage == .waiting && ask == nil
+    }
+
+    private var replyOpen: Bool {
+        Self.replyOpen(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane)
+    }
+
+    /// The answer state: the job's last message, the reply field while the pane allows one, and
+    /// the line of the last send. The terminal link is in the activity view above.
+    @ViewBuilder private var answerSection: some View {
+        if Self.answerState(status: activity.status, ask: ask) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                if let pane, let message = JobReply.lastMessage(pane) {
+                    Text(message)
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textPrimary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if replyOpen || sending {
+                    replyField
+                } else if pane != nil, outcome == nil {
+                    Text("The job's screen does not allow a reply from here. Open the terminal to answer.")
+                        .font(.appCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let outcome {
+                    Text(outcome.line)
+                        .font(.appCaption)
+                        .foregroundStyle(outcome == .sent ? Theme.textSecondary : Theme.warning)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.top, Theme.Space.s)
+        }
+    }
+
+    private var problem: JobReply.TextProblem? {
+        draft.isEmpty ? nil : JobReply.problem(draft)
+    }
+
+    private var replyField: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            HStack(alignment: .bottom, spacing: Theme.Space.s) {
+                TextField("Reply to the job", text: $draft)
+                    .font(.appBody)
+                    .focused($fieldFocused)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await send() } }
+                    .disabled(sending)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
+                    .frame(minHeight: 44)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                Button {
+                    Task { await send() }
+                } label: {
+                    if sending {
+                        ProgressView().frame(width: 44, height: 44)
+                    } else {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.appTitle3)
+                            .frame(width: 44, height: 44)
+                    }
+                }
+                .disabled(sending || problem != nil || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel("Send the reply to the job")
+            }
+            if let problem {
+                Text(problem.message)
+                    .font(.appCaption)
+                    .foregroundStyle(Theme.warning)
+            }
+        }
+    }
+
+    /// One checked send. Step 1: the job list is read again, and the script runs only while the
+    /// job's last event is `stop`. The script does steps 2 to 7 on the Mac.
+    private func send() async {
+        guard !sending, case .success(let text) = JobReply.check(draft) else { return }
+        sending = true
+        outcome = nil
+        defer { sending = false }
+        guard let mac = store.activeMac else { outcome = .notSent; return }
+        do {
+            let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
+            guard let job = jobs.first(where: { $0.id == target.id }),
+                  JobLook(status: job.status).stage == .waiting, JobReply.mayRun(lastEvent: job.lastEvent) else {
+                outcome = .notSent
+                return
+            }
+        } catch {
+            outcome = .notSent
+            return
+        }
+        do {
+            outcome = JobReply.outcome(of: try await link.run(JobReply.command(session: "job-\(target.id)", text: text)))
+        } catch {
+            outcome = JobReply.outcome(of: error)
+        }
+        if outcome == .sent {
+            draft = ""
+            fieldFocused = false
+            pane = nil
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -104,6 +233,7 @@ struct JobActivitySheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 AgentActivityView(activity: activity, form: .full, onOpenTerminal: onOpenTerminal)
+                answerSection
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.top, Theme.Space.xl)
@@ -144,14 +274,20 @@ struct JobActivitySheet: View {
         guard JobActivityTarget.canHaveSession(status: status), let session = target.activity.session,
               !session.isEmpty else {
             ask = nil
+            pane = nil
             return .read(changed: activity.status != before)
         }
         do {
-            ask = JobAsk(screen: try await link.run(JobFollow.paneCommand(session: session)))
+            // One read with the colours: the plain lines feed the menu reader, the styled ones
+            // the reply classifier.
+            let capture = try await link.run(Tmux.styledPaneCommand(session: session))
+            ask = JobAsk(screen: JobReply.lines(of: capture).plain.joined(separator: "\n"))
+            pane = JobReply.classify(capture)
         } catch {
             if error is TimedOut { return .timedOut }
             // A failed pane read keeps no old question once the Mac says the job no longer waits.
             if status != "waiting" { ask = nil }
+            pane = nil
         }
         return .read(changed: activity.status != before)
     }

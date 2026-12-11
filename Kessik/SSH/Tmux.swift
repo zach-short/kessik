@@ -289,6 +289,41 @@ enum Tmux {
         """#
     static let paneScreenCommand = pathPrefix + "/bin/sh -c " + quote(paneScreenScript)
 
+    // MARK: Job reply
+    //
+    // Item 113: the pieces of the checked send to a job's pane. `JobReply.script` runs them on the
+    // Mac in one exec, as list arguments, so no shell reads the owner's text.
+
+    /// The pane id and the pid of the pane's process, one line per pane. A job session must give
+    /// exactly one line: one window with one pane.
+    static let replyPaneFormat = "#{pane_id} #{pane_pid}"
+
+    /// `capture-pane` with the colours (`-e`), so a dim suggestion in the input box is told from
+    /// typed text, and with wrapped lines joined (`-J`).
+    static let styledCaptureArguments = ["capture-pane", "-p", "-e", "-J"]
+
+    /// The folder, under the home folder, that holds the installed Claude Code versions. A pane's
+    /// process must run a file in it; `#{pane_current_command}` is not trusted.
+    static let claudeVersionsFolder = ".local/share/claude/versions/"
+
+    /// The text for `send-keys -l`. tmux reads a trailing `;` as a command separator and drops it,
+    /// so it goes as `\;`.
+    static func sendLiteral(_ text: String) -> String {
+        text.hasSuffix(";") ? String(text.dropLast()) + #"\;"# : text
+    }
+
+    /// The screen of a job's pane with its colours, read only, for the reply classifier.
+    static func styledPaneCommand(session: String) -> String {
+        pathPrefix + "tmux " + styledCaptureArguments.joined(separator: " ") + " -t "
+            + quote("=" + session + ":") + " 2>/dev/null; true"
+    }
+
+    /// A Perl list of quoted words, for the reply script.
+    static func perlList(_ words: [String]) -> String {
+        words.map { "'" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'" }
+            .joined(separator: ", ")
+    }
+
     struct Projects {
         var home: String
         var folders: [String]

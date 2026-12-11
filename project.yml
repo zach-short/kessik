@@ -140,6 +140,7 @@ targets:
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - JobActivitySheetTests.swift
+          - JobReplyTests.swift
           - TaskUITests.swift
     dependencies:
       - target: Kessik
@@ -168,6 +169,7 @@ targets:
           - DetachedStartTests.swift
           - EditionTests.swift
           - JobActivitySheetTests.swift
+          - JobReplyTests.swift
           - OnboardingTests.swift
           - SetupFlowTests.swift
           - TaskUITests.swift

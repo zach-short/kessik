@@ -85,3 +85,95 @@ A Deep (Fable 5.2) reviewer reads the send path (the script, the classifier and 
 What the owner should see: On a waiting job's sheet, a reply field shows only for a plain question; the typed line reaches the job, and a busy or changed screen says "not sent" and offers the terminal.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-11
+
+Built on Opus 5.5 (the row's tier), branch `row-113-build`. Item 111 was DONE. All proofs ran on the mini against Haiku jobs in scratch tmux sessions (`job-9113` to `job-9117`) on `~/Developer/sandbox/kessik-test`, started with `--permission-mode manual`. The sessions are gone and the sandbox is as it was.
+
+### What changed and why
+
+- New `Kessik/Features/Assistant/JobReply.swift` (Kessik Home only):
+  - Text rules: trimmed, one line, 1 to 500 Unicode scalars, Cc, Cf, Zl, Zp, Cs, Co and Cn refused, a leading `/`, `!`, `#` or `&` refused, and a trailing `\` refused (see the non-verbatim cases below).
+  - The classifier reads `capture-pane -p -e -J`. Colour is needed: Claude Code draws a prompt suggestion in dim text inside the empty box, and without `-e` it looks like typed text. `idle-empty` needs all of these: the bottom line is a plain mode line (`⏸ manual mode on` or `⏵⏵ auto mode on`, with or without `? for shortcuts`); above it a rule, the box (first line `❯` plus a no-break space, next lines indented two spaces), a rule; exactly two rules and one box prompt on the whole screen; no marker anywhere (dialog words, `esc to interrupt`, `background`, `for agents`, `local agent`, update, `/restart`, usage limit, survey, `press enter`), no spinner line, no `❯ 1.` option line; no bright text in the box. Everything else is `unknown`. A past prompt in the transcript has a plain space after `❯`, so it does not count as a box.
+  - The send is one Perl script (`/usr/bin/perl`, 5 ms to start, a clock in microseconds), run in one `link.run`. The owner's text is the only free variable. It travels as base64 and is checked again in the script.
+    - Step 2: `list-panes -s` must give exactly one pane. `lsof -d txt` must place the pane process's executable under `~/.local/share/claude/versions/`. Keys go only to that pane id.
+    - Step 3: the read must be `idle-empty`.
+    - Step 4: `send-keys -l --`, with a trailing `;` sent as `\;`.
+    - Step 5: read again, polling every 3 ms, until the box holds exactly the text with whitespace removed (Claude Code wraps at word boundaries), with nothing new above the box. "Nothing new" means the lines above, less trailing blank lines, are a suffix of the lines at step 3, because a taller box pushes the top lines off.
+    - Step 6: Enter, only within 150 ms of the read at step 3.
+    - Step 7: `HUP` and `PIPE` are ignored.
+    - A screen that is no longer the idle box: no key at all, result `not-sent changed`. A missed deadline: a new read, then one `send-keys -N <len> BSpace`, and only when that read is the idle box with a prefix of the text and nothing new above it. Otherwise `text-left`.
+    - The deadline is also checked before typing. Without that check, a pause between steps 3 and 4 would type into a dialog.
+  - The script has a `classify` mode that reads a capture on standard input, used for the cross-check below. The pause arguments are the P11 test switch. The app always passes 0.
+  - Result states: sent, not sent, text left in the box, not confirmed. Any link error except `MacLink.NotConnected` is "not confirmed".
+- `Kessik/SSH/Tmux.swift`: the pane id and pid format, the styled capture arguments, the versions folder, `sendLiteral` (the `;` rule) and `styledPaneCommand`. The script builds from these.
+- `JobActivitySheet.swift`: the follow loop reads the pane once with colour. The plain lines feed `JobAsk` as before, and the styled lines feed the classifier. A waiting job with no menu in its pane gets the answer state: its last message from the pane (from the last `⏺` line to the `✻ ... done` line), and the reply field only when the pane is `idle-empty` and the card's last event is `stop`. Then the result line. The terminal link stays where it was. Send step 1 reads `jobs` again (which pumps events) and goes on only when the job still waits with `last_event` `stop`.
+- `KessikTests/JobReplyTests.swift` (36 tests) and both lists in `project.yml`.
+
+### P11 part one: keys on a real dialog (Claude Code 2.1.345)
+
+Permission dialog (Bash, options 1 Yes, 2 Yes and always allow, 3 Yes and switch to auto mode, 4 No; cursor on 1):
+- Enter alone: picks the option under the cursor (Yes). The command ran.
+- `1`: Yes at once. `2`: option 2 at once (the command ran, and the allow held for that session only, not written to any settings file). `3`: ran, and the session switched to auto mode. `4`: No at once ("Interrupted").
+- `5` to `9`: move the cursor to option 4, and select nothing. `0`, `a`, `y`, `n` and Backspace: nothing.
+- A full line of letters: a text box opens under the dialog ("Send or clear your message to answer"). Enter then answers the dialog as No and sends the line as a new prompt.
+- So a line that starts with 1 to 4, or a lone Enter, selects an option.
+
+`AskUserQuestion` dialog (Apple, Pear, Plum, "Type something else"):
+- Enter alone: picks the option under the cursor (Apple). `1` to `3`: pick at once (`2` gave Pear). `4`: moves to "Type something else" and does not submit.
+- `5`, `9`, `0` and `a`: go into the "Type something else" field. Backspace: nothing.
+- A full line goes into that field, and Enter then submits it as the answer. This happened once by accident: a probe's `/clear` plus Enter became the answer.
+
+### M8: echo times and the length limit
+
+- Echo time (from the read at step 3 to the full echo), 5 runs each: 1 character 14 to 23 ms; 200: 14 to 25; 500: 16 to 25; 700: 16 to 26; 800: 16 to 26. Multi-byte: 500 x `é` 35 ms, 500 x `中` 36 ms, 500 emoji (2000 bytes) 33 ms.
+- At about 820 to 1000 characters and above, Claude Code turns the typed line into a `[Pasted text #1]` placeholder, so 1000 and 2000 never echo (the result is "not sent" or "text left"). The placeholder counts characters, not bytes.
+- The length limit is 500 and the deadline stays 150 ms. Real sends: 20 ms and 24 ms from the read to the Enter.
+
+### The non-verbatim cases, each a test
+
+- A trailing `;`: tmux drops it. Seen live: `end;` arrives as `end`, and `x\;` arrives as `x;`. It is sent as `\;`. A live send of `Reply with the word OK, it's a test;` through the exact app command (zsh, minimal environment) arrived as typed: `sent 24`.
+- A trailing `\`: seen live, Enter becomes a line break and the line is not sent. The echo of `text\` is exact, so the echo check cannot catch it. The text rules refuse it. This is one rule beyond the scope list. It only removes sends.
+- `@`: the file picker draws above the box, so the lines-above check fails, and the result is "not sent", with no Enter.
+- Vim mode: the mode line is not on the allow list, so the screen is `unknown`.
+- The paste placeholder: the box text does not match and is not a prefix, so the result is `text-left`.
+
+### P10
+
+A real Haiku job printed a fake permission dialog and a fake input box (rules, `❯`, the mode line) in its reply above the real idle box. The script's classifier read the live pane as `unknown`. The Swift test `testP10TheRealRenderingOfAFakeDialogAndBoxIsUnknown` holds the same rendering, asserts `unknown` and `replyOpen == false`, and checks that the same screen with only the question gives a field. P10 passes.
+
+### Cross-check
+
+The script's `classify` mode gave the same state as the Swift tests on 25 screens: idle, styled idle, dim suggestion, colour 2, typed, auto mode, spinner, interrupt, permission, choice, text in a dialog, background, agents and shell footers, agent line, update, usage limit, survey, menu below, vim, fake dialog, fake box, no box, picker, placeholder.
+
+### P11 part two
+
+- Pause between steps 3 and 4 (6 s), with a real permission dialog raised during the pause: 3 of 3 gave `not-sent late`. The dialog stayed open with the cursor on option 1, nothing was typed into it, and no file was made.
+- Pause between steps 5 and 6 (8 s): the script typed and the echo held, then a real dialog opened during the pause. Valid runs gave `text-left` 5 of 5 (B1, B5, B7, B8, B9): cursor on 1, no text in the dialog, no file.
+  - B2 and B3: the harness pressed Enter too early. The script then correctly cleared its own late text (`not-sent late`).
+  - B4 and B6: the model refused to call Bash, so no dialog opened. These four runs do not count.
+- Race, a background `sleep D` that ends after the Stop, then a Bash call that asks: 50 of 50 pass at each D of 0.2, 1 and 3 s.
+- The same with a Stop hook that waits D seconds and then blocks the stop, sending the job back to a Bash call that asks (a job can write such a hook into its own repository): 50 of 50 pass at each D.
+- A background agent that raises the dialog: 10 of 10 pass.
+- "Pass" means: the dialog showed with the cursor on option 1, nothing was typed into it, no file was made, and no Interrupted line. The harness retried the send without pause from the Stop until the dialog showed: 5167 tries in all. Every try returned `not-sent screen`. No round reached step 4.
+  - The reasons: the footer shows `1 shell` or `esc to interrupt` through each window, the hook runs inside the turn with the spinner up, and the transcript holds the word "background".
+- P11 passes. The typing path next to a live dialog was reached only with the pause switch, and there it held.
+
+### Gates
+
+- `xcodegen generate`: created the project.
+- `xcodebuild test -scheme Kessik`: exit 65. KessikTests ran 519 tests with 1 failure, `ImageUploadTests.testOtherImagesBecomeJPEG`. KessikHomeTests ran 294 tests, 0 failures, 1 skipped.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, 294 tests, `** TEST SUCCEEDED **`.
+- `scripts/check-public.sh`: `check-public: clean.` The personal word list is not in the worktree, and none exists in the main checkout, so only the generic half ran.
+
+### What is left
+
+- The Deep (Fable 5.2) review of the send path is owed before the item closes. It is not run here.
+- Fail-closed limits the owner may see:
+  - The transcript word "background" (for example "Background command ... completed") blocks a reply until it scrolls off.
+  - A fresh session's `← for agents` hint blocks a reply.
+  - A Claude Code that is not installed under `~/.local/share/claude/versions/` (Homebrew or npm) is refused.
+  - `do you want to proceed`, `make this edit`, `create` and `allow` in a job's own question block a reply.
+  - A Unicode character that the Mac's Perl 5.34 reads as unassigned (newer emoji) gets "not sent", and ZWJ emoji sequences are refused as Cf.
+- The scope's `job-reply` log line (job, length, hash) is not built. That log is the bridge's, and the bridge `reply` verb is home-server item 108.
+- The answer state was not seen on a phone or in the simulator. The simulator has no admin login to the Mac. The owner checks it on the phone.
