@@ -83,11 +83,16 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(args[0], "--model")
         XCTAssertEqual(args[1], "opus")
         XCTAssertEqual(args[2], "--settings")
+        XCTAssertEqual(args[4], "--permission-mode")
+        XCTAssertEqual(args[5], "manual")
         XCTAssertEqual(Array(args.suffix(2)), ["--", job.task])
+        XCTAssertEqual(args.count, 8)
         let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]
         let hooks = settings?["hooks"] as? [String: Any]
         XCTAssertEqual(Set(hooks.map { Array($0.keys) } ?? []), ["UserPromptSubmit", "Stop", "Notification", "SessionEnd"])
         XCTAssertTrue(args[3].contains("/Users/Shared/home-agent/bin/job-event 12 stop"))
+        let permissions = settings?["permissions"] as? [String: Any]
+        XCTAssertEqual(permissions?["disableAutoMode"] as? String, "disable")
     }
 
     func testJobChecksRejectBadFields() {

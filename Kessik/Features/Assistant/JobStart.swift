@@ -13,11 +13,12 @@ enum JobStart {
     /// The hook every job runs. scripts/16-assistant.sh installs it; it writes an event file with no content.
     static let hook = "/Users/Shared/home-agent/bin/job-event"
 
-    /// The arguments after `claude --remote-control <session>`: model, hooks, then the task as the first prompt.
-    /// `--` ends the options, so the task can never be read as a flag such as a second `--settings`.
+    /// The arguments after `claude --remote-control <session>`: model, hooks, permission mode, then the task as the first prompt.
+    /// `manual` asks for every prompt that no rule matches, so no classifier approves it. `--` ends the options,
+    /// so the task can never be read as a flag such as a second `--settings`.
     static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
         try check(job, home: home)
-        return ["--model", job.model, "--settings", try settings(jobID: job.id), "--", job.task]
+        return ["--model", job.model, "--settings", try settings(jobID: job.id), "--permission-mode", "manual", "--", job.task]
     }
 
     /// A first prompt that starts with `-` could be read as a flag, `/` runs a slash command and `!` runs
@@ -40,7 +41,7 @@ enum JobStart {
         guard !startsUnsafe(job.task) else { throw Rejected(reason: "the task starts with -, / or !") }
     }
 
-    /// Claude Code settings for one job: four hooks that report its state to the assistant.
+    /// Claude Code settings for one job: four hooks that report its state to the assistant, and auto mode turned off.
     static func settings(jobID: Int) throws -> String {
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
@@ -53,7 +54,8 @@ enum JobStart {
             "Notification": group("needs", matcher: "permission_prompt"),
             "SessionEnd": group("end"),
         ]
-        let data = try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.sortedKeys, .withoutEscapingSlashes])
+        let settings: [String: Any] = ["hooks": hooks, "permissions": ["disableAutoMode": "disable"]]
+        let data = try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
 

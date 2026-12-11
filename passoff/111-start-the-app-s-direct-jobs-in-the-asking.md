@@ -74,3 +74,17 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 What the owner should see: A job started from the app shows the asking mode in its terminal, not auto mode.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-10
+
+**What changed.** `JobStart.claudeArguments` now returns `--model <m> --settings <json> --permission-mode manual -- <task>`. The `manual` pair sits after `--settings <json>` and before `--`. `JobStart.settings(jobID:)` now adds `"permissions": {"disableAutoMode": "disable"}` next to `hooks`. The sorted-keys and unescaped-slash options are unchanged. `testJobArgumentsAreModelHooksThenTask` asserts the full order (8 entries), the `manual` value, and `permissions.disableAutoMode == "disable"`.
+
+**Gates.**
+- `xcodegen generate`: created the project.
+- `xcodebuild test -scheme Kessik`: exit 65 with `ImageUploadTests.testOtherImagesBecomeJPEG` as the only failure. The assistant test passed.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, `** TEST SUCCEEDED **`.
+- `scripts/check-public.sh`: exit 0, `check-public: clean.` The personal word list was skipped because `Config/personal-words.txt` is not in this worktree. Only the generic half ran.
+
+**P13 not run.** The gate step starts a real job in tmux. The build brief forbids starting a real job, so the step did not run. The owner must run it: start one direct job with the test's argument list in `~/Developer/sandbox/kessik-test` on the `haiku` model, then read the mode line with `tmux capture-pane -p`. The line must show the asking mode, not auto.
+
+**Left open.** The inherited user allow list still applies. That is item 112, and the bridge start (home-server item 173, then Kessik item 12).
