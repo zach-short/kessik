@@ -455,7 +455,7 @@ struct Shell: View {
     private var pages: some View {
         if #available(iOS 26.0, *) {
             SystemTabShell(tabs: tabs, selection: $tab) { item in
-                trackedPage(item)
+                scrollingPage(item)
             } topBar: {
                 topBar
             } composer: {
@@ -467,7 +467,7 @@ struct Shell: View {
             ZStack {
                 ForEach(tabs) { item in
                     if opened.contains(item) {
-                        trackedPage(item)
+                        scrollingPage(item)
                             .opacity(ShellTabMotion.opacity(selected: item == tab))
                             .scaleEffect(ShellTabMotion.scale(selected: item == tab, reduceMotion: reduceMotion))
                             .allowsHitTesting(item == tab)
@@ -488,10 +488,16 @@ struct Shell: View {
         }
     }
 
-    var body: some View {
-        pages
+    /// A page with the shell's scroll settings. They go on the page only, never on the top and
+    /// bottom layers, so the chat box's own text field keeps its own scrolling (item 96 audit).
+    private func scrollingPage(_ item: ShellTab) -> some View {
+        trackedPage(item)
             .contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
+    }
+
+    var body: some View {
+        pages
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
                          anchor: .trailing)
             .background(Theme.background.ignoresSafeArea())
@@ -717,6 +723,9 @@ struct Shell: View {
                     ShellGlassGroup { composerBox(inAccessory: false) }
                         .onChange(of: typingFocus) { _, now in if !now { typing = false } }
                         .task { typingFocus = true }
+                        // The box is drawn again on a new tab; show it at rest there, so a typing
+                        // box never stands without focus (item 96 audit, finding B).
+                        .onChange(of: tab) { _, _ in typing = false }
                 } else {
                     ShellGlassGroup { composerBox(inAccessory: false, atRest: true) }
                 }
@@ -986,9 +995,13 @@ private struct ShellNavigationInset: UIViewControllerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            if original?.gestureRecognizerShouldBegin?(gesture) ?? true { return true }
             guard let stack else { return false }
-            return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
+            let shellYes = stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
+            // With UIKit's own delegate gone, only the shell's rule answers: never yes on a root
+            // page or while a transition runs (item 96 audit, finding A).
+            guard let original else { return shellYes }
+            if original.gestureRecognizerShouldBegin?(gesture) ?? true { return true }
+            return shellYes
         }
     }
 }

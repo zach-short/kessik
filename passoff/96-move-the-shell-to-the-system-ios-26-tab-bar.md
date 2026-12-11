@@ -143,3 +143,14 @@ In `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-96-before-ch
 - The public edition's Sessions badge passes 0: no count for it exists yet.
 - Not seen: iOS 17 and 18 at run time (no simulator; the path compiles and is unchanged), the public edition at run time, Reduce Motion on (no iOS 26 code path reads it), VoiceOver, and a long real chat (no Mac; the scroll was checked on the Chat list at AX5).
 - `scripts/check-public.sh` ran only its generic half: `Config/personal-words.txt` is in neither the worktree nor the main checkout.
+
+## Audit and fix round, 2026-12-10
+
+Audit by Opus 5.5: non-blocking. Gates green on the merge with main (Kessik 485 tests, only the known image test failing; Kessik Home 172, 0 failures; check-public clean). Fixed by the board session in this branch:
+
+- A. `BackSwipe` with UIKit's own delegate gone answered yes on a root page and during a transition. Now only the shell's rule answers then.
+- B. After a tab change with a hardware keyboard, the typing box stood without focus. A tab change now shows the box at rest.
+- The shell's `contentMargins` and `scrollDismissesKeyboard` moved from the whole shell to each page (`scrollingPage`), so they no longer reach the chat box's text field or the pill bar, on either path.
+- C. Two new tests passed against a broken `SystemTabShell` (the auditor ran the mutants). They are removed: one duplicated older tests, the other tested SwiftUI's binding. `testTheTopRoomIsNeverDoubled` stays.
+
+Owed: the iOS 17 and 18 path was not run by anyone; a pushed page with a horizontal scroll view should be checked once on a device for the edge swipe; the Archived jobs page does not go back (same on main; `JobsView.swift`, fixed by the board session next).

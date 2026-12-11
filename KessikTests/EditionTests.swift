@@ -268,45 +268,6 @@ final class EditionTests: XCTestCase {
         }
     }
 
-    /// Item 96: the system tab bar of iOS 26 shows exactly the edition's tabs. Kessik Home: Chat,
-    /// Tasks and Work. The public edition: Chat and Sessions, and Remote only when it is on.
-    func testTheSystemTabBarShowsTheEditionsTabs() {
-        let off = ShellTab.visible(remote: false).map(\.rawValue)
-        let on = ShellTab.visible(remote: true).map(\.rawValue)
-        switch expected {
-        case .home:
-            XCTAssertEqual(off, ["chat", "tasks", "work"])
-            XCTAssertEqual(on, ["chat", "tasks", "work"])
-        case .kessik:
-            XCTAssertEqual(off, ["chat", "sessions"])
-            XCTAssertEqual(on, ["chat", "sessions", "remote"])
-        }
-    }
-
-    /// Item 96: a tab picked in the system bar stays picked. The shell writes the pick through its
-    /// binding, and a pick that is still a shown tab is kept as it is.
-    @MainActor
-    func testASelectionChangeKeepsTheSelectedTab() throws {
-        guard #available(iOS 26.0, *) else { throw XCTSkip("The system tab bar needs iOS 26.") }
-        let tabs = ShellTab.visible(remote: true)
-        var picked = ShellTab.start
-        let selection = Binding(get: { picked }, set: { picked = $0 })
-        let shell = SystemTabShell(tabs: tabs, selection: selection) { _ in
-            EmptyView()
-        } topBar: {
-            EmptyView()
-        } composer: {
-            EmptyView()
-        }
-        UIHostingController(rootView: shell).loadViewIfNeeded()
-        let pills = tabs.map { PillTab($0, label: $0.title, systemImage: $0.symbol) }
-        for tab in tabs {
-            shell.selection = tab
-            XCTAssertEqual(picked, tab)
-            XCTAssertEqual(PillTabBar<ShellTab, EmptyView>.resolve(picked, in: pills), tab)
-        }
-    }
-
     /// Item 96: the top room a page's navigation stack gets under the shell's round buttons. It
     /// is the part the stack's own safe area does not already hold, and never negative, so the
     /// gap is never doubled.
