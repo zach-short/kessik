@@ -97,6 +97,10 @@ Changed rows: K-0 (rewritten), K-A (waits K-0, gates P10 and P11), K-C, K-D, K-E
 
 Open questions for the owner after this round: Q-A (passwords and sudo), Q-C (which projects are passion), Q-D (`acceptEdits` for bridge jobs), Q-E (the window; recommended none until the receipt exists). Q-B is closed by design.
 
+## Owner answer, 2026-12-10: question Q-C
+
+The owner named their paid projects; every other project is a passion project. The list is in the owner's private library (`projects.md`, section "Stakes"), not in this public repo. A project not on the list counts as paid. Row K-F is done by that edit.
+
 ## Fix round 2, 2026-12-10
 
 The second Deep review (`docs/design/answer-jobs-from-chat-review-2-2026-12-10.md`) found B1 and B2 fixed and four new blocking findings. The scope is revised on Opus 5.5; each changed place names its finding (the review's non-blocking items are cited as R2-N1 to R2-N9).
