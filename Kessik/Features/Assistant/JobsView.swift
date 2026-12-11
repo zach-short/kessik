@@ -10,6 +10,10 @@ struct JobsView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var launch: SessionLaunch?
+    /// The job whose activity sheet is open. A job tap opens this, never the terminal (item 104).
+    @State private var activity: JobActivityTarget?
+    /// The terminal the sheet's link asked for; it opens once the sheet is gone.
+    @State private var pendingLaunch: SessionLaunch?
     /// true: this screen lists Archived jobs.
     var archivedList = false
     @State private var editMode: EditMode = .inactive
@@ -85,6 +89,14 @@ struct JobsView: View {
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         .refreshable { await load() }
         .task { await load() }
+        .sheet(item: $activity, onDismiss: {
+            if let pendingLaunch { launch = pendingLaunch; self.pendingLaunch = nil }
+        }) { target in
+            JobActivitySheet(target: target) {
+                pendingLaunch = target.terminal
+                activity = nil
+            }
+        }
         .fullScreenCover(item: $launch, onDismiss: { Task { await load() } }) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
@@ -140,7 +152,7 @@ struct JobsView: View {
 
     private func row(_ job: Assistant.Job) -> some View {
         Button {
-            launch = SessionLaunch(command: Tmux.attachCommand(job.session), title: job.session, tmuxName: job.session)
+            activity = JobActivityTarget(job: job)
         } label: {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
@@ -175,7 +187,6 @@ struct JobsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(job.status == "failed" || job.status == "approved")
     }
 
     @ViewBuilder

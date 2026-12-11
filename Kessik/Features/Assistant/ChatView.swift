@@ -18,6 +18,10 @@ struct ChatView: View {
     @State private var editing: Assistant.Card?
     @State private var busyCard: Int?
     @State private var launch: SessionLaunch?
+    /// The job whose activity sheet is open. A tap on a job card opens this, never the terminal.
+    @State private var activity: JobActivityTarget?
+    /// The terminal the sheet's link asked for; it opens once the sheet is gone.
+    @State private var pendingLaunch: SessionLaunch?
     /// The data of the cards that replies name. Fetched with read verbs, never through the model.
     @State private var cards = ChatCardFeed()
     @State private var showHealth = false
@@ -59,18 +63,13 @@ struct ChatView: View {
             .onChange(of: thinking) { scrollDown(proxy) }
         }
         .background(Theme.background)
+        // The shell's floating buttons sit over the top of the page, so the system navigation bar
+        // (title and back chevron) would draw under them. It is hidden; the title is drawn in the
+        // page below the buttons, and the edge swipe on a pushed page goes back (item 84).
+        .safeAreaInset(edge: .top, spacing: 0) { header }
         .toolbar(.hidden, for: .tabBar)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if convID != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("More", systemImage: "ellipsis.circle") {
-                        Button("Delete chat", systemImage: "trash", role: .destructive) { Task { await deleteChat() } }
-                    }
-                }
-            }
-        }
         .task {
             await sendPending()
             await load()
@@ -86,9 +85,46 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showHealth) { HealthSheet() }
+        .sheet(item: $activity, onDismiss: {
+            if let pendingLaunch { launch = pendingLaunch; self.pendingLaunch = nil }
+        }) { target in
+            JobActivitySheet(target: target) {
+                pendingLaunch = target.terminal
+                activity = nil
+            }
+        }
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
+    }
+
+    /// The chat's title, one line, with the More menu, in the page under the shell's buttons.
+    private var header: some View {
+        HStack(spacing: Theme.Space.s) {
+            Text(title)
+                .font(.appHeadline)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            if convID != nil {
+                Menu {
+                    Button("Delete chat", systemImage: "trash", role: .destructive) { Task { await deleteChat() } }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.appBody)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More")
+            }
+        }
+        .padding(.leading, Theme.Space.l)
+        .padding(.trailing, Theme.Space.s)
+        .frame(minHeight: 44)
+        .background(Theme.background)
     }
 
     private var title: String {
@@ -105,7 +141,10 @@ struct ChatView: View {
                             onApprove: { Task { await approve(card, edits: nil) } },
                             onEdit: { editing = card },
                             onReject: { Task { await reject(card) } },
-                            onOpen: { open(job: card.id) })
+                            onOpen: { openActivity(card) })
+            // A tap on the card opens the job's activity. The buttons inside keep their own taps.
+            .contentShape(Rectangle())
+            .onTapGesture { openActivity(card) }
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Bubble(text: message.text, mine: message.isUser)
@@ -315,6 +354,14 @@ struct ChatView: View {
         }
     }
 
+    /// A job card tap opens the activity sheet; the terminal opens only from the link inside it.
+    private func openActivity(_ card: Assistant.Card) {
+        guard JobActivityTarget.opensSheet(forCardStatus: card.status) else { return }
+        activity = JobActivityTarget(card: card)
+    }
+
+    /// The terminal for a job. Reached only when Claude Code asks to trust a new folder (only a
+    /// person can answer that); the sheet's link opens its terminal through `pendingLaunch`.
     private func open(job id: Int) {
         let name = "job-\(id)"
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
