@@ -177,3 +177,52 @@ The script's `classify` mode gave the same state as the Swift tests on 25 screen
   - A Unicode character that the Mac's Perl 5.34 reads as unassigned (newer emoji) gets "not sent", and ZWJ emoji sequences are refused as Cf.
 - The scope's `job-reply` log line (job, length, hash) is not built. That log is the bridge's, and the bridge `reply` verb is home-server item 108.
 - The answer state was not seen on a phone or in the simulator. The simulator has no admin login to the Mac. The owner checks it on the phone.
+
+## Fix round 1, 2026-12-11
+
+The Deep review found no path where Enter or text reaches a live dialog. It blocked on B1. Main (items 106, 123, 124, 133 and 134) was merged into the branch first.
+
+### B1: the owner's own words in the box
+
+- The box is now the lowest line that starts with the prompt and a no-break space, with a rule right above it, and the indented lines under it. Those lines are left out of the marker, spinner, status, option and rule scans, in Swift and in Perl. The echo check compares them exactly.
+- So "1. yes do it", "run it in the background", "wait for the rate limit", a wrapped `* first… then second` and a line of 30 `─` in the box read `idle-text` with that text. Outside the box the same words still read `unknown`. A second box prompt outside the box is `unknown`. A box whose first line starts dim is `unknown`.
+- `@` is refused before the send, in Swift (`TextProblem.fileReference`) and in the script.
+- Result words:
+  - `not-sent ...` only before any key.
+  - `cleared` only after a read after the clear shows the empty idle box with nothing new above it. The app shows it as "Not sent. Nothing is left in the job's input box."
+  - Every other result after the typing starts is `text-left changed`, `text-left late` or `text-left clear`. The app shows "Not sent. The text may still be in the job's input box. Open the terminal to check it."
+  - `unconfirmed` after the Enter, and a dropped link, show "Not confirmed. The text may have reached the job, or may still be in its input box. Check the job."
+- New markers from the reviewer's screens and the 2.1.341 pass: `[0-9]: dismiss`, `queued`, `send or clear your message`, `to stash`. The spinner glyphs add `●`. A status line at the left edge that is not the "✻ Worked for 3s" line is `unknown`. Any indented `❯`, and a full-width digit option, are `unknown`.
+
+### The other findings
+
+- N2: the script allows only the versions in `JobReply.claudeVersions`, 2.1.341 and 2.1.345. Any other version gives `not-sent identity`, and the app gives no field.
+- N5: at step 5 the bright box text and all the box text (dim included) must both equal the sent text. A dim prefix fails the echo and is not cleared.
+- N6: the identity step reads `#{pane_id} #{pane_pid} #{pane_in_mode}`, and the third field must be 0.
+- N8: the clock is `clock_gettime(CLOCK_MONOTONIC)`. After the Enter the script reads the pane for up to 1 s, and reports `sent` only when the box no longer holds the text; otherwise `unconfirmed`. After a clear it reads the pane for up to 0.5 s for the empty box.
+- N1: `scripts/check-job-reply.sh`, a host gate with no Xcode:
+  - `scripts/job-reply/generate.pl` builds the script from `JobReply.swift` and `Tmux.swift` as the app does, and it must equal `scripts/job-reply/job-reply.pl`. The test `testTheGateRunsTheScriptTheAppSends` checks that file against `JobReply.script`, byte for byte.
+  - Classify: 139 screens. 97 are real P11 screens (2.1.345 and 2.1.341, home folder replaced with `/Users/me`): all 80 with a dialog on them read `unknown`, the 8 idle 2.1.345 screens read `idle-empty`, and the 9 idle 2.1.341 screens read `unknown` because of the update notice (below). 42 are the reviewer's crafted screens.
+  - Send: 19 scenarios through a fake tmux and a fake lsof. The last line and the exact keys must match: happy path, 2.1.341, trailing `;`, picker after typing, dialog after typing, dim text in the box, late echo cleared, late echo with a failed clear, pause before typing, pause before Enter, Enter not taken, start on a dialog, start with text, copy mode, two panes, version not allowed, not Claude Code, `@`, `/`.
+  - Gate output: `ok source`, `ok classify: 139 screens`, `ok send: 19 scenarios`, `check-job-reply: pass`.
+  - The reviewer's three mutants each fail it (exit 1): the spinner check removed fails `crafted/job-message-list-one-two`; `still_above` removed from the step 5 loop fails `picker-after-typing` (the mutant pressed Enter); the deadline check before typing removed fails `pause-before-typing` (the mutant typed).
+- N7: in the sandboxed job settings form from main's `JobStart` (headless, auto mode, a scratch folder), the job could not write to a terminal. The tty of `$PPID` was not visible (write exit 1), `/dev/tty` gave exit 1, no ancestor had a visible tty (exit 1), and a write to a named scratch pane tty gave exit 1, while the same write from outside the sandbox gave exit 0. Not blocking.
+
+### P11 key table, Claude Code 2.1.341
+
+- `AskUserQuestion` in auto mode: Enter and `1` to `3` pick Apple, Pear and Plum. `4` moves to "Type something else". `5`, `9`, `0` and `a` go into that field. Backspace does nothing. A full line goes into the field. The same as 2.1.345.
+- The fallback dialog of the auto mode classifier did not open: four risky calls (a force push, `rm -f` and `rm -rf` outside the project, a write to `.claude/settings.local.json`) ran or were refused by the model with no dialog. So the permission dialog was recorded in manual mode, which is the dialog that the fallback shows. Enter, `1`, `2` and `3` run the command (`3` also switches to auto mode). `4` answers No. `5` and `9` move the cursor to No. `0`, `a` and Backspace do nothing. A full line opens a box under the dialog with "Send or clear your message to answer · ctrl+s to stash", and the dialog stays. The same as 2.1.345. The settings file that the probe wrote in the sandbox repository was removed.
+
+### Gates, fix round 1
+
+- `xcodegen generate`: created the project.
+- `xcodebuild test -scheme Kessik`: exit 65. KessikTests ran 519 tests with 1 failure, `ImageUploadTests.testOtherImagesBecomeJPEG` (the known failure). KessikHomeTests ran 325 tests, 0 failures, 1 skipped.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, 325 tests, `** TEST SUCCEEDED **`. JobReplyTests: 44 tests.
+- `scripts/check-public.sh`: `check-public: clean.` Only the generic half ran (no personal word list). `--wide` names no file of this round.
+- `scripts/check-job-reply.sh`: pass.
+
+### Owed for a later relaxation, not relaxed here
+
+- Check 4, the scans outside the box: any marker word in the job's own output (for example "background", "rate limit", "queued") blocks a reply until it scrolls off. An indented `❯` or a left-edge status line in the job's output also blocks.
+- N4: the update notice ("Update installed · /restart to apply") blocks every reply until Claude Code restarts. Seen on every 2.1.341 screen in this round. A markdown rule of 20 or more `─` in the job's message blocks a reply.
+- A box line can now hold any text. The box is found from the bottom, so a fake box printed by the job above the real one still reads `unknown` (a second box prompt outside the box).

@@ -1,0 +1,18 @@
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit
+
+  Which fruit do you like?
+    1. Apple
+       The apple fruit.                                                                        
+    2. Pear                                                                       
+       The pear fruit.                                          
+    3. Plum
+       The plum fruit.                                                                              
+  ❯ 4. 5                   
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel

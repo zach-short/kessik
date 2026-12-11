@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.341
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~/Developer/sandbox/kessik-test
+
+
+❯ /clear                                                                                            
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit
+
+  Which fruit do you like?
+    1. Apple
+       Apple                                                                                   
+    2. Pear                                                                       
+       Pear                                                                                       
+    3. Plum                                                                                         
+       Plum                                                                                         
+  ❯ 4. [2mType something else[0m       
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel

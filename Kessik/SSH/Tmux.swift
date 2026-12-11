@@ -294,9 +294,9 @@ enum Tmux {
     // Item 113: the pieces of the checked send to a job's pane. `JobReply.script` runs them on the
     // Mac in one exec, as list arguments, so no shell reads the owner's text.
 
-    /// The pane id and the pid of the pane's process, one line per pane. A job session must give
-    /// exactly one line: one window with one pane.
-    static let replyPaneFormat = "#{pane_id} #{pane_pid}"
+    /// The pane id, the pid of the pane's process and whether the pane is in copy mode, one line
+    /// per pane. A job session must give exactly one line: one window with one pane, not in a mode.
+    static let replyPaneFormat = "#{pane_id} #{pane_pid} #{pane_in_mode}"
 
     /// `capture-pane` with the colours (`-e`), so a dim suggestion in the input box is told from
     /// typed text, and with wrapped lines joined (`-J`).

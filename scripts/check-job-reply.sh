@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+#
+# check-job-reply.sh: runs the Mac-side job reply script (item 113) on fixed screens and fake panes.
+#
+#   scripts/check-job-reply.sh                 the full gate
+#   scripts/check-job-reply.sh --script PATH   run the classify and send checks on another copy of
+#                                              the script (a mutant), without the source check
+#
+# 1. Source: scripts/job-reply/generate.pl builds the script from JobReply.swift and Tmux.swift,
+#    as the app does, and it must equal scripts/job-reply/job-reply.pl. JobReplyTests checks that
+#    the file equals `JobReply.script`, so this gate runs the text that the app sends.
+# 2. Classify: every fixture screen must read the state that its expected list names. The saved
+#    screens are real Claude Code 2.1.345 and 2.1.341 screens from proof P11: each one with a
+#    dialog on it must read `unknown`, and the idle 2.1.345 screens `idle-empty`. The crafted
+#    screens are the 42 of the item 113 Deep review.
+# 3. Send: each folder in scripts/job-reply/scenarios plays one pane through a fake tmux and a
+#    fake lsof. The script's last line must start with the scenario's expected words, and the keys
+#    it sent must be exactly the expected keys.
+#
+# It exits 0 when every check passes, 1 when one fails, 2 on a usage or setup error.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(dirname "$here")
+dir="$here/job-reply"
+script="$dir/job-reply.pl"
+source_check=1
+if [ "${1:-}" = "--script" ]; then
+  [ -n "${2:-}" ] && [ -f "$2" ] || { echo "usage: check-job-reply.sh [--script PATH]" >&2; exit 2; }
+  script=$2
+  source_check=0
+elif [ -n "${1:-}" ]; then
+  echo "usage: check-job-reply.sh [--script PATH]" >&2
+  exit 2
+fi
+perl=/usr/bin/perl
+[ -x "$perl" ] || { echo "no $perl" >&2; exit 2; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/check-job-reply.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+fail=0
+
+if [ $source_check = 1 ]; then
+  if ! "$perl" "$dir/generate.pl" "$root" > "$work/generated.pl"; then
+    echo "FAIL source: generate.pl could not build the script"
+    fail=1
+  elif ! cmp -s "$work/generated.pl" "$script"; then
+    echo "FAIL source: scripts/job-reply/job-reply.pl is not the script that JobReply.swift builds"
+    diff "$work/generated.pl" "$script" | head -20
+    fail=1
+  else
+    echo "ok   source: job-reply.pl is the script that JobReply.swift builds"
+  fi
+fi
+"$perl" -c "$script" > /dev/null 2>&1 || { echo "FAIL the script does not compile"; exit 1; }
+
+# 2. Classify.
+screens=0
+bad=0
+for list in "$dir"/fixtures/*-expected.txt; do
+  while read -r want file; do
+    [ -n "$want" ] || continue
+    got=$("$perl" "$script" classify < "$dir/fixtures/$file" | head -1)
+    got=${got#* }
+    screens=$((screens + 1))
+    if [ "$got" != "$want" ]; then
+      echo "FAIL classify: $file reads $got, not $want"
+      bad=$((bad + 1))
+    fi
+  done < "$list"
+done
+if [ $bad = 0 ]; then
+  echo "ok   classify: $screens screens read their expected state"
+else
+  fail=1
+fi
+
+# 3. Send.
+sed -e "s|^my \$TMUX = 'tmux';\$|my \$TMUX = '$dir/fake/tmux';|" \
+    -e "s|^my \$LSOF = '/usr/sbin/lsof';\$|my \$LSOF = '$dir/fake/lsof';|" "$script" > "$work/fake.pl"
+if ! grep -q "^my \$TMUX = '$dir/fake/tmux';\$" "$work/fake.pl" || ! grep -q "^my \$LSOF = '$dir/fake/lsof';\$" "$work/fake.pl"; then
+  echo "FAIL send: the script has no \$TMUX or \$LSOF line to point at the fakes"
+  exit 1
+fi
+runs=0
+bad=0
+for s in "$dir"/scenarios/*/; do
+  s=${s%/}
+  name=$(basename "$s")
+  state="$work/state-$name"
+  mkdir "$state"
+  echo start > "$state/phase"
+  : > "$state/keys"
+  b64=$(base64 < "$s/text" | tr -d '\n')
+  read -r pa pb < "$s/pauses"
+  line=$(FAKE_SCENARIO="$s" FAKE_STATE="$state" "$perl" "$work/fake.pl" send "job-9" "$b64" "$pa" "$pb" | grep '^__KESSIK_REPLY__ ' | tail -1)
+  line=${line#__KESSIK_REPLY__ }
+  want=$(cat "$s/expect")
+  runs=$((runs + 1))
+  case "$line" in
+    "$want"|"$want "*) ;;
+    *) echo "FAIL send $name: the script said \"$line\", not \"$want\""; bad=$((bad + 1)); continue ;;
+  esac
+  if ! cmp -s "$state/keys" "$s/keys"; then
+    echo "FAIL send $name: the keys were not the expected keys"
+    diff "$s/keys" "$state/keys" | sed 's/^/     /'
+    bad=$((bad + 1))
+  fi
+done
+if [ $bad = 0 ]; then
+  echo "ok   send: $runs scenarios gave their expected result and keys"
+else
+  fail=1
+fi
+
+if [ $fail = 0 ]; then echo "check-job-reply: pass"; else echo "check-job-reply: FAIL"; fi
+exit $fail

@@ -1,0 +1,12 @@
+❯ Fix the sort order in the list
+
+⏺ I changed the sort to newest first. Should I also update the tests?
+  + Kessik/App.swift
+  + Kessik/Main.swift
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ yes, use the second option
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+
+

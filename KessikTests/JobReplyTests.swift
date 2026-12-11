@@ -316,9 +316,19 @@ final class JobReplyTests: XCTestCase {
 
     func testTheScriptOutputGivesTheResult() {
         XCTAssertEqual(JobReply.outcome(of: "noise\n__KESSIK_REPLY__ sent 20\n"), .sent)
-        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent changed\n"), .notSent)
-        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent late 160\n"), .notSent)
-        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left\n"), .textLeft)
+        // Before any key: not sent. After the typing: sent, a read-back-confirmed clear, or the text
+        // may still be in the box (fix round 1, B1).
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent screen\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent late\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ cleared 160\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left changed\n"), .textLeft)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left late\n"), .textLeft)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left clear\n"), .textLeft)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ unconfirmed\n"), .notConfirmed)
+        for after in [JobReply.Outcome.textLeft, .notConfirmed] {
+            XCTAssertTrue(after.line.contains("may still be in"), after.line)
+        }
+        XCTAssertFalse(JobReply.script.contains("done('not-sent changed')"))
         XCTAssertEqual(JobReply.outcome(of: ""), .notConfirmed)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ what\n"), .notConfirmed)
     }
@@ -346,16 +356,99 @@ final class JobReplyTests: XCTestCase {
         XCTAssertTrue(script.contains("my $MAXLEN = \(JobReply.maxLength);"))
         XCTAssertTrue(script.contains("$SIG{HUP} = 'IGNORE'"))
         XCTAssertTrue(script.contains("'capture-pane', '-p', '-e', '-J'"))
-        XCTAssertTrue(script.contains("'#{pane_id} #{pane_pid}'"))
+        XCTAssertTrue(script.contains("'#{pane_id} #{pane_pid} #{pane_in_mode}'"))
         XCTAssertTrue(script.contains("/.local/share/claude/versions/"))
         XCTAssertFalse(script.contains("pane_current_command"))
         XCTAssertFalse(script.contains("\"=$session:\""), "keys go to the pane id read, never to the session")
         // The patterns sit in Perl single quotes.
         for pattern in [JobReply.footerPattern, JobReply.markerPattern, JobReply.spinnerPattern,
-                        JobReply.optionPattern, JobReply.rulePattern] {
+                        JobReply.optionPattern, JobReply.rulePattern, JobReply.statusPattern] {
             XCTAssertFalse(pattern.contains("'"), pattern)
             XCTAssertTrue(script.contains("'" + pattern + "'"), pattern)
         }
+    }
+
+    func testTheScriptAllowsOnlyProvenVersionsAndAPaneNotInCopyMode() {
+        // N2 and N6 of fix round 1.
+        XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345"])
+        XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345');"))
+        XCTAssertTrue(JobReply.script.contains("$VERSIONS{substr($path, length $dir)}"))
+        XCTAssertTrue(JobReply.script.contains(#"/^(%[0-9]+) ([0-9]+) 0\z/"#))
+        XCTAssertTrue(JobReply.script.contains("clock_gettime(CLOCK_MONOTONIC)"))
+        XCTAssertFalse(JobReply.script.contains("Time::HiRes qw(time"))
+    }
+
+    func testTheGateRunsTheScriptTheAppSends() throws {
+        // scripts/check-job-reply.sh runs scripts/job-reply/job-reply.pl on fixed screens and fake
+        // panes. That file must be the app's script, byte for byte.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("scripts/job-reply/job-reply.pl")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertEqual(text, JobReply.script + "\n",
+                       "run scripts/job-reply/generate.pl . > scripts/job-reply/job-reply.pl, then scripts/check-job-reply.sh")
+    }
+
+    // MARK: Fix round 1
+
+    func testTheOwnersOwnWordsInTheBoxAreText() {
+        // B1: the box lines are left out of the marker, spinner, option and rule scans.
+        let cases: [([String], String)] = [
+            (["❯\u{00A0}1. yes do it"], "1. yes do it"),
+            (["❯\u{00A0}2"], "2"),
+            (["❯\u{00A0}run it in the background"], "run it in the background"),
+            (["❯\u{00A0}wait for the rate limit"], "wait for the rate limit"),
+            (["❯\u{00A0}do not press enter yet, esc to cancel"], "do not press enter yet, esc to cancel"),
+            (["❯\u{00A0}do these things", "  * first… then second"], "do these things * first… then second"),
+            (["❯\u{00A0}see", "  " + String(repeating: "─", count: 30)], "see " + String(repeating: "─", count: 30)),
+            (["❯\u{00A0}❯ 1. Yes"], "❯ 1. Yes"),
+        ]
+        for (box, text) in cases {
+            let read = JobReply.classify(screen(box: box, footer: "  ⏵⏵ auto mode on (shift+tab to cycle)"))
+            XCTAssertEqual(read.state, .idleText, text)
+            XCTAssertEqual(read.boxText, text)
+            XCTAssertEqual(read.boxPlain, text)
+            XCTAssertTrue(JobReply.echoHolds(before: JobReply.classify(screen()), after: read, text: text), text)
+        }
+    }
+
+    func testTheSameWordsOutsideTheBoxAreStillUnknown() {
+        for line in ["  run it in the background", "  * wait… or go", "  " + String(repeating: "─", count: 60),
+                     "● Cogitating… (3s)", "✻ Cogitating (3s)", "  > queued: also fix the header",
+                     "  1: Bad    2: Fine   3: Good   0: Dismiss", " ❯ １. Yes", "  ❯ Yes"] {
+            XCTAssertEqual(JobReply.classify(screen(above: question + [line, ""])).state, .unknown, line)
+        }
+        // A second box prompt outside the box.
+        XCTAssertEqual(JobReply.classify(screen(above: question + ["❯\u{00A0}", ""])).state, .unknown)
+        // The finished-turn line stays allowed.
+        XCTAssertEqual(JobReply.classify(screen(above: question + ["✻ Baked for 3s · done 2:39 AM", ""])).state, .idleEmpty)
+    }
+
+    func testABoxThatStartsDimIsUnknown() {
+        let capture = screen(above: question + ["\(esc)[2mdim line"], box: ["❯\u{00A0}hello"])
+        XCTAssertEqual(JobReply.classify(capture).state, .unknown)
+    }
+
+    func testAnAtSignIsRefused() {
+        // The @ file picker draws over the box and Enter picks a file (fix round 1, B1 (a)).
+        XCTAssertEqual(JobReply.problem("look at @README.md"), .fileReference)
+        XCTAssertEqual(JobReply.problem("mail me@example.com"), .fileReference)
+        XCTAssertTrue(JobReply.script.contains(#"$text !~ /\@/"#))
+    }
+
+    func testDimTextInTheBoxFailsTheEcho() {
+        // N5: the bright text and all the text must both equal the sent text.
+        let before = JobReply.classify(screen())
+        let read = JobReply.classify(screen(box: ["❯\u{00A0}\(esc)[2mold \(esc)[0myes go on"]))
+        XCTAssertEqual(read.state, .idleText)
+        XCTAssertEqual(read.boxText, "yes go on")
+        XCTAssertEqual(read.boxPlain, "old yes go on")
+        XCTAssertFalse(JobReply.echoHolds(before: before, after: read, text: "yes go on"))
+        XCTAssertFalse(JobReply.mayClear(before: before, now: read, text: "yes go on"))
+    }
+
+    func testOnlyAnIdleBoxWithTextMayBeCleared() {
+        let before = JobReply.classify(screen())
+        XCTAssertFalse(JobReply.mayClear(before: before, now: before, text: "yes"))
     }
 
     // MARK: The sheet

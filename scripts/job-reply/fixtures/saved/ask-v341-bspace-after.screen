@@ -1,0 +1,40 @@
+                                                                                              
+⏺ Answered Claude's questions:
+  ⎿  · Which fruit do you like? → /clear
+
+⏺ The answer was "/clear" again. That makes four times. The question tool returns the same value 
+  each time, and it is not a fruit. The "/clear" came from your earlier command, so the tool may be 
+  reusing that value. I will not call the tool again. Type Apple, Pear or Plum in chat, and I will  
+  record your answer. I took no other action.
+
+✻ Churned for 3s · done 2:37 AM                                                                     
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+                                                                                                    
+⏺ Answered Claude's questions:               
+  ⎿  · Which fruit do you like? → /clear
+
+⏺ The tool returned "/clear" again. This is the fifth time. I ran the question once, as you asked. I
+  did not get a fruit. The tool keeps returning the value from your earlier "/clear" command, so    
+  this is a problem with the tool, not with your answer. Type Apple, Pear or Plum in chat. I will   
+  record it and take no further action with this tool.
+
+✻ Cogitated for 3s · done 2:37 AM                                                                   
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+                                                                                                    
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit
+
+  Which fruit do you like?                                                                       
+  ❯ 1. Apple                                                                                        
+       Apple                                                                                        
+    2. Pear
+       Pear                                                                                       
+    3. Plum                                                                                         
+       Plum                                                                                         
+    4. Type something else       
+
+  ↑/↓ to navigate · enter to select · esc to cancel                        

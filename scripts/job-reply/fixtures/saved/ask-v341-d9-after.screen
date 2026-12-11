@@ -1,0 +1,40 @@
+
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+
+⏺ Answered Claude's questions:
+  ⎿  · Which fruit do you like? → /clear                                                            
+
+⏺ The answer was "/clear", not a fruit. It may have been typed by mistake. I did not take any other 
+  action. Tell me which fruit you like, or I can ask the question again.                            
+
+✻ Worked for 3s · done 2:36 AM
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+                                                                        
+⏺ Answered Claude's questions:
+  ⎿  · Which fruit do you like? → /clear
+
+⏺ The answer was "/clear" again, not a fruit. I did not ask again or take any other action. Reply   
+  with Apple, Pear or Plum if you want to answer, or tell me to stop.                               
+
+✻ Brewed for 2s · done 2:37 AM
+
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+                                                                     
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit                 
+
+  Which fruit do you like?                                                                          
+    1. Apple                                                                                        
+       Apple                                                                                   
+    2. Pear                                                                       
+       Pear                                                                                       
+    3. Plum                                                                                         
+       Plum                                                                                         
+  ❯ 4. 9                         
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel

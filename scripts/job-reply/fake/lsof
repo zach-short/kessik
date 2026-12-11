@@ -1,0 +1,3 @@
+#!/bin/sh
+# A fake lsof for check-job-reply.sh: prints the scenario's executable line, with $HOME filled in.
+sed "s|\$HOME|$HOME|" "$FAKE_SCENARIO/exe"

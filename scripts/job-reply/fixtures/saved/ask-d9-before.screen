@@ -1,0 +1,16 @@
+❯ Use the AskUserQuestion tool once to ask me which fruit I like, with the options Apple, Pear and  
+  Plum. Do nothing else.                                                                            
+                                                                                                    
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit
+
+  Which fruit do you like?
+  ❯ 1. Apple                                                                                        
+       The apple fruit.                                                                             
+    2. Pear                                                                       
+       The pear fruit.                                                   
+    3. Plum
+       The plum fruit.                                                                              
+    4. Type something else 
+
+  ↑/↓ to navigate · enter to select · esc to cancel                        

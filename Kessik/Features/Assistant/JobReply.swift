@@ -32,6 +32,8 @@ enum JobReply {
         case leadingCommand
         /// A trailing `\`: Claude Code reads Enter after it as a line break, not a send.
         case trailingBackslash
+        /// An `@`: Claude Code opens its file picker, where Enter picks a file.
+        case fileReference
 
         var message: String {
             switch self {
@@ -41,6 +43,7 @@ enum JobReply {
             case .badCharacter: "The reply has a character that cannot go to the job."
             case .leadingCommand: "A reply cannot start with /, !, # or &. Use the terminal for commands."
             case .trailingBackslash: "A reply cannot end with \\."
+            case .fileReference: "A reply cannot hold @. Use the terminal to name a file."
             }
         }
     }
@@ -61,6 +64,7 @@ enum JobReply {
         if text.unicodeScalars.count > maxLength { return .failure(.tooLong) }
         if let first = text.first, leadingRefused.contains(first) { return .failure(.leadingCommand) }
         if text.hasSuffix("\\") { return .failure(.trailingBackslash) }
+        if text.contains("@") { return .failure(.fileReference) }
         return .success(text)
     }
 
@@ -75,13 +79,21 @@ enum JobReply {
     /// The one line under the input box. Only the plain mode lines are allowed: a background
     /// task, a vim mode, a notice or any other word there makes the screen `unknown`.
     static let footerPattern = #"^\s*(?:(?:⏸ manual mode on|⏵⏵ auto mode on)(?: \(shift\+tab to cycle\))?)?(?:(?: · )?\? for shortcuts)?\s*$"#
-    /// Words of a dialog, a menu, a spinner, a survey, a limit, an update or a background task.
-    /// Anywhere on the screen, one of them makes it `unknown`, even in the job's own output.
-    static let markerPattern = #"(?i)(?:do you want to (?:proceed|make this edit|create|allow)|enter to select|to navigate|esc to cancel|esc to interrupt|tab to amend|ctrl\+c to|press enter|background|for agents|local agent|update installed|update available|/restart|usage limit|limit reached|rate limit|how is claude doing)"#
+    /// Words of a dialog, a menu, a spinner, a survey, a limit, an update, a queue or a background
+    /// task. On any line outside the input box, one of them makes the screen `unknown`, even in
+    /// the job's own output. The box lines are the owner's text and are left out of every scan:
+    /// the echo check compares them exactly (fix round 1, B1).
+    static let markerPattern = #"(?i)(?:do you want to (?:proceed|make this edit|create|allow)|enter to select|to navigate|esc to cancel|esc to interrupt|tab to amend|ctrl\+c to|press enter|background|for agents|local agent|update installed|update available|/restart|usage limit|limit reached|rate limit|how is claude doing|[0-9]: dismiss|queued|send or clear your message|to stash)"#
     /// A spinner line: a spinner glyph, then a word, then an ellipsis.
-    static let spinnerPattern = #"^\s*[·✢✳✶✻✽∗*]\s+\S.*…"#
-    /// A menu option under the cursor, as in "❯ 1. Yes".
-    static let optionPattern = #"^\s*❯\s*[0-9]+\."#
+    static let spinnerPattern = #"^\s*[·✢✳✶✻✽∗*●]\s+\S.*…"#
+    /// A status line at the left edge that is not the "✻ Worked for 3s" line of a finished turn.
+    static let statusPattern = #"^[·✢✳✶✻✽∗*●] (?!\S+ for [0-9])"#
+    /// A menu option under the cursor, as in " ❯ 1. Yes", or any indented cursor. A past prompt in
+    /// the transcript starts at the left edge.
+    static let optionPattern = #"^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)"#
+    /// The Claude Code versions whose dialogs and keys proof P11 recorded (2.1.345 in item 113,
+    /// 2.1.341 in its fix round 1). A pane that runs any other version gets no reply.
+    static let claudeVersions = ["2.1.341", "2.1.345"]
     /// A full rule line, as above and below the input box.
     static let rulePattern = #"^\s*─{20,}\s*$"#
     /// The first line of the input box: the prompt and a no-break space. A past prompt in the
@@ -105,6 +117,8 @@ enum JobReply {
         /// The bright text in the input box, its lines joined with a space. A dim suggestion is
         /// not text.
         var boxText = ""
+        /// Every character in the input box, dim or not, joined the same way.
+        var boxPlain = ""
         /// The lines above the input box, right trimmed, with the trailing blank lines dropped.
         var above: [String] = []
 
@@ -112,14 +126,17 @@ enum JobReply {
     }
 
     /// The pane's lines, with escapes removed: `plain` keeps every character, `bright` drops the
-    /// dim ones. Dim lasts across lines, as tmux writes it.
-    static func lines(of capture: String) -> (plain: [String], bright: [String]) {
+    /// dim ones, and `dimAtStart` says whether a line starts dim. Dim lasts across lines, as tmux
+    /// writes it.
+    static func lines(of capture: String) -> (plain: [String], bright: [String], dimAtStart: [Bool]) {
         var text = capture
         if text.hasSuffix("\n") { text.removeLast() }
         var plain: [String] = []
         var bright: [String] = []
+        var dimAtStart: [Bool] = []
         var dim = false
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            dimAtStart.append(dim)
             let scalars = Array(line.unicodeScalars)
             var p = String.UnicodeScalarView()
             var b = String.UnicodeScalarView()
@@ -156,7 +173,7 @@ enum JobReply {
             plain.append(String(p))
             bright.append(String(b))
         }
-        return (plain, bright)
+        return (plain, bright, dimAtStart)
     }
 
     /// The dim state after one SGR sequence. 38, 48 and 58 take a colour, whose numbers are not
@@ -186,45 +203,55 @@ enum JobReply {
     }
 
     /// Classifies one capture of the pane, taken with `capture-pane -p -e -J`. Strict: only the
-    /// idle input box at the bottom, with only the mode line under it, exactly two rules and one
-    /// box prompt on the screen, and no dialog, menu, spinner or other marker anywhere.
+    /// idle input box at the bottom, with only the mode line under it; outside the box, exactly
+    /// two rules, no other box prompt, and no dialog, menu, spinner, status or other marker. The
+    /// box lines are the owner's text, so no scan reads them (fix round 1, B1).
     static func classify(_ capture: String) -> Screen {
-        var (plain, bright) = lines(of: capture)
+        var (plain, bright, dimAtStart) = lines(of: capture)
         while let last = plain.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
             plain.removeLast()
             bright.removeLast()
+            dimAtStart.removeLast()
         }
         let n = plain.count
         guard n >= 4, matches(footerPattern, plain[n - 1]), matches(rulePattern, plain[n - 2]) else { return .unknown }
-        var top = -1
+        // The box: the lowest line that starts with the prompt, with a rule right above it. Its next
+        // lines are indented two spaces, so none of them can start with the prompt.
+        var start = -1
         var i = n - 3
-        while i >= 0, i >= n - 3 - maxBoxLines {
-            if matches(rulePattern, plain[i]) { top = i; break }
+        while i >= 1, i >= n - 3 - maxBoxLines {
+            if plain[i].hasPrefix(boxPrefix) { start = i; break }
             i -= 1
         }
-        guard top >= 0, top < n - 3, plain[top + 1].hasPrefix(boxPrefix) else { return .unknown }
-        for k in (top + 2)..<(n - 2) where !plain[k].hasPrefix("  ") { return .unknown }
+        guard start >= 1, matches(rulePattern, plain[start - 1]), !dimAtStart[start] else { return .unknown }
+        for k in (start + 1)..<(n - 2) where !plain[k].hasPrefix("  ") { return .unknown }
+        let box = start..<(n - 2)
         var rules = 0
-        var boxes = 0
-        for line in plain {
+        for (k, line) in plain.enumerated() where !box.contains(k) {
             if matches(rulePattern, line) { rules += 1 }
-            if line.hasPrefix(boxPrefix) { boxes += 1 }
-            if matches(markerPattern, line) || matches(spinnerPattern, line) || matches(optionPattern, line) {
+            if line.hasPrefix(boxPrefix) || matches(markerPattern, line) || matches(spinnerPattern, line)
+                || matches(statusPattern, line) || matches(optionPattern, line) {
                 return .unknown
             }
         }
-        guard rules == 2, boxes == 1 else { return .unknown }
-        var parts = Array(bright[(top + 1)..<(n - 2)])
-        if parts[0].hasPrefix(boxPrefix) {
-            parts[0] = String(parts[0].dropFirst(boxPrefix.count))
-        } else {
-            parts[0] = ""
-        }
-        for k in parts.indices.dropFirst() where parts[k].hasPrefix("  ") { parts[k] = String(parts[k].dropFirst(2)) }
-        let text = parts.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        var above = plain[0..<top].map { String($0.reversed().drop(while: { $0.isWhitespace }).reversed()) }
+        guard rules == 2 else { return .unknown }
+        let text = boxText(Array(bright[box]))
+        let all = boxText(Array(plain[box]))
+        var above = plain[0..<(start - 1)].map { String($0.reversed().drop(while: { $0.isWhitespace }).reversed()) }
         while above.last == "" { above.removeLast() }
-        return Screen(state: text.isEmpty ? .idleEmpty : .idleText, boxText: text, above: above)
+        return Screen(state: text.isEmpty ? .idleEmpty : .idleText, boxText: text, boxPlain: all, above: above)
+    }
+
+    private static let edgeSpace = CharacterSet(charactersIn: " \t\u{00A0}")
+
+    /// The box lines as one text: the prompt off the first, the two-space indent off the others,
+    /// joined with a space, trimmed.
+    static func boxText(_ lines: [String]) -> String {
+        var parts = lines
+        guard !parts.isEmpty else { return "" }
+        parts[0] = parts[0].hasPrefix(boxPrefix) ? String(parts[0].dropFirst(boxPrefix.count)) : ""
+        for k in parts.indices.dropFirst() where parts[k].hasPrefix("  ") { parts[k] = String(parts[k].dropFirst(2)) }
+        return parts.joined(separator: " ").trimmingCharacters(in: edgeSpace)
     }
 
     /// The text with all whitespace removed. Claude Code wraps the box at word boundaries and
@@ -234,10 +261,11 @@ enum JobReply {
     }
 
     /// Step 5: the screen after the typing is still the idle box, nothing new is above it (the
-    /// `@` file picker draws there), and the box holds exactly the sent text.
+    /// `@` file picker draws there), and the box holds exactly the sent text, in its bright text
+    /// and in all its text (fix round 1, N5).
     static func echoHolds(before: Screen, after: Screen, text: String) -> Bool {
         after.state == .idleText && stillAbove(before: before, after: after)
-            && squashed(after.boxText) == squashed(text)
+            && squashed(after.boxText) == squashed(text) && squashed(after.boxPlain) == squashed(text)
     }
 
     /// The lines above the box after the typing are the lines before, less the top ones that a
@@ -246,11 +274,11 @@ enum JobReply {
         after.above.count <= before.above.count && Array(before.above.suffix(after.above.count)) == after.above
     }
 
-    /// The clear rule after a missed deadline: only the idle box with a prefix of the text in it
-    /// may be cleared.
+    /// The clear rule after a missed deadline: only the idle box holding text that is a prefix of
+    /// the sent text may be cleared.
     static func mayClear(before: Screen, now: Screen, text: String) -> Bool {
-        now.state != .unknown && stillAbove(before: before, after: now)
-            && squashed(text).hasPrefix(squashed(now.boxText))
+        now.state == .idleText && stillAbove(before: before, after: now)
+            && squashed(text).hasPrefix(squashed(now.boxPlain))
     }
 
     /// The job's last message, from the lines above the box: from the last "⏺ " line up to the
@@ -280,21 +308,22 @@ enum JobReply {
 
     /// What came of one send.
     enum Outcome: Equatable {
-        /// The job got the line and Enter.
+        /// The job got the line and Enter, and a read after the Enter saw the box let go of it.
         case sent
-        /// No Enter went. The box is empty again, or was never typed into.
+        /// No Enter went, and the box holds none of the text: nothing was typed, or the typed text
+        /// was cleared and a read after the clear saw the empty box.
         case notSent
-        /// No Enter went, and the typed text is still in the job's input box.
+        /// No Enter went, and the typed text may still be in the job's input box.
         case textLeft
-        /// The link dropped before the script's last line came back. The job may have the line.
+        /// The result is not known: the link dropped, or a read after the Enter still saw the text.
         case notConfirmed
 
         var line: String {
             switch self {
             case .sent: "Sent to the job."
-            case .notSent: "Not sent. The job's screen changed. Open the terminal to answer."
-            case .textLeft: "Not sent. The text is left in the job's input box. Open the terminal."
-            case .notConfirmed: "Not confirmed. Check the job."
+            case .notSent: "Not sent. Nothing is left in the job's input box. Open the terminal to answer."
+            case .textLeft: "Not sent. The text may still be in the job's input box. Open the terminal to check it."
+            case .notConfirmed: "Not confirmed. The text may have reached the job, or may still be in its input box. Check the job."
             }
         }
     }
@@ -305,7 +334,9 @@ enum JobReply {
     /// event is a permission prompt, which only the terminal answers.
     static func mayRun(lastEvent: String?) -> Bool { lastEvent == "stop" }
 
-    /// Reads the script's output: its one marker line, then the state word.
+    /// Reads the script's output: its one marker line, then the state word. `not-sent` comes only
+    /// before any key; `cleared` only after a read-back of the empty box; everything else after
+    /// the typing starts is `text-left`, or `unconfirmed` after the Enter.
     static func outcome(of output: String) -> Outcome {
         guard let line = output.split(separator: "\n").last(where: { $0.hasPrefix(marker + " ") }) else {
             return .notConfirmed
@@ -313,14 +344,14 @@ enum JobReply {
         let word = line.dropFirst(marker.count + 1).split(separator: " ").first.map(String.init) ?? ""
         switch word {
         case "sent": return .sent
-        case "not-sent": return .notSent
+        case "not-sent", "cleared": return .notSent
         case "text-left": return .textLeft
         default: return .notConfirmed
         }
     }
 
     /// A link error. With no connection the script never ran; any other error may come after the
-    /// Enter, so it is not a "not sent".
+    /// typing or the Enter, so it is not a "not sent".
     static func outcome(of error: Error) -> Outcome {
         error is MacLink.NotConnected ? .notSent : .notConfirmed
     }
@@ -346,18 +377,25 @@ enum JobReply {
     /// a capture on standard input and prints the state, then the box text.
     static let classifyCommand = "/usr/bin/perl -e " + Tmux.quote(script) + " -- classify"
 
-    /// The Mac side, in Perl (5 ms to start, with a clock in microseconds). Steps of section 4.1:
-    /// (2) one window and one pane, its process an installed Claude Code; (3) read the pane, which
-    /// must be the empty idle box; (4) type the text; (5) read again until the box holds exactly
-    /// the text and nothing changed above it; (6) Enter, only inside 150 ms of the read at step 3;
+    /// The Mac side, in Perl (5 ms to start, with a monotonic clock in microseconds). The same
+    /// text is in `scripts/job-reply.pl`, which `scripts/check-job-reply.sh` runs on fixed screens
+    /// and fake panes; a test checks that the two are the same. Steps of section 4.1: (2) one
+    /// window and one pane, not in copy mode, its process an allowed Claude Code version; (3) read
+    /// the pane, which must be the empty idle box; (4) type the text, only inside the deadline;
+    /// (5) read again until the box holds exactly the text and nothing changed above it; (6) Enter,
+    /// only inside 150 ms of the read at step 3, then a read that the box let go of the text;
     /// (7) a hang-up is ignored, so the clear always runs. A late echo is cleared only after a new
-    /// read shows the idle box with a prefix of the text in it, in one tmux command.
+    /// read shows the idle box with a prefix of the text in it, in one tmux command, and then a
+    /// read must show the empty box. `$TMUX` and `$LSOF` are on their own lines, so the gate can
+    /// point a copy at fake programs.
     static let script = #"""
     use strict; use warnings; use utf8; use feature 'unicode_strings';
-    use Time::HiRes qw(time sleep); use MIME::Base64 qw(decode_base64); use Encode qw(decode encode);
+    use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep); use MIME::Base64 qw(decode_base64); use Encode qw(decode encode);
     $SIG{HUP} = 'IGNORE'; $SIG{PIPE} = 'IGNORE'; $| = 1;
     binmode STDOUT, ':encoding(UTF-8)';
     $ENV{PATH} = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin';
+    my $TMUX = 'tmux';
+    my $LSOF = '/usr/sbin/lsof';
     my $MARK = '\#(marker)';
     my $BUDGET = 0.150;
     my $MAXLEN = \#(maxLength);
@@ -365,17 +403,21 @@ enum JobReply {
     my $FOOTER = '\#(footerPattern)'; $FOOTER = qr/$FOOTER/;
     my $MARKERS = '\#(markerPattern)'; $MARKERS = qr/$MARKERS/;
     my $SPINNER = '\#(spinnerPattern)'; $SPINNER = qr/$SPINNER/;
+    my $STATUS = '\#(statusPattern)'; $STATUS = qr/$STATUS/;
     my $OPTION = '\#(optionPattern)'; $OPTION = qr/$OPTION/;
     my $RULE = '\#(rulePattern)'; $RULE = qr/$RULE/;
+    my %VERSIONS = map { $_ => 1 } (\#(Tmux.perlList(claudeVersions)));
     my $BOX = "❯\x{A0}";
+    sub now { return clock_gettime(CLOCK_MONOTONIC); }
     sub done { print "$MARK $_[0]\n"; exit 0; }
     sub out { open(my $fh, '-|', @_) or return undef; local $/; my $o = <$fh>; close $fh; return undef if $?; return decode('UTF-8', $o // ''); }
-    sub screen { return out('tmux', \#(Tmux.perlList(Tmux.styledCaptureArguments)), '-t', $_[0]); }
+    sub screen { return out($TMUX, \#(Tmux.perlList(Tmux.styledCaptureArguments)), '-t', $_[0]); }
+    sub press { return system($TMUX, 'send-keys', '-t', @_) == 0; }
     sub parse {
-      my ($raw) = @_; my (@p, @b); my $dim = 0;
+      my ($raw) = @_; my (@p, @b, @d); my $dim = 0;
       $raw =~ s/\n\z//;
       for my $line (split /\n/, $raw, -1) {
-        my ($p, $b) = ('', '');
+        my ($p, $b) = ('', ''); push @d, $dim;
         while (length $line) {
           if ($line =~ s/^\e\[([0-?]*)[ -\/]*([@-~])//) {
             next unless $2 eq 'm';
@@ -391,30 +433,35 @@ enum JobReply {
         }
         push @p, $p; push @b, $b;
       }
-      return (\@p, \@b);
+      return (\@p, \@b, \@d);
     }
-    sub classify {
-      my ($pl, $br) = parse($_[0]); my @p = @$pl; my @b = @$br;
-      while (@p && $p[-1] =~ /^\s*$/) { pop @p; pop @b; }
-      my $n = @p;
-      return ('unknown', '', []) unless $n >= 4 && $p[-1] =~ $FOOTER && $p[-2] =~ $RULE;
-      my $top = -1;
-      for (my $i = $n - 3; $i >= 0 && $i >= $n - 3 - $MAXBOX; $i--) { if ($p[$i] =~ $RULE) { $top = $i; last; } }
-      return ('unknown', '', []) unless $top >= 0 && $top < $n - 3 && index($p[$top + 1], $BOX) == 0;
-      for my $k ($top + 2 .. $n - 3) { return ('unknown', '', []) unless index($p[$k], '  ') == 0; }
-      my ($rules, $boxes) = (0, 0);
-      for my $l (@p) {
-        $rules++ if $l =~ $RULE; $boxes++ if index($l, $BOX) == 0;
-        return ('unknown', '', []) if $l =~ $MARKERS || $l =~ $SPINNER || $l =~ $OPTION;
-      }
-      return ('unknown', '', []) unless $rules == 2 && $boxes == 1;
-      my @t = @b[$top + 1 .. $n - 3];
+    sub boxtext {
+      my @t = @_; return '' unless @t;
       $t[0] = index($t[0], $BOX) == 0 ? substr($t[0], length $BOX) : '';
       for my $k (1 .. $#t) { $t[$k] =~ s/^  //; }
-      my $text = join(' ', @t); $text =~ s/^[ \t\x{A0}]+|[ \t\x{A0}]+$//g;
-      my @above = map { my $x = $_; $x =~ s/\s+\z//; $x } @p[0 .. $top - 1];
+      my $x = join(' ', @t); $x =~ s/^[ \t\x{A0}]+|[ \t\x{A0}]+$//g; return $x;
+    }
+    sub classify {
+      my ($pl, $br, $ds) = parse($_[0]); my @p = @$pl; my @b = @$br; my @d = @$ds;
+      while (@p && $p[-1] =~ /^\s*$/) { pop @p; pop @b; pop @d; }
+      my $n = @p; my @no = ('unknown', '', '', []);
+      return @no unless $n >= 4 && $p[-1] =~ $FOOTER && $p[-2] =~ $RULE;
+      my $start = -1;
+      for (my $i = $n - 3; $i >= 1 && $i >= $n - 3 - $MAXBOX; $i--) { if (index($p[$i], $BOX) == 0) { $start = $i; last; } }
+      return @no unless $start >= 1 && $p[$start - 1] =~ $RULE && !$d[$start];
+      for my $k ($start + 1 .. $n - 3) { return @no unless index($p[$k], '  ') == 0; }
+      my $rules = 0;
+      for my $k (0 .. $n - 1) {
+        next if $k >= $start && $k <= $n - 3;
+        my $l = $p[$k];
+        $rules++ if $l =~ $RULE;
+        return @no if index($l, $BOX) == 0 || $l =~ $MARKERS || $l =~ $SPINNER || $l =~ $STATUS || $l =~ $OPTION;
+      }
+      return @no unless $rules == 2;
+      my $bt = boxtext(@b[$start .. $n - 3]); my $pt = boxtext(@p[$start .. $n - 3]);
+      my @above = map { my $x = $_; $x =~ s/\s+\z//; $x } @p[0 .. $start - 2];
       pop @above while @above && $above[-1] eq '';
-      return ($text eq '' ? 'idle-empty' : 'idle-text', $text, \@above);
+      return ($bt eq '' ? 'idle-empty' : 'idle-text', $bt, $pt, \@above);
     }
     sub squash { my $x = $_[0]; $x =~ s/\s+//g; return $x; }
     sub still_above {
@@ -423,6 +470,7 @@ enum JobReply {
       for my $k (0 .. $na - 1) { return 0 unless $after->[$k] eq $before->[$nb - $na + $k]; }
       return 1;
     }
+    sub read_pane { my $r = screen($_[0]); return defined $r ? classify($r) : ('unknown', '', '', []); }
     my ($mode, $session, $b64, $pa, $pb) = @ARGV;
     $mode //= '';
     if ($mode eq 'classify') {
@@ -435,50 +483,64 @@ enum JobReply {
     my $text = eval { decode('UTF-8', decode_base64($b64), Encode::FB_CROAK) };
     done('not-sent text') unless defined $text && length($text) >= 1 && length($text) <= $MAXLEN
       && $text !~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}]/ && $text !~ /^[\/!#&]/
-      && $text !~ /\\\z/ && $text !~ /^\s/ && $text !~ /\s\z/;
-    my $list = out('tmux', 'list-panes', '-s', '-t', "=$session", '-F', '\#(Tmux.replyPaneFormat)');
+      && $text !~ /\\\z/ && $text !~ /\@/ && $text !~ /^\s/ && $text !~ /\s\z/;
+    my $list = out($TMUX, 'list-panes', '-s', '-t', "=$session", '-F', '\#(Tmux.replyPaneFormat)');
     done('not-sent identity') unless defined $list;
     my @rows = grep { length } split /\n/, $list;
-    done('not-sent identity') unless @rows == 1 && $rows[0] =~ /^(%[0-9]+) ([0-9]+)\z/;
+    done('not-sent identity') unless @rows == 1 && $rows[0] =~ /^(%[0-9]+) ([0-9]+) 0\z/;
     my ($pane, $pid) = ($1, $2);
     my $home = (getpwuid($<))[7];
     my $dir = "$home/\#(Tmux.claudeVersionsFolder)";
-    my $exe = out('/usr/sbin/lsof', '-a', '-p', $pid, '-d', 'txt', '-Fn');
+    my $exe = out($LSOF, '-a', '-p', $pid, '-d', 'txt', '-Fn');
     my ($path) = defined $exe ? $exe =~ /^n(.*)$/m : ();
-    done('not-sent identity') unless defined $path && index($path, $dir) == 0
-      && substr($path, length $dir) =~ /^[0-9][0-9A-Za-z.+-]*\z/;
-    my $t0 = time;
-    my $raw = screen($pane);
-    my ($s0, undef, $above0) = defined $raw ? classify($raw) : ('unknown', '', []);
+    done('not-sent identity') unless defined $path && index($path, $dir) == 0 && $VERSIONS{substr($path, length $dir)};
+    my $t0 = now();
+    my ($s0, undef, undef, $above0) = read_pane($pane);
     done('not-sent screen') unless $s0 eq 'idle-empty';
     sleep $pa if $pa > 0;
-    done('not-sent late') if time - $t0 > $BUDGET;
+    done('not-sent late') if now() - $t0 > $BUDGET;
     my $lit = $text; $lit =~ s/;\z/\\;/;
-    my $typed = system('tmux', 'send-keys', '-t', $pane, '-l', '--', encode('UTF-8', $lit)) == 0;
+    my $typed = press($pane, '-l', '--', encode('UTF-8', $lit));
     my $want = squash($text);
-    my ($ok, $gone) = (0, 0);
+    my ($ok, $gone) = (0, !$typed);
     while ($typed) {
-      my $r = screen($pane);
-      my ($s, $t, $ab) = defined $r ? classify($r) : ('unknown', '', []);
+      my ($s, $t, $pt, $ab) = read_pane($pane);
       if ($s eq 'unknown' || !still_above($above0, $ab)) { $gone = 1; last; }
-      if ($s eq 'idle-text' && squash($t) eq $want) { $ok = 1; last; }
-      last if time - $t0 > $BUDGET;
+      if ($s eq 'idle-text' && squash($t) eq $want && squash($pt) eq $want) { $ok = 1; last; }
+      last if now() - $t0 > $BUDGET;
       sleep 0.003;
     }
-    done('not-sent changed') if $gone;
+    done('text-left changed') if $gone;
     if ($ok) {
       sleep $pb if $pb > 0;
-      if (time - $t0 <= $BUDGET) {
-        system('tmux', 'send-keys', '-t', $pane, 'Enter');
-        done(sprintf('sent %d', (time - $t0) * 1000));
+      if (now() - $t0 <= $BUDGET) {
+        press($pane, 'Enter');
+        my $ms = (now() - $t0) * 1000;
+        my $until = now() + 1.0;
+        while (1) {
+          my $r = screen($pane);
+          if (defined $r) {
+            my ($s, undef, $pt) = classify($r);
+            done(sprintf('sent %d', $ms)) unless $s eq 'idle-text' && squash($pt) eq $want;
+          }
+          last if now() > $until;
+          sleep 0.01;
+        }
+        done('unconfirmed');
       }
     }
-    my $r = screen($pane);
-    my ($s, $t, $ab) = defined $r ? classify($r) : ('unknown', '', []);
-    if ($s ne 'unknown' && still_above($above0, $ab) && index($want, squash($t)) == 0) {
-      system('tmux', 'send-keys', '-t', $pane, '-N', length($text), 'BSpace') if $s eq 'idle-text';
-      done(sprintf('not-sent late %d', (time - $t0) * 1000));
+    my ($s, $t, $pt, $ab) = read_pane($pane);
+    if ($s eq 'idle-text' && still_above($above0, $ab) && index($want, squash($pt)) == 0) {
+      press($pane, '-N', length($text), 'BSpace');
+      my $until = now() + 0.5;
+      while (1) {
+        my ($s2, undef, undef, $ab2) = read_pane($pane);
+        done(sprintf('cleared %d', (now() - $t0) * 1000)) if $s2 eq 'idle-empty' && still_above($above0, $ab2);
+        last if now() > $until;
+        sleep 0.01;
+      }
+      done('text-left clear');
     }
-    done('text-left');
+    done('text-left late');
     """#
 }
