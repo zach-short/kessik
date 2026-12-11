@@ -235,10 +235,14 @@ final class AppLockTests: XCTestCase {
     func testFinishedSetupInTheBackgroundAsksWhenActive() async {
         let unlocker = FakeUnlocker()
         let lock = makeLock(unlocker, setupDone: false)
+        XCTAssertTrue(lock.store.isOpen, "logins in the first-run flow act as with the lock off")
         lock.setupFinished(sceneActive: false)
         await settle(lock)
         XCTAssertEqual(unlocker.calls, 0)
         XCTAssertTrue(lock.covered)
+        // Review N-b: from the end of the first-run flow to the unlock, a login must still ask.
+        XCTAssertFalse(lock.store.isOpen)
+        XCTAssertTrue(AppLock.loginRequired(on: true, store: lock.store))
         lock.scenePhaseChanged(.active)
         await settle(lock)
         XCTAssertEqual(unlocker.calls, 1)
