@@ -259,11 +259,31 @@ struct JobsView: View {
                 for job in moved { _ = try? await link.run(Tmux.archiveCommand(job.session)) }
             } else {
                 let archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
+                // The job check needs the Mac's current repo list, so a folder that is gone refuses the restore.
+                if moved.contains(where: { job in archived.contains { $0.name == job.session } }),
+                   let output = try? await link.run(JobStart.reposCommand), let parsed = JobStart.parseRepos(output) {
+                    assistant.macHome = parsed.home
+                }
+                var refused: [String] = []
                 for job in moved {
                     guard let saved = archived.first(where: { $0.name == job.session }) else { continue }
-                    let resume = saved.sessionId.isEmpty ? [] : ["--resume", saved.sessionId]
-                    let out = (try? await link.run(Tmux.startDetachedCommand(name: saved.name, path: saved.path, claudeArguments: resume))) ?? ""
-                    if Tmux.parseStart(out) != nil { _ = try? await link.run(Tmux.forgetArchivedCommand(saved)) }
+                    // A job restores with its job settings, never bare (item 142). A refused one stays archived on the Mac.
+                    let arguments: [String]
+                    do {
+                        arguments = try JobStart.restoreArguments(for: job, saved: saved, home: assistant.macHome ?? "")
+                    } catch {
+                        refused.append("\(job.session): \((error as? JobStart.Rejected)?.reason ?? error.localizedDescription)")
+                        continue
+                    }
+                    let out = (try? await link.run(Tmux.startDetachedCommand(name: saved.name, path: saved.path, claudeArguments: arguments))) ?? ""
+                    if Tmux.parseStart(out) != nil {
+                        _ = try? await link.run(Tmux.forgetArchivedCommand(saved))
+                    } else {
+                        refused.append("\(job.session): the Mac did not start it; the folder may not be a git repo any more")
+                    }
+                }
+                if !refused.isEmpty {
+                    self.error = "The session was not started again. " + refused.joined(separator: "; ") + "."
                 }
             }
         }

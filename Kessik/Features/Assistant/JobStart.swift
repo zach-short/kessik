@@ -23,9 +23,38 @@ enum JobStart {
     /// so the task can never be read as a flag such as a second `--settings`. `--append-system-prompt` tells the job
     /// what its sandbox allows (item 134), so it does not spend its turns on a build that cannot run.
     static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
+        try jobOptions(for: job, home: home) + ["--", job.task]
+    }
+
+    /// The options every job session runs with, on a start and on a restore (item 142): the one builder, so a restored
+    /// job can never run with fewer rules than a new one. It checks the job first, as a start does. `--settings` in
+    /// them is also what makes `Tmux.startDetachedScript` run the repository check before tmux starts the session.
+    /// `--strict-mcp-config` with no `--mcp-config` loads no MCP server (item 142 proof): `--setting-sources` does not
+    /// stop the owner's claude.ai connectors (mail, drive, calendar), which a job then reached past its closed network
+    /// with 352 more tools. With the flag a job has the 11 built-in tools.
+    static func jobOptions(for job: Assistant.JobSpec, home: String) throws -> [String] {
         try check(job, home: home)
         return ["--model", job.model, "--settings", try settings(for: job, home: home), "--permission-mode", "auto",
-                "--setting-sources", "project,local", "--append-system-prompt", instructions, "--", job.task]
+                "--setting-sources", "project,local", "--strict-mcp-config", "--append-system-prompt", instructions]
+    }
+
+    /// The arguments that restore an archived job (item 142, from finding N1 of the item 134 Deep review). Before this a
+    /// restore ran `claude --resume <id>` with nothing else, so the job went on with the owner's settings: the owner's
+    /// allow list, no sandbox, no deny rules and the wide tool list. Now it gets the start options with `--resume <id>`
+    /// in place of the task (the task was the first prompt and is in the transcript already). The settings are built
+    /// again here, as a start builds them; they go inline, so there is no settings file on the Mac that could be gone.
+    /// Refused, never bare: a saved session that is not this job's (other name or folder), a session id that is not a
+    /// plain id, or a job that fails `check` (such as a folder that is no longer in the Mac's repo list).
+    static func restoreArguments(for job: Assistant.Job, saved: ArchivedSession, home: String) throws -> [String] {
+        guard saved.name == job.session else { throw Rejected(reason: "the saved session is not \(job.session)") }
+        guard saved.path == job.path else { throw Rejected(reason: "the saved session is in another folder than the job") }
+        let id = saved.sessionId
+        guard id.isEmpty || id.range(of: #"^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$"#, options: .regularExpression) != nil else {
+            throw Rejected(reason: "the saved conversation id is not a plain id")
+        }
+        let spec = Assistant.JobSpec(id: job.id, session: job.session, repo: job.repo, path: job.path, tier: job.tier,
+                                     model: job.model, task: job.task)
+        return try jobOptions(for: spec, home: home) + (id.isEmpty ? [] : ["--resume", id])
     }
 
     /// What a job is told about its sandbox (item 134). Build output stays in the repo (`-derivedDataPath`), package

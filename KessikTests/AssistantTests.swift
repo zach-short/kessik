@@ -93,10 +93,12 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(args[5], "auto")
         XCTAssertEqual(args[6], "--setting-sources")
         XCTAssertEqual(args[7], "project,local")
-        XCTAssertEqual(args[8], "--append-system-prompt")
-        XCTAssertEqual(args[9], JobStart.instructions)
+        XCTAssertEqual(args[8], "--strict-mcp-config", "no MCP server, not even the owner's claude.ai connectors (item 142)")
+        XCTAssertEqual(args[9], "--append-system-prompt")
+        XCTAssertEqual(args[10], JobStart.instructions)
         XCTAssertEqual(Array(args.suffix(2)), ["--", job.task])
-        XCTAssertEqual(args.count, 12)
+        XCTAssertEqual(args.count, 13)
+        XCTAssertFalse(args.contains("--mcp-config"))
         let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]
         let hooks = settings?["hooks"] as? [String: Any]
         XCTAssertEqual(Set(hooks.map { Array($0.keys) } ?? []), ["UserPromptSubmit", "Stop", "Notification", "SessionEnd", "PreToolUse", "PostToolUse"])
@@ -114,6 +116,49 @@ final class AssistantTests: XCTestCase {
         XCTAssertNil(permissions?["disableAutoMode"], "jobs run in auto mode (item 123)")
         let deny = permissions?["deny"] as? [String] ?? []
         for rule in ["Bash(git push *)", "Bash(gh release *)", "Bash(sudo *)"] { XCTAssertTrue(deny.contains(rule), rule) }
+    }
+
+    private var archivedJob: Assistant.Job {
+        Assistant.Job(id: job.id, session: job.session, repo: job.repo, path: job.path, tier: job.tier, model: job.model,
+                      task: job.task, status: "done", lastEvent: nil, updatedAt: "a", archivedAt: "b")
+    }
+
+    private func saved(name: String = "job-12", path: String = "/Users/me/Developer/zach-short/kessik",
+                       id: String = "0b6f3c1e-1d2a-4f5b-9c7d-2e8a6b4c1f00") -> ArchivedSession {
+        ArchivedSession(name: name, path: path, sessionId: id, origin: "assistant", archivedAt: 100)
+    }
+
+    /// Item 142: a restored job runs with the same options as a new one, with `--resume <id>` in place of the task.
+    func testJobRestoreArgumentsAreTheStartArgumentsWithResume() throws {
+        let start = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let restore = try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me")
+        XCTAssertEqual(restore, Array(start.dropLast(2)) + ["--resume", "0b6f3c1e-1d2a-4f5b-9c7d-2e8a6b4c1f00"])
+        XCTAssertEqual(restore.count, 13)
+        for flag in ["--settings", "--permission-mode", "--setting-sources", "--strict-mcp-config", "--append-system-prompt"] {
+            XCTAssertTrue(restore.contains(flag), flag)
+        }
+        XCTAssertFalse(restore.contains(job.task), "the task is in the transcript; it is not sent again")
+        let noID = try JobStart.restoreArguments(for: archivedJob, saved: saved(id: ""), home: "/Users/me")
+        XCTAssertEqual(noID, Array(start.dropLast(2)))
+        // `--settings` is what turns on the repository check of item 134 before tmux starts the session.
+        let script = Tmux.startDetachedScript(name: "job-12", path: job.path, claudeArguments: restore)
+        XCTAssertTrue(script.contains(Tmux.noRepoMarker))
+        let plain = Tmux.startDetachedScript(name: "kessik", path: job.path, claudeArguments: ["--resume", "abc"])
+        XCTAssertFalse(plain.contains(Tmux.noRepoMarker), "a plain session restores as before")
+    }
+
+    /// Item 142: a restore that cannot carry the job settings is refused, never run bare.
+    func testJobRestoreRefusesRatherThanRunningBare() {
+        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(name: "job-13"), home: "/Users/me"))
+        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(path: "/Users/me/Developer/other"),
+                                                           home: "/Users/me"))
+        for id in ["--settings", "-x", "a b", "a;b", String(repeating: "a", count: 129)] {
+            XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(id: id), home: "/Users/me"), id)
+        }
+        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: ""), "no repo list yet")
+        JobStart.remember(repos: [], home: "/Users/me")
+        XCTAssertThrowsError(try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me"),
+                             "a folder no longer in the Mac's repo list")
     }
 
     func testJobSettingsHoldTheSandbox() throws {

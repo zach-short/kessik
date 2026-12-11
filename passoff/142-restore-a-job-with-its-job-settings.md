@@ -21,3 +21,26 @@ Kessik/Features/Assistant/JobsView.swift, Kessik/Features/Assistant/JobStart.swi
 ## Hand back
 
 The four Kessik gates as in item 135. Append a close-out section and commit your files by name.
+
+## Close-out, 2026-12-11
+
+Builder: Opus 5.5, branch row-142-build, base main 78de6c7. No relay passes.
+
+**What changed.**
+- `JobStart.jobOptions(for:home:)` is the one builder of the job options (model, `--settings`, `--permission-mode auto`, `--setting-sources project,local`, `--strict-mcp-config`, `--append-system-prompt`). It runs `check` first. `claudeArguments` is the options plus `-- <task>`; the new `restoreArguments(for:saved:home:)` is the options plus `--resume <id>` (no task: it is the first prompt and is in the transcript).
+- The settings go inline as JSON, so there is no settings file on the Mac that an old job could have lost; a restore builds them again as a start does.
+- A restore is refused, never run bare, when the archived session has another name or folder than the job, when its session id is not a plain id, or when the job fails `check` (such as a folder no longer in the Mac's repo list). `JobsView` refreshes the repo list before a restore and shows a plain message naming each refused session; a refused session stays in the Mac's archive. A start the Mac does not confirm (such as the item 134 repository check printing `__KESSIK_NO_REPO__`) is reported the same way.
+- Because the restore arguments carry `--settings`, `Tmux.startDetachedScript` runs the item 134 repository check on a restore with no change to `Tmux.swift`.
+- New finding, fixed in the shared builder: the job start loaded the owner's claude.ai connectors (8 servers, 352 tools such as mail, drive and calendar), because `--setting-sources` does not stop them. `--strict-mcp-config` with no `--mcp-config` loads no MCP server. The start now has 13 arguments; the existing test literal moved from 12 to 13 and pins the flag.
+
+**Tests.** `testJobRestoreArgumentsAreTheStartArgumentsWithResume` pins the restore to the start arguments without `-- <task>` plus `--resume <id>`, and shows the restore script holds the repository check while a plain resume does not. `testJobRestoreRefusesRatherThanRunningBare` covers the wrong name, the wrong folder, unsafe session ids, no home folder and a folder missing from the repo list.
+
+**Proof.** Headless, in a scratch clone `~/Developer/sandbox/scratch-142-a` of kessik-test (removed after), with the arguments printed by the real `JobStart.swift` (job id 999142; its hook event files were removed after). Every `claude` run exited 0.
+- Before the MCP flag: job start 363 tools (14 built in, 8 claude.ai servers), mode auto; job restore the same; bare resume 402 tools, 38 servers, mode default.
+- With the MCP flag: job start then job restore of the same session: 11 tools, 0 MCP servers, mode auto. Bare resume of that session: 402 tools, 38 servers, mode default.
+
+**Gates.** `xcodegen generate`; `-scheme Kessik` exit 65, 348 tests, only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; `-scheme 'Kessik Home'` exit 0; `scripts/check-public.sh` clean.
+
+**Open.**
+- The Sessions page (`SessionsView.swift`, not this row's file) still restores an archived job session (the "From the assistant" group) with a bare `--resume`. It needs the same refusal or the job record to build the options.
+- `--strict-mcp-config` also drops project `.mcp.json` servers from jobs. Confirm with the owner that no job needs one.
