@@ -64,3 +64,9 @@ What is left:
 
 - `Bridge.preferencesFile`, `Bridge.readPreferencesCommand` and `Bridge.parsePreferences` in `AssistantModels.swift` are now unused by the app (one old test still uses `parsePreferences`). Remove them after item 105 lands, in a small follow-up.
 - Zach must run `make bridge-install` on the Mac and check `~/Services/home-bridge/bin/bridge prefs-list` (home-server item 160 step) before the phone can read a list.
+
+## Sign-off, 2026-12-10
+
+Builder Sonnet 5.5, branch `row-58-build`, one fix round (audit N1). Deep review by Fable 5.2 on `row-58-audit`: non-blocking; the request lines checked against the bridge's own parsing with 21 hostile texts, stale lists refused, bad replies never partial, no logging of preference text. Fix round: the delete line and the list check are pure functions with tests; both audit mutations now fail a test. Gates after the fix: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge.
+
+Findings, open: N2 (`commit` optional survives a mutation; unused), N3 (a hand-edited line with edge spaces makes the list unreadable), N4 (the list read fetches GitHub under a 20 s SSH limit, which can drop the shared connection), N5 (a malformed reply shows a connection message), N6 (CRLF files list but refuse every delete). The unused `preferencesFile`, `readPreferencesCommand` and `parsePreferences` in `AssistantModels.swift` can go after item 105 lands.
