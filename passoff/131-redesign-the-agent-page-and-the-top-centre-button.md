@@ -101,3 +101,7 @@ Gates: Kessik exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` fa
 Screenshot: /private/tmp/claude-503/s/573776725330/scratchpad/shots/row-131-topbar-dark.png (the agent mark with the amber dot, the Tasks badge "1").
 
 Still owed: light, AX5 and projects page screenshots. Other sessions replaced the app and changed the text size on the shared simulator during each attempt.
+
+## Sign-off, 2026-12-11
+
+Centre button and Tasks badge landed by fast-forward to d259ab3, no audit (UI row, owner direction). Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (247 tests, 1 skipped), check-public clean. The light, AX5 and projects page screenshots are dropped: the owner reviews UI rows on the phone.
