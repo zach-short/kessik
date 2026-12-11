@@ -126,20 +126,24 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     /// The chat box over the tab bar, both as wide as the screen less `BottomBarMetrics.side` and
     /// `BottomBarMetrics.height` high. Minimized: one round button for the current tab, with the box
     /// beside it on the same line. A tap on the round button brings the tab bar back. The Sessions
-    /// corner button sits at the trailing end of the tab bar's line and stays there: the tab bar is
-    /// narrower by its width, and a minimized box is too (item 138).
+    /// corner button sits at the trailing end of the tab bar's line, and the tab bar is narrower by
+    /// its width (item 138). Minimized, it folds away with the tabs.
     private var bottomBars: some View {
         // The bars keep one height whether minimized or not: the box moves down by an offset and the
         // tab bar fades in place. A change of height would change the page's bottom inset, move its
         // offset, and read as a scroll that undoes the change (the jitter on a scroll up, 2026-12-11).
-        let drop = BottomBarMetrics.height + Theme.Space.s
-        let corner = onSessions != nil && !keyboardUp
+        // The box carries its own `Theme.Space.xs` bottom padding, so it moves down that much more
+        // to sit on the line of the round buttons (owner, 2026-12-11: the three were not aligned).
+        let drop = BottomBarMetrics.height + Theme.Space.s + Theme.Space.xs
+        let side = BottomBarMetrics.height + Theme.Space.s
+        // Minimized, the Sessions button folds away with the tabs: one round button is left, on
+        // the leading side, and the box takes the rest of the line (owner, 2026-12-11).
+        let corner = onSessions != nil && !keyboardUp && !bar.minimized
         return ZStack(alignment: .bottomLeading) {
             VStack(spacing: Theme.Space.s) {
                 let down = bar.minimized && !keyboardUp ? drop : 0
                 composer()
-                    .padding(.leading, down)
-                    .padding(.trailing, corner && bar.minimized ? drop : 0)
+                    .padding(.leading, down == 0 ? 0 : side)
                     // Drawn lower, measured in place: the chat's bottom margin reads the box top, and a
                     // measured move changed that margin and scrolled the chat down.
                     .visualEffect { content, _ in content.offset(y: down) }
@@ -150,7 +154,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                         .offset(y: bar.minimized ? Theme.Space.l : 0)
                         .allowsHitTesting(!bar.minimized)
                         .accessibilityHidden(bar.minimized)
-                        .padding(.trailing, corner ? drop : 0)
+                        .padding(.trailing, corner ? side : 0)
                 }
             }
             if bar.minimized && !keyboardUp {
@@ -164,6 +168,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                     .padding(.trailing, BottomBarMetrics.side)
                     .padding(.bottom, Theme.Space.xs)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
     }
