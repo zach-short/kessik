@@ -130,6 +130,7 @@ targets:
       - path: KessikTests
         # Tests of Kessik Home only code. They run in KessikHomeTests.
         excludes:
+          - AgentActivityTests.swift
           - AssistantTests.swift
           - BridgeTests.swift
           - ChatCardTests.swift
@@ -151,6 +152,7 @@ targets:
     sources:
       - path: KessikTests
         includes:
+          - AgentActivityTests.swift
           - AssistantTests.swift
           - BridgeTests.swift
           - ChatCardTests.swift
