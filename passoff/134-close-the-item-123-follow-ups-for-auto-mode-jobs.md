@@ -1,5 +1,7 @@
 # 134. Close the item 123 follow-ups for auto mode jobs
 
+> **Claimed `IN FLIGHT` 2026-12-11.**
+
 *Opened 2026-12-11 from the third Deep review of item 123 (direct jobs start in auto mode, inside deny rules and the sandbox). Item 123 landed with these open.*
 
 **Model: Default (Opus 5.5); Deep review. Lane BZ. Waits on 113 and 123.**
