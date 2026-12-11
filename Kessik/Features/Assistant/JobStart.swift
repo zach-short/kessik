@@ -41,9 +41,20 @@ enum JobStart {
         guard !home.isEmpty, path == job.path, path.hasPrefix(home + "/"), !path.contains("/.") else {
             throw Rejected(reason: "the folder is not inside your home folder")
         }
-        // The folder becomes the sandbox `allowRead` entry, where a glob character would open more than the job folder.
+        // The folder becomes the sandbox `allowRead` entry, and `allowRead` wins over `denyRead` and the Read deny
+        // rules (second Deep review, probes H and I). So it must be one project folder and nothing wider: no glob
+        // character, only the shapes `reposCommand` lists, never the library folder, and one of the repos that
+        // `parseRepos` last listed for this home folder.
         guard path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]{}\\")) == nil else {
             throw Rejected(reason: "the folder name holds a glob character")
+        }
+        let parts = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: false)
+        let shaped = (parts.first == "Developer" && (2...3).contains(parts.count)) || (parts.first == "Projects" && parts.count == 2)
+        guard shaped, parts.allSatisfy({ !$0.isEmpty }), parts.last?.lowercased() != "library" else {
+            throw Rejected(reason: "the folder is not a project folder in ~/Developer or ~/Projects")
+        }
+        guard knownRepos(home: home).contains(path) else {
+            throw Rejected(reason: "the folder is not in the Mac's repo list; open the chat drawer to refresh it")
         }
         guard !job.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, job.task.count <= 4000 else {
             throw Rejected(reason: "the task is empty or too long")
@@ -82,6 +93,13 @@ enum JobStart {
     /// only. Git stops on every command when it cannot read `~/.gitconfig` (proof of fix round 1); those files hold
     /// the name, email and credential helper names, no secret. `~/Library`, `~/.ssh` and the library folder stay in
     /// `denyRead` as pins. The job folder is written `~/<path under home>`, so no home folder name is in the settings.
+    /// The git config files are named one by one, not the `~/.config/git` folder, so a later plain-text
+    /// `~/.config/git/credentials` stays closed (fix round 2).
+    /// Temporary folders: the sandbox gives the job `/tmp/claude-<uid>` as `$TMPDIR`, and under it are other sessions'
+    /// scratch folders (`s/...`) and task output (`-<project>/...`), which run or are read outside the sandbox later.
+    /// Both are closed to reads and writes; `$TMPDIR` itself stays open (second Deep review, probe G; fix round 2).
+    static let otherSessionFolders = ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"]
+
     static func sandbox(for job: Assistant.JobSpec, home: String) -> [String: Any] {
         let folder = "~/" + job.path.dropFirst(home.count + 1)
         return [
@@ -90,8 +108,10 @@ enum JobStart {
             "allowUnsandboxedCommands": false,
             "autoAllowBashIfSandboxed": true,
             "network": ["allowedDomains": [String](), "strictAllowlist": true],
-            "filesystem": ["denyRead": ["~/", "~/Library", "~/.ssh", "~/Developer/*/library"],
-                           "allowRead": [folder, "~/.gitconfig", "~/.config/git"]],
+            "filesystem": ["denyRead": ["~/", "~/Library", "~/.ssh", "~/Developer/*/library"] + otherSessionFolders,
+                           "denyWrite": otherSessionFolders,
+                           "allowRead": [folder, "~/.gitconfig", "~/.config/git/config", "~/.config/git/ignore",
+                                         "~/.config/git/attributes"]],
         ]
     }
 
@@ -160,6 +180,23 @@ enum JobStart {
                   seen.insert(name.lowercased()).inserted else { return nil }
             return ["name": name, "path": path]
         }
+        remember(repos: Set(repos.compactMap { $0["path"] }), home: home)
         return (home, repos)
+    }
+
+    /// The repo folders `parseRepos` last listed, per home folder, for the check that a job folder is one of them
+    /// (fix round 2). Every place that learns the Mac's home folder learns it from `parseRepos`, so the list is there
+    /// before a job starts. An empty list refuses every job, which fails closed.
+    nonisolated(unsafe) private static var repoLists: [String: Set<String>] = [:]
+    private static let repoListsLock = NSLock()
+
+    static func remember(repos: Set<String>, home: String) {
+        repoListsLock.lock(); defer { repoListsLock.unlock() }
+        repoLists[home] = repos
+    }
+
+    static func knownRepos(home: String) -> Set<String> {
+        repoListsLock.lock(); defer { repoListsLock.unlock() }
+        return repoLists[home] ?? []
     }
 }

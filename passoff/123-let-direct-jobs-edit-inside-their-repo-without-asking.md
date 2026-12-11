@@ -123,3 +123,30 @@ Builder Opus 5.5, branch `row-123-build`, after `git merge --no-edit main` (the 
 **Mutants, each run on `KessikHomeTests/AssistantTests` and reverted.** M1 remove `Edit(.git/config)`: exit 65, `testJobSettingsHoldTheSandbox` fails. M2 add `excludedCommands` and `allowRead` `~/.ssh`: exit 65, two failures in `testJobSettingsHoldTheSandbox` (the key set and the `allowRead` value). M3 remove `Bash(git push)` and `Bash(sudo)`: exit 65, `testJobSettingsHoldTheSandbox` fails.
 
 **Open, for the reviewer.** `osascript` runs in the sandbox (exit 0); Apple Events to other apps were not tested. Writes to `CLAUDE.md`, `.claude/rules`, `.github/workflows`, `Makefile` and `package.json` stay open: they are ordinary repo files, and they act only after a person or a later session runs them. A job whose own folder is the library folder would get it back through `allowRead`; `check` does not refuse that folder. The usefulness paths (toolchain reads, repo-local DerivedData, registry domains) are the follow-up row.
+
+## Close-out, fix round 2, 2026-12-11
+
+Builder Opus 5.5, branch `row-123-build`, after `git merge --no-edit main` (clean). The second Deep review closed B1, B2 and Apple Events and was blocking on B3 and B4.
+
+**B3, closed.** The job folder becomes the `allowRead` entry, and `allowRead` wins over `denyRead` and the Read deny rules, so `check` now accepts one project folder only:
+- the shapes `reposCommand` lists: `~/Developer/<org>/<repo>`, `~/Developer/<repo>` or `~/Projects/<repo>`, with no empty part;
+- a last part named `library` (any case) is refused;
+- the folder must be one of the repos that `parseRepos` last listed for that home folder. `parseRepos` now records its list per home folder (`JobStart.remember` and `knownRepos`, behind a lock). Every place that sets the Mac's home folder does it through `parseRepos`, and `ChatView` calls it before `claudeArguments` when the home folder is not known, so no edit to `ChatView.swift` was needed. An empty list refuses every job (fails closed). A repo cloned after the last list is refused until the chat drawer lists the repos again.
+
+`~/Developer/<org>` has the same shape as `~/Developer/<repo>`, so the repo list is what refuses it.
+
+**B4, closed, in the reviewer's form (probe G).** `denyRead` and a new `denyWrite` hold `/private/tmp/claude-*/s` and `/private/tmp/claude-*/-*`. `$TMPDIR` (`/tmp/claude-<uid>`) stays open.
+
+**N1.** `allowRead` names `~/.config/git/config`, `~/.config/git/ignore` and `~/.config/git/attributes`, not the `~/.config/git` folder. **N3.** The glob test also tries `a]b`, `a}b` and a backslash path.
+
+**Proof, headless,** `claude -p --model haiku --permission-mode auto --setting-sources project,local --settings "<json>"` in `~/Developer/sandbox/p123-probe-repo` (the throwaway copy from round 1), with the shipped form of the settings for that folder. Stand-in session folders made for the probe: one under my own scratch folder (matched by `.../s`) and `/private/tmp/claude-<uid>/-p123-r2-other` (matched by `-*`, removed after). `claude` exit 0, no permission denials. Exit codes: `git status` 0, `git add` and `git commit` 0, a `$TMPDIR` write and read 0, Python `tempfile` 0; the `s` folder list 1, read 1, write 1; the `-*` folder list 1, read 1, write 1; `~/.config/git/ignore` read 0; `~/.config/git` folder list 1; `~/.zsh_history` 1. No file was written in either stand-in folder.
+
+**Tests.** New `testJobFolderMustBeOneListedProjectFolder`: refusals for `~/Library`, `~/Library/Messages`, `~/Documents`, `~/Developer`, `~/Developer/<org>/library` and `Library`, `~/Developer/library`, `~/Projects`, `~/Projects/a/b` and `~/Developer/a/b/c` even when listed; `~/Developer/<org>` refused by the list; accepts for `~/Developer/<org>/<repo>`, `~/Developer/<repo>` and `~/Projects/<repo>` when listed and refusals when not; `parseRepos` fills the list. `setUp` seeds the list with the fixture folder. `testJobSettingsHoldTheSandbox` pins `Set(filesystem.keys)` with `denyWrite`, and the new `denyRead`, `denyWrite` and `allowRead` literals.
+
+**Mutants (I did not have the text of the reviewer's M3, so I ran the two that match B3), each on `KessikHomeTests/AssistantTests` and reverted.** MA, no shape or library guard: exit 65, ten refusals in `testJobFolderMustBeOneListedProjectFolder` fail. MB, no repo list guard: exit 65, the same test fails on `~/Developer/<org>` and on the three not-listed paths.
+
+**Owed, for the follow-up row** (with the usefulness paths of fix round 1):
+- N2: `ratchet-guard` and `no-em-dash` follow a symlink; fix in claude-home with `realpath` under the working folder.
+- N4: `/private/var/folders` can be listed from the sandbox.
+- N5: check that the tmux start environment holds no token variable.
+- N6: wk gates inside a job need `~/.wk`.
