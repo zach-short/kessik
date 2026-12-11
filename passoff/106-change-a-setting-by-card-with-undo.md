@@ -72,3 +72,7 @@ Owed:
 - N5: Undo tests for a stored Bool (cursor blink) and a stored number (text size).
 - Mutants, both killed: restore always returns true (`testARestoreThatDoesNotHoldMakesUndoThrow`); a fresh box per `makeActions` call (`testARedrawBetweenChangeAndUndoKeepsTheSnapshot`).
 - Gates: Home exit 0; public exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`; check-public clean.
+
+## Sign-off, 2026-12-11
+
+Builder Sonnet 5.5; auditor Opus 5.5, three audits (trigger: diffstat over 300 lines and a file outside the owned list). Round 1 fixed B1 (Undo did not restore an imported palette or font). Round 2 fixed B2 (the Undo snapshot was lost on a redraw). Audit 3: non-blocking. Gates: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exit 0 (275 tests, 1 skipped); check-public clean. Landed on main at 39e8811 by fast-forward. Open, moved to item 133: N2 (card state after the lazy list drops a row; old proposals keep a live Change button), N6 (the default box parameter at AppCardView.swift:417 lets a caller drop the shared box with no compile error), N7 (no `.id` on SettingCardView for its change), and reading the new `tainted` flag from home-server item 225.
