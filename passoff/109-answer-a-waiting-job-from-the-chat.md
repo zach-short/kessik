@@ -49,3 +49,11 @@ So this scope also answers:
 10. What never becomes autonomous (money, passwords, sudo, store submission, deleting what git cannot restore), and how the owner sees, audits and undoes every autonomous act.
 
 The model tier of the scope rises to Default with a Deep review, as above. Write `docs/design/learned-autonomy-2026-12-10.md` as well, or one document covering both.
+
+## Owner answers, 2026-12-10 (on start)
+
+- Money never becomes autonomous.
+- Store submission may become autonomous for passion projects (not for paid projects).
+- The owner is willing to let the agent fill in passwords and run sudo. The board session disagreed (see below); the scope must treat this as **owner's call** and give the narrow alternatives.
+
+The board session's reasons against a general password and sudo power: the agent reads untrusted text (mail, web pages, job output), so a prompt injection that reaches an agent holding passwords or root can steal every secret or undo every boundary on the mini at once, including the `agent` user isolation and the privacy boundary; and a root action cannot be audited or undone by the agent's own log. Narrow alternatives to compare: fixed sudoers entries for named commands through the planned root-owned broker (home-server decision 14); a password manager hand-off that the owner approves on the phone per item, where the agent never sees the value; scoped tokens in the keychain for named services.
