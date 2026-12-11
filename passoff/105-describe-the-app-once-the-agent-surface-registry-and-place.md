@@ -68,3 +68,9 @@ Screenshots (simulator, a temporary fixture since removed):
 `row-105-cards-top.png` (Guides and Recently deleted cards), `row-105-cards-middle.png` (Appearance with the reason line, Security, the jobs list card), `row-105-cards-bottom.png` (the guide card; the deny proposal draws nothing), `row-105-open-appearance.png`, `row-105-open-guide.png`, `row-105-open-recently-deleted.png` (what each Open does).
 
 Audit fixes, 2026-12-10 (non-blocking findings): a list card now passes `AgentRouter.resolve` first, so a wrong parameter draws nothing, and it keeps the reason line; a test name holds no personal name; `send` now reads the `surface` hash the mini holds, and another hash drops the cache for that Mac and sends the list once more (one check per send, no loop). Tests: `testAListCardNeedsTheRouterToo`, `testASendWithAnotherHashResendsTheList`.
+
+## Sign-off, 2026-12-10
+
+Builder Opus 5.5, branch `row-105-build` (c195ee6, fix 7b99b9b). Audit Opus 5.5 on `row-105-audit`: non-blocking. It ran every gate and a deny-route mutation, which a test caught. Fix round for audit findings 1 to 3: list cards pass the router and keep the reason line; no personal name in the tests; `send` reads the mini's surface hash and resends the list once when it differs. Gates after the fix: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge.
+
+Findings, open: audit 4 (one test alone guards the deny mutation), audit 5 (a deny proposal draws nothing; design 2.2 allows an offer of the matching open page). Against a mini without home-server item 200, each send costs one extra ping and one refused surface-set (item 200 is committed). Next: items 106, 124 and 113.
