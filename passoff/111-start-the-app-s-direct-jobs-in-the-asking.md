@@ -94,3 +94,7 @@ Append a `## Close-out, <date>` section to this file (what changed and why, the 
 Builder Haiku 5.5, branch `row-111-build` (8d8d76a). Not audited: Light, no trigger (2 code files, 26 insertions; no number claimed). The board session read the diff against the prompt and checked `manual` in `claude --help`. Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge; main had moved with board files only.
 
 Owed: proof P13, one real direct job started from Kessik, with its mode line read in tmux. The builder may not start a real job. The owner runs it once, as the close-out says.
+
+## Proof P13, 2026-12-10
+
+The owner started one direct job from Kessik Home (job 6, `kessik-test`, Haiku) through a handoff card. The board session read the job's process arguments and pane on the mini: `--permission-mode manual --setting-sources project,local`, the settings JSON with `disableAutoMode: disable` and the deny list from item 112. The job's first Bash write (`printf ... >> README.md`) stopped at "Do you want to proceed?", so the job asks and no classifier approves. P13 passes.
