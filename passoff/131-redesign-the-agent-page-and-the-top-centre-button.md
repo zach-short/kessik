@@ -80,3 +80,5 @@ Screenshots (dark, default size):
 Owed:
 - The top centre button in `Shell.swift`: item 126 was not on main when the page was done.
 - The light and AX5 screenshots, the top bar, and the projects detail: the shared simulator stalled on installs, then another session took over the same app.
+
+Page part landed 2026-12-11, no audit (UI row, owner direction). Owed: the Shell.swift centre button after item 126; screenshots light, AX5, top bar and projects page.
