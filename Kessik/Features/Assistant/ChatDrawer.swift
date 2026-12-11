@@ -435,6 +435,7 @@ struct ChatDrawer: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatList.self) private var chats
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
     @Binding var isOpen: Bool
@@ -602,7 +603,7 @@ struct ChatDrawer: View {
 
     /// The agent mark in its accent circle, the name, and the status line with its colored dot.
     private var header: some View {
-        HStack(alignment: .center, spacing: Theme.Space.m) {
+        stack {
             AgentMark(style: .standard, state: .idle, size: 24, colorOverride: .white, isActive: false)
                 .frame(width: 40, height: 40)
                 .background(Theme.accent, in: Circle())
@@ -616,8 +617,9 @@ struct ChatDrawer: View {
                     .accessibilityFocused($titleFocused)
                 if assistantOn { statusLine }
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -631,7 +633,7 @@ struct ChatDrawer: View {
             Text(verbatim: chats.error ?? chats.statusText(assistant, hasMac: store.activeMac != nil))
                 .font(.appFootnote)
                 .foregroundStyle(failed ? Theme.warning : Theme.textSecondary)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
             if chats.loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
         }
         .accessibilityElement(children: .combine)
@@ -658,7 +660,7 @@ struct ChatDrawer: View {
             close()
             onShowChat()
         } label: {
-            HStack(spacing: Theme.Space.m) {
+            stack {
                 DrawerIcon(symbol: "square.stack.3d.up.fill", tint: Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Everything")
@@ -668,7 +670,7 @@ struct ChatDrawer: View {
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             }
             .padding(.horizontal, Theme.Space.m)
             .padding(.vertical, Theme.Space.s)
@@ -749,18 +751,28 @@ struct ChatDrawer: View {
 
     private func row<Trailing: View>(icon: String, tint: Color, label: String,
                                      @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(spacing: Theme.Space.m) {
+        stack {
             DrawerIcon(symbol: icon, tint: tint)
             Text(label)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(2)
-            Spacer(minLength: Theme.Space.s)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Theme.Space.s) }
             trailing()
         }
         .padding(.horizontal, Theme.Space.m)
-        .frame(minHeight: 48)
+        .padding(.vertical, typeSize.isAccessibilitySize ? Theme.Space.s : 0)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(rowShape)
+    }
+
+    /// An icon beside its text, or above it at the accessibility sizes, so a large word keeps the
+    /// whole width of the drawer and is not broken.
+    private func stack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        return layout(content)
     }
 
     // MARK: Bottom
