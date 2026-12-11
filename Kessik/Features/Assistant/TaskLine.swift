@@ -15,10 +15,13 @@ struct TaskLook: Equatable {
         /// `waiting` with the last event `stop`: the job finished its turn and waits for the owner's
         /// next message, with nothing to answer.
         case yourTurn
-        /// `finished`: the job ended its turn; the work is ready to look at.
+        /// `finished`, and the owner has not opened the thread since it ended (item 137).
         case ready
-        /// `failed`: the job could not start or could not go on.
+        /// `failed`, and the owner has not opened the thread since it failed.
         case failed
+        /// A job that ended (finished or failed) and that the owner has seen since: opened its
+        /// thread after it ended, or marked it done with a swipe (item 137).
+        case done
         /// An own task note that is open.
         case note
         /// An own task note that is finished.
@@ -51,6 +54,7 @@ struct TaskLook: Equatable {
         case .yourTurn: "Your turn"
         case .ready: "Ready for review"
         case .failed: "Could not finish"
+        case .done: "Done"
         case .note: nil
         case .noteDone: "Done"
         }
@@ -62,7 +66,7 @@ struct TaskLook: Equatable {
         case .needsInput: Theme.warning
         case .ready: Theme.online
         case .failed: Theme.danger
-        case .note, .noteDone: Theme.textTertiary
+        case .done, .note, .noteDone: Theme.textTertiary
         }
     }
 
@@ -80,6 +84,7 @@ struct TaskLook: Equatable {
         case .note: 4
         case .ready: 5
         case .noteDone: 6
+        case .done: 7
         }
     }
 
@@ -148,8 +153,50 @@ struct TaskItem: Identifiable, Equatable {
     var session: String?
     /// A note's due day, such as 2026-12-31.
     var due: String?
+    /// The job's update time the owner saw at the last open or mark, from `TaskSeenStore`. Nil
+    /// when the owner has not opened the job on this phone.
+    var seenUpdate: String?
 
     var id: Kind { kind }
+
+    /// True for a job that ended: it finished, or it failed.
+    var ended: Bool { !isNote && (status == "finished" || status == "failed") }
+
+    /// The item with the owner's seen record applied. A job that ended becomes Done when the
+    /// owner saw it at or after its last change; anything else keeps its state.
+    func seen(_ update: String?) -> TaskItem {
+        var copy = self
+        copy.seenUpdate = update
+        if let update, ended, Self.covers(seen: update, updatedAt: updatedAt) {
+            copy.look = TaskLook(state: .done)
+        }
+        return copy
+    }
+
+    /// The item with this phone's seen record for the Mac applied.
+    func seen(mac: UUID?, defaults: UserDefaults = .standard) -> TaskItem {
+        guard let job = jobID else { return self }
+        return seen(TaskSeenStore.record(mac: mac, job: job, defaults: defaults)?.seen)
+    }
+
+    /// The item as its open thread draws it: the owner is looking at it now, so a job that ended
+    /// is Done. The list says the same once the thread is open, so the two never differ.
+    var opened: TaskItem {
+        guard ended else { return self }
+        var copy = self
+        copy.seenUpdate = updatedAt ?? seenUpdate
+        copy.look = TaskLook(state: .done)
+        return copy
+    }
+
+    /// True when a seen update time is at or after the job's last change. A job with no update
+    /// time is never counted as seen from the record alone.
+    static func covers(seen: String, updatedAt: String?) -> Bool {
+        guard let updatedAt else { return false }
+        if seen == updatedAt { return true }
+        guard let a = parse(seen), let b = parse(updatedAt) else { return false }
+        return a >= b
+    }
 
     var isNote: Bool {
         if case .note = kind { return true }
@@ -250,15 +297,17 @@ enum TaskScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .today ? "Today" : "All" }
 
-    /// Today: jobs that work or need input, jobs that changed today, open notes due today or
-    /// earlier or with no due day, and notes finished today. All: everything (archived jobs are
-    /// not in the jobs list).
+    /// Today (item 137): every job that needs the owner, on any day (Working, Needs input, Your
+    /// turn, Ready for review, and Could not finish until it is opened), open notes due today or
+    /// earlier or with no due day, and notes finished today. A Done job is never in Today. All:
+    /// everything (archived jobs are not in the jobs list), with Done jobs in their own group.
     func includes(_ item: TaskItem, now: Date, calendar: Calendar = .current) -> Bool {
         guard self == .today else { return true }
         let today = calendar.isDate(item.date ?? .distantPast, inSameDayAs: now)
         switch item.look.state {
-        case .working, .needsInput, .yourTurn: return true
-        case .ready, .failed, .noteDone: return today
+        case .working, .needsInput, .yourTurn, .ready, .failed: return true
+        case .done: return false
+        case .noteDone: return today
         case .note:
             guard let due = item.due, let day = TaskItem.day(due) else { return true }
             return calendar.startOfDay(for: day) <= calendar.startOfDay(for: now)
@@ -266,34 +315,45 @@ enum TaskScope: String, CaseIterable, Identifiable {
     }
 }
 
-/// One group of the Tasks tab: a repo, or the owner's own notes with no repo.
+/// One group of the Tasks tab: a repo, the owner's own notes with no repo, or the Done jobs.
 struct TaskGroup: Identifiable, Equatable {
-    /// The repo, or nil for "Your tasks".
+    /// The repo, or nil for "Your tasks" and for the Done group.
     var repo: String?
     var items: [TaskItem]
+    /// True for the one Done group, which comes last and starts closed (item 137).
+    var done = false
 
     static let ownName = "Your tasks"
+    static let doneName = "Done"
+    /// The Done group's id. A repo name never holds a NUL, so no repo can take it.
+    static let doneID = "\u{0}done"
 
-    var id: String { repo ?? "" }
-    var name: String { repo ?? Self.ownName }
+    var id: String { done ? Self.doneID : repo ?? "" }
+    var name: String { done ? Self.doneName : repo ?? Self.ownName }
 
-    /// Groups the tasks by repo. Repo groups come by their newest change; "Your tasks" comes last.
-    /// Inside a group, what needs the owner comes first, then the newest.
+    /// Groups the tasks by repo. Repo groups come by their newest change; "Your tasks" comes after
+    /// them; the Done jobs come last, in one group, newest first. Inside a group, what needs the
+    /// owner comes first, then the newest.
     static func make(_ items: [TaskItem]) -> [TaskGroup] {
-        let byRepo = Dictionary(grouping: items, by: \.repo)
+        let finished = items.filter { $0.look.state == .done }
+        let byRepo = Dictionary(grouping: items.filter { $0.look.state != .done }, by: \.repo)
         let groups = byRepo.map { repo, list in
             TaskGroup(repo: repo, items: list.sorted { a, b in
                 if a.look.rank != b.look.rank { return a.look.rank < b.look.rank }
                 return (a.date ?? .distantPast) > (b.date ?? .distantPast)
             })
         }
-        return groups.sorted { a, b in
+        let sorted = groups.sorted { a, b in
             if (a.repo == nil) != (b.repo == nil) { return b.repo == nil }
             let newestA = a.items.compactMap(\.date).max() ?? .distantPast
             let newestB = b.items.compactMap(\.date).max() ?? .distantPast
             if newestA != newestB { return newestA > newestB }
             return a.name < b.name
         }
+        guard !finished.isEmpty else { return sorted }
+        let doneGroup = TaskGroup(repo: nil, items: finished.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) },
+                                  done: true)
+        return sorted + [doneGroup]
     }
 }
 
@@ -378,18 +438,77 @@ enum TaskSeenStore {
     }
 
     /// The thread opens: returns the count to show, then the job counts as seen at `updatedAt`.
-    static func open(mac: UUID?, job: Int, updatedAt: String?, defaults: UserDefaults = .standard) -> Int {
+    static func open(mac: UUID?, job: Int, updatedAt: String?, now: Date = .now,
+                     defaults: UserDefaults = .standard) -> Int {
         let count = record(mac: mac, job: job, defaults: defaults)
             .map { updatedAt.map($0.observed) ?? $0 }?.newCount ?? 0
-        guard let updatedAt else { return count }
+        markSeen(mac: mac, job: job, updatedAt: updatedAt, now: now, defaults: defaults)
+        return count
+    }
+
+    /// The job counts as seen at `updatedAt`, now, with no thread opened: the swipe on a Ready for
+    /// review line (item 137). A job with no update time is not marked.
+    static func markSeen(mac: UUID?, job: Int, updatedAt: String?, now: Date = .now,
+                         defaults: UserDefaults = .standard) {
+        guard let updatedAt else { return }
         var store = all(defaults)
         store[recordKey(mac: mac, job: job)] = [updatedAt]
         defaults.set(store, forKey: key)
-        return count
+        var times = seenTimes(defaults)
+        times[recordKey(mac: mac, job: job)] = ISO8601DateFormatter().string(from: now)
+        defaults.set(times, forKey: seenAtKey)
+    }
+
+    // MARK: The 7-day archive (item 137)
+
+    /// When the owner last saw each job (opened or marked), on the phone's clock.
+    static let seenAtKey = "taskSeenAt"
+    /// A Done job is archived on the mini this long after the owner saw it.
+    static let archiveAfter: TimeInterval = 7 * 86_400
+
+    static func seenAt(mac: UUID?, job: Int, defaults: UserDefaults = .standard) -> Date? {
+        seenTimes(defaults)[recordKey(mac: mac, job: job)].flatMap(TaskItem.parse)
+    }
+
+    /// The Done jobs to archive now: seen 7 days ago or more. A Done job with no seen time (seen
+    /// before this phone kept one) starts its 7 days now.
+    static func archiveDue(_ items: [TaskItem], mac: UUID?, now: Date = .now,
+                           defaults: UserDefaults = .standard) -> [Int] {
+        var times = seenTimes(defaults)
+        var started = false
+        var due: [Int] = []
+        for item in items where item.look.state == .done {
+            guard let job = item.jobID else { continue }
+            let key = recordKey(mac: mac, job: job)
+            guard let seen = times[key].flatMap(TaskItem.parse) else {
+                times[key] = ISO8601DateFormatter().string(from: now)
+                started = true
+                continue
+            }
+            if now.timeIntervalSince(seen) >= archiveAfter { due.append(job) }
+        }
+        if started { defaults.set(times, forKey: seenAtKey) }
+        return due.sorted()
+    }
+
+    /// Drops the records of jobs the mini archived, so the phone keeps no record of them.
+    static func forget(mac: UUID?, jobs: [Int], defaults: UserDefaults = .standard) {
+        var store = all(defaults)
+        var times = seenTimes(defaults)
+        for job in jobs {
+            store[recordKey(mac: mac, job: job)] = nil
+            times[recordKey(mac: mac, job: job)] = nil
+        }
+        defaults.set(store, forKey: key)
+        defaults.set(times, forKey: seenAtKey)
     }
 
     private static func all(_ defaults: UserDefaults) -> [String: [String]] {
         (defaults.dictionary(forKey: key) as? [String: [String]]) ?? [:]
+    }
+
+    private static func seenTimes(_ defaults: UserDefaults) -> [String: String] {
+        (defaults.dictionary(forKey: seenAtKey) as? [String: String]) ?? [:]
     }
 }
 
@@ -400,10 +519,12 @@ struct TaskThreadTarget: Identifiable, Equatable {
 
     var id: TaskItem.Kind { item.kind }
 
-    /// Opens a task's thread: a job reads and resets its seen record; a note has none.
-    static func open(_ item: TaskItem, mac: UUID?) -> TaskThreadTarget {
+    /// Opens a task's thread: a job reads and resets its seen record; a note has none. A job that
+    /// ended is Done from this open on, in the thread and in the list (item 137).
+    static func open(_ item: TaskItem, mac: UUID?, defaults: UserDefaults = .standard) -> TaskThreadTarget {
         guard let job = item.jobID else { return TaskThreadTarget(item: item, newCount: 0) }
-        return TaskThreadTarget(item: item, newCount: TaskSeenStore.open(mac: mac, job: job, updatedAt: item.updatedAt))
+        let count = TaskSeenStore.open(mac: mac, job: job, updatedAt: item.updatedAt, defaults: defaults)
+        return TaskThreadTarget(item: item.opened, newCount: count)
     }
 }
 
@@ -467,6 +588,11 @@ struct TaskRing: View {
                 .resizable()
                 .scaledToFit()
                 .foregroundStyle(Theme.textQuaternary)
+        case .done:
+            Image(systemName: "checkmark.circle")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Theme.textTertiary)
         case .noteDone:
             Image(systemName: "checkmark.circle.fill")
                 .resizable()
@@ -499,6 +625,12 @@ struct TaskLine: View {
     var item: TaskItem
     var last: Bool
     var onOpen: () -> Void
+
+    @Environment(AppStore.self) private var store
+
+    /// The item with the owner's seen record, so a failed job the owner opened says no word here,
+    /// as its row says Done (item 137).
+    private var look: TaskLook { item.seen(mac: store.activeMac?.id).look }
 
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
 
@@ -537,13 +669,13 @@ struct TaskLine: View {
 
     /// A middle dot and the state word, only for a task that needs the owner or could not finish.
     private var state: Text? {
-        guard item.look.showsInChat, let word = item.look.word else { return nil }
+        guard look.showsInChat, let word = look.word else { return nil }
         return Text(verbatim: "\u{00B7} ").foregroundStyle(Theme.textTertiary)
-            + Text(verbatim: word).fontWeight(.medium).foregroundStyle(item.look.color)
+            + Text(verbatim: word).fontWeight(.medium).foregroundStyle(look.color)
     }
 
     private var accessibilityText: String {
-        guard item.look.showsInChat, let word = item.look.word else { return "Task: \(item.title)" }
+        guard look.showsInChat, let word = look.word else { return "Task: \(item.title)" }
         return "Task: \(item.title). \(word)"
     }
 }
@@ -626,6 +758,9 @@ enum TaskSamples {
     static var openThread: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleThread") }
     /// `-KessikSampleAll` shows the All list, so every state is on screen.
     static var allScope: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleAll") }
+    /// `-KessikSampleDone` closes the repo groups and opens the Done group, so the whole group
+    /// order, with Done last, is on one screen (item 137).
+    static var doneShown: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleDone") }
 
     private static func ago(_ minutes: Int) -> String {
         let f = ISO8601DateFormatter()
@@ -640,8 +775,13 @@ enum TaskSamples {
             job(44, "home-server", "Move the backup job to run after midnight", "failed", "start failed: tmux", 2900),
             job(45, "sandbox", "Try the new list style in a small test app", "started", "started", 12),
             job(46, "kessik", "Update the changelog with the newest changes", "waiting", "stop", 20),
+            job(47, "kessik", "Write the release notes for the next build", "finished", "stop", 200),
+            job(48, "home-server", "Rotate the mail loop log every week", "failed", "end", 4400),
         ]
     }
+
+    /// The sample jobs the owner has seen since they ended: they draw as Done (item 137).
+    static let seenJobs: Set<Int> = [47, 48]
 
     static var notes: [Assistant.Task] {
         [

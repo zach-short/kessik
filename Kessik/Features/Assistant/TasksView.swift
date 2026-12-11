@@ -45,8 +45,15 @@ struct TasksView: View {
 
     static let undoSeconds = 8
 
+    /// Bumped when a seen record changes, so the list reads it again (item 137).
+    @State private var seenTick = 0
+    /// The Done group starts closed each time the tab opens (item 137).
+    @State private var doneOpen = false
+
     private var items: [TaskItem] {
-        jobs.compactMap(TaskItem.init(job:)) + notes.map(TaskItem.init(note:))
+        _ = seenTick
+        let mac = store.activeMac?.id
+        return jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac) } + notes.map(TaskItem.init(note:))
     }
 
     private var shown: [TaskItem] {
@@ -91,6 +98,7 @@ struct TasksView: View {
             if request.repo != nil { scope = .all }
             chats.tasksGroup = nil
         }
+        .onChange(of: thread) { seenTick += 1 }
         .fullScreenCover(item: $thread) { target in
             TaskThreadView(target: target, onFinish: target.item.isNote ? { id, done in await setDone(id, done) } : nil)
         }
@@ -237,7 +245,7 @@ struct TasksView: View {
     }
 
     private func section(_ group: TaskGroup) -> some View {
-        let open = !collapsed.contains(group.id)
+        let open = group.done ? doneOpen : !collapsed.contains(group.id)
         return Section {
             if open {
                 ForEach(group.items) { item in
@@ -253,13 +261,19 @@ struct TasksView: View {
         let look = group.repo.map { RepoLook(repo: $0) }
         return Button {
             withAnimation(Theme.Motion.standard) {
-                if open { collapsed.insert(group.id) } else { collapsed.remove(group.id) }
+                if group.done {
+                    doneOpen.toggle()
+                } else if open {
+                    collapsed.insert(group.id)
+                } else {
+                    collapsed.remove(group.id)
+                }
             }
         } label: {
             HStack(spacing: Theme.Space.s) {
-                Image(systemName: look?.symbol ?? "person")
+                Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
                     .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(look?.color ?? Theme.textSecondary)
+                    .foregroundStyle(group.done ? Theme.textTertiary : look?.color ?? Theme.textSecondary)
                     .accessibilityHidden(true)
                 Text(verbatim: group.name)
                     .font(.appFootnote.weight(.semibold))
@@ -312,6 +326,12 @@ struct TasksView: View {
                     Button(role: .destructive) { delete(note) } label: {
                         Label("Delete", systemImage: "trash")
                     }
+                } else if item.look.state == .ready, let job = item.jobID {
+                    // Item 137: a result the owner does not need to open is marked Done here.
+                    Button { markDone(job, updatedAt: item.updatedAt) } label: {
+                        Label("Done", systemImage: "checkmark")
+                    }
+                    .tint(Theme.online)
                 }
             }
         }
@@ -450,6 +470,14 @@ struct TasksView: View {
             jobs = TaskSamples.on ? TaskSamples.jobs : []
             notes = TaskSamples.on ? TaskSamples.notes : []
             if TaskSamples.allScope { scope = .all }
+            for job in jobs where TaskSamples.seenJobs.contains(job.id) {
+                TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)
+            }
+            seenTick += 1
+            if TaskSamples.doneShown {
+                collapsed = Set(TaskGroup.make(items).filter { !$0.done }.map(\.id))
+                doneOpen = true
+            }
             loaded = true
             if TaskSamples.openThread, thread == nil, let item = jobs.compactMap(TaskItem.init(job:)).first(where: { $0.look.state == .needsInput }) {
                 thread = TaskThreadTarget(item: item, newCount: 2)
@@ -466,6 +494,7 @@ struct TasksView: View {
             let list = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
             jobs = list
             TaskSeenStore.observe(list, mac: mac.id)
+            await archiveDone(mac)
             notes = try await assistant.call(AssistantReply.Tasks.self, to: mac, user: user, "tasks",
                                              payload: ["filter": "all"]).tasks
             error = nil
@@ -473,6 +502,27 @@ struct TasksView: View {
             self.error = describe(error, mac)
         }
         loaded = true
+    }
+
+    /// The swipe on a Ready for review line: the job counts as seen, so it is Done and leaves
+    /// Today, with no thread opened.
+    private func markDone(_ job: Int, updatedAt: String?) {
+        TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: updatedAt)
+        withAnimation(Theme.Motion.standard) { seenTick += 1 }
+    }
+
+    /// Archives on the mini, with the existing `job-archive` verb, each Done job the owner saw 7
+    /// days ago or more. A failure stays quiet: the next load tries again.
+    private func archiveDone(_ mac: Host) async {
+        let due = TaskSeenStore.archiveDue(items, mac: mac.id)
+        guard !due.isEmpty else { return }
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
+            jobs.removeAll { due.contains($0.id) }
+            TaskSeenStore.forget(mac: mac.id, jobs: due)
+        } catch {
+            return
+        }
     }
 
     private func add(_ text: String) {

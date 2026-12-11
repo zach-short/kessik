@@ -200,7 +200,8 @@ final class TaskUITests: XCTestCase {
         XCTAssertTrue(today(TaskItem(job: job("started", updatedAt: "2026-12-01T10:00:00Z"))))
         XCTAssertTrue(today(TaskItem(job: job("waiting", updatedAt: "2026-12-01T10:00:00Z"))))
         XCTAssertTrue(today(TaskItem(job: job("finished", updatedAt: "2026-12-10T08:00:00Z"))))
-        XCTAssertFalse(today(TaskItem(job: job("finished", updatedAt: "2026-12-09T08:00:00Z"))))
+        // Item 137: Ready for review needs the owner, so it is in Today on any day.
+        XCTAssertTrue(today(TaskItem(job: job("finished", updatedAt: "2026-12-09T08:00:00Z"))))
         XCTAssertTrue(today(TaskItem(note: note(1))))
         XCTAssertTrue(today(TaskItem(note: note(2, due: "2026-12-10"))))
         XCTAssertTrue(today(TaskItem(note: note(3, due: "2026-12-01"))))
@@ -246,6 +247,155 @@ final class TaskUITests: XCTestCase {
         XCTAssertNil(TaskSeenStore.record(mac: UUID(), job: 7, defaults: defaults))
         defaults.removePersistentDomain(forName: "TaskUITests")
     }
+
+    // MARK: Done rules (item 137)
+
+    private func freshDefaults() throws -> UserDefaults {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "TaskUITests137"))
+        defaults.removePersistentDomain(forName: "TaskUITests137")
+        return defaults
+    }
+
+    /// Rule 1: an ended job the owner has not opened since it ended is Ready for review.
+    func testAFinishedJobIsReadyForReviewUntilSeen() throws {
+        let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
+        XCTAssertEqual(item.seen(nil).look.state, .ready)
+        XCTAssertEqual(item.seen(nil).look.word, "Ready for review")
+        // Opened while it still ran: the open was before it ended.
+        XCTAssertEqual(item.seen("2026-12-10T09:00:00Z").look.state, .ready)
+    }
+
+    /// Rule 2: seen at or after it ended, or marked, is Done. A failed job is Done once opened.
+    func testASeenJobIsDoneAndAFailedJobToo() throws {
+        let finished = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
+        XCTAssertEqual(finished.seen("2026-12-10T10:00:00Z").look.state, .done)
+        XCTAssertEqual(finished.seen("2026-12-10T11:00:00Z").look.word, "Done")
+        let failed = try XCTUnwrap(TaskItem(job: job("failed", updatedAt: "2026-12-10T10:00:00Z")))
+        XCTAssertEqual(failed.seen(nil).look.state, .failed)
+        XCTAssertEqual(failed.seen("2026-12-10T10:00:00Z").look.state, .done)
+        // A job that has not ended never turns Done, whatever was seen.
+        for status in ["started", "waiting"] {
+            let open = try XCTUnwrap(TaskItem(job: job(status, updatedAt: "2026-12-10T10:00:00Z")))
+            XCTAssertNotEqual(open.seen("2026-12-10T10:00:00Z").look.state, .done, status)
+        }
+        // Done says nothing in the chat.
+        XCTAssertFalse(TaskLook(state: .done).showsInChat)
+    }
+
+    /// Rule 2 through the store: the open writes the record that makes the list say Done.
+    func testOpeningTheThreadMakesTheListSayDone() throws {
+        let defaults = try freshDefaults()
+        let mac = UUID()
+        let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
+        XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .ready)
+        let target = TaskThreadTarget.open(item, mac: mac, defaults: defaults)
+        XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .done)
+        // Rule 6: the thread pill and the list say the same word.
+        XCTAssertEqual(target.item.look.word, item.seen(mac: mac, defaults: defaults).look.word)
+        XCTAssertEqual(target.item.opened.look.word, "Done")
+        // The thread card says Done for a finished job too.
+        XCTAssertEqual(target.item.activity.look.word, "Done")
+        // A new change after the open makes it Ready for review again, in the list and the thread.
+        let newer = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T12:00:00Z")))
+        XCTAssertEqual(newer.seen(mac: mac, defaults: defaults).look.state, .ready)
+        defaults.removePersistentDomain(forName: "TaskUITests137")
+    }
+
+    /// Rule 3: Today has every state that needs the owner, on any day, and never Done.
+    func testTodayKeepsWhatNeedsTheOwnerAndDropsDone() throws {
+        let now = try XCTUnwrap(TaskItem.parse("2026-12-20T15:00:00Z"))
+        let old = "2026-12-01T10:00:00Z"
+        for (status, event) in [("started", "started"), ("waiting", "needs"), ("waiting", "stop"), ("finished", "stop"),
+                                ("failed", "end")] {
+            let item = try XCTUnwrap(TaskItem(job: job(status, event: event, updatedAt: old)))
+            XCTAssertTrue(TaskScope.today.includes(item, now: now), "\(status) \(event)")
+        }
+        let done = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: old))).seen(old)
+        XCTAssertFalse(TaskScope.today.includes(done, now: now))
+        let doneToday = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-20T14:00:00Z")))
+            .seen("2026-12-20T14:00:00Z")
+        XCTAssertFalse(TaskScope.today.includes(doneToday, now: now))
+        XCTAssertTrue(TaskScope.all.includes(done, now: now))
+    }
+
+    /// Rule 4: All has the Done jobs last, in one Done group; notes keep their own groups.
+    func testAllPutsDoneJobsLastInOneGroup() throws {
+        let items = [
+            try XCTUnwrap(TaskItem(job: job("finished", id: 1, repo: "alpha", updatedAt: "2026-12-10T12:00:00Z")))
+                .seen("2026-12-10T12:00:00Z"),
+            try XCTUnwrap(TaskItem(job: job("started", id: 2, repo: "alpha", updatedAt: "2026-12-10T09:00:00Z"))),
+            try XCTUnwrap(TaskItem(job: job("failed", id: 3, repo: "beta", updatedAt: "2026-12-10T08:00:00Z")))
+                .seen("2026-12-10T08:00:00Z"),
+            try XCTUnwrap(TaskItem(job: job("finished", id: 4, repo: "beta", updatedAt: "2026-12-10T11:00:00Z"))),
+            TaskItem(note: note(5, done: true, finished: "2026-12-10T10:00:00Z")),
+        ]
+        let groups = TaskGroup.make(items)
+        XCTAssertEqual(groups.map(\.name), ["beta", "alpha", TaskGroup.ownName, TaskGroup.doneName])
+        XCTAssertEqual(groups.filter(\.done).count, 1)
+        XCTAssertEqual(groups.last?.items.map(\.kind), [.job(1), .job(3)])
+        XCTAssertEqual(groups.last?.id, TaskGroup.doneID)
+        XCTAssertEqual(groups[0].items.map(\.kind), [.job(4)])
+        // No Done jobs, no Done group.
+        XCTAssertFalse(TaskGroup.make(Array(items.dropFirst())).contains { $0.done && $0.items.contains { $0.kind == .job(1) } })
+        XCTAssertFalse(TaskGroup.make([items[1]]).contains(where: \.done))
+    }
+
+    /// Rule 5: a Done job is archived 7 days after it was seen; one seen before the clock existed
+    /// starts its 7 days at the first look.
+    func testADoneJobIsArchivedSevenDaysAfterItWasSeen() throws {
+        let defaults = try freshDefaults()
+        let mac = UUID()
+        let seenDay = try XCTUnwrap(TaskItem.parse("2026-12-01T10:00:00Z"))
+        TaskSeenStore.markSeen(mac: mac, job: 1, updatedAt: "2026-12-01T09:00:00Z", now: seenDay, defaults: defaults)
+        let done = try XCTUnwrap(TaskItem(job: job("finished", id: 1, updatedAt: "2026-12-01T09:00:00Z")))
+            .seen(mac: mac, defaults: defaults)
+        let ready = try XCTUnwrap(TaskItem(job: job("finished", id: 2, updatedAt: "2026-12-01T09:00:00Z")))
+        XCTAssertEqual(done.look.state, .done)
+        let sixDays = seenDay.addingTimeInterval(6 * 86_400)
+        XCTAssertEqual(TaskSeenStore.archiveDue([done, ready], mac: mac, now: sixDays, defaults: defaults), [])
+        let sevenDays = seenDay.addingTimeInterval(7 * 86_400)
+        XCTAssertEqual(TaskSeenStore.archiveDue([done, ready], mac: mac, now: sevenDays, defaults: defaults), [1])
+        // Done with no seen time: the clock starts now, nothing is archived yet.
+        let early = try XCTUnwrap(TaskItem(job: job("finished", id: 3, updatedAt: "2026-12-01T09:00:00Z")))
+            .seen("2026-12-01T09:00:00Z")
+        XCTAssertEqual(TaskSeenStore.archiveDue([early], mac: mac, now: sevenDays, defaults: defaults), [])
+        XCTAssertEqual(TaskSeenStore.seenAt(mac: mac, job: 3, defaults: defaults), sevenDays)
+        XCTAssertEqual(TaskSeenStore.archiveDue([early], mac: mac, now: sevenDays.addingTimeInterval(7 * 86_400),
+                                                defaults: defaults), [3])
+        // After the archive the phone forgets the job.
+        TaskSeenStore.forget(mac: mac, jobs: [1, 3], defaults: defaults)
+        XCTAssertNil(TaskSeenStore.record(mac: mac, job: 1, defaults: defaults))
+        XCTAssertNil(TaskSeenStore.seenAt(mac: mac, job: 3, defaults: defaults))
+        XCTAssertTrue(AssistantRequest.verbs.contains("job-archive"))
+        defaults.removePersistentDomain(forName: "TaskUITests137")
+    }
+
+    /// Rule 7: the swipe marks a Ready for review job Done without opening it, and starts the clock.
+    func testTheSwipeMarksAReadyJobDone() throws {
+        let defaults = try freshDefaults()
+        let mac = UUID()
+        let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
+        let now = try XCTUnwrap(TaskItem.parse("2026-12-10T12:00:00Z"))
+        TaskSeenStore.markSeen(mac: mac, job: 7, updatedAt: item.updatedAt, now: now, defaults: defaults)
+        XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .done)
+        XCTAssertEqual(TaskSeenStore.seenAt(mac: mac, job: 7, defaults: defaults), now)
+        // The swipe has no count to show: the next open counts nothing new.
+        XCTAssertEqual(TaskSeenStore.open(mac: mac, job: 7, updatedAt: item.updatedAt, defaults: defaults), 0)
+        defaults.removePersistentDomain(forName: "TaskUITests137")
+    }
+
+    #if DEBUG
+    /// The sample jobs show every rule: Ready for review, Could not finish, and two Done jobs.
+    func testTheSampleJobsCoverTheDoneRules() {
+        let items = TaskSamples.jobs.compactMap { job in
+            TaskItem(job: job)?.seen(TaskSamples.seenJobs.contains(job.id) ? job.updatedAt : nil)
+        }
+        let states = Set(items.map(\.look.state))
+        XCTAssertTrue(states.isSuperset(of: [.ready, .failed, .done, .working, .needsInput, .yourTurn]))
+        XCTAssertEqual(items.filter { TaskScope.today.includes($0, now: .now) }.count, items.count - 2)
+        XCTAssertEqual(TaskGroup.make(items).last?.items.compactMap(\.jobID), [47, 48])
+    }
+    #endif
 
     // MARK: Verbs and decoding
 

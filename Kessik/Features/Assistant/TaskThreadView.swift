@@ -24,7 +24,10 @@ struct TaskThreadView: View {
         _done = State(initialValue: target.item.look.state == .noteDone)
     }
 
-    private var item: TaskItem { target.item }
+    /// The task as its open thread draws it: a job that ended is Done here, as it is in the list
+    /// from this open on (item 137), so the pill never says Ready for review while the list says
+    /// Done, nor the other way round.
+    private var item: TaskItem { target.item.opened }
     private var look: TaskLook { item.isNote ? TaskLook(noteDone: done) : item.look }
 
     /// The line under the composer while the job needs the owner.

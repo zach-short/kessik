@@ -45,3 +45,24 @@ Notes (the owner's own tasks keep their done check), the Jobs page, the mini's j
 ## Hand back
 
 The four Kessik gates as in item 135. Append a close-out section and commit your files by name.
+
+## Close-out, 2026-12-11
+
+**What changed and why.** A finished job now has two states, so a result is seen once and then leaves Today.
+
+- `TaskLine.swift`: `TaskLook` has a new `done` state ("Done", quiet color, a check ring, last in a group, no chat word). `TaskItem` has `seenUpdate` and `seen(_:)` / `seen(mac:)`, which read `TaskSeenStore`. A job that ended (finished or failed) is Done when the update time seen is at or after its `updatedAt`. `opened` is the item as its open thread draws it: an ended job is Done. `TaskScope.today` keeps Working, Needs input, Your turn, Ready for review and Could not finish on any day, and never shows Done. `TaskGroup.make` puts the Done jobs last, in one "Done" group. `TaskSeenStore` has `markSeen` (the swipe), a seen clock (`taskSeenAt`), `archiveDue` (7 days) and `forget`. `TaskThreadTarget.open` returns the opened item. The chat `TaskLine` reads the seen record, so a failed job the owner opened says no word there. The samples add one Done finished job and one Done failed job, plus `-KessikSampleDone` (closes the repo groups and opens Done, for screenshots).
+- `TasksView.swift`: rows read the seen record. A trailing swipe on a Ready for review row marks it Done. The Done group starts closed. After each jobs load, Done jobs seen 7 or more days ago are archived with `job-archive`; a failure stays quiet and the next load tries again.
+- `TaskThreadView.swift`: the pill reads `target.item.opened`, so it says Done for an ended job, as the list does from that open on.
+- `TaskUITests.swift`: one test per rule (1 to 7) plus the samples; the old "finished yesterday is not in Today" check now says it is.
+
+**What is fixed.** Rules 1 to 5 and 7 as written. Rule 6 for the task line, the list row, the thread pill and the badge (the badge counts Needs input only and did not change). For a finished job the thread card also says Done.
+
+**Questions answered.**
+- A failed job that is not opened yet stays in Today on any day: it needs the owner, like Ready for review.
+- A job with a seen record but no update time (a chat card with no jobs list entry) is not counted Done in the list.
+- A Done job seen before this change has no seen time; its 7 days start at the first load after this lands.
+- A new change after an open (a later `updatedAt`) makes the job Ready for review again.
+
+**What is left owed.**
+- The thread card words come from `JobLook` in `HandoffCardView.swift`, read only for this row. They differ from the task words: "Needs you" against "Needs input", and "Could not start" against "Could not finish" or Done. A follow-up row that owns `HandoffCardView.swift` or `AgentActivityView.swift` should make the card read `TaskLook`.
+- The seen record is per phone. A job opened on another device stays Ready for review here.
