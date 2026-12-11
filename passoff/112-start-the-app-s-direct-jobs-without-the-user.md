@@ -98,3 +98,7 @@ Builder: Sonnet 5.5 (matches the Mechanical header). Branch `row-112-build`, fas
 **Note for steps 5 and 6 when they run.** A Bash deny is not a boundary (`git -C . push` passes a `git push *` deny, calm 2.3). The deny rules are a second layer only; the real close is the bridge start.
 
 **Gates.** Not run: no code changed.
+
+## Owner answer, 2026-12-10
+
+Ship `--setting-sources project,local` now, and add the needed hooks back: a follow-up row (item 121) puts the completion gate and the guard hooks into the job settings JSON. Steps 4 to 6 go ahead.
