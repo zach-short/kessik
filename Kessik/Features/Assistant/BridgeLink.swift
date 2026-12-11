@@ -55,14 +55,25 @@ struct BridgeLink: PreferenceBridge {
     }
 
     /// A signed payload for one action on this Mac. The key is always `biometric`, so
-    /// `ApprovalKey.unlock` asks for Face ID before the signature.
+    /// `ApprovalKey.unlock` needs Face ID before the signature: the app unlock when its context opens
+    /// the key (item 132), and a prompt of its own when not.
     func signed(kind: String, target: String, level: Int, reason: String) async throws -> [String: Any] {
         let host = try await hostID()
         let use = try Approval.use(for: kind, level: level)
-        let context = try await ApprovalKey.unlock(use, reason: reason)
-        return try Approval.sign(kind: kind, target: target, level: level, host: host,
-                                 time: Int(Date().timeIntervalSince1970)) { use, message in
-            try ApprovalKey.sign(use, message, context: context)
+        let app = await AppLock.shared.contextWhenUnlocked()
+        let context = try await ApprovalKey.unlock(use, reason: reason, appContext: app)
+        let sign = { (context: LAContext) in
+            try Approval.sign(kind: kind, target: target, level: level, host: host,
+                              time: Int(Date().timeIntervalSince1970)) { use, message in
+                try ApprovalKey.sign(use, message, context: context)
+            }
+        }
+        do {
+            return try sign(context)
+        } catch where app != nil && context === app {
+            // The app context passed the check but the key did not sign with it: ask for this one
+            // signature with its own Face ID prompt, as with the lock off.
+            return try sign(try await ApprovalKey.unlock(use, reason: reason))
         }
     }
 
@@ -146,19 +157,21 @@ enum ApprovalKey {
         return made.map { Approval.keyLine(use: $0.0, x963: $0.1.publicKey.x963Representation) }
     }
 
-    /// For the biometric key: asks for Face ID and returns the context that signs without asking
-    /// again. Face ID runs here, before the signature, as in EnclaveKey.unlock. Throws for the tap key.
-    static func unlock(_ use: Approval.Use, reason: String) async throws -> LAContext {
+    /// For the biometric key: returns the context that signs without asking again. Face ID runs here,
+    /// before the signature, as in EnclaveKey.unlock. `appContext` is the context of the app unlock
+    /// (item 132): when it opens the key with no prompt, the approval shows none. With no app context
+    /// (the lock off), or one that does not open the key (a passcode unlock), this asks for Face ID for
+    /// this one signature. Throws for the tap key.
+    static func unlock(_ use: Approval.Use, reason: String, appContext: LAContext? = nil,
+                       access: KeySignAccess = KeySignAccess()) async throws -> LAContext {
         try requireBiometric(use)
-        let context = LAContext()
+        let control: SecAccessControl
         do {
-            guard try await context.evaluateAccessControl(accessControl(use), operation: .useKeySign, localizedReason: reason) else {
-                throw LoginGate.Failure.failed
-            }
+            control = try accessControl(use)
         } catch {
             throw LoginGate.Failure(error)
         }
-        return context
+        return try await access.context(for: control, app: appContext, reason: reason).0
     }
 
     /// The 64-byte raw signature (r || s) of `message`, hashed with SHA-256 inside ECDSA. Only the

@@ -70,7 +70,7 @@ final class EnclaveKeyTests: XCTestCase {
             readKey: { nil },
             readSavedPassword: { _ in saved },
             usesEnclaveKey: { usesEnclave },
-            unlockEnclaveKey: { _ in counter.unlocks += 1; return try unlock() }
+            unlockEnclaveKey: { _, _ in counter.unlocks += 1; return try unlock() }
         )
     }
 

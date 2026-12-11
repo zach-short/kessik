@@ -44,3 +44,52 @@ Kessik/Security/AppLock.swift (new), Kessik/App/KessikApp.swift, Kessik/App/Root
 ## Hand back
 
 Gates: `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); the same with `-scheme 'Kessik Home'` exits 0; `scripts/check-public.sh` clean. Append `## Close-out, <date>` with the context answer and its source, what the owner sees, and what is owed.
+
+## Close-out, 2026-12-11
+
+Built on branch `row-132-build`. Not merged, not pushed.
+
+### Gates
+
+- `xcodegen generate`: project created.
+- `xcodebuild test -scheme Kessik ...`: exit 65. 503 tests, 1 failure, and it is `ImageUploadTests.testOtherImagesBecomeJPEG`, the known one. All 19 AppLockTests pass.
+- `xcodebuild test -scheme 'Kessik Home' ...`: exit 0, `** TEST SUCCEEDED **`.
+- `scripts/check-public.sh`: clean. Only the generic half ran: the worktree has no `Config/personal-words.txt`.
+
+### The context answer, with its source
+
+Context7 was not in this session. The source is Apple's own documentation, read through its JSON endpoint on 2026-12-11.
+
+- `kSecUseAuthenticationContext` (Security): "If this key is specified with a context that has been previously authenticated, the operation will succeed without asking user for authentication." CryptoKit's `SecureEnclave.P256.Signing.PrivateKey(dataRepresentation:authenticationContext:)` passes the context the same way.
+- `evaluateAccessControl(_:operation:localizedReason:reply:)` (LocalAuthentication): "You should not assume that a previous successful evaluation of an access control necessarily leads to a subsequent successful evaluation."
+- The docs do not say whether a context that passed `.deviceOwnerAuthentication` with the passcode satisfies a `.biometryCurrentSet` key. They say nothing to show that it does, and the flag means biometry only.
+
+Answer: a context that passed Face ID is "previously authenticated", so the documentation says that the key opens with no prompt. A passcode unlock is not documented to open a `.biometryCurrentSet` key. The build does not depend on either case. The app context has `interactionNotAllowed = true` after the unlock, so it can never show a prompt. Each key checks the app context first (`evaluateAccessControl`, plus a test signature for the login key). If that check fails, that one operation shows its own Face ID prompt on a fresh context, as before. No extra prompt is added at unlock time. The access controls of the keys do not change.
+
+### What changed
+
+- `Kessik/Security/AppLock.swift` (new). `AppLock`: the observable lock state, with the switch, the unlocker and the clock injected. It has `unlock()`, `lock()`, the rule of more than 5 minutes in the background, the scene handling, and the shared context in a thread-safe store. `contextWhenUnlocked()` makes a login that starts behind the cover wait for the unlock and not prompt. The file also has `KeySignAccess`, which tries the app context first and then the key's own prompt; `PageGate`, the check that runs each time About me opens; and the cover view in its own window above all sheets.
+- `KessikApp.swift`: runs the migration (once, the lock is on), shows no content until the first unlock of a launch, follows `scenePhase`, and shows the cover window on `.inactive` and `.background`. `RootView.swift` and `Shell.swift` do not change.
+- `LoginGate.swift`: `isRequired` is true only when the lock is on and the app is not unlocked. It gets `appContext` and gives that context to the Secure Enclave key.
+- `EnclaveKey.swift`: `unlock(for:appContext:)` uses the app context when it opens the key. Otherwise it shows its own prompt, once.
+- `BridgeLink.swift`: `ApprovalKey.unlock` takes the app context. `signed` falls back to a prompt of its own if the key does not sign with the app context.
+- `FactsView.swift`: About me checks Face ID with a fresh context each time it opens. A failed or canceled check shows "About me is locked. Face ID opens it." and Try again, and reads no facts.
+- `SecuritySection.swift`: the switch is "Lock Kessik with Face ID" and is on by default. Turning it on is the unlock. Turning it off asks Face ID first, then drops the context. A note under the switch tells what each state does, for each edition.
+- Tests: `KessikTests/AppLockTests.swift` (new, 19 tests). The `EnclaveKeyTests` closure now takes the context argument.
+
+### What the owner sees
+
+- On a cold launch, a plain cover and one Face ID prompt (the passcode is the fallback). Nothing loads or logs in before it passes. A cancel leaves the cover with an Unlock button.
+- When the owner leaves for 5 minutes or less, there is no prompt on return. After more than 5 minutes, the cover and one prompt. The app switcher always shows the cover.
+- Logins, the Secure Enclave key and approvals show no prompt after a Face ID unlock. After a passcode unlock, the Secure Enclave key and each approval ask for Face ID themselves, as before.
+- About me asks for Face ID each time it opens.
+- Settings > Security shows "Lock Kessik with Face ID", on. With it off, each Secure Enclave login and each approval asks for itself.
+- A phone with no passcode opens without a lock, because no check can pass there.
+
+### What is owed
+
+- A check on the phone that matters most: after a Face ID unlock, a Secure Enclave login and a job approval show no prompt. The simulator cannot prove this. If the phone still prompts, the fallback is working and Apple's context reuse is narrower than documented. The fix then is to drop `interactionNotAllowed` or to evaluate each key at unlock time. Both cost a prompt.
+- `INFOPLIST_KEY_NSFaceIDUsageDescription` in `Config/Base.xcconfig` (not a file of this row) speaks only of the SSH key. It could say that Face ID unlocks Kessik.
+- The public Kessik also locks by default, so a new user sees the Face ID permission sheet at first launch, before onboarding. The owner decides if the public edition should keep that default.
+- About me does not ask again if the app locks and unlocks while it stays open. The app unlock covers that case.
+- A Default review is due on the approval signature path (`BridgeLink.signed`, `ApprovalKey.unlock`, `KeySignAccess`).

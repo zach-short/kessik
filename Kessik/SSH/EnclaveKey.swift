@@ -83,7 +83,7 @@ enum EnclaveKey {
     private static let keychain = Keychain(service: "SSHTerm.key")
     private static let account = "secureEnclaveP256"
     static let comment = "kessik"
-    static let aboutText = "A Secure Enclave key never leaves this iPhone, and each login asks for Face ID before the key signs. "
+    static let aboutText = "A Secure Enclave key never leaves this iPhone, and it signs only after Face ID: the Face ID that unlocks Kessik, or a check of its own at login. "
         + "A reset of Face ID, or a new appearance added to it, stops the key working. macOS accepts this key type."
 
     static var isAvailable: Bool { SecureEnclave.isAvailable }
@@ -130,26 +130,30 @@ enum EnclaveKey {
     ///
     /// Face ID runs here and not inside the signature, because NIOSSH signs on its event loop and
     /// the Face ID sheet would block that thread while it is on screen.
-    static func unlock(for host: Host) async throws -> SecureEnclave.P256.Signing.PrivateKey? {
+    ///
+    /// `appContext` is the context of the app unlock (item 132). When it opens the key with no prompt,
+    /// this login shows none; when it does not (a passcode unlock), the key asks for Face ID itself.
+    static func unlock(for host: Host, appContext: LAContext? = nil,
+                       access: KeySignAccess = KeySignAccess()) async throws -> SecureEnclave.P256.Signing.PrivateKey? {
         guard LoginKeyKind.current == .secureEnclave, isAvailable, let data = keychain.data(for: account) else { return nil }
-        let context = LAContext()
-        do {
-            let reason = "Log in to \(host.hostname)"
-            guard try await context.evaluateAccessControl(accessControl(), operation: .useKeySign, localizedReason: reason) else {
-                throw LoginGate.Failure.failed
-            }
-        } catch {
-            throw LoginGate.Failure(error)
-        }
+        let reason = "Log in to \(host.hostname)"
+        guard let control = try? accessControl() else { throw LoginGate.Failure.failed }
+        let (context, shared) = try await access.context(for: control, app: appContext, reason: reason)
         // The check above reads a new access control, so it passes even after a reset of Face ID has
         // locked the key. One signature here finds that out before the login, off NIOSSH's event loop.
-        do {
-            let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context)
-            _ = try key.signature(for: Data("kessik".utf8))
+        if let key = signingKey(data, context: context) { return key }
+        // The app context did not open this key after all: ask for it with its own prompt, once.
+        if shared, let key = signingKey(data, context: try await access.prompt(for: control, reason: reason)) {
             return key
-        } catch {
-            throw LoginGate.Failure.enclaveKeyLocked
         }
+        throw LoginGate.Failure.enclaveKeyLocked
+    }
+
+    /// The key with `context`, after one test signature, or nil when it does not sign.
+    private static func signingKey(_ data: Data, context: LAContext) -> SecureEnclave.P256.Signing.PrivateKey? {
+        guard let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context),
+              (try? key.signature(for: Data("kessik".utf8))) != nil else { return nil }
+        return key
     }
 
     /// Signing needs Face ID as it is set up now. A reset or a new appearance in Face ID, or the passcode,

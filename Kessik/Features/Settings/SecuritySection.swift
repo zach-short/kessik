@@ -1,16 +1,17 @@
 import SwiftUI
 
 /// Settings > Security: the SSH key and the saved passwords each open their own screen, and the
-/// Face ID switch stays here. Turning Face ID on or off asks for Face ID first, so the check works
-/// before a login depends on it, and so someone else holding the phone cannot turn it off.
+/// app lock switch stays here (item 132). Turning the lock on or off asks for Face ID first, so the
+/// check works before the app depends on it, and so someone else holding the phone cannot turn it off.
 struct SecuritySection: View {
-    @AppStorage(SettingsKey.requireFaceID) private var required = false
+    @AppStorage(SettingsKey.requireFaceID) private var lockOn = true
     @State private var checking = false
     @State private var status: String?
     @State private var keySummary = SecuritySection.currentKeySummary()
     @State private var passwordCount = SavedPassword.count
 
     var authenticator: Authenticator = DeviceOwnerAuthenticator()
+    var lock: AppLock = .shared
 
     var body: some View {
         Section {
@@ -26,12 +27,22 @@ struct SecuritySection: View {
                 LabeledContent("Passwords", value: "\(passwordCount)")
             }
             .onAppear { passwordCount = SavedPassword.count }
-            Toggle("Require Face ID to log in", isOn: Binding(get: { required }, set: change))
+            Toggle("Lock Kessik with Face ID", isOn: Binding(get: { lockOn }, set: change))
                 .disabled(checking)
         } footer: {
-            // Only a Face ID problem shows here.
-            if let status { Text(status) }
+            // A Face ID problem shows here, in place of the note.
+            Text(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant))
         }
+    }
+
+    /// The note under the switch. About me and approvals are in Kessik Home only.
+    static func note(lockOn: Bool, home: Bool) -> String {
+        if lockOn {
+            return "Kessik asks for Face ID when it opens and after five minutes away"
+                + (home ? ", and each time About me opens. Logins and approvals then ask nothing more." : ". Logins then ask nothing more.")
+        }
+        return home ? "Each login with the Secure Enclave key, and each approval, asks for Face ID."
+            : "Each login with the Secure Enclave key asks for Face ID."
     }
 
     /// The type of the key in use, or "None" when there is no key yet.
@@ -47,8 +58,15 @@ struct SecuritySection: View {
         Task {
             defer { checking = false }
             do {
-                try await authenticator.authenticate(reason: on ? "Require Face ID to log in" : "Stop requiring Face ID to log in")
-                required = on
+                if on {
+                    // The prompt that turns the lock on is also its unlock, so the next login asks nothing.
+                    try await lock.turnOn(reason: "Lock Kessik with Face ID")
+                    lockOn = true
+                } else {
+                    try await authenticator.authenticate(reason: "Stop locking Kessik with Face ID")
+                    lockOn = false
+                    lock.turnedOff()
+                }
             } catch LoginGate.Failure.canceled {
                 // The toggle stays as it was.
             } catch {

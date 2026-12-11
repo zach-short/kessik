@@ -3,7 +3,8 @@ import CryptoKit
 import LocalAuthentication
 
 extension SettingsKey {
-    /// When true, Face ID or the passcode unlocks the key and saved password for each login. Off by default.
+    /// The "Lock Kessik with Face ID" switch (item 132; before it, "Require Face ID to log in"). On by
+    /// default. On: the app unlock stands in for the check at each login. Off: no check at login.
     static let requireFaceID = "requireFaceID"
 }
 
@@ -67,44 +68,53 @@ struct LoginGate {
             case .failed:
                 return "Face ID did not unlock the key and saved password. Try again."
             case .noPasscode:
-                return "Set a passcode on this iPhone, or turn off Require Face ID in Settings."
+                return "Set a passcode on this iPhone, or turn off Lock Kessik with Face ID in Settings."
             case .enclaveKeyLocked:
                 return "Face ID changed after the Secure Enclave key was made, so the key no longer works. Make a new key in Settings > Security > SSH key and add it to the Mac again."
             }
         }
     }
 
+    /// True when a login must still ask for Face ID: the lock is on and no app unlock stands in for it.
     var isRequired: () -> Bool
     var authenticator: Authenticator
     var readKey: () -> DeviceKey.Key?
     var readSavedPassword: (Host) -> String?
     /// True when logins use the Secure Enclave key. Its own Face ID check then stands in for the gate.
     var usesEnclaveKey: () -> Bool = { false }
-    /// The Secure Enclave key after its own Face ID check, or nil when it is not in use. Throws a
-    /// `Failure` when Face ID is canceled or fails, or the key is locked.
-    var unlockEnclaveKey: (Host) async throws -> SecureEnclave.P256.Signing.PrivateKey? = { _ in nil }
+    /// The Secure Enclave key, opened with the app context when it can be and after its own Face ID
+    /// check when not, or nil when it is not in use. Throws a `Failure` when Face ID is canceled or
+    /// fails, or the key is locked.
+    var unlockEnclaveKey: (Host, LAContext?) async throws -> SecureEnclave.P256.Signing.PrivateKey? = { _, _ in nil }
+    /// The context of the app unlock (item 132), or nil with the lock off. The live one waits while
+    /// the app is locked, so a login that starts behind the cover asks nothing of its own.
+    var appContext: () async -> LAContext? = { nil }
 
     static let live = LoginGate(
-        isRequired: { UserDefaults.standard.bool(forKey: SettingsKey.requireFaceID) },
+        isRequired: { AppLock.isEnabled() && !AppLock.sharedStore.isOpen },
         authenticator: DeviceOwnerAuthenticator(),
         readKey: { LoginKeyKind.current == .ed25519 ? DeviceKey.load() : nil },
         readSavedPassword: SavedPassword.get(for:),
         usesEnclaveKey: { LoginKeyKind.current == .secureEnclave && EnclaveKey.exists },
-        unlockEnclaveKey: EnclaveKey.unlock(for:)
+        unlockEnclaveKey: { host, context in try await EnclaveKey.unlock(for: host, appContext: context) },
+        appContext: { await AppLock.shared.contextWhenUnlocked() }
     )
 
     /// One check per connection attempt. `typed` is a password typed for this login; without one,
     /// the saved password is used. Nothing is read from the Keychain when the check fails.
     func secrets(for host: Host, typed: String?) async throws -> LoginSecrets {
+        // With the lock on, the app unlock is the check. It comes first; after it `isRequired` is false.
+        let context = await appContext()
+        let required = isRequired()
         // The Secure Enclave key asks for Face ID itself, which is a stricter check than the gate's,
         // so a login with that key shows one prompt and not two.
-        let enclaveIsGate = isRequired() && usesEnclaveKey()
-        if isRequired() && !enclaveIsGate {
+        let enclaveIsGate = required && usesEnclaveKey()
+        if required && !enclaveIsGate {
             try await authenticator.authenticate(reason: "Log in to \(host.hostname)")
         }
         let enclaveKey: SecureEnclave.P256.Signing.PrivateKey?
         do {
-            enclaveKey = try await unlockEnclaveKey(host)
+            enclaveKey = try await unlockEnclaveKey(host, context)
         } catch {
             // As the gate, a failed check reads nothing. Otherwise the saved passwords still log in,
             // but only when every hop has one: a hop without one would fail with a misleading reason.

@@ -15,11 +15,17 @@ struct KessikApp: App {
     @AppStorage(SettingsKey.hasSeenSplash) private var hasSeenSplash = false
     @AppStorage(SettingsKey.onboardingDone) private var onboardingDone = false
     @AppStorage(SettingsKey.appearance) private var appearance = AppAppearance.dark
+    @Environment(\.scenePhase) private var scenePhase
+    /// The app lock (item 132). Made in `init`, after the migration, so it reads the migrated switch.
+    @State private var lock: AppLock
 
     init() {
         // Before AppStore reads the Mac list: a fresh install gets the settings of the last one back.
         SettingsBackup.restoreIfNeeded()
         SettingsBackup.start()
+        // Item 132: the lock is on for every install, once, also where the old Face ID switch was off.
+        AppLock.migrate()
+        _lock = State(initialValue: AppLock.shared)
         #if KESSIK_HOME
         // Item 102: the old tap approval key is retired. Its Keychain item goes, once.
         ApprovalKey.retireTapKey()
@@ -33,7 +39,13 @@ struct KessikApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                RootView()
+                // Until the first unlock of this launch the app shows no content, so nothing logs
+                // in or asks for a key behind the cover.
+                if lock.hasUnlocked {
+                    RootView()
+                } else {
+                    Theme.background.ignoresSafeArea()
+                }
                 if showSplash {
                     SplashView {
                         hasSeenSplash = true
@@ -46,6 +58,10 @@ struct KessikApp: App {
             }
             // Without the splash, the first-run check runs now. With it, the splash runs it when it ends.
             .onAppear { if !showSplash { startOnboarding() } }
+            // The lock follows the scene: it locks after more than five minutes away and asks for
+            // Face ID when the scene is active again. The cover sits in its own window above sheets.
+            .onChange(of: scenePhase, initial: true) { _, phase in lock.scenePhaseChanged(phase) }
+            .onChange(of: lock.covered, initial: true) { _, covered in LockWindow.show(covered, lock: lock) }
             .environment(store)
             .environment(link)
             #if KESSIK_HOME

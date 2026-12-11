@@ -129,6 +129,8 @@ struct FactsView: View {
     @State private var sharing = FactSharing()
     @State private var confirmShare: Assistant.Fact?
     @State private var showKey = false
+    /// Item 132: About me asks for Face ID each time it opens, with a fresh context and not the app's.
+    @State private var gate = PageGate(reason: "Open About me")
 
     struct FactDraft: Identifiable {
         var id: Int?
@@ -148,7 +150,31 @@ struct FactsView: View {
         return "\(count) Only the model on your Mac reads them, unless you share one with Claude."
     }
 
+    /// No fact is read or shown until Face ID passes. A failed or canceled check shows a locked state
+    /// with a retry. Each new open asks again.
     var body: some View {
+        Group {
+            if gate.state == .open {
+                factList
+            } else {
+                VStack {
+                    Spacer()
+                    CalmState(gate.state == .checking
+                              ? .loading("Checking Face ID...")
+                              : .error("About me is locked. Face ID opens it.",
+                                       CalmAction("Try again") { Task { await gate.check() } }))
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+                .background(Theme.background)
+                .navigationTitle("About me")
+            }
+        }
+        .task { await gate.check() }
+        .onDisappear { gate.close() }
+    }
+
+    private var factList: some View {
         List {
             Group {
                 if let problem = error ?? sharing.message {
