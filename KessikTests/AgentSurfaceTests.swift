@@ -389,6 +389,68 @@ final class AgentSurfaceTests: XCTestCase {
         XCTAssertEqual(AppSetting.appearance.read(d), "light")
     }
 
+    /// Runs the real card actions against a store: Change, then Undo.
+    private func run(_ setting: AppSetting, new: String, stored: Any?, key: String? = nil,
+                     _ d: UserDefaults) async -> (model: ChatCardActionModel, actions: ChatCardActions) {
+        if let stored { d.set(stored, forKey: setting.storageKey) }
+        let actions = SettingCardView.makeActions(setting: setting, new: new, defaults: d,
+                                                  shownOld: setting.read(d), changed: { _ in }, dismiss: {})
+        let model = ChatCardActionModel()
+        model.tap(actions.primary)
+        await model.finish()
+        return (model, actions)
+    }
+
+    func testTheRealCardActionsChangeThenUndoOnce() async throws {
+        let d = freshDefaults()
+        let (model, actions) = await run(.appearance, new: "dark", stored: "light", d)
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(d.string(forKey: SettingsKey.appearance), "dark")
+        XCTAssertEqual(actions.doneLine, "Theme is Dark")
+        let undo = try XCTUnwrap(actions.undo)
+        model.undo(undo)
+        model.undo(undo)
+        await model.finish()
+        XCTAssertTrue(model.undone)
+        XCTAssertEqual(d.string(forKey: SettingsKey.appearance), "light", "Undo writes the old value, not the new")
+    }
+
+    func testUndoOfAnImportedPaletteAndFontRestoresTheRawValue() async throws {
+        let d = freshDefaults()
+        let (pm, pa) = await run(.terminalColors, new: "tokyo-night", stored: "custom-abc", d)
+        pm.undo(try XCTUnwrap(pa.undo))
+        await pm.finish()
+        XCTAssertTrue(pm.undone)
+        XCTAssertNil(pm.undoFailure)
+        XCTAssertEqual(d.string(forKey: SettingsKey.terminalPalette), "custom-abc")
+        let (fm, fa) = await run(.font, new: "menlo", stored: "My Imported Font", d)
+        XCTAssertEqual(d.string(forKey: SettingsKey.monoFont), "Menlo")
+        fm.undo(try XCTUnwrap(fa.undo))
+        await fm.finish()
+        XCTAssertEqual(d.string(forKey: SettingsKey.monoFont), "My Imported Font", "the family string, not the slug")
+    }
+
+    func testUndoOfAKeyThatWasNeverSetRemovesIt() async throws {
+        let d = freshDefaults()
+        let (model, actions) = await run(.haptics, new: "off", stored: nil, d)
+        XCTAssertEqual(d.object(forKey: SettingsKey.hapticsEnabled) as? Bool, false)
+        model.undo(try XCTUnwrap(actions.undo))
+        await model.finish()
+        XCTAssertNil(d.object(forKey: SettingsKey.hapticsEnabled))
+        XCTAssertEqual(AppSetting.haptics.read(d), "on", "the default shows again")
+    }
+
+    func testUndoThatCannotRestoreThrowsSoTheFailureShows() async throws {
+        let d = freshDefaults()
+        let actions = SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: d, shownOld: "light",
+                                                  changed: { _ in }, dismiss: {})
+        let model = ChatCardActionModel(phase: .done)
+        model.undo(try XCTUnwrap(actions.undo))
+        await model.finish()
+        XCTAssertFalse(model.undone, "no Change ran, so nothing to restore")
+        XCTAssertEqual(model.undoFailure, "Could not undo.")
+    }
+
     func testAFailedUndoShowsItsSentenceAndMayRunAgain() async throws {
         struct Boom: Error {}
         let model = ChatCardActionModel()

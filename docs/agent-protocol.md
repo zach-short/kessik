@@ -302,7 +302,7 @@ The agent checks the whole payload against these rules. A payload that breaks on
 
 A message of `conv` may carry `surface`: `{"id", "params", "reason"}` or null. `id` is an entry of the stored list, `params` holds a value for each parameter of that entry, and `reason` is a line of at most 120 characters or null. The agent never stores a card for an entry of class `deny`. A topic that read outside text (mail, a calendar, a shared file) may propose class `open` only, and keeps no reason.
 
-The client checks a proposal again against its own list before it draws anything. It draws no card for an unknown id, an entry that is not available now, a class it does not draw, a `deny` entry or a bad value. A malformed `surface` field reads as no card and never fails the message. The card's title, icon and path come from the client's list, never from the model. The Kessik client sends the classes it can draw: `open` and `deny` today.
+The client checks a proposal again against its own list before it draws anything. It draws no card for an unknown id, an entry that is not available now, a class it does not draw, a `deny` entry or a bad value. A malformed `surface` field reads as no card and never fails the message. The card's title, icon and path come from the client's list, never from the model. The Kessik client sends the classes it can draw: `open`, `change` and `deny` today.
 
 ### Extensions
 

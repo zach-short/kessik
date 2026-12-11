@@ -179,6 +179,33 @@ enum AppSetting: String, CaseIterable {
         return true
     }
 
+    var storageKey: String {
+        switch self {
+        case .appearance: SettingsKey.appearance
+        case .haptics: SettingsKey.hapticsEnabled
+        case .cursorBlink: SettingsKey.cursorBlink
+        case .remoteTab: SettingsKey.remoteEnabled
+        case .terminalColors: SettingsKey.terminalPalette
+        case .cursor: SettingsKey.cursorShape
+        case .textSize: SettingsKey.terminalFontSize
+        case .font: SettingsKey.monoFont
+        }
+    }
+
+    /// The raw stored value now, or nil when nothing is stored. Used only by Undo.
+    func snapshot(_ defaults: UserDefaults = .standard) -> Any? { defaults.object(forKey: storageKey) }
+
+    /// Puts a raw stored value back without the allowed-list check (the old value may be an imported
+    /// palette or font). Nil removes the key, so the default shows again. False when it did not hold.
+    func restore(_ raw: Any?, _ defaults: UserDefaults = .standard) -> Bool {
+        guard let raw else {
+            defaults.removeObject(forKey: storageKey)
+            return defaults.object(forKey: storageKey) == nil
+        }
+        defaults.set(raw, forKey: storageKey)
+        return (defaults.object(forKey: storageKey) as? NSObject)?.isEqual(raw) == true
+    }
+
     private static func onOff(_ defaults: UserDefaults, _ key: String, default fallback: Bool) -> String {
         (defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)) ? "on" : "off"
     }
@@ -378,26 +405,42 @@ struct SettingCardView: View {
     }
 
     private var actions: ChatCardActions {
-        let setting = setting
-        let new = change.new
+        Self.makeActions(setting: setting, new: change.new, defaults: defaults, shownOld: old,
+                         changed: { old = $0 }, dismiss: { dismissed = true })
+    }
+
+    /// The card's actions, apart from the view so a test can run them. Change keeps the allowed-list
+    /// check. Undo restores the raw stored value that Change replaced (an imported palette or font
+    /// is not on the allowed list), and throws when the restore did not hold.
+    static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String,
+                            changed: @escaping (String) -> Void, dismiss: @escaping () -> Void) -> ChatCardActions {
+        let box = SettingSnapshotBox()
         var out = ChatCardActions(
             primary: ChatCardAction(title: "Change", failureText: "Could not change \(setting.title.lowercased()).") {
                 // Read again at the tap, so Undo restores what was there at that moment.
                 let current = setting.read(defaults)
+                box.raw = setting.snapshot(defaults)
                 guard setting.write(new, defaults) else { throw SettingChangeError.notAllowed }
-                old = current
+                box.taken = true
+                changed(current)
             },
-            secondary: CalmAction("Not now", role: .plain) { dismissed = true })
+            secondary: CalmAction("Not now", role: .plain, run: dismiss))
         out.doneLine = "\(setting.title) is \(setting.label(new))"
         out.undo = ChatCardAction(title: "Undo", failureText: "Could not undo.") {
-            setting.write(old, defaults)
+            guard box.taken, setting.restore(box.raw, defaults) else { throw SettingChangeError.notRestored }
         }
-        out.undoneLine = "\(setting.title) is \(setting.label(old))"
+        out.undoneLine = "\(setting.title) is \(setting.label(shownOld))"
         return out
     }
 }
 
-private enum SettingChangeError: Error { case notAllowed }
+/// What a Change replaced, as stored: a string, a Bool, a number or nothing.
+final class SettingSnapshotBox {
+    var raw: Any?
+    var taken = false
+}
+
+enum SettingChangeError: Error { case notAllowed, notRestored }
 
 #Preview {
     VStack(spacing: Theme.Space.l) {

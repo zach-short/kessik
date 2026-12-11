@@ -55,3 +55,12 @@ Owed:
 - Tainted topic: the phone has no taint flag on a message, so the "no settings card in a tainted topic" rule is held by the mini (it stores a class `open` card only). The phone side cannot enforce it until the message carries the flag.
 - Passed state (`newerMessageExists`) is not wired for setting cards: `ChatView.swift` is not in the owned list. The Not now button still works.
 - `docs/agent-protocol.md` line 305 still says the client sends `open` and `deny`; update it to `open`, `change` and `deny`.
+
+## Fix round 1, 2026-12-11
+
+- B1 fixed. Change snapshots the raw stored value (`AppSetting.snapshot`) before it writes. Undo calls `AppSetting.restore`, which skips the allowed-list check, puts the raw value back (nil removes the key) and verifies it. A restore that did not hold, or an Undo with no Change behind it, throws, so `undoFailure` shows. An imported palette id and an imported font family now restore as stored. Change keeps the allowed-list check.
+- N1 fixed. The card actions are now `SettingCardView.makeActions`, tested for Change, Undo, Undo once, imported palette, imported font, a key never set, and an Undo with nothing to restore.
+- N3 fixed. `docs/agent-protocol.md` line 305 now says `open`, `change` and `deny`.
+- Mutants run, both killed: Undo writes the new value (4 tests failed); Undo uses the checked write of the old slug or string (imported palette, imported font and unset-key tests failed).
+- Gates: Home exit 0; public exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`; check-public clean.
+- N2 stays owed (card state on redraw, old proposals keeping a live Change button; needs `ChatView.swift`).
