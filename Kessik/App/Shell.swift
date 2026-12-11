@@ -832,8 +832,7 @@ struct Shell: View {
                     .shellPagePushed(!workPath.isEmpty)
             }
         case .tasksNotice:
-            CalmState(.empty("Your tasks will show here, with the board rows beside them.", nil))
-                .frame(maxHeight: .infinity)
+            TasksView()
         case .macMenu:
             ShellMacsMenu(onOpenShell: { shellHost = link.host },
                           onConnectOther: { present(.quickConnect) },

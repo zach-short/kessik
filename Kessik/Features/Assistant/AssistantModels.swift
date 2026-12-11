@@ -150,6 +150,18 @@ enum Assistant {
         var archivedAt: String?
     }
 
+    /// One of the owner's own tasks on the mini (home-server item 178): a note in the owner's
+    /// words. Nothing runs for it. `due` is a day such as 2026-12-31, or nil.
+    struct Task: Decodable, Identifiable, Equatable {
+        var id: Int
+        var title: String
+        var repo: String?
+        var due: String?
+        var done: Bool
+        var createdAt: String
+        var finishedAt: String?
+    }
+
     struct Fact: Decodable, Identifiable, Equatable {
         var id: Int
         var text: String
@@ -347,6 +359,7 @@ enum AssistantRequest {
         "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest", "capabilities", "proactive-set", "surface-set",
+        "tasks", "task-add", "task-finish", "task-del",
     ]
 
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil) throws -> String {
@@ -677,6 +690,10 @@ enum Approval {
 }
 
 extension AssistantReply {
+    /// What `tasks` answers: the owner's own tasks (item 126).
+    struct Tasks: Decodable { var tasks: [Assistant.Task] }
+    /// What `task-add` and `task-finish` answer: the task as stored.
+    struct OneTask: Decodable { var task: Assistant.Task }
     /// What `ping` says about the app list: the hash the mini holds, or null (home-server item 200).
     struct SurfacePing: Decodable { var surface: String? }
     /// What `surface-set` answers: the stored hash and the number of entries.

@@ -138,6 +138,7 @@ targets:
           - ChatOutboxTests.swift
           - DetachedStartTests.swift
           - JobActivitySheetTests.swift
+          - TaskUITests.swift
     dependencies:
       - target: Kessik
     settings:
@@ -165,6 +166,7 @@ targets:
           - JobActivitySheetTests.swift
           - OnboardingTests.swift
           - SetupFlowTests.swift
+          - TaskUITests.swift
     dependencies:
       - target: KessikHome
     settings:
