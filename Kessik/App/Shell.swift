@@ -317,6 +317,127 @@ enum ShellDestination: Equatable {
     }
 }
 
+// MARK: - Agent surface (item 105)
+
+// Each shell type describes itself to the agent here, in an exhaustive switch: a new tab, place
+// or sheet does not compile without an entry or the id of the entry that covers it.
+
+extension ShellTab {
+    var agentSource: AgentSurfaceSource {
+        switch self {
+        #if KESSIK_HOME
+        case .chat:
+            .entry(.place("chat", "Chat", "The chat with the assistant, on the chat on screen",
+                          symbol: symbol, path: "Chat", target: .tab(.chat)))
+        case .tasks:
+            .entry(.place("tasks", "Tasks", "The task list", symbol: symbol, path: "Tasks", target: .tab(.tasks)))
+        case .work:
+            .entry(.place("work", "Jobs", "The Work tab: every coding job, running, waiting and done",
+                          symbol: symbol, path: "Work", target: .tab(.work)))
+        #else
+        case .chat:
+            .entry(.place("chat", "Chat", "The agent chat", symbol: symbol, path: "Chat", target: .tab(.chat)))
+        case .sessions:
+            .entry(.place("sessions", "Sessions", "Terminal sessions on your Macs, with archived sessions",
+                          symbol: symbol, path: "Sessions", target: .tab(.sessions)))
+        case .remote:
+            .entry(.place("remote", "Remote", "Control the Mac with a remote pad. Shows only while the Remote switch is on",
+                          symbol: symbol, path: "Remote", target: .tab(.remote), needsRemote: true))
+        #endif
+        }
+    }
+}
+
+extension ShellPlace {
+    var agentSource: AgentSurfaceSource {
+        switch self {
+        #if KESSIK_HOME
+        case .remote:
+            .entry(.place("remote", title, "Control the Mac with a remote pad. Shows only while the Remote switch is on",
+                          symbol: symbol, path: "Menu > More > Remote", target: .place(self), needsRemote: true))
+        case .drafts:
+            .entry(.place("drafts", title, "Mail replies the assistant drafted for review. None of them is sent",
+                          symbol: symbol, path: "Menu > Shadow drafts", target: .place(self)))
+        case .aboutMe:
+            .entry(.place("about-me", title, "The facts the assistant keeps about you",
+                          symbol: symbol, path: "Menu > About me", target: .place(self)))
+        case .health:
+            .entry(.place("health", title, "The mini's health: the model, the jobs and the loops",
+                          symbol: symbol, path: "Menu > More > Server health", target: .place(self)))
+        case .sessions:
+            .entry(.place("sessions", title, "Terminal sessions on your Macs, with archived sessions inside",
+                          symbol: symbol, path: "Menu > Sessions", target: .place(self)))
+        case .digest:
+            // It sends: an action, which item 107's cards will draw. Not published before then.
+            .entry(AgentSurfaceEntry(id: "digest", kind: .action, title: title,
+                                     summary: "Sends the digest to Telegram, with counts only",
+                                     safety: .act, symbol: symbol, path: "Menu > More > Send digest",
+                                     target: .place(self)))
+        #else
+        case .macs:
+            .entry(.place("macs", title, "Your Macs: add, edit and choose one",
+                          symbol: symbol, path: "Menu > Macs", target: .place(self)))
+        case .archived:
+            .entry(.place("sessions.archived", title, "Sessions you archived",
+                          symbol: symbol, path: "Menu > Archived sessions", target: .place(self)))
+        case .guides:
+            .entry(.place("guides", title, "Help: how-to guides for setup, keys, Claude and the terminal",
+                          symbol: symbol, path: "Menu > Guides", target: .place(self)))
+        #endif
+        }
+    }
+}
+
+extension ShellSheet {
+    var agentSource: AgentSurfaceSource {
+        switch self {
+        case .sessions: .covered(by: "sessions")
+        case .remote: .covered(by: "remote")
+        case .settings:
+            .entry(.place("settings", "Settings", "All settings: Macs, Appearance, Tabs, Security and About",
+                          symbol: "gearshape", path: "Settings", target: .sheet(.settings)))
+        case .connection:
+            .entry(.place("connection", "Connection", "The connection to your Mac, and what to do when it fails",
+                          symbol: "dot.radiowaves.left.and.right", path: "Status button", target: .sheet(.connection)))
+        case .quickConnect:
+            .entry(.place("quick-connect", "Use another Mac", "Connect to a Mac that is not saved",
+                          symbol: "network", path: "Macs button > Use another Mac", target: .sheet(.quickConnect)))
+        #if KESSIK_HOME
+        case .macs:
+            .entry(.place("macs", "Macs", "Your Macs: add, edit and choose one",
+                          symbol: "laptopcomputer", path: "Macs button > Manage Macs", target: .sheet(.macs)))
+        case .guides:
+            .entry(.place("guides", "Guides", "Help: how-to guides for setup, keys, Claude and the terminal",
+                          symbol: "book", path: "Settings > About > Guides", target: .sheet(.guides)))
+        case .drafts: .covered(by: "drafts")
+        case .aboutMe: .covered(by: "about-me")
+        case .health: .covered(by: "health")
+        case .capabilities:
+            .entry(.place("capabilities", "What the assistant can do", "The parts of the assistant and what each may do",
+                          symbol: "checklist", path: "Status button", target: .sheet(.capabilities)))
+        #else
+        case .macs: .covered(by: "macs")
+        case .guides: .covered(by: "guides")
+        #endif
+        }
+    }
+}
+
+/// Where the next Settings or Guides sheet starts. A reference, so the sheet's content reads the
+/// value the router wrote in the same update: a plain `@State` value read there was still the old
+/// one when the sheet was built (item 105).
+final class ShellSheetStart {
+    var settings: [SettingsPage] = []
+    var setup: TabSetup?
+    var guide: String?
+
+    func clear() {
+        settings = []
+        setup = nil
+        guide = nil
+    }
+}
+
 /// The tint of the status button: the one shared connection state in three words.
 enum ShellStatusTone: Equatable {
     case online, waitsForYou, offline
@@ -442,6 +563,8 @@ struct Shell: View {
     @State private var sheet: ShellSheet?
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
+    /// Where an agent place card starts Settings and Guides (item 105). Cleared when the sheet closes.
+    @State private var start = ShellSheetStart()  // one object for the life of the shell
     @State private var keyboardShown = false
     /// iOS 26: a tap on the resting chat box swaps it for the focused box in the same place (same
     /// draft, so no text is lost).
@@ -546,6 +669,7 @@ struct Shell: View {
             }
             .fullScreenCover(item: $shellHost) { host in TerminalScreen(host: host) }
             .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
+            .environment(\.openAgentTarget) { go($0) }
             #if KESSIK_HOME
             .environment(outbox)
             .environment(chats)
@@ -619,6 +743,57 @@ struct Shell: View {
         if let nextSheet {
             self.nextSheet = nil
             sheet = nextSheet
+        } else {
+            start.clear()
+        }
+    }
+
+    /// Opens a sheet fresh: one already open closes first, even the same one, so a new start page
+    /// takes effect.
+    private func reopen(_ item: ShellSheet) {
+        if sheet == nil {
+            sheet = item
+        } else {
+            nextSheet = item
+            sheet = nil
+        }
+    }
+
+    /// What an agent place card opens (item 105): the drawer closes, then the tab, sheet or page.
+    /// A page pushed in a tab closes any sheet first.
+    private func go(_ target: AgentTarget) {
+        drawerOpen = false
+        switch target {
+        case .tab(let item):
+            open(.tab(item))
+        case .place(let place):
+            open(ShellDestination.of(place))
+        case .sheet(let item):
+            reopen(item)
+        case .settings(let path, let setup):
+            start.settings = path
+            start.setup = setup
+            reopen(.settings)
+        case .guide(let id):
+            start.guide = id
+            reopen(.guides)
+        #if KESSIK_HOME
+        case .chatPage(let route):
+            sheet = nil
+            tab = .chat
+            chats.state.path = [route]
+        case .newChat:
+            sheet = nil
+            chats.state.newChat(mac: store.activeMac?.id)
+            tab = .chat
+        case .archivedJobs:
+            sheet = nil
+            tab = .work
+            workPath = NavigationPath([ArchivedJobsRoute()])
+        case .job:
+            // The chat opens a job's activity itself; it holds the sheet.
+            break
+        #endif
         }
     }
 
@@ -832,7 +1007,7 @@ struct Shell: View {
             SessionsView()
                 .environment(\.pageHeaderTitle, .inline)
         case .settings:
-            SettingsView()
+            SettingsView(start: start.settings, setup: start.setup)
         case .remote:
             ShellSheetStack(title: "Remote") { RemoteView().environment(\.pageHeaderTitle, .hidden) }
         case .connection:
@@ -846,7 +1021,7 @@ struct Shell: View {
                     .background(Theme.background)
             }
         case .guides:
-            ShellSheetStack(title: "Guides") { GuidesList() }
+            ShellSheetStack(title: "Guides") { GuidesList(start: start.guide) }
         case .quickConnect:
             QuickConnectSheet { host in
                 quickHost = host
@@ -1193,7 +1368,16 @@ struct ConnectionDetail: View {
 }
 
 /// Every guide, for the drawer. Settings keeps its own list. The sheet's stack holds the bar.
+/// A place card can open it on one guide (`start`, a guide id).
 private struct GuidesList: View {
+    @State private var opened: Guide?
+    private let start: String?
+    @State private var started = false
+
+    init(start: String? = nil) {
+        self.start = start
+    }
+
     var body: some View {
         List(Guide.all) { guide in
             NavigationLink {
@@ -1206,6 +1390,16 @@ private struct GuidesList: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .navigationDestination(item: $opened) { GuideView(guide: $0, from: .remote) }
+        // A stack drops a page it holds before it appears, so the start guide opens once the
+        // list is on screen, with no push animation.
+        .onAppear {
+            guard !started else { return }
+            started = true
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { opened = Guide.all.first { $0.id == start } }
+        }
     }
 }
 

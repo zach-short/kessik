@@ -149,7 +149,7 @@ Fields:
 - `protocol` is the fixed text `kessik-agent`. A reply with any other value is not from a compatible agent.
 - `version` is the highest protocol version the agent speaks, a whole number. This document is version 1.
 - `name` is a short text the client may show. At most 60 characters.
-- `groups` lists the groups the agent implements: `chat` (required), `jobs`, `channels`, `files`.
+- `groups` lists the groups the agent implements: `chat` (required), `jobs`, `surface`, `channels`, `files`.
 - `verbs` lists every verb on the agent's allow list. Each verb of a listed group must appear here. The client uses this list, not the group names alone, to decide what it can call.
 - `limits` are the caps the agent enforces. They may be lower than the caps in "Size caps", never higher. A client uses the lower of its own cap and the agent's cap.
 - `data` is the data statement (see "Data rules").
@@ -280,6 +280,29 @@ A channel is a named place that has its own chats and its own scope for the agen
 ### Group files
 
 The group `files` carries files the user shares with the agent. It is reserved in the same way as `channels`. Version 1 defines no verbs for it.
+
+### Group surface: app places
+
+The client describes the places of the app once, and the agent's model may propose one place card per reply. The client draws the card from its own list and opens the place only after the user taps it. Nothing in this group changes the client or the agent's data.
+
+| Verb | Request | Reply |
+|---|---|---|
+| `surface-set` | `surface-set <payload>` | `{"ok": true, "surface": "<hash>", "entries": 56}` |
+
+The payload is `{"hash", "entries"}` and nothing else:
+
+- `hash` is 8 to 128 lowercase hexadecimal characters. The client sends the SHA-256 of its entry list.
+- `entries` is a list of 1 to 300 entries. Each entry has `id`, `kind`, `title` and `class`, and may have `summary` and `params`.
+- `id` is at most 64 characters: lowercase letters and digits, with `.` or `-` between them, for example `settings.appearance`. Ids are unique.
+- `kind` is `place`, `setting` or `action`. `class` is `open`, `change`, `act`, `signed` or `deny`.
+- `title` (at most 60 characters) and `summary` (at most 200) are plain text on one line, from the set of ASCII letters, digits, space and `. , ' ( ) & / : ; ? ! + > -`.
+- `params` maps at most 8 names to exactly one of `{"values": [...]}`, `{"entity": "job" | "chat"}` or `{"min": n, "max": n}`.
+
+The agent checks the whole payload against these rules. A payload that breaks one is refused whole, and the stored list stays. The agent keeps only the newest list. `ping` and `send` return the stored hash as `surface` (null when none), so the client sends its list again when the hash differs from its own.
+
+A message of `conv` may carry `surface`: `{"id", "params", "reason"}` or null. `id` is an entry of the stored list, `params` holds a value for each parameter of that entry, and `reason` is a line of at most 120 characters or null. The agent never stores a card for an entry of class `deny`. A topic that read outside text (mail, a calendar, a shared file) may propose class `open` only, and keeps no reason.
+
+The client checks a proposal again against its own list before it draws anything. It draws no card for an unknown id, an entry that is not available now, a class it does not draw, a `deny` entry or a bad value. A malformed `surface` field reads as no card and never fails the message. The card's title, icon and path come from the client's list, never from the model. The Kessik client sends the classes it can draw: `open` and `deny` today.
 
 ### Extensions
 

@@ -10,6 +10,7 @@ struct ChatView: View {
     @Environment(ChatList.self) private var chats
     @Environment(\.showTab) private var showTab
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     let target: ChatTarget
     /// True for the chat at the root of the Chat tab (item 110): no way back, the pen at the top,
     /// and the tab bar stays.
@@ -198,6 +199,17 @@ struct ChatView: View {
                 Bubble(text: message.text, mine: message.isUser)
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
+                    // A list card from a proposed place keeps the model's reason line.
+                    if message.view?.kind == nil, let reason = message.proposal?.reason {
+                        Text(verbatim: reason)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, Theme.Space.l)
+                    }
+                } else if let proposal = message.proposal, let card = AppCard.make(proposal, remote: remoteEnabled) {
+                    // A place the reply proposes (item 105). Only the owner's tap opens it.
+                    AppCardView(card: card, openJob: openJob)
                 }
             }
         }
@@ -280,6 +292,15 @@ struct ChatView: View {
         }
     }
 
+    /// A job's place card: reads the jobs and opens that job's activity sheet, which holds the link
+    /// to its terminal. Nothing is typed.
+    private func openJob(_ id: Int) async throws {
+        guard let mac = store.activeMac else { throw AssistantRequest.BadArgument() }
+        let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
+        guard let job = jobs.first(where: { $0.id == id }) else { throw AssistantRequest.BadArgument() }
+        activity = JobActivityTarget(job: job)
+    }
+
     /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
     /// its own task, so the refresh ends at once.
     private func load(pollInline: Bool = true) async {
@@ -314,7 +335,10 @@ struct ChatView: View {
         do {
             var payload: [String: Any] = ["text": body]
             if let convID { payload["conv"] = convID }
-            let sent = try await assistant.call(AssistantReply.Sent.self, to: mac, user: user, "send", payload: payload)
+            let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
+            // The mini says which app list it holds; another one (a reset mini) gets the list again.
+            let held = sent.surface
+            Task { await chats.noteSurface(held, mac: mac, assistant: assistant, user: user, remote: remoteEnabled) }
             convID = sent.conv
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)
