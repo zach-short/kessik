@@ -467,6 +467,16 @@ enum ShellStatusTone: Equatable {
         }
     }
 
+    /// The label of the centre button. Kessik Home names the agent, whose page it opens; the
+    /// public edition names the connection. Both keep the connection state.
+    static func centreLabel(_ status: ConnectionStatus) -> String {
+        #if KESSIK_HOME
+        "Kessik, \(spoken(status))"
+        #else
+        "Connection, \(spoken(status))"
+        #endif
+    }
+
     /// What VoiceOver reads on the status button: the connection in words. A login is named, so
     /// the owner knows what the Mac needs.
     static func spoken(_ status: ConnectionStatus) -> String {
@@ -578,6 +588,11 @@ struct Shell: View {
     @State private var outbox = ChatOutbox()
     /// The chats of the drawer and the chat the Chat tab shows (item 110).
     @State private var chats = ChatList()
+    /// The tasks that need input: the Tasks tab's badge (item 131).
+    @State private var tasksWaiting = 0
+    @Environment(AssistantLink.self) private var assistant
+    @AppStorage(SettingsKey.assistantUser) private var assistantUser = "agent"
+    @Environment(\.scenePhase) private var scenePhase
     #endif
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
@@ -609,6 +624,8 @@ struct Shell: View {
                 #if KESSIK_HOME
                 if showsComposer { tabComposer }
                 #endif
+            } badge: { item in
+                badgeCount(item)
             }
         } else {
             ZStack {
@@ -673,6 +690,8 @@ struct Shell: View {
             #if KESSIK_HOME
             .environment(outbox)
             .environment(chats)
+            // The badge reads the jobs again when the connection, the tab or the app's phase changes.
+            .task(id: "\(connection.status)|\(tab.rawValue)|\(scenePhase)") { await loadTaskBadge() }
             #endif
             .sensoryFeedback(.selection, trigger: tab)
             .onChange(of: tab) { _, now in opened.insert(now) }
@@ -864,8 +883,38 @@ struct Shell: View {
     // MARK: Chrome
 
     private var pillTabs: [PillTab<ShellTab>] {
-        tabs.map { PillTab($0, label: $0.title, systemImage: $0.symbol) }
+        tabs.map { item in
+            let count = badgeCount(item)
+            return PillTab(item, label: item.title, systemImage: item.symbol, badge: count > 0 ? .count(count) : nil)
+        }
     }
+
+    /// The badge of a tab: in Kessik Home, the tasks that need input on Tasks. Zero shows none.
+    private func badgeCount(_ item: ShellTab) -> Int {
+        #if KESSIK_HOME
+        ShellTaskBadge.count(for: item, waiting: tasksWaiting)
+        #else
+        0
+        #endif
+    }
+
+    #if KESSIK_HOME
+    /// Reads the jobs list for the badge, only while the Mac answers, so the badge never starts a
+    /// login. A failure keeps the last count.
+    private func loadTaskBadge() async {
+        guard assistantEnabled else { tasksWaiting = 0; return }
+        #if DEBUG
+        if TaskSamples.any {
+            tasksWaiting = ShellTaskBadge.waiting(TaskSamples.on ? TaskSamples.jobs : [])
+            return
+        }
+        #endif
+        guard scenePhase == .active, connection.status == .connected, let mac = store.activeMac,
+              let jobs = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
+        else { return }
+        tasksWaiting = ShellTaskBadge.waiting(jobs)
+    }
+    #endif
 
     private var places: [DrawerPlace<ShellPlace>] {
         ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled)
@@ -897,7 +946,7 @@ struct Shell: View {
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
                 }
-                FloatingButton(accessibilityLabel: "Connection, \(ShellStatusTone.spoken(connection.status))") {
+                FloatingButton(accessibilityLabel: ShellStatusTone.centreLabel(connection.status)) {
                     perform(ShellRoute.statusButton)
                 } label: {
                     StatusMark(tint: tone.color)
@@ -1314,21 +1363,40 @@ private struct UnreadDot: View {
     }
 }
 
-/// The Kessik mark in the status button, with a ring in the tint of the connection state.
+/// The agent's own mark in the centre button (item 131), in the accent color and still, with a
+/// small dot at its corner in the tint of the connection state. The label carries the state.
 private struct StatusMark: View {
     var tint: Color
+    static let dot: CGFloat = 9
 
     var body: some View {
-        Image("AppMark")
-            .resizable()
-            .frame(width: 24, height: 24)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Space.s - 2, style: .continuous))
-            .padding(3)
-            .overlay(RoundedRectangle(cornerRadius: Theme.Space.s + 1, style: .continuous)
-                .strokeBorder(tint, lineWidth: 2))
+        AgentMark(style: AgentMarkStore.style(for: nil), state: .idle, size: 26,
+                  colorOverride: Theme.accent, isActive: false)
+            .frame(width: 30, height: 30)
+            .overlay(alignment: .bottomTrailing) {
+                Circle()
+                    .fill(tint)
+                    .frame(width: Self.dot, height: Self.dot)
+                    .overlay(Circle().strokeBorder(Theme.background, lineWidth: 1.5).padding(-1.5))
+                    .offset(x: 2, y: 1)
+            }
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
+
+#if KESSIK_HOME
+/// The Tasks tab's badge: the jobs that wait for the owner, read the way the chat reads them.
+enum ShellTaskBadge {
+    static func waiting(_ jobs: [Assistant.Job]) -> Int {
+        jobs.filter { $0.status == "waiting" }.compactMap(TaskItem.init(job:)).count
+    }
+
+    static func count(for tab: ShellTab, waiting: Int) -> Int {
+        tab == .tasks ? max(waiting, 0) : 0
+    }
+}
+#endif
 
 /// The middle status button opens this until item 71: the one connection sentence, and a way to
 /// the Sessions screen when the Mac does not answer. No Done button: a swipe down closes it.

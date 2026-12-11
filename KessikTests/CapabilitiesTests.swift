@@ -56,6 +56,23 @@ final class CapabilitiesTests: XCTestCase {
         XCTAssertEqual(CapabilitiesView.modelsText(primary: false, router: false), "Local models down.")
     }
 
+    func testTheTasksBadgeCountsOnlyJobsThatWaitAndOnlyOnTasks() {
+        let jobs = TaskSamples.jobs
+        let waiting = jobs.filter { $0.status == "waiting" }.count
+        XCTAssertGreaterThan(waiting, 0)
+        XCTAssertEqual(ShellTaskBadge.waiting(jobs), waiting)
+        XCTAssertEqual(ShellTaskBadge.waiting([]), 0)
+        XCTAssertEqual(ShellTaskBadge.count(for: .tasks, waiting: 3), 3)
+        XCTAssertEqual(ShellTaskBadge.count(for: .chat, waiting: 3), 0)
+        XCTAssertEqual(ShellTaskBadge.count(for: .work, waiting: 3), 0)
+    }
+
+    func testTheCentreButtonNamesTheAgentAndKeepsTheConnectionState() {
+        XCTAssertEqual(ShellStatusTone.centreLabel(.connected), "Kessik, Connected to your Mac")
+        XCTAssertEqual(ShellStatusTone.centreLabel(.needsLogin), "Kessik, Your Mac needs a login")
+        XCTAssertEqual(ShellStatusTone.centreLabel(.macNotAnswering), "Kessik, Mac offline")
+    }
+
     func testThePrivacyLineNamesNoPerson() {
         XCTAssertEqual(CapabilitiesView.privacyLine, "Health records, passwords and messages stay on your Mac mini.")
     }
