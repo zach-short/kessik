@@ -1,4 +1,4 @@
-# 109. Answer a waiting job from the chat
+# 109. Answer a waiting job from the chat, and let the agent learn when to act alone
 
 *Opened 2026-12-10, from the owner's direction on item 104's open question.*
 
@@ -37,3 +37,15 @@ Building any of it. Changing what a job may do without a prompt. Any path where 
 ## Hand back
 
 Write `docs/design/answer-jobs-from-chat-2026-12-10.md`, commit it naming the file, and append a `## Close-out, <date>` section to this file with the open questions.
+
+## Owner direction, 2026-12-10 (later): widen the scope
+
+The owner wants to interact only with the agent. The agent has full purview over the chat and the jobs, and acts on the owner's behalf when it has learned enough to decide with confidence. Trust differs by project: a hobby project whose agents run thorough checks may let the agent approve a build publish; a paid project gets less; a project whose design direction is still open needs the owner. The agent must learn this over time from evidence (commit and push history, board items, mail, the owner's past answers in Kessik), not from hand-kept notes, and it must be built as a professional, scalable system.
+
+So this scope also answers:
+
+8. The learned-judgment model. Recommendation to test: every owner decision (a job answer, an approval, a correction) is stored as a structured record with its project, action class and evidence; the agent first runs in shadow mode, predicting the owner's answer and comparing; autonomy for one project and one action class turns on only when its measured agreement passes a threshold over enough cases, and turns off on a miss. Say what the evidence sources are and how each stays inside the privacy boundary (local models for mail).
+9. Acting through Claude Code's own controls first: per-project permission modes and allow lists set at the job start, before any path that answers a prompt inside a running job.
+10. What never becomes autonomous (money, passwords, sudo, store submission, deleting what git cannot restore), and how the owner sees, audits and undoes every autonomous act.
+
+The model tier of the scope rises to Default with a Deep review, as above. Write `docs/design/learned-autonomy-2026-12-10.md` as well, or one document covering both.
