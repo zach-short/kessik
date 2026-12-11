@@ -53,3 +53,21 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 ## Owner report, 2026-12-10 (a chat page)
 
 On a device build, an open chat page (`ChatView`, pushed from the Chat tab) shows its system navigation bar under the shell's floating buttons: the chat title ("What kind of car do I drive" in the owner's screenshot) draws behind the center and right buttons, and the back chevron behind the menu button. This item owns `ChatView.swift`, so it fixes it the same way item 101 fixes `AssistantView`: hide the system navigation bar on the chat page in the shell, show the title in the page below the floating buttons (one line, truncated), and keep the way back (the edge swipe on a pushed page, item 84, and the shell's back control if one exists). Take a screenshot of an open chat's top and confirm nothing draws under the floating buttons.
+
+## Close-out, 2026-12-10
+
+Built on Sonnet 5.5 (tier trial), branch `row-104-build`. An audit follows.
+
+What changed:
+
+- New `JobActivitySheet.swift`: `JobActivityTarget` (a value made from a job or a chat card) and `JobActivitySheet` (title, task, the full `AgentActivityView`; drag indicator, swipe to close, no Done button). The target clears the session unless the job is running or waiting, so the "Open the terminal" link shows only then. `AgentActivityView.swift` is not owned and is unchanged. A code comment says the sheet is a bridge until items 72 and 93.
+- `JobsView.swift`: a row tap sets the sheet target, never the terminal. The link sets a pending launch; the terminal cover opens when the sheet has closed. Failed and approved rows are now tappable (they open a sheet with no link). The `ArchivedJobsRoute` value link is untouched.
+- `ChatView.swift`: a tap on a job card (not proposed, not declined) opens the sheet. The card's "Answer" button now opens the sheet as well, so the terminal is one tap away in the sheet; say if "Answer" should open the terminal at once. `open(job:)` stays for the trust prompt. The system navigation bar is hidden; the title and the More menu are drawn in a page header below the shell buttons, with a Back button (the edge swipe did not pop the page in the simulator with the bar hidden, so the button is the sure way back).
+- The header clears the shell buttons with a 52 pt top padding computed from `FloatingButtonMetrics` (the same value as item 101's `contentMargins` in `AssistantView.swift`). Both are stopgaps; one later fix in `Shell.swift` removes both.
+- Tests: `JobActivitySheetTests` (6 tests), in `project.yml` excludes of `KessikTests` and includes of `KessikHomeTests`.
+
+Gates: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 482 tests, 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`); KessikHomeTests Executed 169 tests, 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 169 tests. `scripts/check-public.sh`: clean (personal word list absent in a worktree).
+
+Screenshots (iPhone 17, iOS 27.2, dark, default size), in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-104-chat-top.png`, `row-104-card-sheet-running.png`, `row-104-card-sheet-done-nolink.png`, `row-104-work-sheet.png`. The simulator has no Mac, so job data came from a temporary local harness (a launch argument that filled sample jobs and chat cards). It was removed before the commit and is not in the repo.
+
+Not seen: the terminal opening from the link (no Mac); AX5, light mode, Reduce Motion, VoiceOver; the Archived jobs edge swipe (the simulator edge swipe did not pop any page, so it is not a valid test here; the value link is unchanged); the edge swipe on the chat page.
