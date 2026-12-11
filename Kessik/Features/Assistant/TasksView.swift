@@ -11,6 +11,7 @@ import SwiftUI
 struct TasksView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
+    @Environment(ChatList.self) private var chats
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -83,6 +84,13 @@ struct TasksView: View {
         .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await load() }
         .task { await load() }
+        // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
+        .onChange(of: chats.tasksGroup, initial: true) { _, request in
+            guard let request else { return }
+            groupFilter = request.repo
+            if request.repo != nil { scope = .all }
+            chats.tasksGroup = nil
+        }
         .fullScreenCover(item: $thread) { target in
             TaskThreadView(target: target, onFinish: target.item.isNote ? { id, done in await setDone(id, done) } : nil)
         }

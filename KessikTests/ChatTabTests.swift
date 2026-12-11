@@ -61,6 +61,32 @@ final class ChatDrawerTests: XCTestCase {
         XCTAssertEqual(state.shown.convID, 2)
     }
 
+    /// The projects are the repo names, sorted without case.
+    func testProjectsAreTheRepoNamesSorted() {
+        let parsed = [["name": "sandbox", "path": "/a/sandbox"], ["name": "Kessik", "path": "/a/Kessik"],
+                      ["name": "home-server", "path": "/a/home-server"], ["path": "/a/no-name"]]
+        XCTAssertEqual(ChatList.repoNames(parsed), ["home-server", "Kessik", "sandbox"])
+    }
+
+    /// At most eight projects, then "All projects".
+    func testTheDrawerListsEightProjectsThenAllProjects() {
+        let three = ["a", "b", "c"]
+        XCTAssertEqual(ChatList.drawerProjects(three).shown, three)
+        XCTAssertFalse(ChatList.drawerProjects(three).more)
+        let eight = (1...8).map { "repo\($0)" }
+        XCTAssertEqual(ChatList.drawerProjects(eight).shown, eight)
+        XCTAssertFalse(ChatList.drawerProjects(eight).more)
+        let nine = eight + ["repo9"]
+        XCTAssertEqual(ChatList.drawerProjects(nine).shown, eight)
+        XCTAssertTrue(ChatList.drawerProjects(nine).more)
+        XCTAssertTrue(ChatList.drawerProjects([]).shown.isEmpty)
+    }
+
+    /// Two requests for the same project are not equal, so the Tasks tab applies the second too.
+    func testEachTasksRequestIsNew() {
+        XCTAssertNotEqual(TasksGroupRequest(repo: "kessik"), TasksGroupRequest(repo: "kessik"))
+    }
+
     /// The three places the drawer shows have three different colors, and none is the gray of
     /// plain text.
     func testThePlacesHaveTheirOwnColors() {
