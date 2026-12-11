@@ -102,7 +102,16 @@ struct ChatView: View {
 
     /// The chat's title, one line, with the More menu, in the page under the shell's buttons.
     private var header: some View {
-        HStack(spacing: Theme.Space.s) {
+        HStack(spacing: Theme.Space.xs) {
+            // A hidden system bar can lose the edge swipe, so the way back is also a button.
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.appBody.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Back")
             Text(title)
                 .font(.appHeadline)
                 .foregroundStyle(Theme.textPrimary)
@@ -123,7 +132,7 @@ struct ChatView: View {
                 .accessibilityLabel("More")
             }
         }
-        .padding(.leading, Theme.Space.l)
+        .padding(.leading, Theme.Space.xs)
         .padding(.trailing, Theme.Space.s)
         .frame(minHeight: 44)
         // The shell's top bar does not reach this page's safe area (the system bar is hidden), so
