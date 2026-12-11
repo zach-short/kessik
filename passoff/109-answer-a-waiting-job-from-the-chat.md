@@ -57,3 +57,26 @@ The model tier of the scope rises to Default with a Deep review, as above. Write
 - The owner is willing to let the agent fill in passwords and run sudo. The board session disagreed (see below); the scope must treat this as **owner's call** and give the narrow alternatives.
 
 The board session's reasons against a general password and sudo power: the agent reads untrusted text (mail, web pages, job output), so a prompt injection that reaches an agent holding passwords or root can steal every secret or undo every boundary on the mini at once, including the `agent` user isolation and the privacy boundary; and a root action cannot be audited or undone by the agent's own log. Narrow alternatives to compare: fixed sudoers entries for named commands through the planned root-owned broker (home-server decision 14); a password manager hand-off that the owner approves on the phone per item, where the agent never sees the value; scoped tokens in the keychain for named services.
+
+## Close-out, 2026-12-10
+
+Scoped on Opus 5.5 (the board tier), branch `row-109-scope`. No code. The scope is `docs/design/answer-jobs-from-chat-2026-12-10.md`, one document for both parts of the item. It answers questions 1 to 10, lists the rows for both boards (section 14) and ends with the threat model (section 15). A Deep review of the scope is still owed.
+
+Context7 was not present in this session; Claude Code flags were checked with the installed `claude --help`, version 2.1.345. Hook behaviour is taken from the calm workflow design (docs at 2.1.341) and has proof steps P6 to P10.
+
+Findings for the board session:
+
+- F1. Jobs that Kessik starts today (`JobStart.swift:18-20`) pass no permission mode and no deny list. If the mini starts terminal sessions in auto mode, as calm workflow section 11 records, a model classifier already approves prompts in those jobs, and every job inherits the user allow list. Row K-0 is the one-line fix.
+- F2. `default` is accepted but no longer listed as a permission mode in 2.1.345 (`manual` is). Proof P8.
+- F3. `--setting-sources` can drop the user settings from a job, which the calm design said `--settings` cannot do. Proof P7.
+- F5. "10 of 10" in shadow mode has a Wilson lower bound of 0.72. The scope replaces it with risk-graded gates.
+
+Open questions for the owner (section 12.3 of the scope):
+
+- Q-A. Passwords and sudo: a general power, or the narrow paths (named root commands through the root-owned export, password manager hand-off per item, scoped tokens per service)? Recommendation: the narrow paths.
+- Q-B. When a project and action class pass the agreement gate, does autonomy turn on by itself, or after one Face ID tap? Recommendation: one tap.
+- Q-C. Which projects are passion and which are paid (a new Stakes column in `projects.md`, set once; evidence may only move a project to paid)?
+- Q-D. `acceptEdits` for own-tier jobs from day one, in their disposable clones? Recommendation: yes.
+- Q-E. The quiet window before an autonomous store submission for a passion project. Recommendation: 30 minutes with Cancel.
+
+Smallest first row: K-0, then K-A (answer a waiting job's plain question from its sheet, by pane read and a verbatim `send-keys -l`, no server change). First row toward learned autonomy: HS-A (the bridge ledger).
