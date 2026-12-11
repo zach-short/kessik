@@ -209,3 +209,112 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(flag.level, .unknown)
     }
 }
+
+/// Item 110: the Chat tab is one chat, and the drawer lists the chats.
+@MainActor
+final class ChatTabTests: XCTestCase {
+    private let macA = UUID()
+    private let macB = UUID()
+
+    private func conv(_ id: Int, _ title: String, _ updated: String) -> Assistant.Conversation {
+        Assistant.Conversation(id: id, title: title, updatedAt: updated)
+    }
+
+    func testTheRootIsAChatAndTheFirstLoadOpensTheNewest() {
+        var state = ChatTabState(mac: macA)
+        XCTAssertNil(state.shown.convID)
+        XCTAssertTrue(state.path.isEmpty)
+        state.openNewest([conv(1, "Old", "2026-12-01T10:00:00Z"), conv(2, "New", "2026-12-09T10:00:00Z")], mac: macA)
+        XCTAssertEqual(state.shown.convID, 2)
+        // A later load never swaps the chat on screen.
+        let instance = state.shown.instance
+        state.openNewest([conv(3, "Newer", "2026-12-10T10:00:00Z")], mac: macA)
+        XCTAssertEqual(state.shown.instance, instance)
+    }
+
+    func testNoChatsKeepsTheEmptyChat() {
+        var state = ChatTabState(mac: nil)
+        state.openNewest([], mac: nil)
+        XCTAssertNil(state.shown.convID)
+    }
+
+    func testAChoiceOrASendBeforeTheFirstLoadIsKept() {
+        var state = ChatTabState(mac: macA)
+        let instance = state.aimSend(activeMac: macA)
+        state.openNewest([conv(2, "New", "2026-12-09T10:00:00Z")], mac: macA)
+        XCTAssertEqual(state.shown.instance, instance)
+        XCTAssertNil(state.shown.convID)
+    }
+
+    /// A send from the Tasks or Work tab lands in the chat on screen, and a page pushed over the
+    /// chat closes, so the chat that takes it is the chat the person sees.
+    func testASendFromAnotherTabLandsInTheShownChat() {
+        let outbox = ChatOutbox()
+        var state = ChatTabState(mac: macA)
+        state.open(conv: 5, mac: macA)
+        state.path = [.deleted]
+        let shown = state.shown.instance
+        outbox.submit("hello")
+        outbox.route(to: state.aimSend(activeMac: macA))
+        XCTAssertTrue(state.path.isEmpty)
+        XCTAssertEqual(state.shown.instance, shown)
+        XCTAssertNil(outbox.take(for: UUID()))
+        XCTAssertEqual(outbox.take(for: shown), "hello")
+    }
+
+    func testASendAfterAMacChangeGoesToANewChatOnScreen() {
+        var state = ChatTabState(mac: macA)
+        state.open(conv: 5, mac: macA)
+        let instance = state.aimSend(activeMac: macB)
+        XCTAssertEqual(state.shown.instance, instance)
+        XCTAssertNil(state.shown.convID)
+        XCTAssertEqual(state.shown.mac, macB)
+    }
+
+    func testDeletingTheShownChatShowsANewChat() {
+        var state = ChatTabState(mac: macA)
+        state.open(conv: 5, mac: macA)
+        let old = state.shown.instance
+        state.removed([4], mac: macA)
+        XCTAssertEqual(state.shown.instance, old)
+        state.removed([4, 5], mac: macA)
+        XCTAssertNil(state.shown.convID)
+        XCTAssertNotEqual(state.shown.instance, old)
+        // The next send goes to the new chat on screen.
+        XCTAssertEqual(state.aimSend(activeMac: macA), state.shown.instance)
+    }
+
+    func testANewChatKeepsItsScreenWhenItGetsAnID() {
+        var state = ChatTabState(mac: macA)
+        let instance = state.shown.instance
+        state.adopt(conv: 9, for: UUID())
+        XCTAssertNil(state.shown.convID)
+        state.adopt(conv: 9, for: instance)
+        XCTAssertEqual(state.shown.convID, 9)
+        XCTAssertEqual(state.shown.instance, instance)
+        // Opening the chat on screen from the drawer keeps its screen.
+        state.open(conv: 9, mac: macA)
+        XCTAssertEqual(state.shown.instance, instance)
+    }
+
+    func testTheDrawerListsTheChatsNewestFirstAndSearchesTitles() {
+        let convs = [conv(1, "Oil change", "2026-12-01T10:00:00Z"), conv(2, "Calendar", "2026-12-09T10:00:00Z"),
+                     conv(3, "", "2026-12-05T10:00:00Z")]
+        XCTAssertEqual(ChatList.recents(convs, query: "").map(\.id), [2, 3, 1])
+        XCTAssertEqual(ChatList.recents(convs, query: " oil ").map(\.id), [1])
+        XCTAssertEqual(ChatList.recents(convs, query: "chat").map(\.id), [3])
+        XCTAssertTrue(ChatList.recents(convs, query: "nothing").isEmpty)
+    }
+
+    func testTheDrawerMarksWritingAndUnreadChats() {
+        let c = conv(1, "A", "2026-12-09T10:00:00Z")
+        XCTAssertEqual(ChatList.mark(for: c, writing: [1], seen: [:], shown: 1), .writing)
+        // A first install has no record, so no dots.
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [:], shown: nil), .none)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: c.updatedAt], shown: nil), .none)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: "2026-12-01T10:00:00Z"], shown: nil), .unread)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [2: "x"], shown: nil), .unread)
+        // The chat on screen is never unread.
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: "2026-12-01T10:00:00Z"], shown: 1), .none)
+    }
+}

@@ -55,8 +55,8 @@ final class EditionTests: XCTestCase {
             // Remote is in the drawer, not in the pill bar.
             XCTAssertEqual(off, on)
             XCTAssertFalse(on.contains("remote"))
-            XCTAssertEqual(placesOff, ["drafts", "aboutMe", "health", "sessions"])
-            XCTAssertEqual(placesOn, ["remote", "drafts", "aboutMe", "health", "sessions"])
+            XCTAssertEqual(placesOff, ["drafts", "aboutMe", "health", "sessions", "digest"])
+            XCTAssertEqual(placesOn, ["remote", "drafts", "aboutMe", "health", "sessions", "digest"])
         case .kessik:
             XCTAssertEqual(off, ["chat", "sessions"])
             XCTAssertEqual(on, ["chat", "sessions", "remote"])
@@ -81,6 +81,7 @@ final class EditionTests: XCTestCase {
         XCTAssertFalse(places.contains("drafts"))
         XCTAssertFalse(places.contains("aboutMe"))
         XCTAssertFalse(places.contains("health"))
+        XCTAssertFalse(places.contains("digest"))
         #if KESSIK_HOME
         XCTAssertTrue(places.contains("sessions"))
         #else
@@ -108,6 +109,26 @@ final class EditionTests: XCTestCase {
         XCTAssertTrue(tabs.contains("sessions"))
         XCTAssertEqual(ShellDestination.of(.sessions, remoteOn: false), .tab(.sessions))
         XCTAssertFalse(ShellPlace.allCases.map(\.rawValue).contains("sessions"))
+        #endif
+    }
+
+    /// Item 110: the drawer holds what the old Assistant page held. Jobs is the Work tab, so it
+    /// is not a place; Send digest is an action that asks first; the less used places fold under
+    /// More. The public drawer folds nothing.
+    func testTheDrawerHoldsTheOldAssistantPlaces() {
+        #if KESSIK_HOME
+        let places = ShellPlace.visible(remote: true, assistant: true)
+        XCTAssertEqual(places.map(\.title),
+                       ["Remote", "Shadow drafts", "About me", "Server health", "Sessions", "Send digest"])
+        XCTAssertFalse(places.map(\.rawValue).contains("jobs"))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.drafts), .sheet(.drafts))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.aboutMe), .sheet(.aboutMe))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.health), .sheet(.health))
+        XCTAssertEqual(ShellDestination.of(ShellPlace.digest), .confirmDigest)
+        XCTAssertEqual(places.filter { !$0.folded }, [.drafts, .aboutMe, .sessions])
+        XCTAssertEqual(places.filter(\.folded), [.remote, .health, .digest])
+        #else
+        XCTAssertTrue(ShellPlace.allCases.allSatisfy { !$0.folded })
         #endif
     }
 

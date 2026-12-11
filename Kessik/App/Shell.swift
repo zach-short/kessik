@@ -110,9 +110,11 @@ enum ShellTab: String, CaseIterable, Identifiable {
 }
 
 /// The places in the drawer that are not tabs. Item 63 adds the Channels section above them.
+/// Kessik Home (item 110): the places the old Assistant page held are here, and Send digest is an
+/// action. Jobs is the Work tab, so it is not a place.
 enum ShellPlace: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
-    case remote, drafts, aboutMe, health, sessions
+    case remote, drafts, aboutMe, health, sessions, digest
     #else
     case macs, archived, guides
     #endif
@@ -124,9 +126,10 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         #if KESSIK_HOME
         case .sessions: "Sessions"
         case .remote: "Remote"
-        case .drafts: "Drafts"
+        case .drafts: "Shadow drafts"
         case .aboutMe: "About me"
-        case .health: "Health"
+        case .health: "Server health"
+        case .digest: "Send digest"
         #else
         case .archived: "Archived sessions"
         case .macs: "Macs"
@@ -142,7 +145,8 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         case .remote: "av.remote"
         case .drafts: "envelope.open"
         case .aboutMe: "person.text.rectangle"
-        case .health: "stethoscope"
+        case .health: "waveform.path.ecg"
+        case .digest: "paperplane"
         #else
         case .archived: "archivebox"
         case .macs: "laptopcomputer"
@@ -158,13 +162,26 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         allCases.filter { place in
             switch place {
             case .remote: remote
-            case .drafts, .aboutMe, .health: assistant
+            case .drafts, .aboutMe, .health, .digest: assistant
             case .sessions: true
             }
         }
         #else
         allCases
         #endif
+    }
+
+    /// The less used places, which the Kessik Home drawer folds under More so its place group
+    /// stays short. The public drawer shows every place.
+    var folded: Bool {
+        switch self {
+        #if KESSIK_HOME
+        case .health, .remote, .digest: true
+        case .drafts, .aboutMe, .sessions: false
+        #else
+        case .macs, .archived, .guides: false
+        #endif
+        }
     }
 }
 
@@ -259,6 +276,10 @@ enum ShellSheet: String, CaseIterable, Identifiable {
 enum ShellDestination: Equatable {
     case tab(ShellTab)
     case sheet(ShellSheet)
+    #if KESSIK_HOME
+    /// Send digest: the drawer asks first, then sends.
+    case confirmDigest
+    #endif
 
     /// Every old route (`showTab` from Guides, Remote and the Assistant) still lands on its place.
     static func of(_ place: AppTab, remoteOn: Bool) -> ShellDestination {
@@ -285,6 +306,7 @@ enum ShellDestination: Equatable {
         case .drafts: return .sheet(.drafts)
         case .aboutMe: return .sheet(.aboutMe)
         case .health: return .sheet(.health)
+        case .digest: return .confirmDigest
         #else
         // The archived list is inside the Sessions screen until item 62.
         case .archived: return of(.sessions, remoteOn: false)
@@ -431,6 +453,8 @@ struct Shell: View {
     #if KESSIK_HOME
     /// The one chat box of Kessik Home and the message it hands to the open chat.
     @State private var outbox = ChatOutbox()
+    /// The chats of the drawer and the chat the Chat tab shows (item 110).
+    @State private var chats = ChatList()
     #endif
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
@@ -503,9 +527,18 @@ struct Shell: View {
             .background(Theme.background.ignoresSafeArea())
             .overlay {
                 // The drawer passes touches through itself while it is closed, except the edge strip.
+                #if KESSIK_HOME
+                ChatDrawer(isOpen: $drawerOpen, progress: $drawerProgress, title: "Kessik",
+                           places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
+                           assistantOn: assistantEnabled, edgeSwipe: isRootPage,
+                           onPlace: { open(ShellDestination.of($0)) },
+                           onShowChat: { open(.tab(.chat)) },
+                           onAccount: { present(.settings) })
+                #else
                 Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: isRootPage, progress: $drawerProgress) {
                     open(ShellDestination.of($0))
                 }
+                #endif
             }
             .sheet(item: $sheet, onDismiss: sheetClosed) { item in
                 sheetContent(item)
@@ -515,6 +548,7 @@ struct Shell: View {
             .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
             #if KESSIK_HOME
             .environment(outbox)
+            .environment(chats)
             #endif
             .sensoryFeedback(.selection, trigger: tab)
             .onChange(of: tab) { _, now in opened.insert(now) }
@@ -559,6 +593,11 @@ struct Shell: View {
             tab = item
         case .sheet(let item):
             present(item)
+        #if KESSIK_HOME
+        case .confirmDigest:
+            drawerOpen = false
+            chats.confirmDigest = true
+        #endif
         }
     }
 

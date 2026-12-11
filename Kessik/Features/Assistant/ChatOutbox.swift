@@ -59,7 +59,7 @@ final class ChatOutbox {
     }
 
     /// Where a send goes: the chat on top of the path while it is on the active Mac, else a new chat.
-    static func decide(top: ChatTarget?, activeMac: UUID?) -> Decision {
+    nonisolated static func decide(top: ChatTarget?, activeMac: UUID?) -> Decision {
         if let top, top.mac == activeMac { return .deliver(top.instance) }
         return .startNew
     }

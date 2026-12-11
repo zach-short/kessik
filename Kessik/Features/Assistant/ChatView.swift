@@ -7,8 +7,13 @@ struct ChatView: View {
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatOutbox.self) private var outbox
+    @Environment(ChatList.self) private var chats
+    @Environment(\.showTab) private var showTab
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     let target: ChatTarget
+    /// True for the chat at the root of the Chat tab (item 110): no way back, the pen at the top,
+    /// and the tab bar stays.
+    let root: Bool
     /// True while a delete of this chat runs; sends to it bounce.
     @State private var closing = false
     @State var convID: Int?
@@ -31,8 +36,9 @@ struct ChatView: View {
     @State private var pollTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
-    init(target: ChatTarget) {
+    init(target: ChatTarget, root: Bool = false) {
         self.target = target
+        self.root = root
         _convID = State(initialValue: target.convID)
         _loaded = State(initialValue: target.convID == nil)
     }
@@ -47,6 +53,10 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
+                    if root, store.activeMac == nil {
+                        Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
+                               actionTitle: "Open Settings") { showTab(.settings) }
+                    }
                     if Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                     ForEach(messages) { message in
                         row(message).id(message.id)
@@ -67,14 +77,21 @@ struct ChatView: View {
         // (title and back chevron) would draw under them. It is hidden; the title is drawn in the
         // page below the buttons, and the edge swipe on a pushed page goes back (item 84).
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .toolbar(.hidden, for: .tabBar)
+        .toolbar(root ? .automatic : .hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle(title)
         .task {
             await sendPending()
             await load()
         }
-        .onDisappear { pollTask?.cancel() }
+        .onDisappear {
+            pollTask?.cancel()
+            if let convID { chats.setWriting(convID, false) }
+        }
+        // The drawer marks a chat whose reply is being written.
+        .onChange(of: thinking) { _, now in
+            if let convID { chats.setWriting(convID, now) }
+        }
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
         }
@@ -98,18 +115,24 @@ struct ChatView: View {
         }
     }
 
-    /// The chat's title, one line, with the More menu, in the page under the shell's buttons.
+    /// The line at the top of the Chat tab while no Mac is chosen.
+    static let noMacLine = "Add your Mac in Settings to chat with the assistant."
+
+    /// The chat's title, one line, with the More menu, in the page under the shell's buttons. At
+    /// the root of the Chat tab the pen starts a new chat; on a pushed chat a button goes back.
     private var header: some View {
         HStack(spacing: Theme.Space.xs) {
-            // A hidden system bar can lose the edge swipe, so the way back is also a button.
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.appBody.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if !root {
+                // A hidden system bar can lose the edge swipe, so the way back is also a button.
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.appBody.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Back")
             }
-            .accessibilityLabel("Back")
             Text(title)
                 .font(.appHeadline)
                 .foregroundStyle(Theme.textPrimary)
@@ -129,8 +152,18 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("More")
             }
+            if root {
+                Button { chats.state.newChat(mac: store.activeMac?.id) } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.appBody.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("New chat")
+            }
         }
-        .padding(.leading, Theme.Space.xs)
+        .padding(.leading, root ? Theme.Space.l : Theme.Space.xs)
         .padding(.trailing, Theme.Space.s)
         .frame(minHeight: 44)
         .background(Theme.background)
@@ -276,6 +309,8 @@ struct ChatView: View {
             if let convID { payload["conv"] = convID }
             let sent = try await assistant.call(AssistantReply.Sent.self, to: mac, user: user, "send", payload: payload)
             convID = sent.conv
+            chats.state.adopt(conv: sent.conv, for: target.instance)
+            chats.setWriting(sent.conv, true)
             await poll(mac: mac, conv: sent.conv)
         } catch {
             outbox.restore(body)
@@ -381,7 +416,9 @@ struct ChatView: View {
         closing = true
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "delete-conv", [convID])
-            dismiss()
+            // The chat on screen gives way to a new empty chat; a pushed chat goes back.
+            chats.deletedOnScreen(convID, mac: mac.id)
+            if !root { dismiss() }
         } catch {
             closing = false
             self.error = describe(error, mac)

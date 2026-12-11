@@ -48,3 +48,47 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Screenshots of the Chat tab (empty and with a chat), the open drawer, and a drawer place opened, saved as `/private/tmp/claude-503/s/573776725330/scratchpad/shots/row-110-*.png`. Append `## Close-out, <date>`.
+
+## Close-out, 2026-12-10
+
+Built on Opus 5.5 (the board tier) on branch `row-110-build`. Simulator: iPhone 17, iOS 27.2, Kessik Home, dark, no Mac paired.
+
+### What changed
+
+- New `Kessik/Features/Assistant/ChatDrawer.swift` (Kessik Home only, so no `project.yml` change):
+  - `ChatTabState`: the chat at the root of the Chat tab (`shown`) and the pages pushed over it (`path`). `aimSend` is the one place a send is aimed: it closes any pushed page and returns the instance of the chat on screen; a chat of another Mac gives way to a new chat on the active Mac (`ChatOutbox.decide`). `removed` puts a new empty chat on screen when the shown chat is deleted. `openNewest` opens the newest chat on the first load, unless the person already chose or sent. `adopt` keeps the screen when a new chat gets its id.
+  - `ChatList` (`@Observable`, owned by the shell, in the environment): the chats, health, status line, repo sync, delete with Undo, restore, Send digest, and the drawer marks (spinner while a reply is written, dot for a chat changed since it was last on screen; the seen record is kept in `UserDefaults`, and a first install shows no dots).
+  - `ChatDrawer`: the Kessik Home drawer, in the shape the owner asked for: the name as a large title with a round status button (tinted by the assistant state, opens Server health) and the status line under it; a short place group (Shadow drafts, About me, Sessions, then More with Server health, Remote and Send digest); Recents (newest first, one line, truncated, spinner or dot, the chat on screen highlighted, long press to delete, Select for several) with Recently deleted at the end; a fixed bottom bar with the account button, a Search field that filters the titles, and the pen. It moves as `Drawer` does and reads `Drawer`'s measures.
+- `AssistantView.swift`: the Chat tab is a `NavigationStack` whose root is `ChatView(target: shown, root: true)`, with `.id(shown.instance)` and `.shellPagePushed(!path.isEmpty)` on the root. The old title row, status line, action card and chat list are gone. A send from any tab is handed off through `aimSend`, also when the page is first drawn after the send.
+- `ChatView.swift`: `root` input. At the root: no Back button, the pen at the top right, the tab bar stays, and with no Mac a line "Add your Mac in Settings to chat with the assistant." with Open Settings. Deleting the chat on screen shows a new empty chat; a pushed chat still goes back. The chat reports its id and its reply state to `ChatList`.
+- `Shell.swift`: `ShellPlace` gets `digest` and the old page's labels ("Shadow drafts", "Server health"); `folded` says what goes under More; `ShellDestination.confirmDigest` asks before the digest. Kessik Home draws `ChatDrawer`; the public edition keeps `Drawer`.
+- `ChatOutbox.swift`: `decide` is `nonisolated` so the plain state can call it.
+- Tests: `EditionTests.testTheDrawerHoldsTheOldAssistantPlaces` and the updated place lists; `ChatTabTests` (9 tests) in `AssistantTests.swift`: the root is a chat, the newest opens once, a send from another tab lands in the shown chat and closes a pushed page, a Mac change, deleting the shown chat, the id adoption, the Recents order and search, the marks.
+
+### Choices
+
+- `Kessik/Components/Drawer.swift` is not this row's file, and its panel cannot take a fixed bottom bar or a title button. So `ChatDrawer` repeats its backdrop and drag code (about 60 lines) and reuses its measures. A later row that owns `Drawer.swift` can give it a custom panel and remove the copy.
+- The round button at the top of the drawer is the status mark (it carries the status line's color and opens Server health).
+- A send while a page is pushed over the chat closes that page, so the person sees the chat that takes the message.
+- Pinned is left out: the app has no pinning. Follow-up: pinning needs a server field and a row of its own.
+- The unread dot is the phone's own record (`updatedAt` when last on screen), not a server field.
+- Jobs is not in the drawer (the Work tab). A job card in a chat can still push Jobs over the chat.
+
+### Gates
+
+- `xcodegen generate`: ok.
+- `xcodebuild test -scheme Kessik`: exit 65, Executed 484 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, the known one); KessikHomeTests Executed 180 tests, 1 skipped, 0 failures.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 180 tests, with 1 test skipped and 0 failures.
+- `scripts/check-public.sh`: clean (generic half only; no personal word list in a worktree).
+
+### Screenshots
+
+In `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-110-chat-empty-nomac.png` (the Chat tab root: an empty chat, the no-Mac line, the pen, nothing under the floating buttons, the tab bar), `row-110-drawer-nomac.png` (the open drawer), `row-110-drawer-more.png` (More open), `row-110-recently-deleted-pushed.png` (a pushed page from the drawer), `row-110-drawer-place-drafts.png` (the Shadow drafts sheet from the drawer, empty with no Mac), `row-110-chat-with-messages-fixture.png` and `row-110-drawer-several-chats-fixture.png` (the newest chat on screen and the drawer with five chats, a spinner and two dots). The last two used a temporary launch-environment fixture that is not in the commit.
+
+Seen in the simulator: the edge swipe on the pushed Recently deleted page went back; the same swipe on the root opened the drawer.
+
+### Not seen
+
+A real Mac (sends, replies, the spinner from a live reply, delete with Undo, Send digest), the Search filter on screen (another session took the shared simulator while it was being checked; the filter is covered by a test), Select mode, AX5, light mode, VoiceOver, iOS 17 and 18, the public edition at run time.
+
+Owed: the spinner is known only for a chat whose screen is open. When another chat replaces it on screen, its spinner stops, although the Mac may still write the reply; the dot then shows on the next drawer load.
