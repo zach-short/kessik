@@ -44,3 +44,15 @@ Builder: Opus 5.5, branch row-142-build, base main 78de6c7. No relay passes.
 **Open.**
 - The Sessions page (`SessionsView.swift`, not this row's file) still restores an archived job session (the "From the assistant" group) with a bare `--resume`. It needs the same refusal or the job record to build the options.
 - `--strict-mcp-config` also drops project `.mcp.json` servers from jobs. Confirm with the owner that no job needs one.
+
+## Deep review and sign-off, 2026-12-11
+
+Builder: Opus 5.5, branch row-142-build. No relay passes, no fix rounds. Reviewer: Fable 5.2, independent. Verdict: non-blocking. No bare fallback from the Jobs page; every hostile session id tried is refused; the settings JSON survives every shell layer byte for byte; a restore keeps 11 tools, 0 MCP servers and auto mode; test-weakening: none; the 12 to 13 literal is real.
+
+Coordinator decision on the owner's behalf: keep `--strict-mcp-config` on job starts and restores (jobs had the owner's claude.ai connectors; a project `.mcp.json` server would run outside the sandbox).
+
+Open findings, moved to item 143: the Sessions page restores an archived job session with a bare `--resume` (SessionsView.swift:411-415, and Undo at line 400); JobsView.swift:279 counts exitedAtOnce, noTmux and alreadyRunning as a restore and forgets the archive entry; the "Job restored" toast shows when the session was refused; the refusal test asserts only that something throws. Not moved: the headless init reports 5 plugins and 6 agents under `--setting-sources project,local` (JobStart.swift:21-22 says plugins are dropped).
+
+The reviewer's probe started one tmux session by accident (a login shell reset PATH past its fake tmux); it stopped at the trust question, no key was sent, and the reviewer killed only that session.
+
+Landed on main by fast-forward, base unmoved, gates as the builder ran them.
