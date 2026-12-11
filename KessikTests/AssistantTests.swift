@@ -360,16 +360,6 @@ final class ChatTabTests: XCTestCase {
         XCTAssertEqual(state.shown.convID, 5)
     }
 
-    /// Audit fix: Select all acts on the rows the search shows, never on hidden chats.
-    func testSelectAllActsOnTheVisibleRowsOnly() {
-        let convs = [conv(1, "Oil change", "2026-12-01T10:00:00Z"), conv(2, "Calendar", "2026-12-09T10:00:00Z")]
-        let visible = ChatList.recents(convs, query: "oil")
-        XCTAssertEqual(ChatList.toggleAll([], visible: visible), [1])
-        XCTAssertTrue(ChatList.allSelected([1], visible: visible))
-        XCTAssertEqual(ChatList.toggleAll([1], visible: visible), [])
-        XCTAssertFalse(ChatList.allSelected([], visible: []))
-    }
-
     /// Audit fix: seen is kept per Mac, and a chat noted on screen shows no dot for its own change.
     func testSeenIsKeptPerMac() throws {
         let suite = "row110-seen-\(UUID().uuidString)"

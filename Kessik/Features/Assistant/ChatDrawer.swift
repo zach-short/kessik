@@ -46,6 +46,22 @@ struct ChatTabState: Equatable {
         touched = true
     }
 
+    /// The drawer's Everything row (item 130): the primary thread, with nothing pushed over it.
+    /// Until the mini keeps one primary thread (phase 2), it is the newest chat that is not being
+    /// deleted, or a new empty chat when there is none. The chat on screen stays as it is when it
+    /// is that chat, so a reply that is being written keeps its screen.
+    mutating func openPrimary(_ convs: [Assistant.Conversation], mac: UUID?) {
+        path = []
+        touched = true
+        let newest = ChatList.recents(convs.filter { !deleting.contains($0.id) }, query: "").first
+        if let newest {
+            if shown.convID == newest.id, shown.mac == mac { return }
+            shown = ChatTarget(convID: newest.id, mac: mac)
+        } else if shown.convID != nil || shown.mac != mac {
+            shown = ChatTarget(convID: nil, mac: mac)
+        }
+    }
+
     /// The new chat on screen got its id from the Mac with its first message. The screen stays.
     mutating func adopt(conv: Int, for instance: UUID) {
         guard shown.instance == instance else { return }
@@ -161,17 +177,6 @@ final class ChatList {
         }
         guard !words.isEmpty else { return sorted }
         return sorted.filter { title(of: $0).range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-    }
-
-    /// Select all and Select none act on the rows on screen only, so a search never lets Delete
-    /// reach a chat the person cannot see.
-    nonisolated static func toggleAll(_ selection: Set<Int>, visible: [Assistant.Conversation]) -> Set<Int> {
-        allSelected(selection, visible: visible) ? [] : Set(visible.map(\.id))
-    }
-
-    nonisolated static func allSelected(_ selection: Set<Int>, visible: [Assistant.Conversation]) -> Bool {
-        let ids = Set(visible.map(\.id))
-        return !ids.isEmpty && selection.isSuperset(of: ids)
     }
 
     nonisolated static func title(of conv: Assistant.Conversation) -> String { conv.title.isEmpty ? "Chat" : conv.title }
@@ -382,10 +387,48 @@ struct ChatToast: View {
 
 // MARK: - Drawer
 
-/// The Kessik Home drawer, shaped as a chat app's sidebar: the name and the status button at the
-/// top, a short group of places (the less used ones under More), Recents (the chats, newest first,
-/// with Recently deleted at the end), and a bar fixed at the bottom with the account button, a
-/// search of the chat titles and the pen. It moves as `Drawer` does and uses its measures.
+/// The colors of the drawer's icons (item 130): the app's own tokens and the project palette that
+/// `RepoLook` uses, so a row in the drawer and a card in the chat share their colors.
+enum DrawerTint {
+    static let blue = RepoLook.palette[3]
+    static let purple = RepoLook.palette[1]
+    static let pink = RepoLook.palette[2]
+    static let orange = RepoLook.palette[0]
+    static let gold = RepoLook.palette[4]
+
+    static func of(_ place: ShellPlace) -> Color {
+        switch place {
+        case .drafts: blue
+        case .aboutMe: purple
+        case .sessions: Theme.online
+        case .health: Theme.accent
+        case .remote: orange
+        case .digest: gold
+        }
+    }
+}
+
+/// A colored icon in a small rounded tinted square, as every drawer row shows its icon.
+struct DrawerIcon: View {
+    var symbol: String
+    var tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.appSubheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(tint)
+            .frame(width: 30, height: 30)
+            .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The Kessik Home drawer (item 130): a small header with the agent mark, the name and the status
+/// line; the Everything row, which shows the one primary chat; the places, each with its colored
+/// icon, the less used ones under More with Earlier chats and Recently deleted; and one round
+/// Settings button at the bottom. There is no list of chats, no search and no pen. It moves as
+/// `Drawer` does and uses its measures.
 struct ChatDrawer: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -407,11 +450,8 @@ struct ChatDrawer: View {
     var onAccount: () -> Void
 
     @State private var live: CGFloat?
-    @State private var query = ""
     @State private var moreOpen = false
-    @State private var selecting = false
-    @State private var selection = Set<Int>()
-    @FocusState private var searchFocused: Bool
+    @State private var earlierOpen = false
     @AccessibilityFocusState private var titleFocused: Bool
 
     private typealias Measure = Drawer<ShellPlace, EmptyView>
@@ -421,7 +461,8 @@ struct ChatDrawer: View {
 
     private var primaryPlaces: [ShellPlace] { places.filter { !$0.folded } }
     private var foldedPlaces: [ShellPlace] { places.filter(\.folded) }
-    private var recents: [Assistant.Conversation] { ChatList.recents(chats.convs, query: query) }
+    private var hasMore: Bool { !foldedPlaces.isEmpty || assistantOn }
+    private var rowShape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -472,12 +513,7 @@ struct ChatDrawer: View {
             }
             .onChange(of: isOpen) { _, now in
                 withAnimation(settle) { progress = now ? 1 : 0 }
-                guard now else {
-                    searchFocused = false
-                    selecting = false
-                    selection = []
-                    return
-                }
+                guard now else { return }
                 if assistantOn { Task { await refresh() } }
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
@@ -490,6 +526,14 @@ struct ChatDrawer: View {
             Button("Send digest") { Task { await chats.sendDigest(mac: store.activeMac, assistant: assistant, user: user) } }
         } message: {
             Text("It goes to Telegram with counts only.")
+        }
+        .sheet(isPresented: $earlierOpen) {
+            EarlierChatsView { conv in
+                earlierOpen = false
+                chats.state.open(conv: conv, mac: store.activeMac?.id)
+                close()
+                onShowChat()
+            }
         }
     }
 
@@ -525,16 +569,19 @@ struct ChatDrawer: View {
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.top, Theme.Space.s)
                 .padding(.bottom, Theme.Space.m)
+            Rectangle()
+                .fill(Theme.stroke)
+                .frame(height: 1)
+                .padding(.horizontal, Theme.Space.l)
+                .accessibilityHidden(true)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    if assistantOn { everythingRow }
                     placeGroup
-                    if assistantOn { recentsSection }
                 }
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.bottom, Theme.Space.l)
+                .padding(Theme.Space.l)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollDismissesKeyboard(.interactively)
             .refreshable { if assistantOn { await refresh() } }
             .overlay(alignment: .bottom) {
                 if let toast = chats.toast {
@@ -551,51 +598,44 @@ struct ChatDrawer: View {
         }
     }
 
-    /// The name as a large title, the status line under it, and the round status button, which
-    /// opens Server health.
+    // MARK: Header
+
+    /// The agent mark in its accent circle, the name, and the status line with its colored dot.
     private var header: some View {
-        HStack(alignment: .top, spacing: Theme.Space.m) {
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            AgentMark(style: .standard, state: .idle, size: 24, colorOverride: .white, isActive: false)
+                .frame(width: 40, height: 40)
+                .background(Theme.accent, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.appLargeTitle)
+                    .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)
                 if assistantOn { statusLine }
             }
-            Spacer(minLength: Theme.Space.s)
-            if assistantOn {
-                FloatingButton(accessibilityLabel: "Server health, \(chats.statusText(assistant, hasMac: store.activeMac != nil))") {
-                    close()
-                    onPlace(.health)
-                } label: {
-                    Circle()
-                        .fill(chats.statusColor(assistant))
-                        .frame(width: 12, height: 12)
-                }
-            }
+            Spacer(minLength: 0)
         }
     }
 
     @ViewBuilder
     private var statusLine: some View {
-        if let error = chats.error {
-            Text(verbatim: error)
+        let failed = chats.error != nil
+        HStack(spacing: Theme.Space.s) {
+            Circle()
+                .fill(failed ? Theme.warning : chats.statusColor(assistant))
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(verbatim: chats.error ?? chats.statusText(assistant, hasMac: store.activeMac != nil))
                 .font(.appFootnote)
-                .foregroundStyle(Theme.warning)
+                .foregroundStyle(failed ? Theme.warning : Theme.textSecondary)
                 .lineLimit(2)
-        } else {
-            HStack(spacing: Theme.Space.s) {
-                Text(chats.statusText(assistant, hasMac: store.activeMac != nil))
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                if chats.loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
-            }
+            if chats.loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
         }
-        if chats.reposSent == false, chats.error == nil {
+        .accessibilityElement(children: .combine)
+        if chats.reposSent == false, !failed {
             Button {
                 close()
                 onPlace(.sessions)
@@ -603,31 +643,70 @@ struct ChatDrawer: View {
                 Label("Repo list not sent. Log in on Sessions.", systemImage: "folder.badge.questionmark")
                     .font(.appFootnote)
                     .foregroundStyle(Theme.textSecondary)
+                    .frame(minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.plain)
         }
     }
 
-    /// The places: the often used ones, then More with the rest.
+    // MARK: Everything
+
+    /// The primary thread, drawn as the selected row: raised, with the stacked layers in the accent.
+    private var everythingRow: some View {
+        Button {
+            chats.state.openPrimary(chats.convs, mac: store.activeMac?.id)
+            close()
+            onShowChat()
+        } label: {
+            HStack(spacing: Theme.Space.m) {
+                DrawerIcon(symbol: "square.stack.3d.up.fill", tint: Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Everything")
+                        .font(.appBody.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Your one chat")
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.vertical, Theme.Space.s)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(Theme.surfaceRaised, in: rowShape)
+            .contentShape(rowShape)
+        }
+        .buttonStyle(.rowPress(in: rowShape))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Everything")
+        .accessibilityValue("Your one chat")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: Places
+
+    /// The places: the often used ones, then More with the rest, Earlier chats and Recently deleted.
     private var placeGroup: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
             ForEach(primaryPlaces) { place in placeRow(place) }
-            if !foldedPlaces.isEmpty {
+            if hasMore {
                 Button {
                     withAnimation(Theme.Motion.quick) { moreOpen.toggle() }
                 } label: {
-                    row(icon: "ellipsis.circle", label: "More") {
+                    row(icon: "ellipsis", tint: Theme.textSecondary, label: "More") {
                         Image(systemName: "chevron.down")
                             .font(.appCaption.weight(.semibold))
                             .foregroundStyle(Theme.textTertiary)
                             .rotationEffect(.degrees(moreOpen ? 0 : -90))
+                            .accessibilityHidden(true)
                     }
                 }
-                .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
+                .buttonStyle(.rowPress(in: rowShape))
                 .accessibilityLabel("More")
                 .accessibilityValue(moreOpen ? "Open" : "Closed")
                 if moreOpen {
                     ForEach(foldedPlaces) { place in placeRow(place) }
+                    if assistantOn { chatHistoryRows }
                 }
             }
         }
@@ -638,213 +717,62 @@ struct ChatDrawer: View {
             close()
             onPlace(place)
         } label: {
-            row(icon: place.symbol, label: place.title) { EmptyView() }
+            row(icon: place.symbol, tint: DrawerTint.of(place), label: place.title) { EmptyView() }
         }
-        .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
+        .buttonStyle(.rowPress(in: rowShape))
         .accessibilityLabel(place.title)
     }
 
-    private func row<Trailing: View>(icon: String, label: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+    /// The old plain chats, read only, and the chats deleted from them (scope section 3.3 (a)).
+    @ViewBuilder
+    private var chatHistoryRows: some View {
+        Button {
+            earlierOpen = true
+        } label: {
+            row(icon: "clock.arrow.circlepath", tint: DrawerTint.pink, label: "Earlier chats") { EmptyView() }
+        }
+        .buttonStyle(.rowPress(in: rowShape))
+        .accessibilityLabel("Earlier chats")
+        // The row reads its title and icon from the registry entry the agent names too.
+        let deleted = AssistantRoute.Page.deleted.agentSource.ownEntry
+        Button {
+            chats.state.path = [.deleted]
+            close()
+            onShowChat()
+        } label: {
+            row(icon: deleted?.symbol ?? "trash", tint: Theme.danger,
+                label: deleted?.title ?? "Recently deleted") { EmptyView() }
+        }
+        .buttonStyle(.rowPress(in: rowShape))
+        .accessibilityLabel(deleted?.title ?? "Recently deleted")
+    }
+
+    private func row<Trailing: View>(icon: String, tint: Color, label: String,
+                                     @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(spacing: Theme.Space.m) {
-            Image(systemName: icon)
-                .font(.appBody.weight(.semibold))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 28)
-                .accessibilityHidden(true)
+            DrawerIcon(symbol: icon, tint: tint)
             Text(label)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
+                .lineLimit(2)
             Spacer(minLength: Theme.Space.s)
             trailing()
         }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    // MARK: Recents
-
-    private var recentsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionLabel(selecting ? (selection.isEmpty ? "Select chats" : "\(selection.count) selected") : "Recents")
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if !chats.convs.isEmpty {
-                    Button(selecting ? "Done" : "Select") {
-                        withAnimation(Theme.Motion.quick) {
-                            selecting.toggle()
-                            selection = []
-                        }
-                    }
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
-                }
-            }
-            if recents.isEmpty {
-                Text(emptyText)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.vertical, Theme.Space.s)
-            } else {
-                ForEach(recents) { conv in chatRow(conv) }
-            }
-            if !selecting {
-                // The row reads its title and icon from the registry entry the agent names too.
-                let deleted = AssistantRoute.Page.deleted.agentSource.ownEntry
-                Button {
-                    chats.state.path = [.deleted]
-                    close()
-                    onShowChat()
-                } label: {
-                    row(icon: deleted?.symbol ?? "trash", label: deleted?.title ?? "Recently deleted") { EmptyView() }
-                }
-                .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
-                .padding(.top, Theme.Space.s)
-            }
-        }
-    }
-
-    private var emptyText: String {
-        if store.activeMac == nil { return "Add your Mac in Settings to see your chats." }
-        if chats.loading { return "Loading…" }
-        if !query.isEmpty { return "No chat has that title." }
-        return "No chats yet. Tap the pen to start one."
-    }
-
-    private func chatRow(_ conv: Assistant.Conversation) -> some View {
-        let isShown = conv.id == chats.state.shown.convID
-        let picked = selection.contains(conv.id)
-        let mark = chats.mark(for: conv)
-        return Button {
-            if selecting {
-                if picked { selection.remove(conv.id) } else { selection.insert(conv.id) }
-            } else {
-                chats.state.open(conv: conv.id, mac: store.activeMac?.id)
-                close()
-                onShowChat()
-            }
-        } label: {
-            HStack(spacing: Theme.Space.m) {
-                if selecting {
-                    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                        .font(.appBody)
-                        .foregroundStyle(picked ? Theme.accent : Theme.textTertiary)
-                        .accessibilityHidden(true)
-                }
-                Text(ChatList.title(of: conv))
-                    .font(.appBody)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: Theme.Space.s)
-                switch mark {
-                case .writing: ProgressView().controlSize(.small).tint(Theme.textSecondary)
-                case .unread: Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                case .none: EmptyView()
-                }
-            }
-            .padding(.horizontal, Theme.Space.s)
-            .frame(minHeight: 44)
-            .background(isShown && !selecting ? Theme.surfaceRaised : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
-        .contextMenu {
-            Button("Delete chat", systemImage: "trash", role: .destructive) { delete([conv.id]) }
-        }
-        .accessibilityLabel(ChatList.title(of: conv))
-        .accessibilityValue(accessibilityValue(mark: mark, shown: isShown, picked: picked))
-        .accessibilityAction(named: "Delete chat") { delete([conv.id]) }
-    }
-
-    private func accessibilityValue(mark: ChatMark, shown: Bool, picked: Bool) -> String {
-        var parts: [String] = []
-        if selecting { parts.append(picked ? "Selected" : "Not selected") }
-        if shown { parts.append("On screen") }
-        switch mark {
-        case .writing: parts.append("Reply being written")
-        case .unread: parts.append("New messages")
-        case .none: break
-        }
-        return parts.joined(separator: ", ")
-    }
-
-    private func delete(_ ids: [Int]) {
-        Task { await chats.delete(ids, mac: store.activeMac, assistant: assistant, user: user) }
-    }
-
-    // MARK: Bottom bar
-
-    /// Fixed at the bottom: the account button, the search of chat titles and the pen. While
-    /// selecting, Select all and Delete take the bar.
-    @ViewBuilder
-    private var bottomBar: some View {
-        if selecting {
-            HStack {
-                Button(ChatList.allSelected(selection, visible: recents) ? "Select none" : "Select all") {
-                    selection = ChatList.toggleAll(selection, visible: recents)
-                }
-                .foregroundStyle(Theme.accent)
-                Spacer()
-                Button("Delete", role: .destructive) {
-                    // Only rows still on screen: a search typed after a pick hides some.
-                    let ids = Array(selection.intersection(recents.map(\.id)))
-                    withAnimation { selecting = false; selection = [] }
-                    delete(ids)
-                }
-                .foregroundStyle(selection.isEmpty ? Theme.textTertiary : Theme.danger)
-                .disabled(selection.isEmpty)
-            }
-            .font(.appSubheadline.weight(.semibold))
-            .frame(minHeight: 44)
-        } else {
-            HStack(spacing: Theme.Space.s) {
-                FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings") {
-                    close()
-                    onAccount()
-                }
-                if assistantOn {
-                    searchField
-                    FloatingButton(systemImage: "square.and.pencil", accessibilityLabel: "New chat") {
-                        chats.state.newChat(mac: store.activeMac?.id)
-                        close()
-                        onShowChat()
-                    }
-                } else {
-                    Spacer()
-                }
-            }
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: Theme.Space.s) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            TextField("Search", text: $query)
-                .font(.appBody)
-                .foregroundStyle(Theme.textPrimary)
-                .submitLabel(.search)
-                .focused($searchFocused)
-                .autocorrectionDisabled()
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear the search")
-            }
-        }
         .padding(.horizontal, Theme.Space.m)
-        .frame(minHeight: FloatingButtonMetrics.diameter)
-        .floatingSurface(in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Search chats")
+        .frame(minHeight: 48)
+        .contentShape(rowShape)
+    }
+
+    // MARK: Bottom
+
+    /// One round button at the bottom left, which opens Settings. Nothing else.
+    private var bottomBar: some View {
+        HStack {
+            FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings") {
+                close()
+                onAccount()
+            }
+            Spacer()
+        }
     }
 }
