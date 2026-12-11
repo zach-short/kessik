@@ -116,6 +116,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 119 | Show the quiet-window notice in the foreground and sign its display receipt with a no-biometry receipt key | `OPEN` | Deep (Fable 5.2); Deep review | BM | /Users/zachshort/Developer/home-server/passoff/README.md item 211, 102 | Kessik/Features/Assistant/QuietWindowCard.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/QuietWindowTests.swift, project.yml |
 | 120 | Deny writes to .claude and .mcp.json in job clones in the job settings template | `HELD` | Mechanical (Sonnet 5.5) | BN | - | claude-home/jobs/settings.job.json |
 | 121 | Run the completion gate and the guard hooks in direct jobs | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | BO | 112 | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
+| 122 | Show a job that waits for approval as waiting, not working | `OPEN` | Default (Opus 5.5) | BP | - | Kessik/Features/Assistant/JobStart.swift, Kessik/Features/Assistant/HandoffCardView.swift, Kessik/Features/Assistant/AssistantStyle.swift, KessikTests/AssistantTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
