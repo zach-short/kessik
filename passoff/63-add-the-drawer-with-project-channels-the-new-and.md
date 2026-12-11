@@ -142,3 +142,11 @@ This changes the item before it is built. Where it differs from the text above, 
    - "Only these": Tasks and Work show only the checked repos, and the mini refuses work on any other repo while this channel is the scope. The refusal is the mini's code (home-server item 226), never the phone's.
    The choice is off until at least one repo is checked. The sheet's footer says in one line what the choice does.
 4. This row now also waits on home-server item 226 (`/Users/zachshort/Developer/home-server/passoff/README.md` item 226), which stores the repo list and the focus and enforces "Only these".
+
+## Owner decision, 2026-12-11 (a long press menu on a channel)
+
+The owner asked for a long press menu on each channel row in the drawer. Build it with the channel model, not before it, because each item acts on a stored channel.
+
+- Items, in this order: Instructions (the channel's standing note for the agent), Customize (symbol, color and mark, the picker this item already adds), Archive (hides the channel; its tasks stay in Everything), then a divider and Delete in the destructive style, behind a confirmation that says what goes.
+- Everything has no Archive and no Delete. Its menu shows Instructions and Customize only.
+- Use the system `contextMenu` with a preview of the row, as the Jobs page does since 2026-12-11.
