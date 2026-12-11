@@ -38,7 +38,7 @@ struct JobActivityTarget: Identifiable, Equatable {
     /// True while the job runs or waits: only then does its tmux session exist.
     static func canHaveSession(status: String) -> Bool {
         let stage = JobLook(status: status).stage
-        return stage == .working || stage == .waiting
+        return stage == .working || stage == .waiting || stage == .yourTurn
     }
 
     /// The terminal launch for the sheet's link. Nil when the job has no session to attach to.

@@ -52,7 +52,8 @@ struct HandoffCardView: View {
         _shownStatus = State(initialValue: card.status)
     }
 
-    private var look: JobLook { JobLook(status: shownStatus) }
+    /// A question read from the pane wins over a `stop` event: the pane is the newer of the two.
+    private var look: JobLook { JobLook(status: shownStatus, lastEvent: ask == nil ? current.lastEvent : nil) }
     /// The newest card: the one the follow loop read, else the one the chat holds.
     private var current: Assistant.Card { JobFollow.current(card, read: read) }
     /// The status to show: the newest card's, or waiting when its pane shows a question.
@@ -168,7 +169,7 @@ struct HandoffCardView: View {
         }
         let status = current.status
         let stage = JobLook(status: status).stage
-        guard stage == .working || stage == .waiting else {
+        guard stage == .working || stage == .waiting || stage == .yourTurn else {
             ask = nil
             return .read(changed: liveStatus != before)
         }
@@ -220,7 +221,7 @@ struct HandoffCardView: View {
                 }
                 .disabled(busy)
             }
-        case .waiting:
+        case .waiting, .yourTurn:
             Button("Open", action: onOpen).buttonStyle(JobPillButtonStyle())
         case .declined:
             EmptyView()
@@ -233,7 +234,9 @@ struct HandoffCardView: View {
 /// The state of a job as the card draws it. The Mac sends only the status word today, so the bar has
 /// three parts the app can know: start, work and end. Steps, commits and the gate come later (row 107).
 struct JobLook: Equatable {
-    enum Stage: Equatable { case needsOK, starting, working, waiting, done, failed, declined }
+    /// `waiting` is a job that asks the owner something (a permission prompt); `yourTurn` is a job that
+    /// finished its turn and waits for the owner's next message, with nothing to answer.
+    enum Stage: Equatable { case needsOK, starting, working, waiting, yourTurn, done, failed, declined }
 
     static let parts = 3
     /// The working blue. It has no `Theme` value yet, so it is defined here with a dark and a light
@@ -249,7 +252,15 @@ struct JobLook: Equatable {
 
     var stage: Stage
 
-    init(status: String) {
+    /// The look of a job from its status word and its last event. The Mac sends `waiting` both when the
+    /// job asks a permission question (last event `needs`) and when it finished its turn (last event
+    /// `stop`). Only `stop` is "your turn"; a waiting job with any other last event, or none, still
+    /// needs the owner, so a missing event never hides a question.
+    init(status: String, lastEvent: String? = nil) {
+        if status == "waiting", JobLook.finishedTurn(lastEvent) {
+            stage = .yourTurn
+            return
+        }
         switch status {
         case "proposed": stage = .needsOK
         case "approved": stage = .starting
@@ -262,12 +273,18 @@ struct JobLook: Equatable {
         }
     }
 
+    /// True for the last event of a job that finished its turn (the `Stop` hook).
+    static func finishedTurn(_ lastEvent: String?) -> Bool {
+        lastEvent?.trimmingCharacters(in: .whitespacesAndNewlines) == "stop"
+    }
+
     var word: String {
         switch stage {
         case .needsOK: "Ready to start"
         case .starting: "Starting"
         case .working: "Working"
         case .waiting: "Needs you"
+        case .yourTurn: "Your turn"
         case .done: "Done"
         case .failed: "Could not start"
         case .declined: "Declined"
@@ -280,6 +297,7 @@ struct JobLook: Equatable {
         case .starting: "clock"
         case .working: "circle.dotted"
         case .waiting: "exclamationmark.circle"
+        case .yourTurn: "text.bubble"
         case .done: "checkmark.circle"
         case .failed: "xmark.circle"
         case .declined: "minus.circle"
@@ -288,7 +306,7 @@ struct JobLook: Equatable {
 
     var color: Color {
         switch stage {
-        case .needsOK, .declined: Theme.textSecondary
+        case .needsOK, .declined, .yourTurn: Theme.textSecondary
         case .starting, .working: Self.working
         case .waiting: Self.waits
         case .done: Self.doneGreen
@@ -300,7 +318,7 @@ struct JobLook: Equatable {
     var current: Int? {
         switch stage {
         case .starting, .failed: 0
-        case .working, .waiting: 1
+        case .working, .waiting, .yourTurn: 1
         case .done, .needsOK, .declined: nil
         }
     }

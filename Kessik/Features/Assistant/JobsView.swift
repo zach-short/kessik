@@ -165,7 +165,7 @@ struct JobsView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: Theme.Space.s)
-                    JobStatus(status: job.status)
+                    JobStatus(status: job.status, lastEvent: job.lastEvent)
                 }
                 Text(job.task)
                     .font(.appSubheadline)

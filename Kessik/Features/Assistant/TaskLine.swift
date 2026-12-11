@@ -10,8 +10,11 @@ struct TaskLook: Equatable {
     enum State: Equatable {
         /// `approved` or `started`: the job runs.
         case working
-        /// `waiting`: the job waits for the owner.
+        /// `waiting` with any last event but `stop`: the job asks the owner something.
         case needsInput
+        /// `waiting` with the last event `stop`: the job finished its turn and waits for the owner's
+        /// next message, with nothing to answer.
+        case yourTurn
         /// `finished`: the job ended its turn; the work is ready to look at.
         case ready
         /// `failed`: the job could not start or could not go on.
@@ -28,10 +31,10 @@ struct TaskLook: Equatable {
 
     /// The look of a job. Nil for `proposed` and `rejected` (and any other word): those are not
     /// tasks, so they never get a line or a row.
-    init?(jobStatus: String) {
+    init?(jobStatus: String, lastEvent: String? = nil) {
         switch jobStatus {
         case "approved", "started": state = .working
-        case "waiting": state = .needsInput
+        case "waiting": state = JobLook.finishedTurn(lastEvent) ? .yourTurn : .needsInput
         case "finished": state = .ready
         case "failed": state = .failed
         default: return nil
@@ -45,6 +48,7 @@ struct TaskLook: Equatable {
         switch state {
         case .working: "Working"
         case .needsInput: "Needs input"
+        case .yourTurn: "Your turn"
         case .ready: "Ready for review"
         case .failed: "Could not finish"
         case .note: nil
@@ -54,7 +58,7 @@ struct TaskLook: Equatable {
 
     var color: Color {
         switch state {
-        case .working: Theme.textSecondary
+        case .working, .yourTurn: Theme.textSecondary
         case .needsInput: Theme.warning
         case .ready: Theme.online
         case .failed: Theme.danger
@@ -72,9 +76,10 @@ struct TaskLook: Equatable {
         case .needsInput: 0
         case .failed: 1
         case .working: 2
-        case .note: 3
-        case .ready: 4
-        case .noteDone: 5
+        case .yourTurn: 3
+        case .note: 4
+        case .ready: 5
+        case .noteDone: 6
         }
     }
 
@@ -163,7 +168,7 @@ struct TaskItem: Identifiable, Equatable {
 
     /// A job from the jobs list. Nil for a job that is not a task (proposed or rejected).
     init?(job: Assistant.Job) {
-        guard let look = TaskLook(jobStatus: job.status) else { return nil }
+        guard let look = TaskLook(jobStatus: job.status, lastEvent: job.lastEvent) else { return nil }
         kind = .job(job.id)
         title = TaskLook.title(job.task)
         request = job.task
@@ -182,7 +187,7 @@ struct TaskItem: Identifiable, Equatable {
             self = item
             return
         }
-        guard let look = TaskLook(jobStatus: card.status) else { return nil }
+        guard let look = TaskLook(jobStatus: card.status, lastEvent: card.lastEvent) else { return nil }
         kind = .job(card.id)
         title = TaskLook.title(card.task)
         request = card.task
@@ -219,7 +224,7 @@ struct TaskItem: Identifiable, Equatable {
     /// The agent activity view's input for the thread.
     var activity: AgentActivity {
         AgentActivity(status: status, currentStep: TaskLook.eventLine(lastEvent), updatedAt: updatedAt,
-                      place: repo, session: session)
+                      place: repo, session: session, lastEvent: lastEvent)
     }
 
     static func parse(_ text: String) -> Date? {
@@ -252,7 +257,7 @@ enum TaskScope: String, CaseIterable, Identifiable {
         guard self == .today else { return true }
         let today = calendar.isDate(item.date ?? .distantPast, inSameDayAs: now)
         switch item.look.state {
-        case .working, .needsInput: return true
+        case .working, .needsInput, .yourTurn: return true
         case .ready, .failed, .noteDone: return today
         case .note:
             guard let due = item.due, let day = TaskItem.day(due) else { return true }
@@ -450,7 +455,7 @@ struct TaskRing: View {
                     .stroke(look.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-        case .ready:
+        case .ready, .yourTurn:
             Circle().stroke(look.color, lineWidth: lineWidth)
         case .failed:
             Image(systemName: "exclamationmark.circle")
@@ -634,6 +639,7 @@ enum TaskSamples {
             job(43, "home-server", "Add a health check for the mail loop and report it in the digest", "finished", "stop", 300),
             job(44, "home-server", "Move the backup job to run after midnight", "failed", "start failed: tmux", 2900),
             job(45, "sandbox", "Try the new list style in a small test app", "started", "started", 12),
+            job(46, "kessik", "Update the changelog with the newest changes", "waiting", "stop", 20),
         ]
     }
 

@@ -20,7 +20,7 @@ enum JobFollow {
     /// True while the job can still change state on its own: it starts, works or waits.
     static func follows(status: String) -> Bool {
         let stage = JobLook(status: status).stage
-        return stage == .starting || stage == .working || stage == .waiting
+        return stage == .starting || stage == .working || stage == .waiting || stage == .yourTurn
     }
 
     /// The newest card: the read one when there is one, else the card the chat holds.

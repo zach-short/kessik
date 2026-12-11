@@ -75,7 +75,7 @@ struct ChatCardRow: Equatable, Identifiable {
 
     enum Status: Equatable {
         /// The job's own chip, as the Jobs page draws it.
-        case job(String)
+        case job(String, lastEvent: String? = nil)
         case label(String, icon: String?, tone: Tone)
     }
 
@@ -100,11 +100,11 @@ struct ChatCardContent: Equatable {
         switch data {
         case .jobs(let jobs):
             let active = jobs.filter { ["approved", "started", "waiting"].contains($0.status) }
-            let waiting = active.filter { $0.status == "waiting" }.count
+            let waiting = active.filter { $0.status == "waiting" && !JobLook.finishedTurn($0.lastEvent) }.count
             let note = waiting > 0 ? "\(active.count) active, \(waiting) waiting for you" : "\(active.count) active"
             let rows = active.prefix(maxRows).map { job in
-                ChatCardRow(id: "job-\(job.id)", tone: jobTone(job.status), title: job.repo,
-                            line: job.task, status: .job(job.status))
+                ChatCardRow(id: "job-\(job.id)", tone: jobTone(job.status, lastEvent: job.lastEvent), title: job.repo,
+                            line: job.task, status: .job(job.status, lastEvent: job.lastEvent))
             }
             return ChatCardContent(note: note, rows: Array(rows))
         case .drafts(let drafts):
@@ -164,10 +164,10 @@ struct ChatCardContent: Equatable {
         ]
     }
 
-    private static func jobTone(_ status: String) -> ChatCardRow.Tone {
+    private static func jobTone(_ status: String, lastEvent: String?) -> ChatCardRow.Tone {
         switch status {
         case "started": .good
-        case "waiting": .attention
+        case "waiting": JobLook.finishedTurn(lastEvent) ? .quiet : .attention
         default: .quiet
         }
     }
@@ -602,7 +602,7 @@ struct ChatCardRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 switch row.status {
-                case .job(let status): JobStatus(status: status)
+                case .job(let status, let lastEvent): JobStatus(status: status, lastEvent: lastEvent)
                 case .label(let text, let icon, let tone): Chip(text: text, icon: icon, color: Self.chipColor(tone))
                 }
             }

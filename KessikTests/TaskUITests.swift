@@ -40,6 +40,47 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(TaskLook(jobStatus: "started")?.word, "Working")
     }
 
+    /// A waiting job asks something only when its last event is `needs`. After `stop` it finished its
+    /// turn: "Your turn", no warning color, no chat line, and the step "Finished its turn" in place of
+    /// "Waiting for your answer in the terminal".
+    func testAWaitingJobThatFinishedItsTurnIsYourTurn() {
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "needs")?.state, .needsInput)
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.state, .yourTurn)
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.word, "Your turn")
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.showsInChat, false)
+        // A missing or other event never hides a question.
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: nil)?.state, .needsInput)
+        XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "working")?.state, .needsInput)
+        // Only a waiting job can be "your turn".
+        XCTAssertEqual(TaskLook(jobStatus: "started", lastEvent: "stop")?.state, .working)
+
+        let finished = TaskItem(job: job("waiting", event: "stop"))
+        XCTAssertEqual(finished?.look.state, .yourTurn)
+        XCTAssertEqual(finished?.activity.look.stage, .yourTurn)
+        XCTAssertEqual(finished?.activity.look.word, "Your turn")
+        XCTAssertEqual(finished?.activity.step, "Finished its turn")
+        XCTAssertEqual(finished?.session, "job-7")
+        XCTAssertTrue(TaskScope.today.includes(finished!, now: Date()))
+
+        let asks = TaskItem(job: job("waiting", event: "needs"))
+        XCTAssertEqual(asks?.look.state, .needsInput)
+        XCTAssertEqual(asks?.activity.look.stage, .waiting)
+        XCTAssertEqual(asks?.activity.step, AgentActivity.waitingLine)
+    }
+
+    func testTheJobCardLookUsesTheLastEvent() {
+        XCTAssertEqual(JobLook(status: "waiting").stage, .waiting)
+        XCTAssertEqual(JobLook(status: "waiting", lastEvent: "needs").stage, .waiting)
+        XCTAssertEqual(JobLook(status: "waiting", lastEvent: "stop").stage, .yourTurn)
+        XCTAssertEqual(JobLook(status: "waiting", lastEvent: "stop").word, "Your turn")
+        XCTAssertEqual(JobLook(status: "finished", lastEvent: "stop").stage, .done)
+        // A question read from the pane wins over a stop event.
+        let asked = AgentActivity(status: "waiting", currentStep: "stop", question: "Job 7 asks: Run the tests?")
+        XCTAssertEqual(asked.look.stage, .waiting)
+        XCTAssertEqual(AgentActivity(status: "waiting", currentStep: "stop").look.stage, .yourTurn)
+        XCTAssertTrue(JobFollow.follows(status: "waiting"))
+    }
+
     func testProposedAndRejectedAreNotTasks() {
         XCTAssertNil(TaskLook(jobStatus: "proposed"))
         XCTAssertNil(TaskLook(jobStatus: "rejected"))
