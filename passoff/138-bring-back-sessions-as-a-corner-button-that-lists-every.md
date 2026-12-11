@@ -1,5 +1,7 @@
 # 138. Bring back Sessions as a corner button that lists every Claude session and opens it in the chat view
 
+> **Claimed `IN FLIGHT` 2026-12-11.**
+
 *Opened 2026-12-11, from the owner's message of that day: a Sessions button in the bottom corner that shows every Remote Control Claude session cleanly, and opens a session in the Claude chat view that Kessik has, not in the agent chat.*
 
 **Model: Default (Opus 5.5). Lane CD. Waits on nothing. UI row: lands on its gates, no audit.**

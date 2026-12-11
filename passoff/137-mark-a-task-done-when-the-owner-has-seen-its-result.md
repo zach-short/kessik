@@ -1,5 +1,7 @@
 # 137. Mark a task done when the owner has seen its result, and keep done tasks out of Today
 
+> **Claimed `IN FLIGHT` 2026-12-11.**
+
 *Opened 2026-12-11, from the owner's message of that day: "we need to decide business rules on when a task is done", with a changelog job that showed "Ready for review" in the list and "Done" in its thread.*
 
 **Model: Default (Opus 5.5). Lane CC. Waits on nothing. UI row: lands on its gates, no audit.**
