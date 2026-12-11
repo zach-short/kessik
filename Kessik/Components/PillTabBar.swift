@@ -19,26 +19,42 @@ struct PillTab<ID: Hashable>: Identifiable {
 /// accent on one pill that slides to the new tab, and a trailing slot for one extra round button
 /// (Sessions in Kessik Home). The capsule sits at the leading margin and the round button at the
 /// trailing margin. On iOS 26 and later the shell uses the system tab bar instead (item 81).
+/// The shared measures of the two bottom bars, the tab bar and the chat box, so they have the same
+/// height, inner padding and side margin (owner, 2026-12-11; the prototype uses 58 pt for both).
+enum BottomBarMetrics {
+    /// The height of one bar: the tab bar, and the chat box on one line.
+    static let height: CGFloat = 58
+    /// The padding inside a bar, around the selected tab's pill and around the send circle.
+    static let inset: CGFloat = 6
+    /// The margin from the screen edge to each bar.
+    static let side: CGFloat = Theme.Space.l
+    /// The height of a tab button and of a button circle inside a bar.
+    static var inner: CGFloat { height - 2 * inset }
+}
+
 struct PillTabBar<ID: Hashable, Trailing: View>: View {
     var tabs: [PillTab<ID>]
     @Binding var selection: ID
     /// The gap under the bar, above the home indicator, in points.
     var bottomGap: CGFloat
+    /// True when the tabs' capsule fills the width (iOS 26, under the chat box of the same width).
+    var fills = false
     @ViewBuilder var trailing: () -> Trailing
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selectionSpace
 
-    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8,
+    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8, fills: Bool = false,
          @ViewBuilder trailing: @escaping () -> Trailing) {
         self.tabs = tabs
         _selection = selection
         self.bottomGap = bottomGap
+        self.fills = fills
         self.trailing = trailing
     }
 
     /// The least width and height of one tab's touch target, in points.
-    static var minTarget: CGFloat { FloatingButtonMetrics.diameter }
+    static var minTarget: CGFloat { BottomBarMetrics.inner }
 
     var body: some View {
         HStack(spacing: Theme.Space.s) {
@@ -51,12 +67,15 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
                     }
                 }
             }
-            .padding(Theme.Space.xs)
+            .padding(BottomBarMetrics.inset)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: BottomBarMetrics.height)
             .floatingSurface(in: Capsule())
-            Spacer(minLength: Theme.Space.m)
-            trailing()
+            if !fills {
+                Spacer(minLength: Theme.Space.m)
+                trailing()
+            }
         }
-        .padding(.horizontal, Theme.Space.l)
+        .padding(.horizontal, BottomBarMetrics.side)
         .padding(.bottom, bottomGap)
     }
 
@@ -75,8 +94,8 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
 
 extension PillTabBar where Trailing == EmptyView {
     /// A bar with no trailing button, such as the public edition, where Sessions is a tab.
-    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8) {
-        self.init(tabs: tabs, selection: selection, bottomGap: bottomGap) { EmptyView() }
+    init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8, fills: Bool = false) {
+        self.init(tabs: tabs, selection: selection, bottomGap: bottomGap, fills: fills) { EmptyView() }
     }
 }
 
@@ -103,7 +122,6 @@ private struct PillTabButton<ID: Hashable>: View {
                 }
             .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
             .padding(.horizontal, Theme.Space.m)
-            .padding(.vertical, Theme.Space.xs)
             .frame(maxWidth: .infinity, minHeight: PillTabBar<ID, EmptyView>.minTarget)
             .background {
                 // One pill, drawn in the selected tab, that slides between tabs.

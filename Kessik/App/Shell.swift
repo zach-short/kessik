@@ -1410,7 +1410,7 @@ private struct StatusMark: View {
 /// The Tasks tab's badge: the jobs that wait for the owner, read the way the chat reads them.
 enum ShellTaskBadge {
     static func waiting(_ jobs: [Assistant.Job]) -> Int {
-        jobs.filter { $0.status == "waiting" }.compactMap(TaskItem.init(job:)).count
+        jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }.count
     }
 
     static func count(for tab: ShellTab, waiting: Int) -> Int {

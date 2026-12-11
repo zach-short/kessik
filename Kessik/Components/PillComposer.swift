@@ -130,9 +130,9 @@ struct PillComposer: View {
     /// right corner when the field grows to more lines.
     enum Layout {
         /// The one-line height of the pill.
-        static let height: CGFloat = 48
+        static let height: CGFloat = BottomBarMetrics.height
         /// The margin between a button circle and the pill edge.
-        static let inset: CGFloat = 6
+        static let inset: CGFloat = BottomBarMetrics.inset
         /// The visible circle of the send, voice, + and mic buttons.
         static let circle: CGFloat = height - 2 * inset
         /// The square slot (and tap target) of each button.

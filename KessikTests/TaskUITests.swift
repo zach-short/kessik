@@ -68,6 +68,13 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(asks?.activity.step, AgentActivity.waitingLine)
     }
 
+    #if KESSIK_HOME
+    func testTheTasksBadgeCountsOnlyJobsThatAsk() {
+        let jobs = [job("waiting", id: 1, event: "needs"), job("waiting", id: 2, event: "stop"), job("started", id: 3)]
+        XCTAssertEqual(ShellTaskBadge.waiting(jobs), 1)
+    }
+    #endif
+
     func testTheJobCardLookUsesTheLastEvent() {
         XCTAssertEqual(JobLook(status: "waiting").stage, .waiting)
         XCTAssertEqual(JobLook(status: "waiting", lastEvent: "needs").stage, .waiting)
