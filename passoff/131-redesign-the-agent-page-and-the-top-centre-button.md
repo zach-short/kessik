@@ -59,3 +59,30 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: the first exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; the second exits 0; the check is clean. Append `## Close-out, <date>` to this file with the screenshot paths.
+
+## Close-out, 2026-12-11
+
+Built on branch `row-131-build` (Opus 5.5, matches the header). Not merged, not pushed.
+
+Done:
+- `CapabilitiesView.swift`: the agent mark large and centred in a round surface, "Kessik" under it, no large title, no paragraph. One status line (connection sentence plus the local models in a few words, with the tone dot; "Open Sessions" when there is a problem). Section "What Kessik has access to": one group, one row per capability from the mini with title, one line (wraps at accessibility sizes), up to three overlapping source icons (envelopes per mail account, a cloud for iCloud, a calendar, a terminal for code, a generic grid for an unknown id) and a chevron. A row that is not built yet shows the dashed plus circle. Fixed rows "Payments: Never pays for you" and "Passwords: Never signs in for you" with the dashed plus; a tap shows the mini's own line for that id (fallback "No tool for this exists."). The mini's payments and sign-in rows are hidden behind the fixed rows unless they report drift. The privacy line is "Health records, passwords and messages stay on your Mac mini." The proactive section stays below. VoiceOver reads each row as title, line, sources, button.
+- The row that carries repos shows "N projects" in place of chips; its detail page lists the projects with `RepoLook` icons and colors and a search field. The mini attaches the repos to the "Boards and repos" row (id `boards`), not to "Code jobs", so the count shows there. The phone does not move data between rows.
+- `CapabilityDetail` keeps its sections in the same row style; account rows carry their source icon.
+- A Debug-only `-KessikSampleCapabilities` launch argument gives a generic sample table for simulator screenshots.
+- `KessikTests/CapabilitiesTests.swift`: 7 tests. `project.yml` lists it in the Kessik Home test target (outside the owned list, two lines, required because the page is Kessik Home only).
+
+Gates: Kessik exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exits 0 (216 tests, 0 failures); `scripts/check-public.sh` clean. The chevron alignment fix came after the gates and was checked with a Kessik Home build.
+
+Screenshots (dark, default size):
+- /private/tmp/claude-503/s/573776725330/scratchpad/shots/row-131-page-dark.png
+- /private/tmp/claude-503/s/573776725330/scratchpad/shots/row-131-page-lower-dark.png
+
+Owed:
+- The top centre button in `Shell.swift`: item 126 was not on main when the page was done.
+- The light and AX5 screenshots, the top bar, and the projects detail: the shared simulator stalled on installs, then another session took over the same app.
+
+Page part landed 2026-12-11, no audit (UI row, owner direction). Owed: the Shell.swift centre button after item 126; screenshots light, AX5, top bar and projects page.
+
+## Page part landed, 2026-12-11
+
+The agent page landed on main (fast-forward to 2521cf7) with no audit: UI row, owner direction. Gates on that tree: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing, Kessik Home exit 0 (223 tests, 1 skipped), check-public clean. The row stays IN FLIGHT for the Shell.swift centre button, which waits on item 126, and for the light, AX5, top bar and projects screenshots.
