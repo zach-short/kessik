@@ -39,3 +39,40 @@ Files it owns: Kessik/Features/Assistant/AssistantView.swift, ChatView.swift, Ch
 Tests: Everything opens by the `primary` id; a send uses null or the primary id and never an earlier id; paging asks for `before` the oldest loaded id and stops at `older` false; an earlier chat has no composer; the fixed refusal texts keep the draft; the fallback for an old mini.
 
 Gates: `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); the same with `-scheme 'Kessik Home'` exits 0; `scripts/check-public.sh` clean. Append `## Close-out, <date>`: what changed, what the owner sees, and what is owed.
+
+## Close-out, 2026-12-11
+
+Builder Opus 5.5 (the item asks for Default; they match). Branch `row-127-build`, from main at 0b58c8a.
+
+### What changed
+
+- `ChatView.swift`: the root (Everything) has no header: no title, no three-dot menu, no delete, no pen. The shell's floating buttons are its only controls. The chat pages: the first load is `conv <id> 0 {"limit": 150}`; a progress row at the top loads `{"limit": 150, "before": <older>}` when the owner scrolls up, the message that was at the top keeps its place, and the row goes away when `older` is null. Only a new last message scrolls down. A refresh or a card change reads the newest page again and keeps the older pages above it. A mini that refuses the paged request (older than home-server 218) gets the old unpaged `conv <id>`. A send names Everything by its id, or null before the mini named it, never an earlier chat. A send refused with the fixed `EARLIER_READ_ONLY` or `CHANNEL_READ_ONLY` text shows that text and puts the draft back. An empty root takes Everything's id in place when the mini names it, so a send already aimed at it still lands. An earlier chat (`earlier: true`) keeps its back button, title and Delete menu, shows no starter, and in place of the chat box shows "This is an earlier chat. Send your message in Everything." with "Go to Everything". A send is never tried there.
+- `ChatOutbox.swift`: the two fixed refusal texts, the earlier-chat line, `sendConv` and `sendPayload` (`{"conv": null | <primary>, "text"}`), `refusal` and `refused`.
+- `AssistantModels.swift`: `earlier-convs` in the verb list; `Conversation.readOnly`; `AssistantReply.ConvList` (`convs`, `primary`) and `AssistantReply.ConvPage` (`messages`, `turn`, `readOnly`, `older`); `ChatPaging` (first page, older page, prepend, replace newest).
+- `ChatDrawer.swift`: `openPrimary` opens by the `primary` id; with no id (an old mini) item 130's stand-in rule holds. The Everything row passes the id. Also, outside `openPrimary` and the Everything row, and needed for the rest: `ChatList.primaryIDs` and `primary(for:)` (per Mac, from `convs`), `refresh` decodes `ConvList` and passes the id to `openNewest`, `openNewest` puts Everything at the root when the id is known, the private `showPrimary`, and `openEarlier` (pushes the earlier chat over Everything); the Earlier chats sheet calls `openEarlier` in place of `open`.
+- `EarlierChatsView.swift`: the list comes from `earlier-convs` (plain chats only, so no Everything and no channel). A mini that refuses the verb gets the drawer's chats, as item 130 built it. Delete takes the row out at once and puts it back on a failure; Undo reads the list again.
+- `AssistantView.swift`: an earlier chat route (`.chat`) hides the shell's chat box; the pushed chat is built with `earlier: true`.
+- Tests: `KessikTests/ChatTabTests.swift`, new class `PrimaryThreadTests` (9 tests): Everything opens by the primary id; the first load shows Everything and an empty root keeps its screen; a send uses null or the primary and never an earlier id; an earlier chat is pushed and a send goes to Everything; an earlier chat has no composer; the two fixed refusals keep the draft; paging asks for `before` the cursor (the oldest loaded id) and stops at `older` null; pages join in order; the old mini fallback.
+- Item 110 audit findings 2 (Undo of the chat on screen) and 5 (refresh race across a Mac change) are retired: the Chat tab no longer switches chats (scope section 8).
+
+### Files outside the owned list
+
+- `KessikTests/ChatOutboxTests.swift`: one assertion flipped (a pushed `.chat` route now hides the shell's chat box), with a comment line.
+- `ChatDrawer.swift` beyond `openPrimary` and the Everything row, as listed above. `Shell.swift` was not touched: the Chat tab's title and menu lived in `ChatView.swift`.
+
+### Gates
+
+- `xcodegen generate`: ok.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 259 tests, with 1 test skipped and 0 failures, TEST SUCCEEDED.
+- `xcodebuild test -scheme Kessik`: exit 65, Executed 519 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`, the known one); its KessikHomeTests run Executed 259 tests, 1 skipped, 0 failures. This run built the final code.
+- `scripts/check-public.sh`: exit 0, clean (generic half only; no personal word list in a worktree).
+
+### What the owner sees
+
+The Chat tab opens on Everything with nothing at the top but the shell's floating buttons. Scrolling up loads older messages 150 at a time. Earlier chats under More open over Everything with a back button, no chat box, the line and a "Go to Everything" button. A send from any tab lands in Everything.
+
+### Owed
+
+- Screenshots of the Chat tab, the drawer and an earlier chat were not taken (UI row, owner direction: the owner reviews it on the phone). A person check of paging on a long thread and of the scroll place after an older page loads.
+- `AgentSurface.swift` still lists the agent place "chat.new" ("Menu > New chat") and `Shell.swift` routes it to `ChatTabState.newChat`. With this item that shows Everything (an empty root takes the primary id), but the place's name and path are stale. A later row retires or renames it.
+- The Shell's "chat" place still says "on the chat on screen"; a wording change belongs with the agent surface row.

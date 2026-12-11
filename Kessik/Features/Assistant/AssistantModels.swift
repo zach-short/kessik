@@ -10,6 +10,8 @@ enum Assistant {
         var last: String?
         /// Set when the chat is in Recently deleted.
         var deletedAt: String?
+        /// True for an earlier chat, which takes no send (home-server item 218). Nil from an old mini.
+        var readOnly: Bool? = nil
     }
 
     struct Message: Decodable, Identifiable, Equatable {
@@ -356,7 +358,7 @@ enum AssistantRequest {
     }
 
     static let verbs: Set<String> = [
-        "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
+        "ping", "convs", "earlier-convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest", "capabilities", "proactive-set", "surface-set",
         "tasks", "task-add", "task-finish", "task-del",
@@ -705,5 +707,68 @@ extension AssistantReply {
         var message: Int
         var queuedBehind: Bool
         var surface: String?
+    }
+}
+
+extension AssistantReply {
+    /// What `convs` and `earlier-convs` answer (home-server item 218): the chats and the id of
+    /// Everything, the one primary thread. `primary` is nil from a mini older than item 218.
+    struct ConvList: Decodable {
+        var convs: [Assistant.Conversation]
+        var primary: Int?
+    }
+
+    /// What `conv` answers. A paged request adds `older`, the `before` of the next older page, or
+    /// null when no older message is left. `readOnly` is true for an earlier chat or a channel.
+    struct ConvPage: Decodable {
+        var messages: [Assistant.Message]
+        var turn: Assistant.Turn?
+        var readOnly: Bool?
+        var older: Int?
+    }
+}
+
+/// The paging of a chat (item 127): the newest 150 messages first, then one older page each time
+/// the person scrolls to the top, until the mini says no older message is left.
+enum ChatPaging {
+    static let pageSize = 150
+
+    /// One `conv` request: the numbers after the verb and the payload.
+    struct Request: Equatable {
+        var numbers: [Int]
+        var limit: Int
+        var before: Int?
+
+        var payload: [String: Any] {
+            var p: [String: Any] = ["limit": limit]
+            if let before { p["before"] = before }
+            return p
+        }
+    }
+
+    /// The first load: `conv <id> 0 {"limit": 150}`.
+    static func first(conv: Int) -> Request {
+        Request(numbers: [conv, 0], limit: pageSize, before: nil)
+    }
+
+    /// The next older page, below the cursor the last page gave. Nil when there is none, so the
+    /// chat stops asking.
+    static func older(conv: Int, cursor: Int?) -> Request? {
+        guard let cursor else { return nil }
+        return Request(numbers: [conv, 0], limit: pageSize, before: cursor)
+    }
+
+    /// An older page goes above the messages already loaded. A message already there is not
+    /// added twice.
+    static func prepend(_ page: [Assistant.Message], to loaded: [Assistant.Message]) -> [Assistant.Message] {
+        let have = Set(loaded.map(\.id))
+        return page.filter { !have.contains($0.id) } + loaded
+    }
+
+    /// The newest page read again (after a refresh or a card change): it replaces the messages it
+    /// holds, and the older pages already loaded stay above it.
+    static func replaceNewest(_ page: [Assistant.Message], in loaded: [Assistant.Message]) -> [Assistant.Message] {
+        guard let first = page.first?.id else { return loaded }
+        return loaded.filter { $0.id < first } + page
     }
 }

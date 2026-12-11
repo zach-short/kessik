@@ -8,11 +8,12 @@ enum AssistantRoute: Hashable {
     case facts
     case deleted
 
-    /// A page with its own text field: the shell's chat box steps aside while it is on top.
+    /// A page with its own text field, or an earlier chat (item 127), which takes no send: the
+    /// shell's chat box steps aside while it is on top.
     var hidesSharedBox: Bool {
         switch self {
-        case .drafts, .facts: true
-        case .chat, .jobs, .deleted: false
+        case .drafts, .facts, .chat: true
+        case .jobs, .deleted: false
         }
     }
 }
@@ -48,10 +49,11 @@ extension AssistantRoute {
     }
 }
 
-/// The Chat tab of Kessik Home (item 110): one chat. Its root is the chat `ChatList` says is on
-/// screen: the newest chat, or a new empty one. The chats, the places and the status line are in
-/// the drawer. A card in the chat can push its page over the chat; a send closes that page and
-/// lands in the chat under it.
+/// The Chat tab of Kessik Home: Everything, the one primary thread (item 127). Its root is the chat
+/// `ChatList` says is on screen: Everything by the id the mini names, or, with a mini older than
+/// home-server item 218, the stand-in of item 130. It has no title, no menu and no pen. An earlier
+/// chat from the drawer is pushed over it, read only. A card in the chat can push its page over the
+/// chat; a send closes that page and lands in Everything under it.
 struct AssistantView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -79,7 +81,7 @@ struct AssistantView: View {
                 .shellPagePushed(!chats.state.path.isEmpty)
                 .navigationDestination(for: AssistantRoute.self) { route in
                     switch route {
-                    case .chat(let target): ChatView(target: target)
+                    case .chat(let target): ChatView(target: target, earlier: true)
                     case .jobs: JobsView()
                     case .drafts: DraftsView()
                     case .facts: FactsView()

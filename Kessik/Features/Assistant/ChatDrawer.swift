@@ -38,21 +38,34 @@ struct ChatTabState: Equatable {
         shown = ChatTarget(convID: conv, mac: mac)
     }
 
-    /// The first load found chats: the newest one opens, unless the person already chose or sent.
-    mutating func openNewest(_ convs: [Assistant.Conversation], mac: UUID?) {
+    /// The first load found chats. With the mini's primary id (item 127), the root is always
+    /// Everything: an empty root takes the id and keeps its screen, so a send on its way still lands
+    /// there, and any other chat at the root gives way. With an old mini (no primary id), the newest
+    /// opens, unless the person already chose or sent.
+    mutating func openNewest(_ convs: [Assistant.Conversation], primary: Int? = nil, mac: UUID?) {
+        if let primary {
+            showPrimary(primary, mac: mac)
+            return
+        }
         guard !touched, shown.convID == nil,
               let newest = ChatList.recents(convs.filter { !deleting.contains($0.id) }, query: "").first else { return }
         shown = ChatTarget(convID: newest.id, mac: mac)
         touched = true
     }
 
-    /// The drawer's Everything row (item 130): the primary thread, with nothing pushed over it.
-    /// Until the mini keeps one primary thread (phase 2), it is the newest chat that is not being
-    /// deleted, or a new empty chat when there is none. The chat on screen stays as it is when it
-    /// is that chat, so a reply that is being written keeps its screen.
-    mutating func openPrimary(_ convs: [Assistant.Conversation], mac: UUID?) {
+    /// The drawer's Everything row (item 130) and the earlier chat's way back (item 127): the
+    /// primary thread, with nothing pushed over it. It opens by the `primary` id that `convs`
+    /// returns. A mini older than home-server item 218 returns none; then the stand-in rule of item
+    /// 130 holds: the newest chat that is not being deleted, or a new empty chat when there is none.
+    /// The chat on screen stays as it is when it is that chat, so a reply being written keeps its
+    /// screen.
+    mutating func openPrimary(_ convs: [Assistant.Conversation], primary: Int? = nil, mac: UUID?) {
         path = []
         touched = true
+        if let primary {
+            showPrimary(primary, mac: mac)
+            return
+        }
         let newest = ChatList.recents(convs.filter { !deleting.contains($0.id) }, query: "").first
         if let newest {
             if shown.convID == newest.id, shown.mac == mac { return }
@@ -60,6 +73,25 @@ struct ChatTabState: Equatable {
         } else if shown.convID != nil || shown.mac != mac {
             shown = ChatTarget(convID: nil, mac: mac)
         }
+    }
+
+    /// Everything at the root. An empty root of the same Mac takes the id in place, so its screen
+    /// (and a send it holds) stays; the chat screen follows the id. Any other chat gives way.
+    private mutating func showPrimary(_ primary: Int, mac: UUID?) {
+        if shown.mac == mac, shown.convID == primary { return }
+        if shown.mac == mac, shown.convID == nil {
+            shown.convID = primary
+        } else {
+            shown = ChatTarget(convID: primary, mac: mac)
+        }
+        touched = true
+    }
+
+    /// An earlier chat from the drawer's Earlier chats (item 127): pushed over Everything, read
+    /// only. Everything stays at the root, so every send still goes there.
+    mutating func openEarlier(conv: Int, mac: UUID?) {
+        guard !deleting.contains(conv) else { return }
+        path = [.chat(ChatTarget(convID: conv, mac: mac))]
     }
 
     /// The new chat on screen got its id from the Mac with its first message. The screen stays.
@@ -141,6 +173,9 @@ final class ChatList {
     /// A project the drawer asked the Tasks tab to show. `TasksView` sets its group filter from it
     /// once, then clears it.
     var tasksGroup: TasksGroupRequest?
+    /// Per Mac, the id of Everything, the primary thread, as `convs` last named it (item 127). No
+    /// entry for a mini older than home-server item 218.
+    private(set) var primaryIDs: [UUID: Int] = [:]
     /// Per Mac, the hash of the app list the mini holds, as this run last saw it (item 105).
     private(set) var surfaceHeld: [UUID: String] = [:]
     /// When each chat was last on screen, per Mac: the key is the Mac id and the chat id, so two
@@ -232,6 +267,9 @@ final class ChatList {
         }
     }
 
+    /// The id of Everything on this Mac, or nil before the first load or from an old mini.
+    func primary(for mac: UUID?) -> Int? { mac.flatMap { primaryIDs[$0] } }
+
     func setWriting(_ conv: Int, _ on: Bool) {
         if on { writing.insert(conv) } else { writing.remove(conv) }
     }
@@ -271,10 +309,12 @@ final class ChatList {
         await syncSurface(mac: mac, assistant: assistant, user: user,
                           remote: UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled))
         do {
-            convs = try await assistant.call(AssistantReply.Convs.self, to: mac, user: user, "convs").convs
+            let list = try await assistant.call(AssistantReply.ConvList.self, to: mac, user: user, "convs")
+            convs = list.convs
+            primaryIDs[mac.id] = list.primary
             health = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
             error = nil
-            state.openNewest(convs, mac: mac.id)
+            state.openNewest(convs, primary: list.primary, mac: mac.id)
             noteLoaded(mac: mac.id)
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
@@ -575,7 +615,7 @@ struct ChatDrawer: View {
         .sheet(isPresented: $earlierOpen) {
             EarlierChatsView { conv in
                 earlierOpen = false
-                chats.state.open(conv: conv, mac: store.activeMac?.id)
+                chats.state.openEarlier(conv: conv, mac: store.activeMac?.id)
                 close()
                 onShowChat()
             }
@@ -705,7 +745,8 @@ struct ChatDrawer: View {
     /// The primary thread, drawn as the selected row: raised, with the stacked layers in the accent.
     private var everythingRow: some View {
         Button {
-            chats.state.openPrimary(chats.convs, mac: store.activeMac?.id)
+            chats.state.openPrimary(chats.convs, primary: chats.primary(for: store.activeMac?.id),
+                                    mac: store.activeMac?.id)
             close()
             onShowChat()
         } label: {

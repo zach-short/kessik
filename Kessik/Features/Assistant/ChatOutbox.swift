@@ -29,6 +29,12 @@ final class ChatOutbox {
     static let deletingNotice = "This chat is being deleted."
     static let noMacNotice = "Choose a Mac first."
     static let lostNotice = "The message did not reach a chat. It is back in the box."
+    /// The fixed refusals of the mini (home-server item 218), word for word: a send to an earlier
+    /// chat, and a send to a project or manual channel.
+    static let earlierReadOnly = "This is an earlier chat and it is read only. Send your message in Everything, your one chat."
+    static let channelReadOnly = "Channels are groups in Tasks now. Send your message in Everything, your one chat."
+    /// The line an earlier chat shows in place of the chat box (item 127).
+    static let earlierLine = "This is an earlier chat. Send your message in Everything."
 
     /// What is typed in the chat box. It lives here, so a tab change does not lose it.
     var draft = ""
@@ -86,6 +92,34 @@ final class ChatOutbox {
     /// A chat that cannot send now (a reply is running) gives the text back with a short line.
     func bounce(_ text: String, notice: String = ChatOutbox.waitNotice) {
         restore(text, notice: notice)
+    }
+
+    /// The chat a send from the Chat tab names (item 127): Everything when the mini named it, so a
+    /// send never goes to an earlier chat. A mini older than item 218 names none; the chat on screen
+    /// (the stand-in of item 130, or nil for a new chat) is used then.
+    nonisolated static func sendConv(shown: Int?, primary: Int?) -> Int? {
+        primary ?? shown
+    }
+
+    /// The payload of `send`: `{"conv": null, "text"}` or `{"conv": <id>, "text"}`.
+    nonisolated static func sendPayload(_ text: String, shown: Int?, primary: Int?) -> [String: Any] {
+        let conv: Any = sendConv(shown: shown, primary: primary) ?? NSNull()
+        return ["text": text, "conv": conv]
+    }
+
+    /// The fixed refusal a failed send carries, if it is one. The mini adds the error kind first
+    /// ("ValueError: "), so the text is found inside the message.
+    nonisolated static func refusal(_ message: String) -> String? {
+        [earlierReadOnly, channelReadOnly].first { message.contains($0) }
+    }
+
+    /// A send the mini refused with a fixed text: the text goes back into the box and the line
+    /// says why. False for any other failure, which the chat handles as before.
+    @discardableResult
+    func refused(_ text: String, message: String) -> Bool {
+        guard let fixed = Self.refusal(message) else { return false }
+        restore(text, notice: fixed)
+        return true
     }
 
     /// Ends a hand-off that nothing took: the text goes back into the box.

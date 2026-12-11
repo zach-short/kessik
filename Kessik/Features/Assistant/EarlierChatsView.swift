@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// Earlier chats (item 130, scope section 3.3 (a)): the old plain chats, newest first, with a
-/// search of their titles. It opens from More in the drawer. A tap shows the chat in the Chat tab;
-/// a swipe or the context menu deletes one chat through `ChatList.delete`, so the guards of item
-/// 110 (`beginDelete`, `endDelete`, and a chat being deleted never takes a send) still hold.
+/// search of their titles. It opens from More in the drawer. The list comes from `earlier-convs`
+/// (home-server item 218), so Everything and the channels are never in it; a mini older than that
+/// refuses the verb, and the list is then the drawer's chats, as item 130 built it. A tap pushes the
+/// chat over Everything, read only (item 127). A swipe or the context menu deletes one chat through
+/// `ChatList.delete`, so the guards of item 110 (`beginDelete`, `endDelete`, and a chat being
+/// deleted never takes a send) still hold.
 struct EarlierChatsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -11,12 +14,15 @@ struct EarlierChatsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
-    /// Shows the chat with this id in the Chat tab.
+    /// Shows the chat with this id in the Chat tab, read only.
     var onOpen: (Int) -> Void
 
     @State private var query = ""
+    /// The earlier chats as `earlier-convs` gave them. Nil until they came, or from an old mini.
+    @State private var earlier: [Assistant.Conversation]?
+    @State private var reading = false
 
-    private var rows: [Assistant.Conversation] { ChatList.recents(chats.convs, query: query) }
+    private var rows: [Assistant.Conversation] { ChatList.recents(earlier ?? chats.convs, query: query) }
 
     var body: some View {
         NavigationStack {
@@ -45,18 +51,35 @@ struct EarlierChatsView: View {
                 if let toast = chats.toast {
                     ChatToast(text: toast, canUndo: !chats.undoIDs.isEmpty) {
                         let ids = chats.undoIDs
-                        Task { await chats.restore(ids, mac: store.activeMac, assistant: assistant, user: user) }
+                        Task {
+                            await chats.restore(ids, mac: store.activeMac, assistant: assistant, user: user)
+                            await readEarlier()
+                        }
                     }
                     .padding(.bottom, Theme.Space.l)
                 }
             }
         }
         .tint(Theme.accent)
+        .task { await readEarlier() }
+    }
+
+    /// Reads the earlier chats. A refusal (a mini older than home-server item 218) keeps the
+    /// drawer's chats; any other failure keeps what is shown.
+    private func readEarlier() async {
+        guard let mac = store.activeMac else { return }
+        reading = true
+        defer { reading = false }
+        do {
+            earlier = try await assistant.call(AssistantReply.ConvList.self, to: mac, user: user, "earlier-convs").convs
+        } catch is AssistantLink.Refused {
+            earlier = nil
+        } catch {}
     }
 
     private var emptyText: String {
         if store.activeMac == nil { return "Add your Mac in Settings to see your chats." }
-        if chats.loading { return "Loading…" }
+        if chats.loading || (reading && earlier == nil) { return "Loading…" }
         if !query.isEmpty { return "No chat has that title." }
         return "No earlier chats."
     }
@@ -109,6 +132,12 @@ struct EarlierChatsView: View {
     }
 
     private func delete(_ id: Int) {
-        Task { await chats.delete([id], mac: store.activeMac, assistant: assistant, user: user) }
+        let before = earlier
+        withAnimation { earlier?.removeAll { $0.id == id } }
+        Task {
+            await chats.delete([id], mac: store.activeMac, assistant: assistant, user: user)
+            // A failed delete shows its line and puts the row back.
+            if chats.undoIDs != [id] { withAnimation { earlier = before } }
+        }
     }
 }

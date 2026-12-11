@@ -13,9 +13,12 @@ struct ChatView: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     let target: ChatTarget
-    /// True for the chat at the root of the Chat tab (item 110): no way back, the pen at the top,
-    /// and the tab bar stays.
+    /// True for the chat at the root of the Chat tab: Everything, the primary thread (item 127). It
+    /// has no title, no menu and no pen; the tab bar stays.
     let root: Bool
+    /// True for an earlier chat pushed from the drawer's Earlier chats (item 127): read only, with
+    /// no chat box, a line that says so and a way to Everything. A send to it is never tried.
+    let earlier: Bool
     /// True while a delete of this chat runs; sends to it bounce.
     @State private var closing = false
     @State var convID: Int?
@@ -41,11 +44,23 @@ struct ChatView: View {
     @State private var loaded: Bool
     /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
     @State private var pollTask: Task<Void, Never>?
+    /// The cursor of the next older page, or nil when no older message is left (item 127).
+    @State private var older: Int?
+    @State private var loadingOlder = false
+    /// True a moment after the first page is on screen and scrolled to its end, so the top row
+    /// does not load an older page before the person scrolls up.
+    @State private var pageReady = false
+    /// False once the mini refused a paged request (a mini older than home-server item 218): the
+    /// chat then reads every message, as before.
+    @State private var paged = true
+    /// What the mini said about this chat: true for an earlier chat or a channel.
+    @State private var replyReadOnly: Bool?
     @Environment(\.dismiss) private var dismiss
 
-    init(target: ChatTarget, root: Bool = false) {
+    init(target: ChatTarget, root: Bool = false, earlier: Bool = false) {
         self.target = target
         self.root = root
+        self.earlier = earlier
         _convID = State(initialValue: target.convID)
         _loaded = State(initialValue: target.convID == nil)
     }
@@ -56,6 +71,13 @@ struct ChatView: View {
         isEmpty && !thinking && (convID == nil || loaded)
     }
 
+    /// An earlier chat, or a chat the mini calls read only, takes no send and shows no chat box.
+    static func isReadOnly(earlier: Bool, replyReadOnly: Bool?) -> Bool {
+        earlier || replyReadOnly == true
+    }
+
+    private var readOnly: Bool { Self.isReadOnly(earlier: earlier, replyReadOnly: replyReadOnly) }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -64,7 +86,15 @@ struct ChatView: View {
                         Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                actionTitle: "Open Settings") { showTab(.settings) }
                     }
-                    if Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
+                    // Older messages load when the top comes into view (item 127).
+                    if older != nil, pageReady {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .id("older")
+                            .onAppear { Task { await loadOlder(proxy) } }
+                            .accessibilityLabel("Loading older messages")
+                    }
+                    if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                     ForEach(TaskChatRow.rows(messages)) { item in
                         chatRow(item).id(item.id)
                     }
@@ -83,7 +113,8 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await refresh() }
-            .onChange(of: messages.count) { scrollDown(proxy) }
+            // Only a new last message scrolls down; an older page above keeps the place.
+            .onChange(of: messages.last?.id) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
             // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
             .fullScreenCover(item: $thread) { target in
@@ -95,6 +126,9 @@ struct ChatView: View {
         // (title and back chevron) would draw under them. It is hidden; the title is drawn in the
         // page below the buttons, and the edge swipe on a pushed page goes back (item 84).
         .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if readOnly { earlierFooter }
+        }
         .toolbar(root ? .automatic : .hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle(title)
@@ -119,6 +153,13 @@ struct ChatView: View {
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
         }
+        // The empty root takes Everything's id once the mini names it, and reads it (item 127).
+        .onChange(of: chats.state.shown) { _, now in
+            guard root, convID == nil, !thinking, now.instance == target.instance, let id = now.convID else { return }
+            convID = id
+            loaded = false
+            Task { await load() }
+        }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
                 editing = nil
@@ -142,11 +183,13 @@ struct ChatView: View {
     /// The line at the top of the Chat tab while no Mac is chosen.
     static let noMacLine = "Add your Mac in Settings to chat with the assistant."
 
-    /// The chat's title, one line, with the More menu, in the page under the shell's buttons. At
-    /// the root of the Chat tab the pen starts a new chat; on a pushed chat a button goes back.
+    /// Nothing at the root: Everything has no title, no menu and no pen (item 127); the shell's
+    /// floating buttons are its only controls. An earlier chat has a way back, its title and the
+    /// More menu with Delete, in the page under the shell's buttons.
+    @ViewBuilder
     private var header: some View {
-        HStack(spacing: Theme.Space.xs) {
-            if !root {
+        if !root {
+            HStack(spacing: Theme.Space.xs) {
                 // A hidden system bar can lose the edge swipe, so the way back is also a button.
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
@@ -156,45 +199,65 @@ struct ChatView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back")
-            }
-            Text(title)
-                .font(.appHeadline)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-            if convID != nil {
-                Menu {
-                    Button("Delete chat", systemImage: "trash", role: .destructive) { Task { await deleteChat() } }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.appBody)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                Text(title)
+                    .font(.appHeadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if let convID, convID != chats.primary(for: target.mac) {
+                    Menu {
+                        Button("Delete chat", systemImage: "trash", role: .destructive) { Task { await deleteChat() } }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.appBody)
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More")
                 }
-                .accessibilityLabel("More")
             }
-            if root {
-                Button { chats.state.newChat(mac: store.activeMac?.id) } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.appBody.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("New chat")
-            }
+            .padding(.leading, Theme.Space.xs)
+            .padding(.trailing, Theme.Space.s)
+            .frame(minHeight: 44)
+            .background(Theme.background)
         }
-        .padding(.leading, root ? Theme.Space.l : Theme.Space.xs)
-        .padding(.trailing, Theme.Space.s)
+    }
+
+    /// In place of the chat box on an earlier chat: one short line and the way to Everything.
+    private var earlierFooter: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.m) { earlierLine; Spacer(minLength: 0); goToEverything }
+            VStack(alignment: .leading, spacing: Theme.Space.s) { earlierLine; goToEverything }
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface)
+        .overlay(alignment: .top) { Divider().overlay(Theme.stroke) }
+    }
+
+    private var earlierLine: some View {
+        Text(ChatOutbox.earlierLine)
+            .font(.appFootnote)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var goToEverything: some View {
+        Button("Go to Everything") {
+            chats.state.openPrimary(chats.convs, primary: chats.primary(for: store.activeMac?.id),
+                                    mac: store.activeMac?.id)
+        }
+        .font(.appSubheadline.weight(.semibold))
+        .foregroundStyle(Theme.accent)
         .frame(minHeight: 44)
-        .background(Theme.background)
     }
 
     private var title: String {
-        guard let first = messages.first(where: \.isUser)?.text else { return "New chat" }
+        guard let first = messages.first(where: \.isUser)?.text else { return earlier ? "Earlier chat" : "New chat" }
         return String(first.prefix(40))
     }
 
@@ -299,6 +362,11 @@ struct ChatView: View {
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
         guard let body = outbox.take(for: target.instance) else { return }
+        // An earlier chat never tries a send; the text goes back into the box.
+        if readOnly {
+            outbox.restore(body, notice: ChatOutbox.earlierLine)
+            return
+        }
         if closing {
             outbox.bounce(body, notice: ChatOutbox.deletingNotice)
             return
@@ -370,8 +438,16 @@ struct ChatView: View {
             return
         }
         do {
-            let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID])
-            messages = r.messages
+            let r = try await readNewest(mac: mac, conv: convID)
+            messages = loaded ? ChatPaging.replaceNewest(r.messages, in: messages) : r.messages
+            if !loaded {
+                older = r.older
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    pageReady = true
+                }
+            }
+            replyReadOnly = r.readOnly
             loaded = true
             error = nil
             chats.noteSeen(conv: convID, mac: target.mac)
@@ -398,8 +474,8 @@ struct ChatView: View {
         thinking = true
         error = nil
         do {
-            var payload: [String: Any] = ["text": body]
-            if let convID { payload["conv"] = convID }
+            // Everything by its id, or null, which the mini routes to Everything. Never an earlier chat.
+            let payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
             let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
             // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
@@ -410,8 +486,52 @@ struct ChatView: View {
             chats.noteSeen(conv: sent.conv, mac: target.mac)
             await poll(mac: mac, conv: sent.conv)
         } catch {
-            outbox.restore(body)
             thinking = false
+            // The fixed refusals of an earlier chat or a channel show as they are; the draft stays.
+            if let refused = error as? AssistantLink.Refused, outbox.refused(body, message: refused.message) {
+                self.error = ChatOutbox.refusal(refused.message)
+                return
+            }
+            outbox.restore(body)
+            self.error = describe(error, mac)
+        }
+    }
+
+    /// The newest page of the chat: 150 messages and the cursor of the older ones. A mini older
+    /// than home-server item 218 refuses the page; the chat then reads every message, as before.
+    private func readNewest(mac: Host, conv: Int) async throws -> AssistantReply.ConvPage {
+        if paged {
+            let request = ChatPaging.first(conv: conv)
+            do {
+                return try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv",
+                                                request.numbers, payload: request.payload)
+            } catch is AssistantLink.Refused {
+                paged = false
+            }
+        }
+        return try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv", [conv])
+    }
+
+    /// One older page, above the messages on screen. The message that was at the top stays where it
+    /// was, so the place the person reads does not jump.
+    private func loadOlder(_ proxy: ScrollViewProxy) async {
+        guard !loadingOlder, let mac = store.activeMac, let convID,
+              let request = ChatPaging.older(conv: convID, cursor: older) else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        let top = messages.first?.id
+        do {
+            let r = try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv",
+                                             request.numbers, payload: request.payload)
+            messages = ChatPaging.prepend(r.messages, to: messages)
+            older = r.older
+            if let top {
+                var keep = Transaction()
+                keep.disablesAnimations = true
+                withTransaction(keep) { proxy.scrollTo(top, anchor: .top) }
+            }
+        } catch {
+            // The top row stays, so the next scroll to it tries again.
             self.error = describe(error, mac)
         }
     }
@@ -445,8 +565,8 @@ struct ChatView: View {
 
     private func reload(card id: Int) async {
         guard let mac = store.activeMac, let convID,
-              let r = try? await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [convID]) else { return }
-        messages = r.messages
+              let r = try? await readNewest(mac: mac, conv: convID) else { return }
+        messages = ChatPaging.replaceNewest(r.messages, in: messages)
     }
 
     /// Approve, then start the job in tmux over the admin login. The assistant's user sends only fields;

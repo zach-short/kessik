@@ -66,7 +66,8 @@ final class ChatOutboxTests: XCTestCase {
     func testPagesWithTheirOwnFieldHideTheBox() {
         XCTAssertTrue(AssistantRoute.drafts.hidesSharedBox)
         XCTAssertTrue(AssistantRoute.facts.hidesSharedBox)
-        XCTAssertFalse(AssistantRoute.chat(ChatTarget(convID: nil, mac: nil)).hidesSharedBox)
+        // A pushed chat is an earlier chat (item 127): read only, so the box steps aside.
+        XCTAssertTrue(AssistantRoute.chat(ChatTarget(convID: nil, mac: nil)).hidesSharedBox)
         XCTAssertFalse(AssistantRoute.jobs.hidesSharedBox)
     }
 

@@ -98,3 +98,167 @@ final class ChatDrawerTests: XCTestCase {
         XCTAssertEqual(DrawerTint.of(.sessions), Theme.online)
     }
 }
+
+/// Item 127: the Chat tab is Everything, the one primary thread. It opens by the mini's `primary`
+/// id, a send names Everything or null and never an earlier chat, the chat pages 150 at a time, an
+/// earlier chat is read only, and a mini older than home-server item 218 keeps item 130's rule.
+@MainActor
+final class PrimaryThreadTests: XCTestCase {
+    private let macA = UUID()
+    private let macB = UUID()
+
+    private func conv(_ id: Int, _ title: String, _ updated: String) -> Assistant.Conversation {
+        Assistant.Conversation(id: id, title: title, updatedAt: updated)
+    }
+
+    private func message(_ id: Int) -> Assistant.Message {
+        Assistant.Message(id: id, role: "assistant", text: "Hello", cardId: nil, createdAt: "2026-12-11T10:00:00Z", card: nil)
+    }
+
+    /// Everything (id 3) is not the newest chat here; it still opens, by its id.
+    private var convs: [Assistant.Conversation] {
+        [conv(3, "Everything", "2026-12-01T10:00:00Z"), conv(8, "Earlier", "2026-12-09T10:00:00Z")]
+    }
+
+    func testEverythingOpensByThePrimaryID() {
+        var state = ChatTabState(mac: macA)
+        state.open(conv: 8, mac: macA)
+        state.path = [.deleted]
+        state.openPrimary(convs, primary: 3, mac: macA)
+        XCTAssertEqual(state.shown.convID, 3)
+        XCTAssertTrue(state.path.isEmpty)
+        // Everything on screen keeps its screen.
+        let instance = state.shown.instance
+        state.openPrimary(convs, primary: 3, mac: macA)
+        XCTAssertEqual(state.shown.instance, instance)
+    }
+
+    /// The first load puts Everything at the root. An empty root takes the id in place, so a send
+    /// already aimed at it still lands; a stand-in chat at the root gives way.
+    func testTheFirstLoadShowsEverything() {
+        var state = ChatTabState(mac: macA)
+        let aimed = state.aimSend(activeMac: macA)
+        state.openNewest(convs, primary: 3, mac: macA)
+        XCTAssertEqual(state.shown.convID, 3)
+        XCTAssertEqual(state.shown.instance, aimed)
+
+        var other = ChatTabState(mac: macA)
+        other.openNewest(convs, mac: macA)
+        XCTAssertEqual(other.shown.convID, 8)
+        other.openNewest(convs, primary: 3, mac: macA)
+        XCTAssertEqual(other.shown.convID, 3)
+        // Another Mac gets its own Everything.
+        other.openPrimary([], primary: 1, mac: macB)
+        XCTAssertEqual(other.shown.convID, 1)
+        XCTAssertEqual(other.shown.mac, macB)
+    }
+
+    /// A send names Everything, or null when the mini has not named it yet. It never names an
+    /// earlier chat, even when one is on screen.
+    func testASendUsesNullOrThePrimaryAndNeverAnEarlierChat() {
+        XCTAssertEqual(ChatOutbox.sendConv(shown: 3, primary: 3), 3)
+        XCTAssertEqual(ChatOutbox.sendConv(shown: 8, primary: 3), 3)
+        XCTAssertNil(ChatOutbox.sendConv(shown: nil, primary: nil))
+        let null = ChatOutbox.sendPayload("hi", shown: nil, primary: nil)
+        XCTAssertTrue(null["conv"] is NSNull)
+        XCTAssertEqual(null["text"] as? String, "hi")
+        XCTAssertEqual(ChatOutbox.sendPayload("hi", shown: 8, primary: 3)["conv"] as? Int, 3)
+    }
+
+    /// An earlier chat is pushed over Everything. A send closes it and goes to Everything at the
+    /// root, never to the earlier chat.
+    func testAnEarlierChatNeverTakesASend() {
+        var state = ChatTabState(mac: macA)
+        state.openPrimary(convs, primary: 3, mac: macA)
+        let root = state.shown.instance
+        state.openEarlier(conv: 8, mac: macA)
+        XCTAssertEqual(state.shown.convID, 3)
+        guard case .chat(let pushed) = state.path.last else { return XCTFail("The earlier chat is pushed") }
+        XCTAssertEqual(pushed.convID, 8)
+        let outbox = ChatOutbox()
+        outbox.submit("hello")
+        outbox.route(to: state.aimSend(activeMac: macA))
+        XCTAssertTrue(state.path.isEmpty)
+        XCTAssertNil(outbox.take(for: pushed.instance))
+        XCTAssertEqual(outbox.take(for: root), "hello")
+        // A chat being deleted is not opened.
+        state.beginDelete([8], mac: macA)
+        state.openEarlier(conv: 8, mac: macA)
+        XCTAssertTrue(state.path.isEmpty)
+    }
+
+    /// An earlier chat has no chat box: the box steps aside, and the chat is read only.
+    func testAnEarlierChatHasNoComposer() {
+        XCTAssertTrue(AssistantRoute.chat(ChatTarget(convID: 8, mac: macA)).hidesSharedBox)
+        XCTAssertTrue(ChatView.isReadOnly(earlier: true, replyReadOnly: nil))
+        XCTAssertTrue(ChatView.isReadOnly(earlier: false, replyReadOnly: true))
+        XCTAssertFalse(ChatView.isReadOnly(earlier: false, replyReadOnly: false))
+        XCTAssertFalse(ChatView.isReadOnly(earlier: false, replyReadOnly: nil))
+        XCTAssertEqual(ChatOutbox.earlierLine, "This is an earlier chat. Send your message in Everything.")
+    }
+
+    /// The fixed refusals show as they are, and the text goes back into the box.
+    func testTheFixedRefusalsKeepTheDraft() {
+        for fixed in [ChatOutbox.earlierReadOnly, ChatOutbox.channelReadOnly] {
+            let outbox = ChatOutbox()
+            outbox.draft = "typed since"
+            XCTAssertTrue(outbox.refused("hello", message: "ValueError: " + fixed))
+            XCTAssertEqual(outbox.draft, "hello\ntyped since")
+            XCTAssertEqual(outbox.notice, fixed)
+            XCTAssertEqual(ChatOutbox.refusal("ValueError: " + fixed), fixed)
+        }
+        let outbox = ChatOutbox()
+        XCTAssertFalse(outbox.refused("hello", message: "ValueError: empty message"))
+        XCTAssertEqual(outbox.draft, "")
+    }
+
+    /// The first page is the newest 150; each older page asks for `before` the cursor the mini
+    /// gave (the oldest id loaded), and paging stops when `older` is null.
+    func testPagingAsksBeforeTheOldestAndStopsAtTheEnd() throws {
+        let first = ChatPaging.first(conv: 3)
+        XCTAssertEqual(first.numbers, [3, 0])
+        XCTAssertEqual(first.payload as NSDictionary, ["limit": 150])
+        XCTAssertTrue(try AssistantRequest.line("conv", first.numbers, payload: first.payload).hasPrefix("conv 3 0 "))
+
+        let json = #"{"ok": true, "messages": [{"id": 151, "role": "assistant", "text": "a", "card_id": null, "created_at": "x"}, {"id": 152, "role": "user", "text": "b", "card_id": null, "created_at": "x"}], "turn": null, "read_only": false, "older": 151}"#
+        let page = try AssistantLink.decode(AssistantReply.ConvPage.self, from: json)
+        XCTAssertEqual(page.older, page.messages.first?.id)
+        XCTAssertEqual(page.readOnly, false)
+        let next = try XCTUnwrap(ChatPaging.older(conv: 3, cursor: page.older))
+        XCTAssertEqual(next.before, 151)
+        XCTAssertEqual(next.payload as NSDictionary, ["limit": 150, "before": 151])
+
+        let last = try AssistantLink.decode(AssistantReply.ConvPage.self,
+                                            from: #"{"ok": true, "messages": [], "turn": null, "read_only": false, "older": null}"#)
+        XCTAssertNil(last.older)
+        XCTAssertNil(ChatPaging.older(conv: 3, cursor: last.older))
+    }
+
+    /// An older page goes above, once; the newest page read again keeps the older pages above it.
+    func testPagesJoinInOrder() {
+        let loaded = [message(151), message(152)]
+        XCTAssertEqual(ChatPaging.prepend([message(150), message(151)], to: loaded).map(\.id), [150, 151, 152])
+        let again = ChatPaging.replaceNewest([message(152), message(153)], in: [message(150), message(151), message(152)])
+        XCTAssertEqual(again.map(\.id), [150, 151, 152, 153])
+        XCTAssertEqual(ChatPaging.replaceNewest([], in: loaded).map(\.id), [151, 152])
+    }
+
+    /// A mini older than home-server item 218: `convs` names no primary, so Everything is the
+    /// newest chat (item 130's stand-in), and a send names the chat on screen as before.
+    func testAnOldMiniKeepsTheStandInRule() throws {
+        let reply = try AssistantLink.decode(AssistantReply.ConvList.self,
+                                             from: #"{"ok": true, "convs": [{"id": 8, "title": "A", "updated_at": "2026-12-09T10:00:00Z", "last": null}]}"#)
+        XCTAssertNil(reply.primary)
+        XCTAssertNil(reply.convs.first?.readOnly)
+        var state = ChatTabState(mac: macA)
+        state.openPrimary(convs, primary: reply.primary, mac: macA)
+        XCTAssertEqual(state.shown.convID, 8)
+        XCTAssertEqual(ChatOutbox.sendConv(shown: 8, primary: nil), 8)
+
+        let new = try AssistantLink.decode(AssistantReply.ConvList.self,
+                                           from: #"{"ok": true, "convs": [{"id": 3, "title": "Everything", "updated_at": "x", "channel": "everything", "last": null, "read_only": false}], "primary": 3}"#)
+        XCTAssertEqual(new.primary, 3)
+        XCTAssertEqual(new.convs.first?.readOnly, false)
+        XCTAssertTrue(AssistantRequest.verbs.contains("earlier-convs"))
+    }
+}
