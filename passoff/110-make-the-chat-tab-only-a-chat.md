@@ -117,3 +117,14 @@ The audit was non-blocking. Three findings fixed on this branch:
 Owed: Undo after deleting the chat on screen restores the row in Recents, but the screen stays on the new empty chat (audit finding 2). The known refresh race across a Mac change is owed (audit finding 5).
 
 Gates after merging main (main brought code): `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 484 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`); KessikHomeTests Executed 185 tests, 1 skipped, 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 185 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: exit 0, clean.
+
+## Sign-off, 2026-12-10
+
+Builder Opus 5.5, branch `row-110-build` (6168a51), with two fix rounds: the board session's screenshot review (the four tiles out of the empty chat; the drawer shot taken again) and audit findings 1, 3 and 4. Audit by Opus 5.5 on `row-110-audit`: non-blocking, gates reproduced, mutation checks on `aimSend` red. The audit fixes landed on the builder's gates (Kessik exit 65 with only the known image test; Kessik Home exit 0, 185 tests; check-public clean), run on the tree merged with main, without a second audit: the three fixes are small and each has a new test. Landed on main by merge.
+
+Findings, open:
+- 2: Undo after deleting the chat on screen restores the row but keeps the new empty chat on screen.
+- 5: a refresh in flight across a Mac change can write the old Mac's chats into the list (older race, now run more often).
+- 6: the Jobs count, the Server health subtitle and the failure Notice of the old page are gone or smaller. Jobs is the Work tab by design.
+- The drawer copies about 60 lines of `Kessik/Components/Drawer.swift`; a row that owns that file can add a custom panel and remove the copy. `ChatStarterChips` in `ChatCardView.swift` has no app caller now.
+- Not seen: Search on screen, Select mode, anything with a real Mac.

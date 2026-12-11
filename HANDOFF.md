@@ -105,3 +105,4 @@ Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/refere
 - 2026-12-10 · closed item 109 (scope)
 - 2026-12-10 · closed item 96
 - 2026-12-10 · closed item 102
+- 2026-12-10 · closed item 110
