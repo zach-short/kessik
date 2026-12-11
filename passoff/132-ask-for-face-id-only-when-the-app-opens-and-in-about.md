@@ -127,3 +127,5 @@ Main (items 122 and 131) merged into `row-132-build` first, with no conflicts. C
 
 - The phone check from the first close-out: after a Face ID unlock, a Secure Enclave login and a job approval show no prompt.
 - The comment line above `NSFaceIDUsageDescription` in `Config/Base.xcconfig` still names the old "Require Face ID setting". Only the value line was in scope.
+
+Sign-off, 2026-12-11. Builder Opus 5.5; Default audit blocking (B1, wall clock); fix round 1; Default re-audit non-blocking (N-a and N-b pinned at landing, N-c open: KeySignAccess.run retries on any error from body, still one prompt). Owed: the owner's phone check that a Secure Enclave login and a job approval ask nothing after a Face ID unlock.
