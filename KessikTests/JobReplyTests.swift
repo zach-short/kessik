@@ -237,10 +237,25 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testALeadingCommandCharacterIsRefused() {
-        for bad in ["/clear", "!rm -rf x", "#remember this", "&run later"] {
+        for bad in ["/clear", "!rm -rf x", "#remember this", "&run later", "?", "?what next"] {
             XCTAssertEqual(JobReply.problem(bad), .leadingCommand, bad)
         }
         XCTAssertNil(JobReply.problem("use a/b and c#d"))
+        // Second review, N5: a lone `?` in the empty box opens the shortcuts panel and types
+        // nothing, so a leading `?` is refused. One later in the text is fine.
+        XCTAssertNil(JobReply.problem("is it ok?"))
+    }
+
+    func testALeadingDigitIsRefused() {
+        // Second review, N4: a dialog that opens between the read and the typing takes a digit 1 to
+        // 4 as an option. Any decimal digit first is refused, even after leading spaces.
+        for bad in ["1", "2 is fine", "3. go ahead", "4", "0 of them", "9 lives", "  1 yes", "１ yes", "٣ yes"] {
+            XCTAssertEqual(JobReply.problem(bad), .leadingDigit, bad)
+        }
+        XCTAssertNil(JobReply.problem("option 2 is fine"))
+        XCTAssertNil(JobReply.problem("yes, 1 and 2"))
+        XCTAssertTrue(JobReply.script.contains(#"$text !~ /^\p{Nd}/"#))
+        XCTAssertTrue(JobReply.script.contains(#"$text !~ /^[\/!#&?]/"#))
     }
 
     // MARK: Cases where a literal send is not verbatim
@@ -320,7 +335,13 @@ final class JobReplyTests: XCTestCase {
         // may still be in the box (fix round 1, B1).
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent screen\n"), .notSent)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent late\n"), .notSent)
-        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ cleared 160\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent identity\n"), .notSent)
+        XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ cleared 160\n"), .cleared)
+        // Second review, N1: each line says only what is true. `not-sent` typed nothing; it never
+        // read the box, so it does not say the box is empty.
+        XCTAssertEqual(JobReply.Outcome.notSent.line, "Not sent. This send typed nothing. Open the terminal to answer.")
+        XCTAssertFalse(JobReply.Outcome.notSent.line.contains("input box"))
+        XCTAssertTrue(JobReply.Outcome.cleared.line.contains("cleared"))
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left changed\n"), .textLeft)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left late\n"), .textLeft)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ text-left clear\n"), .textLeft)
@@ -370,8 +391,8 @@ final class JobReplyTests: XCTestCase {
 
     func testTheScriptAllowsOnlyProvenVersionsAndAPaneNotInCopyMode() {
         // N2 and N6 of fix round 1.
-        XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345"])
-        XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345');"))
+        XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345", "2.1.346"])
+        XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');"))
         XCTAssertTrue(JobReply.script.contains("$VERSIONS{substr($path, length $dir)}"))
         XCTAssertTrue(JobReply.script.contains(#"/^(%[0-9]+) ([0-9]+) 0\z/"#))
         XCTAssertTrue(JobReply.script.contains("clock_gettime(CLOCK_MONOTONIC)"))
@@ -455,17 +476,64 @@ final class JobReplyTests: XCTestCase {
 
     func testTheReplyFieldShowsOnlyForAPlainQuestionOnAnEmptyIdleBox() {
         let idle = JobReply.Screen(state: .idleEmpty)
-        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle))
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "needs", ask: nil, pane: idle))
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: .unknown))
+        let v = "2.1.346"
+        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle, version: v))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "needs", ask: nil, pane: idle, version: v))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: .unknown, version: v))
         XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil,
-                                                  pane: JobReply.Screen(state: .idleText, boxText: "x")))
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: nil))
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "started", lastEvent: "stop", ask: nil, pane: idle))
+                                                  pane: JobReply.Screen(state: .idleText, boxText: "x"), version: v))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: nil, version: v))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "started", lastEvent: "stop", ask: nil, pane: idle, version: v))
         let menu = JobAsk(screen: permissionDialog.joined(separator: "\n"))
         XCTAssertNotNil(menu)
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: menu, pane: idle))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: menu, pane: idle, version: v))
         XCTAssertFalse(JobActivitySheet.answerState(status: "waiting", ask: menu))
         XCTAssertTrue(JobActivitySheet.answerState(status: "waiting", ask: nil))
+    }
+
+    // MARK: Fix round 2
+
+    func testAVersionThatP11HasNotCheckedGetsNoFieldButALine() {
+        // B1: Claude Code updates about once a day. A version not on the list, or none read, gives
+        // no field, and the sheet says replies wait for a check of that version.
+        let idle = JobReply.Screen(state: .idleEmpty)
+        for version in [String?.none, "2.1.347", "2.1.34", "", "2.1.346 "] {
+            XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
+                                                      version: version), String(describing: version))
+            XCTAssertTrue(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
+                                                        version: version), String(describing: version))
+        }
+        for version in JobReply.claudeVersions {
+            XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
+                                                     version: version))
+            XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
+                                                         version: version))
+        }
+        // The version line shows only where a field would otherwise show.
+        XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "stop", ask: nil, pane: .unknown,
+                                                     version: "2.1.347"))
+        XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "needs", ask: nil, pane: idle,
+                                                     version: "2.1.347"))
+        XCTAssertEqual(JobActivitySheet.versionLine("2.1.347"),
+                       "Replies wait for a check of Claude Code 2.1.347. Open the terminal to answer.")
+        XCTAssertEqual(JobActivitySheet.versionLine(nil),
+                       "Replies wait for a check of this Claude Code version. Open the terminal to answer.")
+    }
+
+    func testThePaneReadCarriesTheVersionFirst() {
+        let capture = screen()
+        let read = JobReply.paneRead(Tmux.paneVersionMarker + " 2.1.346\n" + capture)
+        XCTAssertEqual(read.version, "2.1.346")
+        XCTAssertEqual(read.capture, capture)
+        XCTAssertEqual(JobReply.classify(read.capture).state, .idleEmpty)
+        XCTAssertNil(JobReply.paneRead(Tmux.paneVersionMarker + " \n" + capture).version)
+        XCTAssertNil(JobReply.paneRead(capture).version)
+        XCTAssertEqual(JobReply.paneRead(capture).capture, capture)
+        let command = Tmux.styledPaneCommand(session: "job-7")
+        XCTAssertTrue(command.contains("'=job-7:'"))
+        XCTAssertTrue(command.contains("-d txt -Fn"))
+        XCTAssertTrue(command.contains("\"$HOME/" + Tmux.claudeVersionsFolder + "\""))
+        XCTAssertTrue(command.contains("tmux capture-pane -p -e -J -t '=job-7:'"))
+        XCTAssertFalse(command.contains("pane_current_command"))
     }
 }

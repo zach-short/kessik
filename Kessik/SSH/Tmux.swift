@@ -312,10 +312,25 @@ enum Tmux {
         text.hasSuffix(";") ? String(text.dropLast()) + #"\;"# : text
     }
 
-    /// The screen of a job's pane with its colours, read only, for the reply classifier.
+    /// The first line that `styledPaneCommand` prints: this marker, a space, and the Claude Code
+    /// version that the pane's process runs, or nothing when it runs no file in the versions
+    /// folder.
+    static let paneVersionMarker = "__KESSIK_PANE_VERSION__"
+
+    /// The screen of a job's pane with its colours, read only, for the reply classifier. Its first
+    /// line is the version line, so the sheet can tell a Claude Code version that proof P11 has
+    /// not checked (fix round 2 of item 113). The version is the file name under the versions
+    /// folder of the pane process's executable, read as the send script reads it.
     static func styledPaneCommand(session: String) -> String {
-        pathPrefix + "tmux " + styledCaptureArguments.joined(separator: " ") + " -t "
-            + quote("=" + session + ":") + " 2>/dev/null; true"
+        let target = quote("=" + session + ":")
+        let folder = "\"$HOME/" + claudeVersionsFolder + "\""
+        return pathPrefix
+            + "p=$(tmux display-message -p -t " + target + " '#{pane_pid}' 2>/dev/null); v=''; "
+            + "case \"$p\" in ''|*[!0-9]*) ;; *) "
+            + "x=$(/usr/sbin/lsof -a -p \"$p\" -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | head -1); "
+            + "case \"$x\" in " + folder + "*) v=${x#" + folder + "} ;; esac ;; esac; "
+            + "echo \"" + paneVersionMarker + " $v\"; "
+            + "tmux " + styledCaptureArguments.joined(separator: " ") + " -t " + target + " 2>/dev/null; true"
     }
 
     /// A Perl list of quoted words, for the reply script.

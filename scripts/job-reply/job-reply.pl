@@ -15,7 +15,7 @@ my $SPINNER = '^\s*[·✢✳✶✻✽∗*●]\s+\S.*…'; $SPINNER = qr/$SPINNER
 my $STATUS = '^[·✢✳✶✻✽∗*●] (?!\S+ for [0-9])'; $STATUS = qr/$STATUS/;
 my $OPTION = '^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)'; $OPTION = qr/$OPTION/;
 my $RULE = '^\s*─{20,}\s*$'; $RULE = qr/$RULE/;
-my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345');
+my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');
 my $BOX = "❯\x{A0}";
 sub now { return clock_gettime(CLOCK_MONOTONIC); }
 sub done { print "$MARK $_[0]\n"; exit 0; }
@@ -91,7 +91,7 @@ done('not-sent args') unless $mode eq 'send' && defined $session && $session =~ 
 for ($pa, $pb) { $_ = 0 unless defined $_ && /^[0-9]{1,3}(?:\.[0-9]{1,3})?\z/; }
 my $text = eval { decode('UTF-8', decode_base64($b64), Encode::FB_CROAK) };
 done('not-sent text') unless defined $text && length($text) >= 1 && length($text) <= $MAXLEN
-  && $text !~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}]/ && $text !~ /^[\/!#&]/
+  && $text !~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}]/ && $text !~ /^[\/!#&?]/ && $text !~ /^\p{Nd}/
   && $text !~ /\\\z/ && $text !~ /\@/ && $text !~ /^\s/ && $text !~ /\s\z/;
 my $list = out($TMUX, 'list-panes', '-s', '-t', "=$session", '-F', '#{pane_id} #{pane_pid} #{pane_in_mode}');
 done('not-sent identity') unless defined $list;

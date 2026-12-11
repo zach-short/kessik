@@ -40,3 +40,5 @@ unknown crafted/survey-above-box.screen
 unknown crafted/survey-without-the-known-sentence.screen
 idle-empty crafted/option-list-w-o-cursor-arrow-above-box.screen
 unknown crafted/fullwidth-cursor-option.screen
+unknown crafted/second-box-prompt-in-transcript.screen
+unknown crafted/box-line-not-indented.screen

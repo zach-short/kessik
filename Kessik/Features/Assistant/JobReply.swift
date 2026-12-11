@@ -28,8 +28,12 @@ enum JobReply {
         case twoLines
         /// A control, format, separator, surrogate, private use or unassigned character.
         case badCharacter
-        /// A leading `/`, `!`, `#` or `&`: a slash command, bash mode, memory or background.
+        /// A leading `/`, `!`, `#`, `&` or `?`: a slash command, bash mode, memory, background or
+        /// the shortcuts panel (a lone `?` in the empty box opens it and types nothing).
         case leadingCommand
+        /// A leading digit: if a dialog opens between the read and the typing, a digit 1 to 4
+        /// picks one of its options (second review, N4).
+        case leadingDigit
         /// A trailing `\`: Claude Code reads Enter after it as a line break, not a send.
         case trailingBackslash
         /// An `@`: Claude Code opens its file picker, where Enter picks a file.
@@ -41,7 +45,8 @@ enum JobReply {
             case .tooLong: "A reply can have at most \(JobReply.maxLength) characters."
             case .twoLines: "A reply is one line. Remove the line breaks."
             case .badCharacter: "The reply has a character that cannot go to the job."
-            case .leadingCommand: "A reply cannot start with /, !, # or &. Use the terminal for commands."
+            case .leadingCommand: "A reply cannot start with /, !, #, & or ?. Use the terminal for commands."
+            case .leadingDigit: "A reply cannot start with a digit, which could pick a dialog option. Start with a word."
             case .trailingBackslash: "A reply cannot end with \\."
             case .fileReference: "A reply cannot hold @. Use the terminal to name a file."
             }
@@ -51,7 +56,7 @@ enum JobReply {
     static let refusedCategories: Set<Unicode.GeneralCategory> = [
         .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned,
     ]
-    static let leadingRefused: Set<Character> = ["/", "!", "#", "&"]
+    static let leadingRefused: Set<Character> = ["/", "!", "#", "&", "?"]
 
     /// The text to send, trimmed, or why it cannot go.
     static func check(_ raw: String) -> Result<String, TextProblem> {
@@ -63,6 +68,7 @@ enum JobReply {
         }
         if text.unicodeScalars.count > maxLength { return .failure(.tooLong) }
         if let first = text.first, leadingRefused.contains(first) { return .failure(.leadingCommand) }
+        if text.unicodeScalars.first?.properties.generalCategory == .decimalNumber { return .failure(.leadingDigit) }
         if text.hasSuffix("\\") { return .failure(.trailingBackslash) }
         if text.contains("@") { return .failure(.fileReference) }
         return .success(text)
@@ -72,6 +78,18 @@ enum JobReply {
     static func problem(_ raw: String) -> TextProblem? {
         if case .failure(let problem) = check(raw) { return problem }
         return nil
+    }
+
+    /// Splits the output of `Tmux.styledPaneCommand`: the version on its first line (nil when the
+    /// line is missing or empty) and the capture after it.
+    static func paneRead(_ output: String) -> (version: String?, capture: String) {
+        let head = Tmux.paneVersionMarker + " "
+        guard output.hasPrefix(head) else { return (nil, output) }
+        let end = output.firstIndex(of: "\n") ?? output.endIndex
+        let version = output[output.index(output.startIndex, offsetBy: head.count)..<end]
+            .trimmingCharacters(in: .whitespaces)
+        let capture = end < output.endIndex ? String(output[output.index(after: end)...]) : ""
+        return (version.isEmpty ? nil : version, capture)
     }
 
     // MARK: Classifier
@@ -92,8 +110,16 @@ enum JobReply {
     /// the transcript starts at the left edge.
     static let optionPattern = #"^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)"#
     /// The Claude Code versions whose dialogs and keys proof P11 recorded (2.1.345 in item 113,
-    /// 2.1.341 in its fix round 1). A pane that runs any other version gets no reply.
-    static let claudeVersions = ["2.1.341", "2.1.345"]
+    /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2). A pane that runs any other version
+    /// gets no reply: the script refuses it, and the sheet shows no field.
+    static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346"]
+
+    /// Whether a version read from the pane's process is one that P11 checked. No version, or
+    /// one not on the list, is not.
+    static func versionChecked(_ version: String?) -> Bool {
+        guard let version else { return false }
+        return claudeVersions.contains(version)
+    }
     /// A full rule line, as above and below the input box.
     static let rulePattern = #"^\s*─{20,}\s*$"#
     /// The first line of the input box: the prompt and a no-break space. A past prompt in the
@@ -310,9 +336,11 @@ enum JobReply {
     enum Outcome: Equatable {
         /// The job got the line and Enter, and a read after the Enter saw the box let go of it.
         case sent
-        /// No Enter went, and the box holds none of the text: nothing was typed, or the typed text
-        /// was cleared and a read after the clear saw the empty box.
+        /// No Enter went and no key was typed: the script stopped before the typing, or it never
+        /// ran.
         case notSent
+        /// No Enter went; the typed text was cleared, and a read after the clear saw the empty box.
+        case cleared
         /// No Enter went, and the typed text may still be in the job's input box.
         case textLeft
         /// The result is not known: the link dropped, or a read after the Enter still saw the text.
@@ -321,7 +349,8 @@ enum JobReply {
         var line: String {
             switch self {
             case .sent: "Sent to the job."
-            case .notSent: "Not sent. Nothing is left in the job's input box. Open the terminal to answer."
+            case .notSent: "Not sent. This send typed nothing. Open the terminal to answer."
+            case .cleared: "Not sent. The typed text was cleared, and the job's input box is empty. Open the terminal to answer."
             case .textLeft: "Not sent. The text may still be in the job's input box. Open the terminal to check it."
             case .notConfirmed: "Not confirmed. The text may have reached the job, or may still be in its input box. Check the job."
             }
@@ -344,7 +373,8 @@ enum JobReply {
         let word = line.dropFirst(marker.count + 1).split(separator: " ").first.map(String.init) ?? ""
         switch word {
         case "sent": return .sent
-        case "not-sent", "cleared": return .notSent
+        case "not-sent": return .notSent
+        case "cleared": return .cleared
         case "text-left": return .textLeft
         default: return .notConfirmed
         }
@@ -482,7 +512,7 @@ enum JobReply {
     for ($pa, $pb) { $_ = 0 unless defined $_ && /^[0-9]{1,3}(?:\.[0-9]{1,3})?\z/; }
     my $text = eval { decode('UTF-8', decode_base64($b64), Encode::FB_CROAK) };
     done('not-sent text') unless defined $text && length($text) >= 1 && length($text) <= $MAXLEN
-      && $text !~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}]/ && $text !~ /^[\/!#&]/
+      && $text !~ /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}]/ && $text !~ /^[\/!#&?]/ && $text !~ /^\p{Nd}/
       && $text !~ /\\\z/ && $text !~ /\@/ && $text !~ /^\s/ && $text !~ /\s\z/;
     my $list = out($TMUX, 'list-panes', '-s', '-t', "=$session", '-F', '\#(Tmux.replyPaneFormat)');
     done('not-sent identity') unless defined $list;

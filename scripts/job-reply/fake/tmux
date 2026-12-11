@@ -3,8 +3,9 @@
 # state in $FAKE_STATE:
 #   list-panes    prints the scenario's panes file
 #   capture-pane  prints <phase>.screen, where the phase is start, then typed after send-keys -l,
-#                 enter after Enter, clear after BSpace; a phase with no screen prints nothing and
-#                 fails, as a dead pane does
+#                 enter after Enter, clear after BSpace; the Nth read in a phase prints
+#                 <phase>.N.screen instead when that file exists, so a screen can change between
+#                 two reads; a phase with no screen prints nothing and fails, as a dead pane does
 #   send-keys     writes its keys, after "-t <pane>", to the keys log and moves the phase
 case "$1" in
   list-panes)
@@ -12,6 +13,12 @@ case "$1" in
     ;;
   capture-pane)
     phase=$(cat "$FAKE_STATE/phase")
+    n=$(( $(cat "$FAKE_STATE/count-$phase" 2>/dev/null || echo 0) + 1 ))
+    echo $n > "$FAKE_STATE/count-$phase"
+    if [ -f "$FAKE_SCENARIO/$phase.$n.screen" ]; then
+      cat "$FAKE_SCENARIO/$phase.$n.screen"
+      exit 0
+    fi
     [ -f "$FAKE_SCENARIO/$phase.screen" ] || exit 1
     cat "$FAKE_SCENARIO/$phase.screen"
     ;;

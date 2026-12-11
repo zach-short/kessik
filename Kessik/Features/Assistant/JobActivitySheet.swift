@@ -61,7 +61,7 @@ struct JobActivityTarget: Identifiable, Equatable {
 ///
 /// The answer state (item 113): a job that waits on a plain question shows its last message from
 /// the pane and, only while the pane is the empty idle input box and the Mac's last event is
-/// `stop`, a reply field. The owner's typed line goes to the job through `JobReply`'s one checked
+/// `stop`, a reply field, and only when the pane runs a Claude Code version that proof P11 checked. The owner's typed line goes to the job through `JobReply`'s one checked
 /// send, as typed. A permission prompt or a choice dialog gets no field and no buttons: the
 /// terminal link is the way to answer it.
 struct JobActivitySheet: View {
@@ -76,6 +76,7 @@ struct JobActivitySheet: View {
     @State private var read: Assistant.Card?
     @State private var ask: JobAsk?
     @State private var pane: JobReply.Screen?
+    @State private var paneVersion: String?
     @State private var draft = ""
     @State private var sending = false
     @State private var outcome: JobReply.Outcome?
@@ -101,11 +102,32 @@ struct JobActivitySheet: View {
     }
 
     /// Pure, so a test can check it: the reply field shows only for a waiting job with no
-    /// permission or choice menu in its pane, whose pane is the empty idle input box, and whose
-    /// last event on the Mac is `stop`.
-    static func replyOpen(status: String, lastEvent: String?, ask: JobAsk?, pane: JobReply.Screen?) -> Bool {
+    /// permission or choice menu in its pane, whose pane is the empty idle input box, whose last
+    /// event on the Mac is `stop`, and whose pane runs a Claude Code version that P11 checked.
+    static func replyOpen(status: String, lastEvent: String?, ask: JobAsk?, pane: JobReply.Screen?,
+                          version: String?) -> Bool {
+        screenAllowsReply(status: status, lastEvent: lastEvent, ask: ask, pane: pane)
+            && JobReply.versionChecked(version)
+    }
+
+    /// Pure: everything but the version allows a reply, and the version is unknown or not on the
+    /// checked list. The sheet then says that replies wait for a check of this version.
+    static func versionWaits(status: String, lastEvent: String?, ask: JobAsk?, pane: JobReply.Screen?,
+                             version: String?) -> Bool {
+        screenAllowsReply(status: status, lastEvent: lastEvent, ask: ask, pane: pane)
+            && !JobReply.versionChecked(version)
+    }
+
+    private static func screenAllowsReply(status: String, lastEvent: String?, ask: JobAsk?,
+                                          pane: JobReply.Screen?) -> Bool {
         JobLook(status: status).stage == .waiting && ask == nil && pane?.state == .idleEmpty
             && JobReply.mayRun(lastEvent: lastEvent)
+    }
+
+    /// The line for a version that P11 has not checked. Claude Code updates about once a day.
+    static func versionLine(_ version: String?) -> String {
+        let named = version.map { "Claude Code \($0)" } ?? "this Claude Code version"
+        return "Replies wait for a check of \(named). Open the terminal to answer."
     }
 
     /// Pure: the answer state shows for a waiting job whose pane shows no menu.
@@ -114,7 +136,11 @@ struct JobActivitySheet: View {
     }
 
     private var replyOpen: Bool {
-        Self.replyOpen(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane)
+        Self.replyOpen(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane, version: paneVersion)
+    }
+
+    private var versionWaits: Bool {
+        Self.versionWaits(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane, version: paneVersion)
     }
 
     /// The answer state: the job's last message, the reply field while the pane allows one, and
@@ -131,6 +157,11 @@ struct JobActivitySheet: View {
                 }
                 if replyOpen || sending {
                     replyField
+                } else if versionWaits {
+                    Text(Self.versionLine(paneVersion))
+                        .font(.appCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else if pane != nil, outcome == nil {
                     Text("The job's screen does not allow a reply from here. Open the terminal to answer.")
                         .font(.appCaption)
@@ -275,19 +306,22 @@ struct JobActivitySheet: View {
               !session.isEmpty else {
             ask = nil
             pane = nil
+            paneVersion = nil
             return .read(changed: activity.status != before)
         }
         do {
             // One read with the colours: the plain lines feed the menu reader, the styled ones
-            // the reply classifier.
-            let capture = try await link.run(Tmux.styledPaneCommand(session: session))
-            ask = JobAsk(screen: JobReply.lines(of: capture).plain.joined(separator: "\n"))
-            pane = JobReply.classify(capture)
+            // the reply classifier. The first line is the version of Claude Code in the pane.
+            let paneRead = JobReply.paneRead(try await link.run(Tmux.styledPaneCommand(session: session)))
+            ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
+            pane = JobReply.classify(paneRead.capture)
+            paneVersion = paneRead.version
         } catch {
             if error is TimedOut { return .timedOut }
             // A failed pane read keeps no old question once the Mac says the job no longer waits.
             if status != "waiting" { ask = nil }
             pane = nil
+            paneVersion = nil
         }
         return .read(changed: activity.status != before)
     }

@@ -10,12 +10,15 @@
 #    as the app does, and it must equal scripts/job-reply/job-reply.pl. JobReplyTests checks that
 #    the file equals `JobReply.script`, so this gate runs the text that the app sends.
 # 2. Classify: every fixture screen must read the state that its expected list names. The saved
-#    screens are real Claude Code 2.1.345 and 2.1.341 screens from proof P11: each one with a
-#    dialog on it must read `unknown`, and the idle 2.1.345 screens `idle-empty`. The crafted
-#    screens are the 42 of the item 113 Deep review.
+#    screens are real Claude Code 2.1.346, 2.1.345 and 2.1.341 screens from proof P11: each one with a
+#    dialog on it must read `unknown`, and the idle 2.1.345 and 2.1.346 screens `idle-empty`. The
+#    crafted screens are the 42 of the item 113 Deep review and two of its second review.
 # 3. Send: each folder in scripts/job-reply/scenarios plays one pane through a fake tmux and a
 #    fake lsof. The script's last line must start with the scenario's expected words, and the keys
-#    it sent must be exactly the expected keys.
+#    it sent must be exactly the expected keys. Each run loads scripts/job-reply/fake/WallJump.pm,
+#    which steps the wall clock back an hour after its first reading, so a deadline timed with the
+#    wall clock fails the pause scenarios, or runs past the 10 second limit of each run; only the
+#    monotonic clock passes.
 #
 # It exits 0 when every check passes, 1 when one fails, 2 on a usage or setup error.
 set -u
@@ -92,7 +95,10 @@ for s in "$dir"/scenarios/*/; do
   : > "$state/keys"
   b64=$(base64 < "$s/text" | tr -d '\n')
   read -r pa pb < "$s/pauses"
-  line=$(FAKE_SCENARIO="$s" FAKE_STATE="$state" "$perl" "$work/fake.pl" send "job-9" "$b64" "$pa" "$pb" | grep '^__KESSIK_REPLY__ ' | tail -1)
+  # alarm lasts across exec, so a run that never ends (a deadline loop on a wall clock that went
+  # back) is killed after 10 seconds and prints no result, which fails.
+  line=$(FAKE_SCENARIO="$s" FAKE_STATE="$state" "$perl" -e 'alarm 10; exec @ARGV or exit 127' \
+    "$perl" -I"$dir/fake" -MWallJump "$work/fake.pl" send "job-9" "$b64" "$pa" "$pb" | grep '^__KESSIK_REPLY__ ' | tail -1)
   line=${line#__KESSIK_REPLY__ }
   want=$(cat "$s/expect")
   runs=$((runs + 1))
