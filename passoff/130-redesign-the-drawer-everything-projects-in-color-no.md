@@ -91,3 +91,5 @@ Not seen: a real Mac (status colors other than gray, Earlier chats with chats, d
 
 - Step 3, the projects: one row per repo the drawer syncs (`ChatList.syncRepos` parses them but does not keep them yet), joined to Everything by a thin tree line, the `RepoLook` icon and color, at most 8 then "All projects", a tap that opens Tasks filtered to that repo (item 126's filter, plus the smallest hook in `TasksView.swift` if needed). Needs 126 on main; then the shots with three projects and with none.
 - The old chats are read only on the mini only after phase 2 (HS 218); on the phone, a chat opened from Earlier chats can still take a send. Item 127 owns the chat view.
+
+Drawer landed 2026-12-11 without step 3, no audit (UI row, owner direction). Owed: step 3 the projects after item 126.
