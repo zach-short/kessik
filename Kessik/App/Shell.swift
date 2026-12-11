@@ -8,6 +8,9 @@ import SwiftUI
 // Item 84: the top buttons are one layer over the pages, so content scrolls under them and fades
 // at the top edge. A tab change moves (fade and a small scale), the bottom bar follows the
 // keyboard's own curve, and the shell sheets use system detents and a Close button.
+//
+// Item 96: on iOS 26 `SystemTabShell` holds the pages, and each tab's page carries the top layer
+// and the chat box. The top layer gives every navigation stack its room under the buttons.
 
 /// The tabs of the pill bar, per edition.
 ///
@@ -418,8 +421,8 @@ struct Shell: View {
     /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
     @State private var keyboardShown = false
-    /// iOS 26: the system accessory sits under the keyboard, so while the user types the chat box
-    /// moves into a bottom inset that rides the keyboard (same draft, so no text is lost).
+    /// iOS 26: a tap on the resting chat box swaps it for the focused box in the same place (same
+    /// draft, so no text is lost).
     @State private var typing = false
     @State private var typingFocus = false
     /// A plain shell from the Mac menu, and the host typed in Use another Mac.
@@ -445,12 +448,21 @@ struct Shell: View {
     private var showsComposer: Bool { assistantEnabled && !(tab == .chat && outbox.boxHidden) }
     #endif
 
-    /// The pages of the tabs. iOS 26 and later: the system `TabView`, icons only, with the chat box
-    /// in the bottom accessory above the bar. Before that: the pages stacked, under `PillTabBar`.
+    /// The pages of the tabs. iOS 26 and later: `SystemTabShell`, the system tab bar with each
+    /// page carrying the round buttons and the chat box itself (item 96). Before that: the pages
+    /// stacked under one top layer, with `PillTabBar` in the bottom layer.
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            systemTabs
+            SystemTabShell(tabs: tabs, selection: $tab) { item in
+                trackedPage(item)
+            } topBar: {
+                topBar
+            } composer: {
+                #if KESSIK_HOME
+                if showsComposer { tabComposer }
+                #endif
+            }
         } else {
             ZStack {
                 ForEach(tabs) { item in
@@ -465,64 +477,21 @@ struct Shell: View {
             }
             .animation(ShellTabMotion.animation(reduceMotion: reduceMotion), value: tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // One top layer: the round buttons float over the pages, which scroll under them and
+            // fade at the top edge (item 84, finding L1). The pages sit in this view's own safe
+            // area, so each one starts below the buttons.
+            .modifier(ShellTopLayer { topBar })
+            // The bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
+            // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
+            // text field (Drafts, About me), so two fields never stack.
+            .modifier(ShellBottomLayer { bottomLayer })
         }
-    }
-
-    @available(iOS 26.0, *)
-    private var systemTabs: some View {
-        systemTabView
-        #if KESSIK_HOME
-            .overlay(alignment: .bottom) {
-                // While the user types, the typing box draws its own notice.
-                if !typing {
-                    composerNotice
-                        .padding(.horizontal, Theme.Space.l)
-                        .padding(.bottom, 110)
-                        .allowsHitTesting(false)
-                }
-            }
-        #endif
-    }
-
-    @available(iOS 26.0, *)
-    private var systemTabView: some View {
-        TabView(selection: $tab) {
-            ForEach(tabs) { item in
-                Tab(value: item) {
-                    trackedPage(item)
-                        #if KESSIK_HOME
-                        // The chat box sits in each tab's own content, not in the system bottom
-                        // accessory, so it has no system glass and the tab bar never shows
-                        // through it. The draft lives in `ChatOutbox`, so every tab shows it.
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if showsComposer && !typing {
-                                ShellGlassGroup { composerBox(inAccessory: false, atRest: true) }
-                                    .padding(.horizontal, Theme.Space.l)
-                                    .padding(.bottom, Theme.Space.xs)
-                            }
-                        }
-                        #endif
-                } label: {
-                    // Icon only. The name is the VoiceOver label.
-                    Image(systemName: item.symbol)
-                        .accessibilityLabel(item.title)
-                }
-            }
-        }
-        .tabBarMinimizeBehavior(.onScrollDown)
     }
 
     var body: some View {
-        // One top layer: the round buttons float over the pages, which scroll under them and
-        // fade at the top edge (item 84, finding L1).
         pages
             .contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .modifier(ShellTopLayer { topBar })
-            // The tab bar steps aside while the keyboard is up. In Kessik Home the chat box stays
-            // and rides the keyboard; it steps aside only on a page pushed from Chat that has its
-            // own text field (Drafts, About me), so two fields never stack.
-            .modifier(ShellBottomLayer(fades: !usesSystemTabBar) { bottomLayer })
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
                          anchor: .trailing)
             .background(Theme.background.ignoresSafeArea())
@@ -555,24 +524,14 @@ struct Shell: View {
             }
     }
 
-    /// What sits at the bottom: on iOS 26 only the chat box while the user types (the system tab
-    /// bar holds the rest); before that, the chat box and the pill bar.
-    @ViewBuilder
+    /// What sits at the bottom on iOS 17 and 18: the chat box and the pill bar. The bar steps
+    /// aside while the keyboard is up.
     private var bottomLayer: some View {
-        #if KESSIK_HOME
-        if usesSystemTabBar, typing, showsComposer {
-            sharedComposer
-                .onChange(of: typingFocus) { _, now in if !now { typing = false } }
-                .task { typingFocus = true }
-        }
-        #endif
-        if !usesSystemTabBar {
-            VStack(spacing: Theme.Space.xs) {
-                #if KESSIK_HOME
-                if showsComposer { sharedComposer }
-                #endif
-                if !keyboardShown { bottomBar.transition(.opacity) }
-            }
+        VStack(spacing: Theme.Space.xs) {
+            #if KESSIK_HOME
+            if showsComposer { sharedComposer }
+            #endif
+            if !keyboardShown { bottomBar.transition(.opacity) }
         }
     }
 
@@ -734,7 +693,8 @@ struct Shell: View {
 
     #if KESSIK_HOME
     /// The chat box above the bar on every tab. Sending from another tab opens Chat first, then
-    /// hands the text to the open chat. It is one view, so typed text stays when the tab changes.
+    /// hands the text to the open chat. The draft lives in `ChatOutbox`, so typed text stays when
+    /// the tab changes.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
             composerNotice
@@ -743,6 +703,32 @@ struct Shell: View {
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
     }
+
+    /// iOS 26: the chat box at the bottom of the selected tab, above the system tab bar. At rest a
+    /// tap starts typing; while typing, the focused box takes its place in the same inset, so it
+    /// rides the on-screen keyboard and, with a hardware keyboard, stays above the tab bar (item
+    /// 95, finding F3). Item 40's notice that notifications are off goes in `notificationsSlot`.
+    private var tabComposer: some View {
+        VStack(spacing: Theme.Space.xs) {
+            notificationsSlot
+            composerNotice
+            Group {
+                if typing {
+                    ShellGlassGroup { composerBox(inAccessory: false) }
+                        .onChange(of: typingFocus) { _, now in if !now { typing = false } }
+                        .task { typingFocus = true }
+                } else {
+                    ShellGlassGroup { composerBox(inAccessory: false, atRest: true) }
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.bottom, Theme.Space.xs)
+    }
+
+    /// The slot for item 40's `NotificationsNotice` (notifications are off, while a reply is
+    /// pending). Empty until item 40 lands.
+    private var notificationsSlot: some View { EmptyView() }
 
     private func composerBox(inAccessory: Bool, atRest: Bool = false) -> some View {
         let focus: Binding<Bool>? = usesSystemTabBar
@@ -836,25 +822,6 @@ struct Shell: View {
 
 // MARK: - Parts
 
-#if KESSIK_HOME
-/// The chat box in the system tab bar's bottom accessory (iOS 26). `isEnabled` needs 26.1; on 26.0
-/// the accessory stays and is empty when the box is hidden.
-@available(iOS 26.0, *)
-private struct ComposerAccessory<Box: View>: ViewModifier {
-    var shown: Bool
-    @ViewBuilder var box: () -> Box
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: shown) { box() }
-        } else {
-            content.tabViewBottomAccessory { if shown { box() } }
-        }
-    }
-}
-#endif
-
 /// Groups neighboring floating parts so iOS 26 draws their glass as one layer and blends the
 /// shapes, instead of one glass sampling the other (item 59, finding 3).
 private struct ShellGlassGroup<Content: View>: View {
@@ -888,42 +855,154 @@ extension View {
 }
 
 /// The one top layer: the round buttons float over the pages. iOS 26: a safe area bar with the
-/// soft scroll edge effect. iOS 17 and 18: a safe area inset over the page color, which fades to
-/// clear over 24 pt under the buttons.
-private struct ShellTopLayer<Bar: View>: ViewModifier {
+/// soft scroll edge effect, on each tab's page (`SystemTabShell`). iOS 17 and 18: a safe area
+/// inset over the page color, which fades to clear over 24 pt under the buttons.
+///
+/// A page's `NavigationStack` does not take the layer's safe area: its system bar and, with the
+/// bar hidden, its content started under the buttons (items 101 and 104 held 52 pt stopgaps for
+/// it). So the layer measures where the buttons end and `ShellNavigationInset` gives each stack
+/// of the page the part of that room its own safe area does not already hold (item 96).
+struct ShellTopLayer<Bar: View>: ViewModifier {
     @ViewBuilder var bar: () -> Bar
+    @State private var safeTop: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
+        layered(content.background { ShellNavigationInset(edge: safeTop + barHeight) })
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+    }
+
+    @ViewBuilder
+    private func layered(_ content: some View) -> some View {
         if #available(iOS 26.0, *) {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, spacing: 0) { bar() }
+                .safeAreaBar(edge: .top, spacing: 0) { measuredBar }
         } else {
             content
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    bar().background(alignment: .top) { EdgeFade(edge: .top) }
+                    measuredBar.background(alignment: .top) { EdgeFade(edge: .top) }
                 }
+        }
+    }
+
+    private var measuredBar: some View {
+        bar().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+    }
+}
+
+/// The room a page's navigation stack needs at the top, so its bar and its content start below
+/// the shell's buttons: what the buttons need (`edge`, measured from the top of the screen) less
+/// what the stack's own safe area already holds. Never negative, so the gap is never doubled.
+enum ShellTopInset {
+    static func extra(edge: CGFloat, stackSafeTop: CGFloat) -> CGFloat { max(0, edge - stackSafeTop) }
+}
+
+/// Finds the navigation stacks of the page it sits behind and gives each the top room of
+/// `ShellTopInset`. It also keeps the swipe from the left edge on a pushed page whose system bar
+/// is hidden (the chat page of item 104): UIKit turns that swipe off with the bar, and the shell
+/// turns it back on only while the stack has a page to go back to.
+private struct ShellNavigationInset: UIViewControllerRepresentable {
+    var edge: CGFloat
+
+    func makeUIViewController(context: Context) -> Finder { Finder() }
+
+    func updateUIViewController(_ finder: Finder, context: Context) {
+        finder.edge = edge
+        finder.apply()
+    }
+
+    final class Finder: UIViewController {
+        var edge: CGFloat = 0
+        /// The swipe delegates, held while their stack lives (a gesture holds its delegate weakly).
+        private let backSwipes = NSMapTable<UINavigationController, BackSwipe>.weakToStrongObjects()
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            // A tab's stack can arrive after this view: look again on the next turn.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        /// The stacks inside the page: the navigation controllers among the children of the view
+        /// controller that hosts the page. A sheet or a cover is presented, not a child, so it is
+        /// never touched.
+        private var stacks: [UINavigationController] {
+            guard let host = parent else { return [] }
+            var found: [UINavigationController] = []
+            var queue = host.children
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let stack = next as? UINavigationController {
+                    found.append(stack)
+                } else {
+                    queue.append(contentsOf: next.children)
+                }
+            }
+            return found
+        }
+
+        func apply() {
+            for stack in stacks {
+                let own = stack.view.safeAreaInsets.top - stack.additionalSafeAreaInsets.top
+                let extra = ShellTopInset.extra(edge: edge, stackSafeTop: own)
+                if abs(stack.additionalSafeAreaInsets.top - extra) > 0.5 {
+                    stack.additionalSafeAreaInsets.top = extra
+                }
+                if let pop = stack.interactivePopGestureRecognizer, !(pop.delegate is BackSwipe) {
+                    let swipe = BackSwipe(stack: stack, original: pop.delegate)
+                    backSwipes.setObject(swipe, forKey: stack)
+                    pop.delegate = swipe
+                }
+            }
+        }
+    }
+
+    /// Lets the edge swipe of one stack go back on a pushed page whose bar is hidden, where UIKit
+    /// says no. UIKit's own answer comes first and a yes from it stands: when the shell said no
+    /// on a root page, the system tab bar stayed small after a scroll up. The other questions are
+    /// not passed on, because UIKit's answer to them stops the swipe on the chat page.
+    final class BackSwipe: NSObject, UIGestureRecognizerDelegate {
+        weak var stack: UINavigationController?
+        weak var original: UIGestureRecognizerDelegate?
+
+        init(stack: UINavigationController, original: UIGestureRecognizerDelegate?) {
+            self.stack = stack
+            self.original = original
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            if original?.gestureRecognizerShouldBegin?(gesture) ?? true { return true }
+            guard let stack else { return false }
+            return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
     }
 }
 
-/// The bottom layer. iOS 26: a safe area bar, so the list fades under it. iOS 17 and 18: a safe
-/// area inset with a 24 pt fade above the bar, so the last row does not rest under the pill.
+/// The bottom layer of iOS 17 and 18: a safe area inset with a 24 pt fade above the pill bar,
+/// so the last row does not rest under the pill. iOS 26 puts the chat box in each tab's page.
 private struct ShellBottomLayer<Bar: View>: ViewModifier {
-    var fades: Bool
     @ViewBuilder var bar: () -> Bar
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) { bar() }
-        } else {
-            content
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bar().background(alignment: .bottom) { if fades { EdgeFade(edge: .bottom) } }
-                }
-        }
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bar().background(alignment: .bottom) { EdgeFade(edge: .bottom) }
+            }
     }
 }
 

@@ -30,8 +30,6 @@ struct ChatView: View {
     /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
     @State private var pollTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
-    /// Tracks the size of the shell's round buttons, which grow with the text size.
-    @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = FloatingButtonMetrics.diameter
 
     init(target: ChatTarget) {
         self.target = target
@@ -135,11 +133,6 @@ struct ChatView: View {
         .padding(.leading, Theme.Space.xs)
         .padding(.trailing, Theme.Space.s)
         .frame(minHeight: 44)
-        // The shell's top bar does not reach this page's safe area (the system bar is hidden), so
-        // the header clears the floating buttons by their own size: the circle plus the bar's
-        // vertical padding (52 pt at the default size, the value item 101 uses in AssistantView.swift).
-        // A stopgap with item 101's: one later fix in Shell.swift removes both.
-        .padding(.top, FloatingButtonMetrics.diameter(scaled: buttonSize) + 2 * Theme.Space.xs)
         .background(Theme.background)
     }
 

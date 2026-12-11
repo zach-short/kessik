@@ -104,3 +104,42 @@ Items 95, 101 and 104 left three debts in the shell. This row owns `Shell.swift`
 3. **Item 95 F3.** With a hardware keyboard the typing box sits on the tab bar: `bottomLayer` needs bottom padding while `typing && !keyboardShown`.
 
 The device-seen owner bugs come first: nothing may draw under the floating buttons on any page.
+
+## Close-out, 2026-12-10
+
+Done 2026-12-10 on Opus 5.5 (the board tier), branch `row-96-build`, as a delegated build. Simulator: iPhone 17, iOS 27.2, Kessik Home, no Mac paired. No launch-argument fixture was used, and none is in the commit.
+
+### What changed and why
+
+- `Kessik/App/SystemTabShell.swift` (new). On iOS 26 and later: `TabView(selection:)` with one `Tab(value:)` per tab, icons only, `.tabBarMinimizeBehavior(.onScrollDown)` and `.badge` per tab. Each tab's page carries the shell's top layer (the round buttons) and, in Kessik Home, the chat box in a bottom `safeAreaBar`. Only the selected tab draws a box, so one text field holds the draft.
+- `Kessik/App/Shell.swift`. `pages` uses `SystemTabShell` on iOS 26 and the stacked pages with `PillTabBar` on iOS 17 and 18 (unchanged). The old `systemTabs`, `systemTabView`, `ComposerAccessory` and the 110 pt notice overlay are gone. The iOS 26 custom keyboard code is gone: the typing box now takes the place of the resting box in the same inset (`tabComposer`), so it rides the on-screen keyboard and stays above the tab bar with a hardware keyboard.
+- `ShellTopLayer` now measures where the round buttons end, and a small UIKit bridge (`ShellNavigationInset`) gives each navigation stack inside the page `additionalSafeAreaInsets.top` for the part its own safe area does not hold (`ShellTopInset.extra`, never negative). Reason: SwiftUI safe-area modifiers outside a `NavigationStack` do not reach the stack's UIKit controller, so with the bar hidden the content, and with the bar shown the system bar and its Back button, drew under the buttons. The bridge only walks the page's child view controllers, so sheets and covers are never touched. It changes the inset only when it differs by more than 0.5 pt, so layout passes do not loop.
+- The same bridge sets a delegate on each stack's edge swipe (`BackSwipe`). UIKit's own answer comes first and a yes from it stands; the shell adds a yes on a pushed page (more than one page, no transition running), which is where UIKit says no when the page hides its bar. Two traps found in the simulator, both now in the code comment: when the shell said no on a root page, the system tab bar stayed minimized after a scroll up; when the shell passed UIKit's other delegate answers on, the chat page swipe stopped again.
+- `notificationsSlot`: an empty, named slot above the chat box for item 40's `NotificationsNotice`. Item 40 has not landed.
+- `Kessik/Features/Assistant/AssistantView.swift` and `ChatView.swift`: the two 52 pt stopgaps of items 101 and 104 are removed. The top layer gives the room now.
+- `KessikTests/EditionTests.swift`: the system bar shows exactly each edition's tabs (Home: Chat, Tasks, Work; public: Chat and Sessions, plus Remote when on); a selection change through the shell's binding keeps the selected tab; the top room is never doubled or negative.
+
+### Label finding
+
+`Image(systemName:)` with `.accessibilityLabel(title)` as the `Tab` label shows the icon only, with no title under it. VoiceOver was not run, so that it reads the title is from the code, not seen.
+
+### Debts of this row
+
+1. Top inset: fixed on every page seen. Nothing draws under the round buttons on the Chat tab, an open chat, the Work tab, a pushed page with a shown bar (Jobs from Chat) or Archived jobs. No doubled gap: the Chat tab title sits where the stopgap put it.
+2. Chat page edge swipe: fixed and seen in the simulator (a swipe from x 2 pt pops the open chat). A pushed page with a shown bar also pops.
+3. Item 95 F3: fixed. With the hardware keyboard the typing box sits above the tab bar.
+
+### Screenshots
+
+In `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-96-before-chat.png` (main, with the stopgap), `row-96-chat-tab-dark.png`, `row-96-open-chat-dark.png`, `row-96-work-tab-dark.png`, `row-96-pushed-page.png`, `row-96-archived-jobs.png`, `row-96-tasks-tab-dark.png`, `row-96-settings-sheet.png`, `row-96-typing-hardware-keyboard.png`, `row-96-keyboard-rides.png`, `row-96-send-clears.png`, `row-96-chat-tab-ax5.png`, `row-96-scroll-down-minimized.png`, `row-96-scroll-up-expanded.png` (both AX5), `row-96-chat-tab-light.png`.
+
+### Still owed, and not seen
+
+- The composer is not the system `tabViewBottomAccessory`. Item 100 recorded the owner's choice of Kessik's own surface over the system glass, the SDK cannot remove the accessory's glass, and item 95 moved the box out of the accessory for that reason. So the box sits above the bar on every tab but does not fold into the minimized bar row. The owner should confirm this reading; the accessory is a small change in `SystemTabShell` if the owner wants it.
+- Archived jobs does not go back by the edge swipe or by its Back button after one tap. It is the same on `main`. One tap on the `ArchivedJobsRoute` link in `JobsView.swift` makes the Work path hold two pages, and the stack is left in a transition. That file is not this row's, so it is owed by a row that owns `JobsView.swift`.
+- `PillComposer.submit` clears the field again after a short delay, which can erase a draft that `ChatOutbox` put back (seen once, with no Mac). `PillComposer.swift` is not this row's (rows 68 and 69).
+- `ChatOutbox.wantsFocus` is set by the chat page but nothing in the shell reads it, so the box does not take focus when asked on iOS 26.
+- At the default text size the Chat list does not scroll, so a bar left minimized by an earlier scroll stays small until a tap. That is the system behavior.
+- The public edition's Sessions badge passes 0: no count for it exists yet.
+- Not seen: iOS 17 and 18 at run time (no simulator; the path compiles and is unchanged), the public edition at run time, Reduce Motion on (no iOS 26 code path reads it), VoiceOver, and a long real chat (no Mac; the scroll was checked on the Chat list at AX5).
+- `scripts/check-public.sh` ran only its generic half: `Config/personal-words.txt` is in neither the worktree nor the main checkout.

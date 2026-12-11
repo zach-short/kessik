@@ -89,9 +89,6 @@ struct AssistantView: View {
             // The shell's floating buttons sit over this page, so the page draws no system
             // navigation bar of its own: the title, the pen and Select live in the list.
             .toolbar(.hidden, for: .navigationBar)
-            // With the bar gone the list no longer starts below the shell's floating buttons, so
-            // the list holds that room itself: one 44 pt button and its padding.
-            .contentMargins(.top, 44 + 2 * Theme.Space.xs, for: .scrollContent)
             .toolbar {
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
