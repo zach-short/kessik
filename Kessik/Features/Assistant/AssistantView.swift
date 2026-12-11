@@ -17,6 +17,37 @@ enum AssistantRoute: Hashable {
     }
 }
 
+extension AssistantRoute {
+    /// The kind of page a route pushes, without its value, so the registry can list them all.
+    enum Page: String, CaseIterable {
+        case chat, jobs, drafts, facts, deleted
+
+        var agentSource: AgentSurfaceSource {
+            switch self {
+            case .chat: .covered(by: "chat")
+            case .jobs: .covered(by: "work")
+            case .drafts: .covered(by: "drafts")
+            case .facts: .covered(by: "about-me")
+            case .deleted:
+                // Chats have no archive (answer 5): "archived chats" means this page.
+                .entry(.place("chat.deleted", "Recently deleted",
+                              "Deleted chats, kept on the Mac for 30 days. Chats have no archive: archived chats are here",
+                              symbol: "trash", path: "Menu > Recently deleted", target: .chatPage(.deleted)))
+            }
+        }
+    }
+
+    var page: Page {
+        switch self {
+        case .chat: .chat
+        case .jobs: .jobs
+        case .drafts: .drafts
+        case .facts: .facts
+        case .deleted: .deleted
+        }
+    }
+}
+
 /// The Chat tab of Kessik Home (item 110): one chat. Its root is the chat `ChatList` says is on
 /// screen: the newest chat, or a new empty one. The chats, the places and the status line are in
 /// the drawer. A card in the chat can push its page over the chat; a send closes that page and
