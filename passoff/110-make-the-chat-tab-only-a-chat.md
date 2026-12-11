@@ -105,3 +105,15 @@ Gates after the change: `xcodegen generate` ok. `xcodebuild test -scheme Kessik`
 New screenshots in `/private/tmp/claude-503/s/573776725330/scratchpad/shots/`: `row-110-fix-chat-empty.png` (a new empty chat from the drawer pen: no tiles, the no-Mac line, Try asking), `row-110-fix-drawer-several-chats.png` (the drawer with five chats, the chat on screen highlighted, a spinner and two dots), `row-110-fix-chat-fixture.png` (the newest chat on screen).
 
 `ChatStarterChips` now has no caller in the app. A row that owns `ChatCardView.swift` can remove it with its test.
+
+## Audit fixes, 2026-12-10
+
+The audit was non-blocking. Three findings fixed on this branch:
+
+1. A drawer delete of the chat on screen now moves the screen to a new empty chat before the Mac answers (`ChatTabState.beginDelete`). Until the answer, a chat being deleted cannot be opened, opened as the newest, or take a send (`aimSend` gives a new chat). Test: `testNoSendCanAimAtAChatBeingDeleted`.
+2. Select all, Select none and Delete in the drawer act only on the rows the search shows (`ChatList.toggleAll`, `allSelected`, and the intersection in Delete). Test: `testSelectAllActsOnTheVisibleRowsOnly`.
+3. Seen is now the time a chat was on screen, kept per Mac and chat id. It is noted when a chat loads, after a send, when a reply ends on screen, when the chat leaves the screen, and on each load for the chat on screen. A chat the person wrote in, or a new chat from the pen, shows no dot for its own change. Tests: `testSeenIsKeptPerMac` and the updated marks test. The old store key `chatSeen` is no longer read; the first load per Mac seeds the new record, so no dots show after the update.
+
+Owed: Undo after deleting the chat on screen restores the row in Recents, but the screen stays on the new empty chat (audit finding 2). The known refresh race across a Mac change is owed (audit finding 5).
+
+Gates after merging main (main brought code): `xcodegen generate` ok. `xcodebuild test -scheme Kessik`: exit 65, Executed 484 tests, with 1 failure (`ImageUploadTests.testOtherImagesBecomeJPEG`); KessikHomeTests Executed 185 tests, 1 skipped, 0 failures. `xcodebuild test -scheme 'Kessik Home'`: exit 0, Executed 185 tests, with 1 test skipped and 0 failures. `scripts/check-public.sh`: exit 0, clean.

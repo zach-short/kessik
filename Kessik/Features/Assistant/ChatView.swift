@@ -86,11 +86,17 @@ struct ChatView: View {
         }
         .onDisappear {
             pollTask?.cancel()
-            if let convID { chats.setWriting(convID, false) }
+            if let convID {
+                chats.setWriting(convID, false)
+                chats.noteSeen(conv: convID, mac: target.mac)
+            }
         }
         // The drawer marks a chat whose reply is being written.
         .onChange(of: thinking) { _, now in
-            if let convID { chats.setWriting(convID, now) }
+            guard let convID else { return }
+            chats.setWriting(convID, now)
+            // A reply that ends on screen is read.
+            if !now { chats.noteSeen(conv: convID, mac: target.mac) }
         }
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
@@ -283,6 +289,7 @@ struct ChatView: View {
             messages = r.messages
             loaded = true
             error = nil
+            chats.noteSeen(conv: convID, mac: target.mac)
             if r.turn?.isRunning == true {
                 thinking = true
                 if pollInline {
@@ -311,6 +318,7 @@ struct ChatView: View {
             convID = sent.conv
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)
+            chats.noteSeen(conv: sent.conv, mac: target.mac)
             await poll(mac: mac, conv: sent.conv)
         } catch {
             outbox.restore(body)

@@ -308,13 +308,62 @@ final class ChatTabTests: XCTestCase {
 
     func testTheDrawerMarksWritingAndUnreadChats() {
         let c = conv(1, "A", "2026-12-09T10:00:00Z")
+        let before = Assistant.date("2026-12-01T10:00:00Z")!
+        let after = Assistant.date("2026-12-09T10:00:05Z")!
         XCTAssertEqual(ChatList.mark(for: c, writing: [1], seen: [:], shown: 1), .writing)
         // A first install has no record, so no dots.
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [:], shown: nil), .none)
-        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: c.updatedAt], shown: nil), .none)
-        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: "2026-12-01T10:00:00Z"], shown: nil), .unread)
-        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [2: "x"], shown: nil), .unread)
+        // Seen after its last change (as after a send or a reply on screen): no dot.
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: after], shown: nil), .none)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: before], shown: nil), .unread)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [2: before], shown: nil), .unread)
         // The chat on screen is never unread.
-        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: "2026-12-01T10:00:00Z"], shown: 1), .none)
+        XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: before], shown: 1), .none)
+    }
+
+    /// Audit fix: a delete moves the screen before the Mac answers, so no send can aim at a chat
+    /// being deleted, and the drawer cannot open it again in that time.
+    func testNoSendCanAimAtAChatBeingDeleted() {
+        var state = ChatTabState(mac: macA)
+        state.open(conv: 5, mac: macA)
+        let old = state.shown.instance
+        state.beginDelete([5], mac: macA)
+        XCTAssertNotEqual(state.shown.instance, old)
+        XCTAssertNil(state.shown.convID)
+        let aimed = state.aimSend(activeMac: macA)
+        XCTAssertNotEqual(aimed, old)
+        XCTAssertEqual(aimed, state.shown.instance)
+        state.open(conv: 5, mac: macA)
+        XCTAssertNil(state.shown.convID)
+        state.openNewest([conv(5, "Being deleted", "2026-12-10T10:00:00Z")], mac: macA)
+        XCTAssertNil(state.shown.convID)
+        // Once the Mac answered, the chat can be opened again (after an Undo, say).
+        state.endDelete([5])
+        state.open(conv: 5, mac: macA)
+        XCTAssertEqual(state.shown.convID, 5)
+    }
+
+    /// Audit fix: Select all acts on the rows the search shows, never on hidden chats.
+    func testSelectAllActsOnTheVisibleRowsOnly() {
+        let convs = [conv(1, "Oil change", "2026-12-01T10:00:00Z"), conv(2, "Calendar", "2026-12-09T10:00:00Z")]
+        let visible = ChatList.recents(convs, query: "oil")
+        XCTAssertEqual(ChatList.toggleAll([], visible: visible), [1])
+        XCTAssertTrue(ChatList.allSelected([1], visible: visible))
+        XCTAssertEqual(ChatList.toggleAll([1], visible: visible), [])
+        XCTAssertFalse(ChatList.allSelected([], visible: []))
+    }
+
+    /// Audit fix: seen is kept per Mac, and a chat noted on screen shows no dot for its own change.
+    func testSeenIsKeptPerMac() throws {
+        let suite = "row110-seen-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let list = ChatList(defaults: defaults)
+        let seenTime = Assistant.date("2026-12-09T10:00:05Z")!
+        list.noteSeen(conv: 1, mac: macA, at: seenTime)
+        XCTAssertEqual(list.seen(for: macA), [1: seenTime])
+        XCTAssertTrue(list.seen(for: macB).isEmpty)
+        // A new list reads the same record back.
+        XCTAssertEqual(ChatList(defaults: defaults).seen(for: macA), [1: seenTime])
     }
 }

@@ -14,6 +14,8 @@ struct ChatTabState: Equatable {
     var path: [AssistantRoute] = []
     /// True once the person chose a chat or sent one, so the first load does not swap the chat.
     var touched = false
+    /// Chats whose delete is on its way to the Mac. None of them can be on screen or take a send.
+    private(set) var deleting: Set<Int> = []
 
     init(mac: UUID?) {
         shown = ChatTarget(convID: nil, mac: mac)
@@ -29,6 +31,7 @@ struct ChatTabState: Equatable {
     /// Shows a chat from the drawer. The chat already on screen stays as it is, so a reply that is
     /// being written keeps its screen.
     mutating func open(conv: Int, mac: UUID?) {
+        guard !deleting.contains(conv) else { return }
         path = []
         touched = true
         if shown.convID == conv, shown.mac == mac { return }
@@ -37,7 +40,8 @@ struct ChatTabState: Equatable {
 
     /// The first load found chats: the newest one opens, unless the person already chose or sent.
     mutating func openNewest(_ convs: [Assistant.Conversation], mac: UUID?) {
-        guard !touched, shown.convID == nil, let newest = ChatList.recents(convs, query: "").first else { return }
+        guard !touched, shown.convID == nil,
+              let newest = ChatList.recents(convs.filter { !deleting.contains($0.id) }, query: "").first else { return }
         shown = ChatTarget(convID: newest.id, mac: mac)
         touched = true
     }
@@ -53,10 +57,23 @@ struct ChatTabState: Equatable {
     mutating func aimSend(activeMac: UUID?) -> UUID {
         path = []
         touched = true
-        if case .startNew = ChatOutbox.decide(top: shown, activeMac: activeMac) {
+        let underDelete = shown.convID.map(deleting.contains) ?? false
+        if underDelete || ChatOutbox.decide(top: shown, activeMac: activeMac) == .startNew {
             shown = ChatTarget(convID: nil, mac: activeMac)
         }
         return shown.instance
+    }
+
+    /// A delete starts: the chats leave the screen at once, before the Mac answers, so a send in
+    /// that time goes to the new empty chat and never to a chat being deleted.
+    mutating func beginDelete(_ ids: [Int], mac: UUID?) {
+        deleting.formUnion(ids)
+        removed(ids, mac: mac)
+    }
+
+    /// The Mac answered, with success or failure. After a failure the screen stays on the new chat.
+    mutating func endDelete(_ ids: [Int]) {
+        deleting.subtract(ids)
     }
 
     /// Chats were deleted. When the chat on screen is one of them, a new empty chat takes its place.
@@ -96,17 +113,38 @@ final class ChatList {
     var writing: Set<Int> = []
     /// Set by the drawer's Send digest place; the drawer asks first.
     var confirmDigest = false
-    /// Per chat, its `updatedAt` when it was last on screen.
-    private(set) var seen: [Int: String]
+    /// When each chat was last on screen, per Mac: the key is the Mac id and the chat id, so two
+    /// Macs with the same chat numbers keep their own marks.
+    private var seenAt: [String: Date]
     private let defaults: UserDefaults
 
-    private static let seenKey = "chatSeen"
+    private static let seenStore = "chatSeenAt"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let stored = defaults.dictionary(forKey: Self.seenKey) as? [String: String]
-        seen = Dictionary(uniqueKeysWithValues: (stored ?? [:]).compactMap { key, value in Int(key).map { ($0, value) } })
+        seenAt = (defaults.dictionary(forKey: Self.seenStore) as? [String: Date]) ?? [:]
     }
+
+    nonisolated static func seenKey(mac: UUID?, conv: Int) -> String { "\(mac?.uuidString ?? "none")/\(conv)" }
+
+    /// The record for one Mac, by chat id.
+    func seen(for mac: UUID?) -> [Int: Date] {
+        let prefix = "\(mac?.uuidString ?? "none")/"
+        var out: [Int: Date] = [:]
+        for (key, date) in seenAt where key.hasPrefix(prefix) {
+            if let id = Int(key.dropFirst(prefix.count)) { out[id] = date }
+        }
+        return out
+    }
+
+    /// The chat was on screen now: when it loads, after a send, when a reply ends and when it
+    /// leaves the screen. Its own messages then never show a dot.
+    func noteSeen(conv: Int, mac: UUID?, at now: Date = .now) {
+        seenAt[Self.seenKey(mac: mac, conv: conv)] = now
+        save()
+    }
+
+    private func save() { defaults.set(seenAt, forKey: Self.seenStore) }
 
     // MARK: Rules
 
@@ -123,31 +161,43 @@ final class ChatList {
         return sorted.filter { title(of: $0).range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 
+    /// Select all and Select none act on the rows on screen only, so a search never lets Delete
+    /// reach a chat the person cannot see.
+    nonisolated static func toggleAll(_ selection: Set<Int>, visible: [Assistant.Conversation]) -> Set<Int> {
+        allSelected(selection, visible: visible) ? [] : Set(visible.map(\.id))
+    }
+
+    nonisolated static func allSelected(_ selection: Set<Int>, visible: [Assistant.Conversation]) -> Bool {
+        let ids = Set(visible.map(\.id))
+        return !ids.isEmpty && selection.isSuperset(of: ids)
+    }
+
     nonisolated static func title(of conv: Assistant.Conversation) -> String { conv.title.isEmpty ? "Chat" : conv.title }
 
-    /// A chat with a reply being written shows a spinner. A chat that changed since it was last on
-    /// screen shows a dot, unless it is on screen now. A chat never seen counts as changed only
-    /// once the phone has a record of what was seen, so a first install shows no dots.
-    nonisolated static func mark(for conv: Assistant.Conversation, writing: Set<Int>, seen: [Int: String],
-                     shown: Int?) -> ChatMark {
+    /// A chat with a reply being written shows a spinner. A chat that changed after it was last on
+    /// screen shows a dot, unless it is on screen now. A chat never seen on this Mac counts as
+    /// changed only once the phone has a record for the Mac, so a first install shows no dots.
+    nonisolated static func mark(for conv: Assistant.Conversation, writing: Set<Int>, seen: [Int: Date],
+                                 shown: Int?) -> ChatMark {
         if writing.contains(conv.id) { return .writing }
         if conv.id == shown || seen.isEmpty { return .none }
         guard let last = seen[conv.id] else { return .unread }
-        return conv.updatedAt == last ? .none : .unread
+        guard let updated = Assistant.date(conv.updatedAt) else { return .none }
+        return updated > last ? .unread : .none
     }
 
     func mark(for conv: Assistant.Conversation) -> ChatMark {
-        Self.mark(for: conv, writing: writing, seen: seen, shown: state.shown.convID)
+        Self.mark(for: conv, writing: writing, seen: seen(for: state.shown.mac), shown: state.shown.convID)
     }
 
-    /// Records the chats as seen: all of them the first time, then the chat on screen.
-    private func noteSeen() {
-        if seen.isEmpty {
-            for conv in convs { seen[conv.id] = conv.updatedAt }
-        } else if let id = state.shown.convID, let conv = convs.first(where: { $0.id == id }) {
-            seen[id] = conv.updatedAt
+    /// After a load: the first time for a Mac every chat counts as seen; then the chat on screen.
+    func noteLoaded(mac: UUID?, now: Date = .now) {
+        if seen(for: mac).isEmpty {
+            for conv in convs { seenAt[Self.seenKey(mac: mac, conv: conv.id)] = now }
+            save()
+        } else if let id = state.shown.convID {
+            noteSeen(conv: id, mac: mac, at: now)
         }
-        defaults.set(Dictionary(uniqueKeysWithValues: seen.map { (String($0.key), $0.value) }), forKey: Self.seenKey)
     }
 
     func setWriting(_ conv: Int, _ on: Bool) {
@@ -191,7 +241,7 @@ final class ChatList {
             health = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
             error = nil
             state.openNewest(convs, mac: mac.id)
-            noteSeen()
+            noteLoaded(mac: mac.id)
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
@@ -220,9 +270,10 @@ final class ChatList {
         guard let mac, !ids.isEmpty else { return }
         let before = convs
         withAnimation { convs.removeAll { ids.contains($0.id) } }
+        state.beginDelete(ids, mac: mac.id)
+        defer { state.endDelete(ids) }
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "delete-conv", ids)
-            state.removed(ids, mac: mac.id)
             undoIDs = ids
             show(ids.count == 1 ? "Chat deleted" : "\(ids.count) chats deleted", seconds: 4)
         } catch {
@@ -700,13 +751,14 @@ struct ChatDrawer: View {
     private var bottomBar: some View {
         if selecting {
             HStack {
-                Button(selection.count == chats.convs.count ? "Select none" : "Select all") {
-                    selection = selection.count == chats.convs.count ? [] : Set(chats.convs.map(\.id))
+                Button(ChatList.allSelected(selection, visible: recents) ? "Select none" : "Select all") {
+                    selection = ChatList.toggleAll(selection, visible: recents)
                 }
                 .foregroundStyle(Theme.accent)
                 Spacer()
                 Button("Delete", role: .destructive) {
-                    let ids = Array(selection)
+                    // Only rows still on screen: a search typed after a pick hides some.
+                    let ids = Array(selection.intersection(recents.map(\.id)))
                     withAnimation { selecting = false; selection = [] }
                     delete(ids)
                 }
