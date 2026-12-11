@@ -104,6 +104,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 107 | Job model and thinking level cards, before and during a run | `OPEN` | Default (Opus 5.5) | BA | 106, /Users/zachshort/Developer/home-server/passoff/README.md item 201, /Users/zachshort/Developer/home-server/passoff/README.md item 202, 102 | Kessik/Features/Assistant/JobStart.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/AgentSurfaceTests.swift |
 | 108 | Expose places and settings to Siri and Shortcuts | `OPEN` | Mechanical (Sonnet 5.5) | BB | 106 | Kessik/App/AgentIntents.swift, project.yml |
 | 109 | Answer a waiting job from the chat, and let the agent learn when to act alone | `DONE, 2026-12-10` | Default (Opus 5.5), scope first; Deep review of the scope | BC | | docs/design/answer-jobs-from-chat-2026-12-10.md |
+| 110 | Make the Chat tab only a chat | `IN FLIGHT, 2026-12-10` | Default (Opus 5.5) | BD | 96 | Kessik/Features/Assistant/AssistantView.swift, Kessik/App/Shell.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/ChatOutbox.swift, KessikTests/EditionTests.swift, KessikTests/AssistantTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

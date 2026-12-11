@@ -34,3 +34,7 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Take simulator screenshots of each new card and name them in the close-out. Append a `## Close-out, <date>` section to this file.
+
+## Owner direction, 2026-12-10 (item 110)
+
+The owner wants to ask in the chat for any place ("jobs", "shadow drafts") and have it either shown in the chat or opened. Item 110 moves the places into the drawer; this item makes them reachable from chat text. Where a place has a short list (jobs, drafts), prefer showing it as a card in the chat with an Open link.
