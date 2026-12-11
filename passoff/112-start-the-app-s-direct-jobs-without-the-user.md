@@ -76,3 +76,45 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 What the owner should see: A job started from the app no longer gets the user allow rules; a `git push` in it asks or is refused.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-10
+
+**Stopped after step 2 (proof P7). Steps 4 to 6 are not built. This needs the owner's call.**
+
+Builder: Sonnet 5.5 (matches the Mechanical header). Branch `row-112-build`, fast-forwarded to main. No code changed.
+
+**P7 record.** Claude Code 2.1.345. All runs: `claude -p --model haiku --permission-mode manual --output-format stream-json --verbose`, working folder the sandbox repo `~/Developer/sandbox/kessik-test`, a scratch `--settings` file with `UserPromptSubmit`, `Stop` and `SessionEnd` hooks that append a line to a marker file, plus `permissions.disableAutoMode`. Prompt (read from stdin): run the Bash command `git push --help | head -3`. The user settings file holds the allow rule `Bash(git push *)`; it was only read, never edited.
+
+1. No `--setting-sources` (control): the Bash call ran and returned the help page. Marker file: `working`, `stop`, `end` (the `--settings` hooks fired).
+2. `--setting-sources project,local`: the same call was refused: "This Bash command contains multiple operations. The following part requires approval: git push --help", `is_error` true. The user allow rule did not apply. Marker file: `working`, `stop`, `end` (the `--settings` file loaded and its hooks fired). A note: the refusal came for the `git push --help` part of a pipe; a plain command would ask, and in `-p` an ask is a refusal.
+3. What else stopped loading with `project,local`, from the init event of each run: tools 402 to 28, skills 103 to 24, slash commands 139 to 60, MCP servers (the connectors and the small-business plugin servers) all gone, plugins from the user `enabledPlugins` gone (the `agent-status` plugin and others). Output style stayed `default` in both runs (the user file sets none). A rules check ("do your instructions mention graphify, ASD-STE100, wk worktrees", yes or no): control answered yes, yes, no; `project,local` answered yes, no, no. So the user rules text (the ASD-STE100 style rule) no longer loads. The `graphify` answer stayed yes with the sources dropped; I cannot say why (a skill or plugin listing is possible), so I do not claim it. Vim mode: not tested (the user file sets no editor mode).
+4. User hooks: the user settings file defines these hooks, so by its own definition they stop loading with the `user` source gone: the Stop completion gate `completion-gate.sh`, the PreToolUse guards (`ratchet-guard.sh`, `freeze-guard.sh`, `test-guard.sh`), the PostToolUse `no-em-dash.sh` checks, the SessionStart banner, the `hours auto` hook, and the terminal agent hook. I did not observe a user hook fail to fire directly. This is inferred from the file, not shown.
+5. Not tested: the empty `--setting-sources ""` value (out of scope on this direct path), and the mini's own user settings (this run used this machine's file; the mini may differ).
+
+**What stays good.** The `--settings` file and its hooks load under `project,local`, so the job event hook would keep working. The user allow rule for push stops applying. The row's main aim works.
+
+**Owner's call (the list the row asks for).** Dropping the `user` source also drops: (a) the completion gate Stop hook and the other user hooks above; (b) the user rules text (the chat style rule and the other rules files, as far as the ASD-STE100 probe shows); (c) all user plugins, MCP connectors and most skills in the job. Decide: ship `--setting-sources project,local` and accept the loss, or keep `user` and leave the push allow rule open until the bridge start (home-server item 173, then Kessik item 12). A third option for a later row: keep needed hooks by adding them to the `--settings` JSON. Steps 4 to 6 wait for the answer.
+
+**Note for steps 5 and 6 when they run.** A Bash deny is not a boundary (`git -C . push` passes a `git push *` deny, calm 2.3). The deny rules are a second layer only; the real close is the bridge start.
+
+**Gates.** Not run: no code changed.
+
+## Owner answer, 2026-12-10
+
+Ship `--setting-sources project,local` now, and add the needed hooks back: a follow-up row (item 121) puts the completion gate and the guard hooks into the job settings JSON. Steps 4 to 6 go ahead.
+
+## Close-out, 2026-12-10 (build, after the owner's answer)
+
+The owner answered: ship `--setting-sources project,local` now; the hooks return in item 121. Built steps 4 to 6.
+
+**What changed.** `JobStart.claudeArguments` now returns `--model <m> --settings <json> --permission-mode manual --setting-sources project,local -- <task>` (10 entries). `JobStart.denyRules` holds `Bash(git push)`, `Bash(git push *)`, `Bash(gh release *)`, `Bash(sudo)` and `Bash(sudo *)`, and `JobStart.settings` writes them as `permissions.deny` next to `disableAutoMode`. The rule syntax is the one the owner's own allow rules use (Context7 was not available in this session). `testJobArgumentsAreModelHooksThenTask` asserts the new order, the count and the deny rules.
+
+**A Bash deny is not a boundary.** An option before the verb passes a deny on the plain form (`git -C . push`). The deny rules are a second layer only. The real close is the bridge start (home-server item 173, then Kessik item 12).
+
+**Gates.** `xcodegen generate`: created. Kessik: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed. Kessik Home: exit 0, TEST SUCCEEDED. `scripts/check-public.sh`: exit 0, clean.
+
+**Left.** Jobs lose the user hooks (completion gate, guards), user rules text, plugins and connectors until item 121. Not run: P13-style real job start.
+
+## Sign-off, 2026-12-10
+
+Builder Sonnet 5.5, branch `row-112-build`, stopped at the owner's call after proof P7 and resumed after the answer. Not audited: Mechanical, no trigger (3 files, 29 insertions). Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge. Owed: the hooks come back in item 121; a real direct job with the new arguments is not yet run (proof P13 of item 111 covers it).

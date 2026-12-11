@@ -74,3 +74,31 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 What the owner should see: A job started from the app shows the asking mode in its terminal, not auto mode.
 
 Append a `## Close-out, <date>` section to this file (what changed and why, the gate results, what is left). Commit only your own files, by name.
+
+## Close-out, 2026-12-10
+
+**What changed.** `JobStart.claudeArguments` now returns `--model <m> --settings <json> --permission-mode manual -- <task>`. The `manual` pair sits after `--settings <json>` and before `--`. `JobStart.settings(jobID:)` now adds `"permissions": {"disableAutoMode": "disable"}` next to `hooks`. The sorted-keys and unescaped-slash options are unchanged. `testJobArgumentsAreModelHooksThenTask` asserts the full order (8 entries), the `manual` value, and `permissions.disableAutoMode == "disable"`.
+
+**Gates.**
+- `xcodegen generate`: created the project.
+- `xcodebuild test -scheme Kessik`: exit 65 with `ImageUploadTests.testOtherImagesBecomeJPEG` as the only failure. The assistant test passed.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, `** TEST SUCCEEDED **`.
+- `scripts/check-public.sh`: exit 0, `check-public: clean.` The personal word list was skipped because `Config/personal-words.txt` is not in this worktree. Only the generic half ran.
+
+**P13 not run.** The gate step starts a real job in tmux. The build brief forbids starting a real job, so the step did not run. The owner must run it: start one direct job with the test's argument list in `~/Developer/sandbox/kessik-test` on the `haiku` model, then read the mode line with `tmux capture-pane -p`. The line must show the asking mode, not auto.
+
+**Left open.** The inherited user allow list still applies. That is item 112, and the bridge start (home-server item 173, then Kessik item 12).
+
+## Sign-off, 2026-12-10
+
+Builder Haiku 5.5, branch `row-111-build` (8d8d76a). Not audited: Light, no trigger (2 code files, 26 insertions; no number claimed). The board session read the diff against the prompt and checked `manual` in `claude --help`. Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge; main had moved with board files only.
+
+Owed: proof P13, one real direct job started from Kessik, with its mode line read in tmux. The builder may not start a real job. The owner runs it once, as the close-out says.
+
+## Proof P13, 2026-12-10
+
+The owner started one direct job from Kessik Home (job 6, `kessik-test`, Haiku) through a handoff card. The board session read the job's process arguments and pane on the mini: `--permission-mode manual --setting-sources project,local`, the settings JSON with `disableAutoMode: disable` and the deny list from item 112. The job's first Bash write (`printf ... >> README.md`) stopped at "Do you want to proceed?", so the job asks and no classifier approves. P13 passes.
+
+## Owner direction, 2026-12-10 (later): auto mode
+
+The owner chose auto mode for all tasks ("all tasks should be started in automode"). Item 123 switches direct jobs to `--permission-mode auto` and drops `disableAutoMode`; the settings-source and deny parts of items 111 and 112 stay.
