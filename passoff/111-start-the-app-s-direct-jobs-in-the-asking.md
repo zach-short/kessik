@@ -88,3 +88,9 @@ Append a `## Close-out, <date>` section to this file (what changed and why, the 
 **P13 not run.** The gate step starts a real job in tmux. The build brief forbids starting a real job, so the step did not run. The owner must run it: start one direct job with the test's argument list in `~/Developer/sandbox/kessik-test` on the `haiku` model, then read the mode line with `tmux capture-pane -p`. The line must show the asking mode, not auto.
 
 **Left open.** The inherited user allow list still applies. That is item 112, and the bridge start (home-server item 173, then Kessik item 12).
+
+## Sign-off, 2026-12-10
+
+Builder Haiku 5.5, branch `row-111-build` (8d8d76a). Not audited: Light, no trigger (2 code files, 26 insertions; no number claimed). The board session read the diff against the prompt and checked `manual` in `claude --help`. Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge; main had moved with board files only.
+
+Owed: proof P13, one real direct job started from Kessik, with its mode line read in tmux. The builder may not start a real job. The owner runs it once, as the close-out says.
