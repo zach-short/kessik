@@ -163,12 +163,12 @@ final class JobReplyTests: XCTestCase {
         ]
         let read = JobReply.classify(screen(above: reply))
         XCTAssertEqual(read.state, .unknown)
-        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: read))
+        XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: read, version: "2.1.346"))
         // The same reply with only the question is a plain question with a reply field.
         let plain = JobReply.classify(screen(above: ["❯ Print the lines", "", "⏺ Should I go on?", "",
                                                      "✻ Cogitated for 2s · done 1:32 AM", ""]))
         XCTAssertEqual(plain.state, .idleEmpty)
-        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: plain))
+        XCTAssertTrue(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: plain, version: "2.1.346"))
     }
 
     func testNoticesMenusAndSurveysAreUnknown() {

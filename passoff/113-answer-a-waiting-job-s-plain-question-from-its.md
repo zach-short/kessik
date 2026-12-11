@@ -240,3 +240,55 @@ Owed before landing:
 Owed later (not relaxed in round 1): the marker words, an indented prompt or a status line in the job's own output block a reply; the "Update installed" notice blocks every reply on 2.1.341; a markdown rule of 20 or more box-drawing dashes blocks.
 
 Rows 128 and 134 wait on this item.
+
+## Fix round 2, 2026-12-11
+
+The second Deep (Fable 5.2) review blocked on B1. Built on Opus 5.5, branch `row-113-build`.
+
+### B1: Claude Code 2.1.346, and a version that P11 has not checked
+
+- The installed Claude Code moved to 2.1.346, so every new job gave `not-sent identity`.
+- P11 key table on 2.1.346, in a scratch clone of `~/Developer/sandbox/kessik-test` with Haiku, session `job-9346`, started in manual mode:
+  - Permission dialog (1 Yes, 2 Yes and always allow access to the folder, 3 Yes and switch to auto mode, 4 No; cursor on 1). Enter and `1` ran the command. `2` ran it, and no settings file was written in the clone. `3` ran it and switched the session to auto mode. `4` answered No ("Interrupted"). `5` and `9` moved the cursor to 4 and selected nothing. `0`, `a` and Backspace did nothing. A full line opened the box under the dialog ("Send or clear your message to answer · ctrl+s to stash"), and the dialog stayed.
+  - `AskUserQuestion` (Apple, Pear, Plum, "Type something else"), in auto mode. Enter picked Apple. `1`, `2` and `3` picked Apple, Pear and Plum. `4` moved to "Type something else" and did not submit. `5`, `9`, `0` and `a` went into that field, and a full line did too. Backspace did nothing. Esc on the dialog with text in the field moved that text into the input box.
+  - The same as 2.1.345 and 2.1.341. 44 screens of this pass are new saved fixtures (`*-v346-*`): the 35 with a dialog read `unknown`, the 9 idle ones `idle-empty`.
+  - A live send of "Reply with only the word OK" through the new script gave `sent 18`, and the job answered. The script of fix round 1 gave `not-sent identity` on the same pane. The session is gone and the clone removed.
+- 2.1.346 is on the list (`JobReply.claudeVersions`, and so the script's `%VERSIONS`).
+- The sheet reads the version. `Tmux.styledPaneCommand` now prints a first line, `__KESSIK_PANE_VERSION__ <version>`: the file name under the versions folder of the pane process's executable (`lsof -d txt`, as the script reads it), empty when there is none. `JobReply.paneRead` splits it off. A waiting job on the empty idle box with a `stop` event, whose version is not on the list or not read, gets no field and the line "Replies wait for a check of Claude Code 2.1.347. Open the terminal to answer." The "Open the terminal" link of the activity view is right above it. The script still refuses any other version (`not-sent identity`), so the unknown case fails closed twice.
+
+### The other findings
+
+- N1: `not-sent` now reads "Not sent. This send typed nothing. Open the terminal to answer." It says nothing about the box, which the script did not read for identity, args or text, and which may hold the owner's own text for `screen`. `cleared` has its own result, "Not sent. The typed text was cleared, and the job's input box is empty. Open the terminal to answer.", because only that word follows a read of the empty box.
+- N2: three new gate cases.
+  - Scenario `clear-above-changed`: the echo holds, the pause before Enter misses the deadline, and the read before the clear shows the text in the box with a new line above it. Expected `text-left late` and no BSpace. The fake tmux can now play `<phase>.<n>.screen` for the nth read of a phase.
+  - Crafted screen `second-box-prompt-in-transcript`: a prompt with a no-break space at the left edge above the real box. Expected `unknown`.
+  - Crafted screen `box-line-not-indented`: a box line indented one space. Expected `unknown`.
+- N3: each send scenario now runs with `scripts/job-reply/fake/WallJump.pm`, which steps the wall clock (`time`, `Time::HiRes::time`, `gettimeofday`, `clock_gettime` other than the monotonic clock) back an hour after its first reading. Each run has a 10 second limit, so a deadline loop on the wall clock fails instead of hanging the gate.
+- N4: a reply whose first character is a decimal digit (`\p{Nd}`, after trimming) is refused, in Swift (`TextProblem.leadingDigit`) and in the script. Swift test `testALeadingDigitIsRefused`; scenario `text-with-digit` ("2 is fine", `not-sent text`, no keys).
+- N5: a leading `?` is refused with the other leading characters. Seen live on 2.1.346: a lone `?` in the empty box opens the shortcuts panel and types nothing, while `?is it ok` sent in one write goes in as text. Swift case in `testALeadingCommandCharacterIsRefused`; scenario `text-with-question`.
+- New scenario `version-346` (the happy path on 2.1.346); `version-not-allowed` now uses 2.1.347.
+
+### Mutants
+
+Each mutant is a copy of `job-reply.pl` with one change. Each was run with `scripts/check-job-reply.sh --script <mutant>`, and each exits 1:
+
+- N2, `still_above` dropped from the clear precondition: fails `clear-above-changed` (the mutant pressed BSpace and said `text-left clear`).
+- N2, the second box prompt check outside the box dropped: fails `crafted/second-box-prompt-in-transcript` (reads `idle-empty`).
+- N2, the two-space indent rule for box lines dropped: fails `crafted/box-line-not-indented` (reads `idle-text`).
+- N3, `now` on the wall clock, three forms (`Time::HiRes::time`, `clock_gettime(CLOCK_REALTIME)` and `time`): each fails `clear-above-changed` (it pressed Enter after the deadline, `unconfirmed`), and `dim-text-in-box`, `late-echo-cleared` and `late-echo-clear-fails` (the echo loop never ended and the 10 second limit killed it).
+- N4, the leading digit rule dropped: fails `text-with-digit` (the mutant typed). N5, `?` dropped from the leading characters: fails `text-with-question` (the mutant typed).
+- The first review's three mutants still fail: no spinner check (`crafted/job-message-list-one-two`), no `still_above` in the echo loop (`picker-after-typing`), no deadline check before typing (`pause-before-typing`).
+
+### Gates, fix round 2 (after merging main)
+
+- `xcodegen generate`: created the project.
+- `xcodebuild test -scheme Kessik`: exit 65. KessikTests ran 532 tests with 1 failure, `ImageUploadTests.testOtherImagesBecomeJPEG` (the known failure). KessikHomeTests ran 339 tests, 0 failures, 1 skipped.
+- `xcodebuild test -scheme 'Kessik Home'`: exit 0, 339 tests, `** TEST SUCCEEDED **`. JobReplyTests: 46 tests.
+- `scripts/check-public.sh`: `check-public: clean.` Only the generic half ran (no personal word list).
+- `scripts/check-job-reply.sh`: `ok source`, `ok classify: 185 screens`, `ok send: 23 scenarios`, `check-job-reply: pass`.
+
+### What is left
+
+- The answer state, and the new version line, were not seen on a phone or in the simulator. The owner checks them on the phone.
+- Each new Claude Code version needs the P11 key table run again before it goes on the list. Until then its jobs show the version line, and the script refuses them.
+- The limits under "Owed for a later relaxation" in fix round 1 stand.
