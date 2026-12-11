@@ -33,3 +33,7 @@ Every option carries a recommendation. Mark a question **owner's call** only whe
 ## Hand back
 
 Write `docs/design/primary-thread-and-task-threads-2026-12-10.md`, commit it naming the file, and report the recommendations, the owner's calls and the proposed rows.
+
+## Sign-off, 2026-12-10
+
+Scoped by Opus 5.5 on `row-125-scope` (6e93589): `docs/design/primary-thread-and-task-threads-2026-12-10.md`. Decided on the owner's behalf (kessik-vision memory): one primary thread for the owner (Everything), old chats read only under Earlier chats, tasks as their own threads, code-built task notices, the answer pill set by code, compaction on the mini with the local model and topic taint. One owner's call stays open: whether project channels keep a chat of their own (recommended: no; channels become groups and filters). Rows written: Kessik 126 to 129, home-server 218 to 221.
