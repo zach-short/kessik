@@ -180,7 +180,7 @@ extension Guide {
         summary: "Keys, replies and commands for a terminal on a small screen.",
         steps: [
             Step(title: "Key bar",
-                 text: "The bar above the keyboard has esc, ctrl, tab, arrows and symbols. Tap ctrl, then a letter, to send a control key. For example, ctrl then c stops a command. Settings > Terminal > Haptics on key taps sets the haptics for the bar and the reply chips. Letter keys follow iOS Settings > Sounds & Haptics > Keyboard Feedback.",
+                 text: "The bar above the keyboard has esc, ctrl, tab, arrows and symbols. Tap ctrl, then a letter, to send a control key. For example, ctrl then c stops a command. Settings > Terminal > Haptics sets the haptics for the bar and the reply chips. Letter keys follow iOS Settings > Sounds & Haptics > Keyboard Feedback.",
                  symbol: "control"),
             Step(title: "Copy and paste",
                  text: "Select text, then tap Copy at the right of the key bar. With no selection, Copy takes the whole screen. Paste types the clipboard.",
@@ -280,18 +280,13 @@ extension Guide.Flow: Identifiable {
 struct GuideSheet: View {
     var guide: Guide
     var from: AppTab
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             GuideView(guide: guide, from: from)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
         }
         .presentationBackground(Theme.background)
+        .presentationDragIndicator(.visible)
     }
 }
 

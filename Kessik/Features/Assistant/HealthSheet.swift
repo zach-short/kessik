@@ -2,7 +2,6 @@ import SwiftUI
 
 /// Server health at a glance: the two local models, the last mail run, load and disk.
 struct HealthSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -50,13 +49,10 @@ struct HealthSheet: View {
             .background(Theme.background)
             .navigationTitle("Server health")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
             .refreshable { await load() }
             .task { await load() }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func row(_ title: String, ok: Bool) -> some View {

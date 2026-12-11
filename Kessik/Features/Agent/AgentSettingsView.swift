@@ -34,12 +34,8 @@ struct AgentSettingsView: View {
             .font(.appBody)
             .navigationTitle(model.config == nil ? "Add an agent" : "Agent")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
         }
+        .presentationDragIndicator(.visible)
         .onAppear {
             if macID == nil { macID = store.activeMac?.id ?? macs.first?.id }
         }

@@ -47,12 +47,8 @@ struct ClaudeCodeSettingsView: View {
             .font(.appBody)
             .navigationTitle("Claude Code")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
         }
+        .presentationDragIndicator(.visible)
         .onAppear(perform: load)
         .onChange(of: macID) { _, _ in
             if saved == nil {

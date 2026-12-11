@@ -248,6 +248,13 @@ final class EditionTests: XCTestCase {
         #endif
     }
 
+    /// Item 92 renamed the haptics toggle. No guide names the old label.
+    func testGuidesUseTheCurrentHapticsLabel() {
+        let text = Guide.all.flatMap(\.steps).map(\.text).joined(separator: " ")
+        XCTAssertFalse(text.contains("Haptics on key taps"))
+        XCTAssertTrue(text.contains("Settings > Terminal > Haptics sets"))
+    }
+
     func testEachEditionHasItsOwnBundleIdAndName() throws {
         let id = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
