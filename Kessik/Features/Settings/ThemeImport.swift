@@ -12,7 +12,8 @@ struct TerminalColorsPicker<Swatch: View>: View {
 
     var body: some View {
         let imported = CustomPalettes.decode(stored)
-        Picker("Terminal colors", selection: $paletteID) {
+        VStack(alignment: .leading, spacing: 0) {
+        CalmPickerRow("Terminal colors", selection: $paletteID) {
             ForEach(TerminalPalette.all + imported) { palette in
                 HStack(spacing: Theme.Space.s) {
                     swatch(palette.colors(dark: colorScheme == .dark))
@@ -21,11 +22,13 @@ struct TerminalColorsPicker<Swatch: View>: View {
                 .tag(palette.id)
             }
         }
-        .pickerStyle(.navigationLink)
+        Hairline()
         NavigationLink {
             ImportedPalettesView(swatch: swatch)
         } label: {
-            LabeledContent("Imported colors", value: "\(imported.count)")
+            CalmLinkLabel("Imported colors", value: "\(imported.count)")
+        }
+        .buttonStyle(.plain)
         }
     }
 }

@@ -214,7 +214,7 @@ struct FactsView: View {
                     .accessibilityLabel("Add a fact")
             }
         }
-        .refreshable { await load() }
+        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
         .sheet(item: $editing) { draft in
             FactEditSheet(draft: draft) { saved in

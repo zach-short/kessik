@@ -17,15 +17,19 @@ struct AgentActivity: Equatable {
     var session: String?
     /// What a waiting job asks, read from its pane (item 122). Nil when it is not known.
     var question: String?
+    /// The job's raw last event (`stop`, `needs`, ...), when `currentStep` holds display text instead.
+    /// Nil uses `currentStep`.
+    var lastEvent: String?
 
     init(status: String, currentStep: String? = nil, updatedAt: String? = nil,
-         place: String? = nil, session: String? = nil, question: String? = nil) {
+         place: String? = nil, session: String? = nil, question: String? = nil, lastEvent: String? = nil) {
         self.status = status
         self.currentStep = currentStep
         self.updatedAt = updatedAt
         self.place = place
         self.session = session
         self.question = question
+        self.lastEvent = lastEvent
     }
 
     init(card: Assistant.Card) {
@@ -37,7 +41,12 @@ struct AgentActivity: Equatable {
                   place: job.repo, session: job.session)
     }
 
-    var look: JobLook { JobLook(status: status) }
+    /// A waiting job that finished its turn is "Your turn", not "Needs you". A question read from the
+    /// pane wins over the event.
+    var look: JobLook {
+        let hasQuestion = !(question?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
+        return JobLook(status: status, lastEvent: hasQuestion ? nil : (lastEvent ?? currentStep))
+    }
 
     /// The event names the Mac stores as the last event (`started`, `working`, `stop`, `needs`,
     /// `end`). They are internal values that the state word already says, so they draw no line.

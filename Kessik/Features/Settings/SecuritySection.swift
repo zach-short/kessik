@@ -14,25 +14,28 @@ struct SecuritySection: View {
     var lock: AppLock = .shared
 
     var body: some View {
-        Section {
+        CalmCard {
             NavigationLink {
                 SSHKeyView()
             } label: {
-                LabeledContent("SSH key", value: keySummary)
+                CalmLinkLabel("SSH key", value: keySummary)
             }
+            .buttonStyle(.plain)
             .onAppear { keySummary = Self.currentKeySummary() }
             NavigationLink {
                 PasswordsView()
             } label: {
-                LabeledContent("Passwords", value: "\(passwordCount)")
+                CalmLinkLabel("Passwords", value: "\(passwordCount)")
             }
+            .buttonStyle(.plain)
             .onAppear { passwordCount = SavedPassword.count }
-            Toggle("Lock Kessik with Face ID", isOn: Binding(get: { lockOn }, set: change))
-                .disabled(checking)
-        } footer: {
-            // A Face ID problem shows here, in place of the note.
-            Text(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant))
+            CalmRow {
+                Toggle("Lock Kessik with Face ID", isOn: Binding(get: { lockOn }, set: change))
+                    .disabled(checking)
+            }
         }
+        // A Face ID problem shows here, in place of the note.
+        CalmFootnote(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant))
     }
 
     /// The note under the switch. About me and approvals are in Kessik Home only.
@@ -90,55 +93,54 @@ private struct SSHKeyView: View {
     @State private var importing = false
 
     var body: some View {
-        Form {
-            Section {
+        CalmPage("SSH key") {
+            CalmCard {
                 KeyKindPicker(kind: $kind, keychainLabel: DeviceKey.label)
                     .onChange(of: kind) {
                         publicLine = PhoneKey.publicLine(kind)
                         status = nil
                     }
                 if let publicLine {
-                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                        Text(publicLine)
-                            .font(Theme.mono)
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(3)
-                            .truncationMode(.middle)
-                        if let fingerprint = KeyImport.fingerprint(ofLine: publicLine) {
-                            Text(fingerprint)
-                                .font(.appCaption.monospaced())
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
+                    CalmRow {
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(publicLine)
+                                .font(Theme.mono)
+                                .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(3)
                                 .truncationMode(.middle)
+                            if let fingerprint = KeyImport.fingerprint(ofLine: publicLine) {
+                                Text(fingerprint)
+                                    .font(.appCaption.monospaced())
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                         }
+                        .textSelection(.enabled)
                     }
-                    .textSelection(.enabled)
-                    Button {
-                        Task { await install(publicLine) }
-                    } label: {
-                        HStack {
-                            Label("Add to \(link.host.hostname)", systemImage: "laptopcomputer.and.arrow.down")
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            if installing { Spacer(); ProgressView() }
+                    CalmRow {
+                        Button {
+                            Task { await install(publicLine) }
+                        } label: {
+                            HStack {
+                                Label("Add to \(link.host.hostname)", systemImage: "laptopcomputer.and.arrow.down")
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                if installing { Spacer(); ProgressView() }
+                            }
                         }
+                        .disabled(link.state != .connected || installing)
                     }
-                    .disabled(link.state != .connected || installing)
-                    manageMenu(publicLine)
+                    CalmRow { manageMenu(publicLine) }
                 } else {
-                    Button("Generate SSH key", systemImage: "key") { generate() }
+                    CalmRow { Button("Generate SSH key", systemImage: "key") { generate() } }
                     if kind == .ed25519 {
-                        Button("Import key", systemImage: "square.and.arrow.down") { importing = true }
+                        CalmRow { Button("Import key", systemImage: "square.and.arrow.down") { importing = true } }
                     }
                 }
-            } footer: {
-                Text(status ?? footer)
             }
+            CalmFootnote(status ?? footer)
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background)
-        .navigationTitle("SSH key")
-        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Replace the SSH key?", isPresented: $confirmReplace, titleVisibility: .visible) {
             Button("Replace key", role: .destructive) { generate() }
         } message: {
@@ -219,19 +221,16 @@ private struct PasswordsView: View {
     @State private var confirmForget = false
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Save passwords in Keychain", isOn: $remember)
-                Button("Forget saved passwords", role: .destructive) { confirmForget = true }
-                    .disabled(count == 0)
-            } footer: {
-                Text(count == 0 ? "No saved passwords." : "\(count) saved password\(count == 1 ? "" : "s"). They stay on this phone and are not synced.")
+        CalmPage("Passwords") {
+            CalmCard {
+                CalmRow { Toggle("Save passwords in Keychain", isOn: $remember) }
+                CalmRow {
+                    Button("Forget saved passwords", role: .destructive) { confirmForget = true }
+                        .disabled(count == 0)
+                }
             }
+            CalmFootnote(count == 0 ? "No saved passwords." : "\(count) saved password\(count == 1 ? "" : "s"). They stay on this phone and are not synced.")
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background)
-        .navigationTitle("Passwords")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear { count = SavedPassword.count }
         .confirmationDialog("Forget saved passwords?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget all", role: .destructive) {

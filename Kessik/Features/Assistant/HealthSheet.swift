@@ -49,7 +49,7 @@ struct HealthSheet: View {
             .background(Theme.background)
             .navigationTitle("Server health")
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await load() }
+            // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
             .task { await load() }
         }
         .presentationDragIndicator(.visible)

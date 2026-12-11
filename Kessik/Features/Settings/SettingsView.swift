@@ -109,27 +109,17 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            // The five pages in one grouped list. The footer names the edition and the version.
-            Form {
-                Section {
-                    NavigationLink(value: SettingsPage.macs) {
-                        LabeledContent { Text(store.activeMac?.name ?? "None") } label: { pageLabel(.macs) }
-                    }
-                    NavigationLink(value: SettingsPage.appearance) {
-                        LabeledContent { Text(appearance.label) } label: { pageLabel(.appearance) }
-                    }
-                    NavigationLink(value: SettingsPage.tabs) { pageLabel(.tabs) }
-                    NavigationLink(value: SettingsPage.security) { pageLabel(.security) }
-                    NavigationLink(value: SettingsPage.about) {
-                        LabeledContent { Text(Bundle.main.shortVersion) } label: { pageLabel(.about) }
-                    }
-                } footer: {
-                    Text("\(edition) \(Bundle.main.shortVersion)")
+            // The five pages in one card. The footer names the edition and the version.
+            CalmPage("Settings", inline: false) {
+                CalmCard {
+                    link(.macs, value: store.activeMac?.name ?? "None")
+                    link(.appearance, value: appearance.label)
+                    link(.tabs)
+                    link(.security)
+                    link(.about, value: Bundle.main.shortVersion)
                 }
+                CalmFootnote("\(edition) \(Bundle.main.shortVersion)")
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle("Settings")
             .navigationDestination(for: SettingsPage.self) { page($0) }
         }
         .onAppear {
@@ -142,8 +132,11 @@ struct SettingsView: View {
         .tabSetupCover($setup)
     }
 
-    private func pageLabel(_ page: SettingsPage) -> some View {
-        Label(page.title, systemImage: page.symbol)
+    private func link(_ page: SettingsPage, value: String? = nil) -> some View {
+        NavigationLink(value: page) {
+            CalmLinkLabel(page.title, value: value, icon: page.symbol)
+        }
+        .buttonStyle(.plain)
     }
 
     /// One page of Settings. Every page has a value, so a path can open any of them.
@@ -169,94 +162,113 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var appearancePage: some View {
-        Section {
-            Picker("Theme", selection: $appearance) {
+        CalmCard {
+            CalmPickerRow("Theme", selection: $appearance) {
                 ForEach(AppAppearance.allCases) { option in
                     Text(option.label).tag(option)
                 }
             }
             TerminalColorsPicker(paletteID: $paletteID) { PaletteSwatch(colors: $0) }
-            Picker("Cursor", selection: $cursorShape) {
+            CalmPickerRow("Cursor", selection: $cursorShape) {
                 ForEach(CursorShape.allCases) { shape in
                     Text(shape.label).tag(shape)
                 }
             }
-            Toggle("Blink cursor", isOn: $cursorBlink)
+            CalmRow { Toggle("Blink cursor", isOn: $cursorBlink) }
             NavigationLink {
                 FontPicker()
             } label: {
-                LabeledContent("Font", value: MonoFont.named(fontFamily).family)
+                CalmLinkLabel("Font", value: MonoFont.named(fontFamily).family)
             }
-            Stepper(value: $fontSize, in: 9...24, step: 1) {
-                LabeledContent("Text size") {
-                    Text("\(Int(fontSize)) pt")
-                        .font(Theme.mono)
-                        .foregroundStyle(Theme.textSecondary)
+            .buttonStyle(.plain)
+            CalmRow {
+                Stepper(value: $fontSize, in: 9...24, step: 1) {
+                    LabeledContent("Text size") {
+                        Text("\(Int(fontSize)) pt")
+                            .font(Theme.mono)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
             }
-            Text("claude --continue")
-                .font(Font(MonoFont.named(fontFamily).uiFont(size: fontSize)))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            NavigationLink(SettingsPage.keybar.title, value: SettingsPage.keybar)
-            NavigationLink(value: SettingsPage.snippets) {
-                LabeledContent(SettingsPage.snippets.title, value: "\(store.snippets.count)")
+            CalmRow {
+                Text("claude --continue")
+                    .font(Font(MonoFont.named(fontFamily).uiFont(size: fontSize)))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
             }
-            Toggle("Haptics", isOn: $hapticsEnabled)
-        } footer: {
-            Text("Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still.")
+            NavigationLink(value: SettingsPage.keybar) { CalmLinkLabel(SettingsPage.keybar.title) }
+                .buttonStyle(.plain)
+            NavigationLink(value: SettingsPage.snippets) {
+                CalmLinkLabel(SettingsPage.snippets.title, value: "\(store.snippets.count)")
+            }
+            .buttonStyle(.plain)
         }
+        CalmCard {
+            CalmRow { Toggle("Haptics", isOn: $hapticsEnabled) }
+        }
+        CalmFootnote("Small taps when you press a key, send a message or finish an action. Turn this off to keep the phone still.")
     }
 
     @ViewBuilder
     private var tabsPage: some View {
-        Section {
+        CalmCard {
             NavigationLink {
                 TabSettings(title: "Remote") { RemoteSection() }
             } label: {
-                LabeledContent("Remote", value: remoteEnabled ? "On" : "Off")
+                CalmLinkLabel("Remote", value: remoteEnabled ? "On" : "Off")
             }
+            .buttonStyle(.plain)
             // The Assistant is Kessik Home only; the public edition does not compile it.
             #if KESSIK_HOME
             NavigationLink {
                 TabSettings(title: "Assistant") {
                     AssistantSection()
-                    Section {
+                    CalmCard {
                         SetupRow(title: "Set up the Assistant") { setup = .assistant }
                     }
                 }
             } label: {
-                LabeledContent("Assistant", value: assistantEnabled ? "On" : "Off")
+                CalmLinkLabel("Assistant", value: assistantEnabled ? "On" : "Off")
             }
+            .buttonStyle(.plain)
             #endif
             SetupRow(title: "Use away from home") { setup = .tailscale }
         }
     }
 
+    @ViewBuilder
     private var aboutPage: some View {
-        Section {
+        CalmCard {
             NavigationLink {
                 GuideList()
             } label: {
-                Label("Guides", systemImage: "book")
+                CalmLinkLabel("Guides", icon: "book")
             }
-            NavigationLink(value: SettingsPage.changelog) { pageLabel(.changelog) }
-            HStack(spacing: Theme.Space.m) {
-                Image("AppMark")
-                    .resizable()
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Kessik")
-                        .font(.appHeadline)
-                    Text("Version \(Bundle.main.shortVersion)")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
+            .buttonStyle(.plain)
+            NavigationLink(value: SettingsPage.changelog) {
+                CalmLinkLabel(SettingsPage.changelog.title, icon: SettingsPage.changelog.symbol)
+            }
+            .buttonStyle(.plain)
+            CalmRow {
+                HStack(spacing: Theme.Space.m) {
+                    Image("AppMark")
+                        .resizable()
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Kessik")
+                            .font(.appHeadline)
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Version \(Bundle.main.shortVersion)")
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
         }
     }
 }
@@ -334,23 +346,7 @@ struct SetupRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Theme.Space.m) {
-                if let icon {
-                    Label {
-                        Text(title).foregroundStyle(Theme.textPrimary)
-                    } icon: {
-                        Image(systemName: icon).foregroundStyle(Theme.accent)
-                    }
-                } else {
-                    Text(title).foregroundStyle(Theme.textPrimary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textQuaternary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
+            CalmLinkLabel(title, icon: icon)
         }
         .buttonStyle(.plain)
     }
@@ -362,11 +358,7 @@ private struct TabSettings<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        Form { content }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+        CalmPage(title) { content }
     }
 }
 
@@ -376,27 +368,25 @@ private struct GuideList: View {
     @State private var setup: TabSetup?
 
     var body: some View {
-        List {
-            Section {
+        CalmPage("Guides") {
+            CalmCard {
                 ForEach(Guide.all) { guide in
                     NavigationLink {
                         GuideView(guide: guide, from: .settings)
                     } label: {
-                        Label(guide.title, systemImage: guide.symbol)
+                        CalmLinkLabel(guide.title, icon: guide.symbol)
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            Section("Set up") {
+            SectionLabel("Set up")
+            CalmCard {
                 ForEach(TabSetup.allCases) { flow in
                     SetupRow(title: flow.title, icon: flow.symbol) { setup = flow }
                 }
             }
         }
         .tabSetupCover($setup)
-        .scrollContentBackground(.hidden)
-        .background(Theme.background)
-        .navigationTitle("Guides")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

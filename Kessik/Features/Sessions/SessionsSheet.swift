@@ -529,11 +529,11 @@ struct SessionsSheet: View {
                 }
             }
             if !(store.hosts.isEmpty && !link.host.isSet) {
-                groupSection("Needs input", shown.needsInput, stale: stored != nil)
-                groupSection("Working", shown.working, stale: stored != nil)
-                groupSection("Your turn", shown.yourTurn, stale: stored != nil)
-                groupSection("Shells", shown.shells, stale: stored != nil)
-                earlierSection(live)
+                // Working, Your turn, then Earlier, newest first in each (item 138).
+                let sections = SessionSections(shown)
+                groupSection("Working", sections.working, stale: stored != nil)
+                groupSection("Your turn", sections.yourTurn, stale: stored != nil)
+                earlierSection(live, sessions: sections.earlier, stale: stored != nil)
                 snippetsSection
                 ComputersCard(macs: store.hosts, activeID: link.host.isSet ? link.host.id : nil,
                               reach: model.reach, checked: model.checked, checkedAt: model.checkedAt,
@@ -662,9 +662,15 @@ struct SessionsSheet: View {
     }
 
     @ViewBuilder
-    private func earlierSection(_ groups: SessionGroups) -> some View {
-        if !groups.earlier.isEmpty || !model.archived.isEmpty {
+    private func earlierSection(_ groups: SessionGroups, sessions: [SessionEntry], stale: Bool) -> some View {
+        if !sessions.isEmpty || !groups.earlier.isEmpty || !model.archived.isEmpty {
             Section {
+                // Sessions whose state no hook reported, and plain shells. They open as the others do.
+                ForEach(sessions) { entry in
+                    row(entry)
+                        .opacity(stale && entry.stored ? 0.6 : 1)
+                        .disabled(stale && entry.stored)
+                }
                 ForEach(groups.earlier) { entry in
                     switch entry.kind {
                     case .archived(let session):

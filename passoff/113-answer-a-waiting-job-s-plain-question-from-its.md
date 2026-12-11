@@ -226,3 +226,17 @@ The Deep review found no path where Enter or text reaches a live dialog. It bloc
 - Check 4, the scans outside the box: any marker word in the job's own output (for example "background", "rate limit", "queued") blocks a reply until it scrolls off. An indented `❯` or a left-edge status line in the job's output also blocks.
 - N4: the update notice ("Update installed · /restart to apply") blocks every reply until Claude Code restarts. Seen on every 2.1.341 screen in this round. A markdown rule of 20 or more `─` in the job's message blocks a reply.
 - A box line can now hold any text. The box is found from the bottom, so a fake box printed by the job above the real one still reads `unknown` (a second box prompt outside the box).
+
+## Held, 2026-12-11 (session stopped by the owner)
+
+Built, not landed. The build is on branch `row-113-build` (commit 82da0b7, fix round 1 at 990c3bd after a merge of main at 7ff7de4; worktree `.claude/worktrees/agent-ae0a0348c7b4c75cf`; the close-out and "Fix round 1" are on that branch). Gates on the branch: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exit 0 (325 tests); check-public clean; the new `scripts/check-job-reply.sh` passes (139 screens, 19 send scenarios) and fails on each of the reviewer's three Perl mutants. P10 and P11 passed.
+
+The first Deep review found no path where Enter or text reaches a live dialog, and was blocking on B1 (the owner's own text tripped the classifier after typing and stayed in the box). Fix round 1 closes B1 and N1, N2, N5, N6, N7 (probe: a sandboxed job cannot write to any tty, exit 1) and N8.
+
+Owed before landing:
+- A fresh Deep (Fable 5.2) review of fix round 1 (the last round allowed before a hold).
+- A board decision: 2.1.341 stays on the version allow-list on a manual-mode key table, because the auto mode classifier fallback dialog could not be raised.
+- Main has moved; the land step merges main and runs the gates again.
+Owed later (not relaxed in round 1): the marker words, an indented prompt or a status line in the job's own output block a reply; the "Update installed" notice blocks every reply on 2.1.341; a markdown rule of 20 or more box-drawing dashes blocks.
+
+Rows 128 and 134 wait on this item.

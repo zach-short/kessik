@@ -96,8 +96,14 @@ enum ShellTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The tab that a send from `tab` lands on: always Chat.
-    static func tabAfterSend(from tab: ShellTab) -> ShellTab { .chat }
+    /// The tab that a send from `tab` lands on: Chat, except Tasks, where the box adds a task and
+    /// the page stays (owner, 2026-12-11).
+    static func tabAfterSend(from tab: ShellTab) -> ShellTab {
+        #if KESSIK_HOME
+        if tab == .tasks { return .tasks }
+        #endif
+        return .chat
+    }
 
     /// The tabs to show. Remote is a tab only in the public edition, and only while it is on.
     static func visible(remote: Bool) -> [ShellTab] {
@@ -597,6 +603,8 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
+    /// True while the page asks for the bottom of the screen (`ShellBottomBarsHidden`), iOS 17 and 18.
+    @State private var bottomHidden = false
     /// The top edge of the chat box in screen coordinates; nil while no box is on screen (item 124).
     @State private var composerTop: CGFloat?
 
@@ -619,7 +627,7 @@ struct Shell: View {
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            SystemTabShell(tabs: tabs, selection: $tab) { item in
+            SystemTabShell(tabs: tabs, selection: $tab, onSessions: sessionsCorner) { item in
                 scrollingPage(item)
             } topBar: {
                 topBar
@@ -647,11 +655,13 @@ struct Shell: View {
             // One top layer: the round buttons float over the pages, which scroll under them and
             // fade at the top edge (item 84, finding L1). The pages sit in this view's own safe
             // area, so each one starts below the buttons.
-            .modifier(ShellTopLayer { topBar })
+            // A pushed page shows only its back button: no round buttons and no bottom bars.
+            .modifier(ShellTopLayer(hidden: pushed[tab] == true) { topBar })
             // The bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
             // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
             // text field (Drafts, About me), so two fields never stack.
-            .modifier(ShellBottomLayer { bottomLayer })
+            .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in withAnimation { bottomHidden = hidden } }
+            .modifier(ShellBottomLayer { if !bottomHidden && pushed[tab] != true { bottomLayer } })
         }
     }
 
@@ -1013,8 +1023,20 @@ struct Shell: View {
         let focus: Binding<Bool>? = usesSystemTabBar
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : nil
-        return PillComposer(text: $outbox.draft, isFocused: focus, inAccessory: inAccessory) { text in
-            tab = ShellTab.tabAfterSend(from: tab)
+        #if KESSIK_HOME
+        let prompt = tab == .tasks ? "Add a task" : "Message"
+        #else
+        let prompt = "Message"
+        #endif
+        return PillComposer(text: $outbox.draft, prompt: prompt, isFocused: focus, inAccessory: inAccessory) { text in
+            let next = ShellTab.tabAfterSend(from: tab)
+            #if KESSIK_HOME
+            if next == .tasks {
+                outbox.taskDraft = text
+                return
+            }
+            #endif
+            tab = next
             outbox.submit(text)
         }
     }
@@ -1037,16 +1059,20 @@ struct Shell: View {
     }
     #endif
 
+    /// The Sessions corner button at the trailing end of the tab bar's line (item 138). Kessik Home
+    /// only: the public edition has a Sessions tab.
+    private var sessionsCorner: (() -> Void)? {
+        #if KESSIK_HOME
+        { perform(ShellRoute.sessionsButton) }
+        #else
+        nil
+        #endif
+    }
+
     private var bottomBar: some View {
         ShellGlassGroup {
             PillTabBar(tabs: pillTabs, selection: $tab) {
-                #if KESSIK_HOME
-                if ShellChrome.sessionsButton {
-                    FloatingButton(systemImage: "terminal", accessibilityLabel: "Sessions") {
-                        perform(ShellRoute.sessionsButton)
-                    }
-                }
-                #endif
+                if let sessionsCorner { SessionsCornerButton(action: sessionsCorner) }
             }
         }
     }
@@ -1072,9 +1098,7 @@ struct Shell: View {
             }
         case .macs:
             ShellSheetStack(title: "Macs") {
-                Form { MacsSection() }
-                    .scrollContentBackground(.hidden)
-                    .background(Theme.background)
+                CalmPage { MacsSection() }
             }
         case .guides:
             ShellSheetStack(title: "Guides") { GuidesList(start: start.guide) }
@@ -1155,12 +1179,14 @@ extension View {
 /// it). So the layer measures where the buttons end and `ShellNavigationInset` gives each stack
 /// of the page the part of that room its own safe area does not already hold (item 96).
 struct ShellTopLayer<Bar: View>: ViewModifier {
+    /// True on a pushed page: no round buttons, only the page's own back button (owner, 2026-12-11).
+    var hidden = false
     @ViewBuilder var bar: () -> Bar
     @State private var safeTop: CGFloat = 0
     @State private var barHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
-        layered(content.background { ShellNavigationInset(edge: safeTop + barHeight) })
+        layered(content.background { ShellNavigationInset(edge: safeTop + (hidden ? 0 : barHeight)) })
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
     }
 
@@ -1169,11 +1195,11 @@ struct ShellTopLayer<Bar: View>: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, spacing: 0) { measuredBar }
+                .safeAreaBar(edge: .top, spacing: 0) { if !hidden { measuredBar } }
         } else {
             content
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    measuredBar.background(alignment: .top) { EdgeFade(edge: .top) }
+                    if !hidden { measuredBar.background(alignment: .top) { EdgeFade(edge: .top) } }
                 }
         }
     }
@@ -1331,15 +1357,25 @@ private struct EdgeFade: View {
 private struct ShellSheetPresentation: ViewModifier {
     var sheet: ShellSheet
     var close: () -> Void
+    /// The height of the Sessions sheet, which opens at the large size (item 138).
+    @State private var detent: PresentationDetent = .large
 
     func body(content: Content) -> some View {
-        content
-            .presentationDetents(sheet.detents)
+        detents(content)
             .presentationDragIndicator(sheet.dragIndicator)
             .presentationBackgroundInteraction(sheet.allowsBackgroundInteraction
                                                ? .enabled(upThrough: .medium) : .automatic)
             .presentationBackground(Theme.background)
             .presentationCornerRadius(Theme.Radius.sheet)
+    }
+
+    @ViewBuilder
+    private func detents(_ content: Content) -> some View {
+        if sheet == .sessions {
+            content.presentationDetents(sheet.detents, selection: $detent)
+        } else {
+            content.presentationDetents(sheet.detents)
+        }
     }
 }
 
@@ -1410,7 +1446,7 @@ private struct StatusMark: View {
 /// The Tasks tab's badge: the jobs that wait for the owner, read the way the chat reads them.
 enum ShellTaskBadge {
     static func waiting(_ jobs: [Assistant.Job]) -> Int {
-        jobs.filter { $0.status == "waiting" }.compactMap(TaskItem.init(job:)).count
+        jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }.count
     }
 
     static func count(for tab: ShellTab, waiting: Int) -> Int {

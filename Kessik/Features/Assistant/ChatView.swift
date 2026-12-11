@@ -286,9 +286,10 @@ struct ChatView: View {
         #endif
     }
 
-    /// The jobs that wait for the owner, newest first, as tasks.
+    /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
+    /// turn is not one of them.
     private var needsInput: [TaskItem] {
-        jobs.filter { $0.status == "waiting" }.compactMap(TaskItem.init(job:))
+        jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }
     }
 
     /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A

@@ -24,7 +24,10 @@ struct TaskThreadView: View {
         _done = State(initialValue: target.item.look.state == .noteDone)
     }
 
-    private var item: TaskItem { target.item }
+    /// The task as its open thread draws it: a job that ended is Done here, as it is in the list
+    /// from this open on (item 137), so the pill never says Ready for review while the list says
+    /// Done, nor the other way round.
+    private var item: TaskItem { target.item.opened }
     private var look: TaskLook { item.isNote ? TaskLook(noteDone: done) : item.look }
 
     /// The line under the composer while the job needs the owner.
@@ -53,6 +56,7 @@ struct TaskThreadView: View {
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
+        .modifier(SwipeRightToClose { dismiss() })
     }
 
     // MARK: Parts
@@ -233,5 +237,42 @@ extension ThreadBubble where Content == AnyView {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true))
         }
+    }
+}
+
+/// A swipe right closes a full-screen page, as Back does (owner, 2026-12-11). The page follows the
+/// finger; a short or slow swipe springs back. A vertical scroll never starts it.
+struct SwipeRightToClose: ViewModifier {
+    var close: () -> Void
+    @State private var dragX: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far, or how far a flick would carry, before the page closes.
+    static let distance: CGFloat = 110
+    static let flick: CGFloat = 260
+
+    static func closes(translation: CGFloat, predicted: CGFloat) -> Bool {
+        translation > distance || predicted > flick
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: dragX)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onChanged { value in
+                        let w = value.translation.width
+                        guard w > 0, abs(w) > abs(value.translation.height) * 1.5 else { return }
+                        dragX = w
+                    }
+                    .onEnded { value in
+                        guard dragX > 0 else { return }
+                        if Self.closes(translation: dragX, predicted: value.predictedEndTranslation.width) {
+                            close()
+                        } else {
+                            withAnimation(reduceMotion ? nil : Theme.Motion.standard) { dragX = 0 }
+                        }
+                    }
+            )
     }
 }

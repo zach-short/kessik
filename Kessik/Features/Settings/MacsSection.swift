@@ -13,17 +13,17 @@ struct MacsSection: View {
         if store.hosts.isEmpty {
             MacForm(editing: nil)
         } else {
-            Section {
-                ForEach(store.hosts) { host in
-                    row(host)
+            Group {
+                CalmCard {
+                    ForEach(store.hosts) { host in
+                        row(host)
+                    }
+                    // On one row, so only one view presents each sheet.
+                    CalmRow { Button("Add Mac", systemImage: "plus") { adding = true } }
+                        .sheet(item: $editing) { host in MacFormSheet(editing: host) }
+                        .sheet(isPresented: $adding) { MacFormSheet(editing: nil) }
                 }
-                .onDelete { offsets in
-                    pendingDelete = offsets.first.map { store.hosts[$0] }
-                }
-                // On one row, not on the Section, so only one view presents each sheet.
-                Button("Add Mac", systemImage: "plus") { adding = true }
-                    .sheet(item: $editing) { host in MacFormSheet(editing: host) }
-                    .sheet(isPresented: $adding) { MacFormSheet(editing: nil) }
+                CalmFootnote("Touch and hold a Mac to delete it.")
             }
             .confirmationDialog("Delete \(pendingDelete?.name ?? "Mac")?", isPresented: deleting,
                                 titleVisibility: .visible, presenting: pendingDelete) { host in
@@ -36,7 +36,7 @@ struct MacsSection: View {
 
     private func row(_ host: Host) -> some View {
         let active = host.id == store.activeMac?.id
-        return HStack(spacing: Theme.Space.m) {
+        return CalmRow { HStack(spacing: Theme.Space.m) {
             Button {
                 use(host)
             } label: {
@@ -61,7 +61,11 @@ struct MacsSection: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Edit \(host.name)")
+        } }
+        .contextMenu {
+            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = host }
         }
+        .accessibilityAction(named: "Delete") { pendingDelete = host }
     }
 
     private var deleting: Binding<Bool> {
@@ -99,11 +103,9 @@ struct MacFormSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CalmPage {
                 MacForm(editing: editing, inlineSave: false, canSave: $canSave, saveSignal: saveSignal) { dismiss() }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
             .navigationTitle(editing == nil ? "Add Mac" : "Edit Mac")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -155,48 +157,47 @@ private struct MacForm: View {
     /// Read so the colors picker lists newly imported palettes.
     @AppStorage(CustomPalettes.key) private var customPalettes = Data()
     @State private var finding = false
+    @State private var advanced = false
     @State private var foundNote = false
     @State private var loaded = false
     /// The id a new Mac gets, so each new Mac has its own.
     @State private var newID = UUID()
 
     var body: some View {
-        Section {
-            // The sheet hangs on this one row. A modifier on the Section goes to each of its rows,
-            // so every row would present the same sheet, and the sheet closes when the list drops
-            // the row that won, as it does when the keyboard hides.
-            Button("Find Macs on this Wi-Fi", systemImage: "wifi") { finding = true }
-                .sheet(isPresented: $finding) { MacFinderSheet(onPick: fill) }
-            field("Name", prompt: "Mac", text: $name)
-            field("Address", prompt: "mac.tailnet.ts.net", text: $hostname, keyboard: .URL)
-                // Not on a single key typed or deleted, or the field would be cut to the host while
-                // the line is still being typed. A paste, even over a longer selection, or Return parses.
-                .onChange(of: hostname) { old, new in
-                    if abs(new.count - old.count) != 1 { paste(SSHLine.parse(new)) }
-                }
-                .onSubmit { paste(SSHLine.parse(hostname)) }
-            field("User", prompt: "whoami on the Mac", text: $username)
-            DisclosureGroup("Advanced") {
-                field("Port", prompt: "22", text: $port, keyboard: .numberPad)
-                JumpHostFields(draft: $jump, hasSavedPassword: jumpPasswordSaved)
-                field("Start command", prompt: "claude --remote-control", text: $startCommand)
-                Picker("Terminal colors", selection: $paletteID) {
-                    Text("Same as app").tag(String?.none)
-                    ForEach(palettes) { palette in
-                        Text(palette.name).tag(Optional(palette.id))
+        Group {
+            SectionLabel("Mac")
+            CalmCard {
+                // The sheet hangs on this one row. A modifier on the card goes to each of its rows,
+                // so every row would present the same sheet.
+                CalmRow { Button("Find Macs on this Wi-Fi", systemImage: "wifi") { finding = true } }
+                    .sheet(isPresented: $finding) { MacFinderSheet(onPick: fill) }
+                CalmFieldRow(label: "Name", prompt: "Mac", text: $name)
+                CalmFieldRow(label: "Address", prompt: "mac.tailnet.ts.net", text: $hostname, keyboard: .URL)
+                    // Not on a single key typed or deleted, or the field would be cut to the host while
+                    // the line is still being typed. A paste, even over a longer selection, or Return parses.
+                    .onChange(of: hostname) { old, new in
+                        if abs(new.count - old.count) != 1 { paste(SSHLine.parse(new)) }
+                    }
+                    .onSubmit { paste(SSHLine.parse(hostname)) }
+                CalmFieldRow(label: "User", prompt: "whoami on the Mac", text: $username)
+                CalmDisclosure("Advanced", expanded: $advanced) {
+                    CalmFieldRow(label: "Port", prompt: "22", text: $port, keyboard: .numberPad)
+                    JumpHostFields(draft: $jump, hasSavedPassword: jumpPasswordSaved)
+                    CalmFieldRow(label: "Start command", prompt: "claude --remote-control", text: $startCommand)
+                    CalmPickerRow("Terminal colors", selection: $paletteID) {
+                        Text("Same as app").tag(String?.none)
+                        ForEach(palettes) { palette in
+                            Text(palette.name).tag(Optional(palette.id))
+                        }
                     }
                 }
             }
+            CalmFootnote(markdown: footer)
             if inlineSave {
                 Button("Save") { save() }
                     .buttonStyle(.calmPrimary)
-                    .listRowBackground(Color.clear)
                     .disabled(!saveable)
             }
-        } header: {
-            Text("Mac")
-        } footer: {
-            Text(LocalizedStringKey(footer))
         }
         .onAppear(perform: load)
         .onChange(of: saveable, initial: true) { _, new in canSave = new }
@@ -221,19 +222,6 @@ private struct MacForm: View {
         port = line.port == 22 ? "" : String(line.port)
         if let user = line.username { username = user }
         if let hop = line.jump { jump = JumpHostDraft(hop) }
-    }
-
-    private func field(_ label: String, prompt: String, text: Binding<String>,
-                       keyboard: UIKeyboardType = .default) -> some View {
-        LabeledContent(label) {
-            TextField(label, text: text, prompt: Text(prompt))
-                .multilineTextAlignment(.trailing)
-                .font(Theme.mono)
-                .foregroundStyle(Theme.textPrimary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(keyboard)
-        }
     }
 
     private var palettes: [TerminalPalette] { TerminalPalette.all + CustomPalettes.decode(customPalettes) }

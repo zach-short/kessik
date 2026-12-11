@@ -36,8 +36,19 @@ struct ChipRow<Content: View>: View {
 /// A state word for a job, with its color.
 struct JobStatus: View {
     var status: String
+    /// The job's last event: a waiting job whose turn finished (`stop`) is "Your turn".
+    var lastEvent: String? = nil
 
     var body: some View {
+        if status == "waiting", JobLook.finishedTurn(lastEvent) {
+            Chip(text: "Your turn", icon: "text.bubble", color: Theme.textSecondary)
+        } else {
+            chip
+        }
+    }
+
+    @ViewBuilder
+    private var chip: some View {
         switch status {
         case "approved": Chip(text: "Starting", icon: "clock", color: Theme.textSecondary)
         case "started": Chip(text: "Working", icon: "bolt.fill", color: JobLook.working)

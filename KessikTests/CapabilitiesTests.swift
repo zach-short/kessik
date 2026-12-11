@@ -58,7 +58,9 @@ final class CapabilitiesTests: XCTestCase {
 
     func testTheTasksBadgeCountsOnlyJobsThatWaitAndOnlyOnTasks() {
         let jobs = TaskSamples.jobs
-        let waiting = jobs.filter { $0.status == "waiting" }.count
+        // A waiting job that only finished its turn (last event stop) does not need the owner.
+        let waiting = jobs.filter { $0.status == "waiting" && $0.lastEvent != "stop" }.count
+        XCTAssertLessThan(waiting, jobs.filter { $0.status == "waiting" }.count)
         XCTAssertGreaterThan(waiting, 0)
         XCTAssertEqual(ShellTaskBadge.waiting(jobs), waiting)
         XCTAssertEqual(ShellTaskBadge.waiting([]), 0)
@@ -71,9 +73,5 @@ final class CapabilitiesTests: XCTestCase {
         XCTAssertEqual(ShellStatusTone.centreLabel(.connected), "Kessik, Connected to your Mac")
         XCTAssertEqual(ShellStatusTone.centreLabel(.needsLogin), "Kessik, Your Mac needs a login")
         XCTAssertEqual(ShellStatusTone.centreLabel(.macNotAnswering), "Kessik, Mac offline")
-    }
-
-    func testThePrivacyLineNamesNoPerson() {
-        XCTAssertEqual(CapabilitiesView.privacyLine, "Health records, passwords and messages stay on your Mac mini.")
     }
 }

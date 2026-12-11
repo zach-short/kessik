@@ -2,7 +2,7 @@
 
 *Opened 2026-12-10, from design row D5 of docs/design/duet-gap-2026-12-10.md (Kessik repo).*
 
-**Model: Default (Opus 5.5). Lane V. Waits on 60, 61, /Users/zachshort/Developer/home-server/passoff/README.md item 177, 12.**
+**Model: Default (Opus 5.5). Lane V. Waits on 60, 61, /Users/zachshort/Developer/home-server/passoff/README.md item 177, /Users/zachshort/Developer/home-server/passoff/README.md item 226, 12.**
 
 ## Who you are and what to read first
 
@@ -125,3 +125,28 @@ The drawer, from the reference: an unread dot in the channel's color on rows wit
 ## Owner decision, 2026-12-10 (from the item 125 scope, owner's call 1)
 
 The owner chose (c): channels have no chat of their own. This item changes before it is built: the drawer's channel list becomes the channel filter of the Tasks tab (item 126 groups by repo today), and "New channel" makes a group. The primary thread (items 127 and 128, home-server 218 and 219) replaces per-channel chats. The board session rewrites this prompt before the build, from `docs/design/primary-thread-and-task-threads-2026-12-10.md` sections 7 and 15.
+
+## Owner decision, 2026-12-11 (channels the owner makes, with a repo focus)
+
+The owner's words: "let me create the channels with more personality/icons. just everything channel by default, but allow me to have the option to prioritize/only allow work on one or more repos in a channel".
+
+This changes the item before it is built. Where it differs from the text above, this section wins. The board session still rewrites the prompt from the design document (previous section); this section goes into that rewrite.
+
+1. **Only Everything by default.** The drawer starts with Everything alone, then "New channel". The phone makes no channel per repo. The mini's project channels start hidden (home-server item 226), and the drawer lists only channels that are not hidden.
+2. **More personality.** New channel and Edit channel keep the large preview, the icon grid and the nine colors of the reference section. Changes, decided by the coordinator on the owner's behalf (reversal: go back to the 30 symbols and no mark):
+   - The icon grid grows to about 60 SF Symbols in four labelled groups (Work, Home and life, Making, Places and travel), so a channel can look like what it is for.
+   - A channel can also pick one of the agent mark styles that `Kessik/Components/AgentMarkStyles.swift` already has. The drawer row and the channel capsule draw that mark in the channel color in place of the plain icon when one is picked. Everything keeps the default mark.
+3. **Repo focus.** The sheet gets a "Repos" part under Purpose: a list of the repos from the repos list, each with a check, and a choice with three values:
+   - "Any repo" (the default, no checks): the channel is a group and a filter only.
+   - "Put these first": the checked repos come first in Tasks and Work for this channel; the other repos still show under a hairline, and work on them is allowed.
+   - "Only these": Tasks and Work show only the checked repos, and the mini refuses work on any other repo while this channel is the scope. The refusal is the mini's code (home-server item 226), never the phone's.
+   The choice is off until at least one repo is checked. The sheet's footer says in one line what the choice does.
+4. This row now also waits on home-server item 226 (`/Users/zachshort/Developer/home-server/passoff/README.md` item 226), which stores the repo list and the focus and enforces "Only these".
+
+## Owner decision, 2026-12-11 (a long press menu on a channel)
+
+The owner asked for a long press menu on each channel row in the drawer. Build it with the channel model, not before it, because each item acts on a stored channel.
+
+- Items, in this order: Instructions (the channel's standing note for the agent), Customize (symbol, color and mark, the picker this item already adds), Archive (hides the channel; its tasks stay in Everything), then a divider and Delete in the destructive style, behind a confirmation that says what goes.
+- Everything has no Archive and no Delete. Its menu shows Instructions and Customize only.
+- Use the system `contextMenu` with a preview of the row, as the Jobs page does since 2026-12-11.
