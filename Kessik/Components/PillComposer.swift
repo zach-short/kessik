@@ -104,13 +104,21 @@ struct PillComposer: View {
         sendable(text).isEmpty ? count : count + 1
     }
 
-    /// Sends the field and clears it. An empty field sends nothing.
+    /// Sends the field, clears it and lowers the keyboard. An empty field sends nothing.
+    /// The field loses focus first: while it has focus, the keyboard can commit a pending
+    /// autocorrection after the clear and put the sent text back. The clear runs again on the
+    /// next turn of the main loop for the same reason.
     func submit() {
         let value = Self.sendable(text)
         guard !value.isEmpty else { return }
         sentCount = Self.nextSentCount(sentCount, text: text)
+        fieldFocused = false
         onSend(value)
         text = ""
+        let binding = $text
+        DispatchQueue.main.async {
+            if Self.sendable(binding.wrappedValue) == value { binding.wrappedValue = "" }
+        }
     }
 
     /// The pill's measures. The pill is `height` high on one line. Each button slot is a square
