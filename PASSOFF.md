@@ -136,7 +136,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 139 | Make the thread card use the same state words as the task list | `DONE, 2026-12-11` | Mechanical (Sonnet 5.5) | CE | - | Kessik/Features/Assistant/HandoffCardView.swift, KessikTests/TaskUITests.swift |
 | 140 | Check each new Claude Code version for job replies, and close the item 113 gate gaps | `OPEN` | Default (Opus 5.5); Deep review | CF | - | Kessik/Features/Assistant/JobReply.swift, KessikTests/JobReplyTests.swift, scripts/job-reply/, scripts/check-job-reply.sh |
 | 141 | Stop a job from planting a gitfile or a git config that the owner's git status runs | `OPEN` | Default (Opus 5.5); scope first; Deep review | CG | - | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
-| 142 | Restore a job with its job settings, not the owner's | `OPEN` | Default (Opus 5.5); Deep review | CH | - | Kessik/Features/Assistant/JobsView.swift, Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
+| 142 | Restore a job with its job settings, not the owner's | `IN FLIGHT` | Default (Opus 5.5); Deep review | CH | - | Kessik/Features/Assistant/JobsView.swift, Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

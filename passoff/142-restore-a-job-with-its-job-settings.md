@@ -1,5 +1,7 @@
 # 142. Restore a job with its job settings, not the owner's
 
+> **Claimed `IN FLIGHT` 2026-12-11.**
+
 *Opened 2026-12-11 by the Kessik coordinator session, from finding N1 of the item 134 Deep review.*
 
 **Model: Default (Opus 5.5); Deep review. Lane CH. Waits on nothing.**
