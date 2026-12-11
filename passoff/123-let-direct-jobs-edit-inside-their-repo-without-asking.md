@@ -55,3 +55,13 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Then an independent Deep (Fable 5.2) review of the sandbox settings and the proof. The owner checks on the phone: the next small job finishes with no prompt. Append a `## Close-out, <date>` section to this file.
+
+## Owner direction, 2026-12-10 (later the same evening): auto mode
+
+The owner's words: "all tasks should be started in automode". This replaces the mode part of this item and reverses the mode half of item 111:
+
+- Direct jobs start with `--permission-mode auto`, and the settings JSON no longer holds `disableAutoMode`. The auto mode classifier decides each action; the owner accepts that.
+- Keep everything else that bounds a job: `--setting-sources project,local` (item 112, so the user allow list for push and release does not apply), the deny rules for push, release and sudo, and the hooks of items 111 and 121.
+- The sandbox block stays in scope as a second boundary, if the proof shows it works with auto mode; if it blocks ordinary work that auto mode allows, report it and leave the sandbox out.
+- Proof: the same tmux proof in `kessik-test`, now with auto mode: the README append and the Edit run with no prompt; `git push` is still refused.
+- Bridge jobs (the claude-home template has `disableAutoMode: disable`, and the bridge checks the template) are not in this item: the board session writes a home-server row for them.

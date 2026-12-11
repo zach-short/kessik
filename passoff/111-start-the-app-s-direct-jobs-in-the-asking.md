@@ -98,3 +98,7 @@ Owed: proof P13, one real direct job started from Kessik, with its mode line rea
 ## Proof P13, 2026-12-10
 
 The owner started one direct job from Kessik Home (job 6, `kessik-test`, Haiku) through a handoff card. The board session read the job's process arguments and pane on the mini: `--permission-mode manual --setting-sources project,local`, the settings JSON with `disableAutoMode: disable` and the deny list from item 112. The job's first Bash write (`printf ... >> README.md`) stopped at "Do you want to proceed?", so the job asks and no classifier approves. P13 passes.
+
+## Owner direction, 2026-12-10 (later): auto mode
+
+The owner chose auto mode for all tasks ("all tasks should be started in automode"). Item 123 switches direct jobs to `--permission-mode auto` and drops `disableAutoMode`; the settings-source and deny parts of items 111 and 112 stay.
