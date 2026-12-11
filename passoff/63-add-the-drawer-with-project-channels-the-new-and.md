@@ -121,3 +121,7 @@ The New and Edit channel sheets, from the reference:
 - Create: the Create capsule shows a small `ProgressView` and the form dims to 0.6; on success the sheet closes and the new channel opens; on failure the form comes back with a line in `Theme.danger` ("Could not make the channel.") and "Try again". Nothing fails silently.
 
 The drawer, from the reference: an unread dot in the channel's color on rows with unread messages; the current channel's row filled with `Theme.surfaceRaised`; the tip about channels shows on the first two drawer opens and then never again (`@AppStorage("channelsTipShown")` as a count).
+
+## Owner decision, 2026-12-10 (from the item 125 scope, owner's call 1)
+
+The owner chose (c): channels have no chat of their own. This item changes before it is built: the drawer's channel list becomes the channel filter of the Tasks tab (item 126 groups by repo today), and "New channel" makes a group. The primary thread (items 127 and 128, home-server 218 and 219) replaces per-channel chats. The board session rewrites this prompt before the build, from `docs/design/primary-thread-and-task-threads-2026-12-10.md` sections 7 and 15.

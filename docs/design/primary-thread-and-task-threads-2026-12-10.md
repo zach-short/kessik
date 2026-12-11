@@ -422,3 +422,7 @@ Green: the first exits 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`
 | K 65 (suggestion cards) | Unchanged in phase 1 |
 | K 13 (question card) | Unchanged in phase 1; phase 2 moves it into the thread |
 | K 122 (waiting, not working) | Unchanged; K 126 reads the status it sets |
+
+## 15. Answers (2026-12-10)
+
+- **Owner's call 1, channels:** (c). The owner's words: "go with your recommendation on channels". A project channel is a group and a filter in Tasks and Work, and the scope of a task thread made for that repo. It has no chat of its own. Everything is the one primary thread.
