@@ -22,10 +22,73 @@ enum Assistant {
         /// The card the reply names (home-server item 187): a name only, never data. Absent, null,
         /// another type or an unknown name all read as no card.
         var view: ViewName?
+        /// The app card the reply proposes (home-server item 200): an id of the phone's own
+        /// registry and its parameters. Absent, null or malformed reads as no card.
+        var surface: SurfaceField?
 
         var isUser: Bool { role == "user" }
-        /// The chat card to draw under this message. Only an assistant message has one.
-        var cardKind: ChatCardKind? { role == "assistant" ? view?.kind : nil }
+        /// The proposed app card. Only an assistant message has one.
+        var proposal: SurfaceProposal? { role == "assistant" ? surface?.proposal : nil }
+        /// The chat card to draw under this message. Only an assistant message has one. A place
+        /// card for a place with a short list (jobs, drafts) shows that list with its See all.
+        var cardKind: ChatCardKind? {
+            guard role == "assistant" else { return nil }
+            return view?.kind ?? proposal.flatMap { AppCardView.listKind(for: $0.id) }
+        }
+    }
+
+    /// One proposed app card as the mini stores it: `{"id", "params", "reason"}`. A parameter value
+    /// arrives as a string or a whole number and is kept as text; the phone checks it against its
+    /// own registry before it draws anything.
+    struct SurfaceProposal: Decodable, Equatable {
+        var id: String
+        var params: [String: String] = [:]
+        var reason: String?
+
+        init(id: String, params: [String: String] = [:], reason: String? = nil) {
+            self.id = id
+            self.params = params
+            self.reason = reason
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, params, reason }
+
+        private struct Value: Decodable {
+            var text: String?
+            init(from decoder: Decoder) throws {
+                let box = try decoder.singleValueContainer()
+                if let number = try? box.decode(Int.self) {
+                    text = String(number)
+                } else {
+                    text = try? box.decode(String.self)
+                }
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            // Params of another shape, or a value that is neither text nor a whole number, fail
+            // the whole proposal: no card is better than a card with a guessed value.
+            let raw = try c.decodeIfPresent([String: Value].self, forKey: .params) ?? [:]
+            params = raw.compactMapValues(\.text)
+            guard params.count == raw.count else {
+                throw DecodingError.dataCorruptedError(forKey: .params, in: c, debugDescription: "A parameter value has another type.")
+            }
+            let text = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
+            reason = text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
+        }
+    }
+
+    /// The `surface` field as sent. It never fails a decode: a value of another shape is nil.
+    struct SurfaceField: Decodable, Equatable {
+        var proposal: SurfaceProposal?
+
+        init(proposal: SurfaceProposal?) { self.proposal = proposal }
+
+        init(from decoder: Decoder) throws {
+            proposal = try? decoder.singleValueContainer().decode(SurfaceProposal.self)
+        }
     }
 
     /// The `view` field as sent. It never fails a decode: a value outside the fixed set is nil.
@@ -283,7 +346,7 @@ enum AssistantRequest {
     static let verbs: Set<String> = [
         "ping", "convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
-        "health", "digest", "capabilities", "proactive-set",
+        "health", "digest", "capabilities", "proactive-set", "surface-set",
     ]
 
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil) throws -> String {
@@ -611,4 +674,11 @@ enum Approval {
         }
         return out
     }
+}
+
+extension AssistantReply {
+    /// What `ping` says about the app list: the hash the mini holds, or null (home-server item 200).
+    struct SurfacePing: Decodable { var surface: String? }
+    /// What `surface-set` answers: the stored hash and the number of entries.
+    struct SurfaceSet: Decodable { var surface: String; var entries: Int }
 }

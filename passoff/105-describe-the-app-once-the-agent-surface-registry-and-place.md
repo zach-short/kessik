@@ -42,3 +42,27 @@ The owner wants to ask in the chat for any place ("jobs", "shadow drafts") and h
 ## Note from the board session, 2026-12-10 (after item 110 landed)
 
 Item 110 moved every place out of the Chat tab into the drawer, `Kessik/Features/Assistant/ChatDrawer.swift` (Kessik Home), with the places in `ShellPlace` in `Kessik/App/Shell.swift`. The registry describes those places and the drawer reads its rows from it where that is simple. `ChatDrawer.swift` is added to this item's files.
+
+## Close-out, 2026-12-10
+
+Built on branch `row-105-build` (Opus 5.5, the assigned model).
+
+What landed:
+
+- `Kessik/App/AgentSurface.swift` (new): the registry. Classes `open`, `change`, `act`, `signed`, `deny`; kinds; parameters; `AgentSurfaceEntry`; `AgentSurfaceSource` (an entry, or the id of the entry that covers the case). `AgentSurface.sources` walks every case of `ShellTab`, `ShellPlace`, `ShellSheet`, `AssistantRoute.Page`, `AgentInnerPlace`, `SettingsPage`, `TabSetup`, `Guide.all` and `AgentDenied`. `manifest(remote:)` builds the `surface-set` payload and its SHA-256 hash. The deny list of design 4.4 is the `AgentDenied` enum.
+- Each enum describes itself where it is defined, in an exhaustive switch: `ShellTab`, `ShellPlace`, `ShellSheet` in `Shell.swift`; `AssistantRoute.Page` in `AssistantView.swift`; `SettingsPage` and `TabSetup` in `SettingsView.swift`.
+- `Kessik/App/AgentRouter.swift` (new): `AgentTarget` and `AgentRouter.resolve`, which gives a target only for an available entry of class `open` with exactly its parameters. A `deny` entry never routes, whatever target it holds. `openAgentTarget` is the environment entry the shell sets.
+- `SettingsView.swift`: a new `SettingsPage` enum (macs, appearance, keybar, snippets, tabs, security, about, changelog) and a `NavigationStack(path:)`, so code opens any page; the page bodies are the same as before.
+- `Shell.swift`: `go(_:)` performs a target (drawer closes, sheet reopens on its start page, tab switches, page pushes). Settings and Guides take a start page through `ShellSheetStart`, a reference: a plain `@State` value read in the sheet content was still the old one when the sheet was built (found in the simulator). The start is applied when the stack appears, with no push animation.
+- `AssistantModels.swift`: `surface` on a message (`SurfaceField`, never fails a decode), `SurfaceProposal`, the verb `surface-set`, and the `SurfacePing` and `SurfaceSet` replies.
+- `ChatDrawer.swift`: `ChatList.syncSurface` sends the manifest when the mini holds another hash (`ping` says which), once per run and Mac while the list stays the same. The Recently deleted row reads its title and icon from the registry.
+- `Kessik/Features/Assistant/AppCardView.swift` (new) and `ChatView.swift`: the place card (icon, title and path from the registry, the reason line, one Open button). A proposal for a place with a short list (work, drafts, about-me, health) draws the existing chat list card with See all, as the owner asked. `job.terminal` reads `jobs` and opens that job's activity sheet; it never types.
+- `docs/agent-protocol.md`: the optional group `surface`.
+- `KessikTests/AgentSurfaceTests.swift` (new, Home tests; `project.yml` lists it): every case has an entry or a covering id, every place of 4.1 is there and `open`, the deny list is whole and never routes, Security opens only, archived chats map to Recently deleted, the mini's text and id limits, the manifest classes and hash, the reply decoding, the cards.
+
+Checked against the mini: the manifest (56 entries with Remote off, 57 with it on) passes home-server `store.clean_manifest`; its index is about 1,900 characters.
+
+Published classes: `open` and `deny` only. `digest` is in the registry as `act` and stays out of the manifest until item 107 draws action cards. Settings of class `change` (and the `SettingsKey` to `AppSetting` move) are left for item 106.
+
+Screenshots (simulator, a temporary fixture since removed):
+`row-105-cards-top.png` (Guides and Recently deleted cards), `row-105-cards-middle.png` (Appearance with the reason line, Security, the jobs list card), `row-105-cards-bottom.png` (the guide card; the deny proposal draws nothing), `row-105-open-appearance.png`, `row-105-open-guide.png`, `row-105-open-recently-deleted.png` (what each Open does).

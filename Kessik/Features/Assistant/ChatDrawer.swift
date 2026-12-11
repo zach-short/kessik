@@ -113,6 +113,8 @@ final class ChatList {
     var writing: Set<Int> = []
     /// Set by the drawer's Send digest place; the drawer asks first.
     var confirmDigest = false
+    /// Per Mac, the hash of the app list the mini holds, as this run last saw it (item 105).
+    private(set) var surfaceHeld: [UUID: String] = [:]
     /// When each chat was last on screen, per Mac: the key is the Mac id and the chat id, so two
     /// Macs with the same chat numbers keep their own marks.
     private var seenAt: [String: Date]
@@ -236,6 +238,8 @@ final class ChatList {
         loading = true
         defer { loading = false }
         await syncRepos(mac: mac, assistant: assistant, link: link, user: user)
+        await syncSurface(mac: mac, assistant: assistant, user: user,
+                          remote: UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled))
         do {
             convs = try await assistant.call(AssistantReply.Convs.self, to: mac, user: user, "convs").convs
             health = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
@@ -261,6 +265,23 @@ final class ChatList {
         if (try? await assistant.call(AssistantReply.Repos.self, to: mac, user: user, "repos-set",
                                       payload: ["repos": parsed.repos])) != nil {
             reposSent = true
+        }
+    }
+
+    /// Sends the app list (`AgentSurface`) when the mini holds another one: once per run and Mac
+    /// while the list stays the same, and again after it changes (the Remote switch). `ping` says
+    /// which hash the mini holds. A mini without the verb refuses, and nothing else changes.
+    func syncSurface(mac: Host, assistant: AssistantLink, user: String, remote: Bool) async {
+        let manifest = AgentSurface.manifest(remote: remote)
+        guard surfaceHeld[mac.id] != manifest.hash else { return }
+        if let ping = try? await assistant.call(AssistantReply.SurfacePing.self, to: mac, user: user, "ping"),
+           ping.surface == manifest.hash {
+            surfaceHeld[mac.id] = manifest.hash
+            return
+        }
+        if let set = try? await assistant.call(AssistantReply.SurfaceSet.self, to: mac, user: user, "surface-set",
+                                               payload: manifest.payload) {
+            surfaceHeld[mac.id] = set.surface
         }
     }
 
@@ -660,12 +681,14 @@ struct ChatDrawer: View {
                 ForEach(recents) { conv in chatRow(conv) }
             }
             if !selecting {
+                // The row reads its title and icon from the registry entry the agent names too.
+                let deleted = AssistantRoute.Page.deleted.agentSource.ownEntry
                 Button {
                     chats.state.path = [.deleted]
                     close()
                     onShowChat()
                 } label: {
-                    row(icon: "trash", label: "Recently deleted") { EmptyView() }
+                    row(icon: deleted?.symbol ?? "trash", label: deleted?.title ?? "Recently deleted") { EmptyView() }
                 }
                 .buttonStyle(.rowPress(in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
                 .padding(.top, Theme.Space.s)

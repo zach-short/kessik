@@ -10,6 +10,7 @@ struct ChatView: View {
     @Environment(ChatList.self) private var chats
     @Environment(\.showTab) private var showTab
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     let target: ChatTarget
     /// True for the chat at the root of the Chat tab (item 110): no way back, the pen at the top,
     /// and the tab bar stays.
@@ -198,6 +199,9 @@ struct ChatView: View {
                 Bubble(text: message.text, mine: message.isUser)
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
+                } else if let proposal = message.proposal, let card = AppCard.make(proposal, remote: remoteEnabled) {
+                    // A place the reply proposes (item 105). Only the owner's tap opens it.
+                    AppCardView(card: card, openJob: openJob)
                 }
             }
         }
@@ -278,6 +282,15 @@ struct ChatView: View {
         case .health:
             return .health(try await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, kind.verb, kind.numbers).health)
         }
+    }
+
+    /// A job's place card: reads the jobs and opens that job's activity sheet, which holds the link
+    /// to its terminal. Nothing is typed.
+    private func openJob(_ id: Int) async throws {
+        guard let mac = store.activeMac else { throw AssistantRequest.BadArgument() }
+        let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
+        guard let job = jobs.first(where: { $0.id == id }) else { throw AssistantRequest.BadArgument() }
+        activity = JobActivityTarget(job: job)
     }
 
     /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
