@@ -121,3 +121,8 @@ Open owner's calls: Q-A (passwords and sudo), Q-D (`acceptEdits` for bridge jobs
 Scope by Opus 5.5 (two fix rounds). Deep reviews by Fable 5.2: review 1 blocking (B1 to B6), review 2 blocking (C1 to C4), review 3 non-blocking (M1 to M10), all in `docs/design/answer-jobs-from-chat-review*-2026-12-10.md`. Landed by the board session.
 
 Owed before the rows are built: M1 to M10 of review 3 go into the row prompts when the rows are written (M1, M2, M4, M7, M10 into HS-A; M5 into HS-C; M6 into HS-G and K-H; M8 into K-A; M9 into HS-D; M3 is the Q-D wording). Decided by the board session on the owner's behalf, with the recommendations: Q-D, `acceptEdits` for bridge jobs only after P14 passes; Q-E, no autonomous store submission until the signed display receipt exists. Open owner calls: Q-A (passwords and sudo) and the passwordless epoch helper (review 3, M4). The rows of section 14 are not yet on the boards.
+
+## Owner answers, 2026-12-10 (after the scope)
+
+- Q-A: the narrow paths (a root broker for named commands, a password manager hand-off approved per item on the phone, scoped tokens). No general password or sudo power.
+- Review 3, M4: the passwordless, increment-only epoch helper is allowed, as a named exception to the no-passwordless-root rule. It can only switch autonomy off.
