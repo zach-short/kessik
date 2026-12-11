@@ -27,7 +27,10 @@ struct JobsView: View {
     private var past: [Assistant.Job] { jobs.filter { !["approved", "started", "waiting"].contains($0.status) } }
 
     var body: some View {
-        List(selection: $selection) {
+        // Selection is on only while selecting. A selectable list also drives navigation from
+        // its rows, and with the Archived jobs value link in it one tap pushed twice, so the
+        // page could not go back.
+        List(selection: selecting ? $selection : nil) {
             if let error { Notice.failure(error).plainRow() }
             if loaded, jobs.isEmpty {
                 Text(archivedList ? "No archived jobs."
