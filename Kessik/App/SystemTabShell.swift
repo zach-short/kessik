@@ -23,6 +23,9 @@ import SwiftUI
 struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     var tabs: [ShellTab]
     @Binding var selection: ShellTab
+    /// Opens the Sessions sheet from the round corner button at the trailing end of the tab bar's
+    /// line (item 138). Nil draws no button, as in the public edition, where Sessions is a tab.
+    var onSessions: (() -> Void)?
     /// The page of a tab, with its push report.
     @ViewBuilder var page: (ShellTab) -> Page
     /// The round buttons over the top of every page.
@@ -99,6 +102,13 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                 .badge(badge(item))
             }
         }
+        .onAppear {
+            // Screenshots only: `-KessikSampleMinimized` starts with the tab bar minimized, and
+            // `-KessikSampleSessions` opens the Sessions sheet from the corner button's action.
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-KessikSampleMinimized") { bar.scrolled(to: 100) }
+            if arguments.contains("-KessikSampleSessions") { onSessions?() }
+        }
         .onChange(of: selection) { old, new in
             expand()
             slideIn(from: old, to: new)
@@ -115,17 +125,21 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
 
     /// The chat box over the tab bar, both as wide as the screen less `BottomBarMetrics.side` and
     /// `BottomBarMetrics.height` high. Minimized: one round button for the current tab, with the box
-    /// beside it on the same line. A tap on the round button brings the tab bar back.
+    /// beside it on the same line. A tap on the round button brings the tab bar back. The Sessions
+    /// corner button sits at the trailing end of the tab bar's line and stays there: the tab bar is
+    /// narrower by its width, and a minimized box is too (item 138).
     private var bottomBars: some View {
         // The bars keep one height whether minimized or not: the box moves down by an offset and the
         // tab bar fades in place. A change of height would change the page's bottom inset, move its
         // offset, and read as a scroll that undoes the change (the jitter on a scroll up, 2026-12-11).
         let drop = BottomBarMetrics.height + Theme.Space.s
+        let corner = onSessions != nil && !keyboardUp
         return ZStack(alignment: .bottomLeading) {
             VStack(spacing: Theme.Space.s) {
                 let down = bar.minimized && !keyboardUp ? drop : 0
                 composer()
                     .padding(.leading, down)
+                    .padding(.trailing, corner && bar.minimized ? drop : 0)
                     // Drawn lower, measured in place: the chat's bottom margin reads the box top, and a
                     // measured move changed that margin and scrolled the chat down.
                     .visualEffect { content, _ in content.offset(y: down) }
@@ -136,6 +150,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                         .offset(y: bar.minimized ? Theme.Space.l : 0)
                         .allowsHitTesting(!bar.minimized)
                         .accessibilityHidden(bar.minimized)
+                        .padding(.trailing, corner ? drop : 0)
                 }
             }
             if bar.minimized && !keyboardUp {
@@ -143,6 +158,12 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                     .padding(.leading, BottomBarMetrics.side)
                     .padding(.bottom, Theme.Space.xs)
                     .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+            }
+            if corner, let onSessions {
+                SessionsCornerButton(action: onSessions)
+                    .padding(.trailing, BottomBarMetrics.side)
+                    .padding(.bottom, Theme.Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
@@ -202,6 +223,32 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     private func expand() {
         guard bar.minimized else { return }
         withAnimation(motion) { bar.expand() }
+    }
+}
+
+/// The round Sessions button at the trailing end of the bottom bars (item 138): the size of the
+/// minimized tab, on the tab bar's line. It opens the Sessions sheet. Both shells draw it: this
+/// one on iOS 26 and later, `PillTabBar`'s trailing slot on iOS 17 and 18.
+struct SessionsCornerButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "terminal")
+                .symbolVariant(.fill)
+                .symbolRenderingMode(.hierarchical)
+                .imageScale(.large)
+                .font(.appBody.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: BottomBarMetrics.height, height: BottomBarMetrics.height)
+                .floatingSurface(in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Sessions")
+        .accessibilityHint("Lists the Claude sessions on your Macs")
+        .accessibilityIdentifier("sessions-corner")
     }
 }
 

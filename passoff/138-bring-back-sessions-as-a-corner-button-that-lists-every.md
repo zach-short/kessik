@@ -42,3 +42,27 @@ Sessions on other people's machines, the claude.ai session list, and starting a 
 ## Hand back
 
 The four Kessik gates as in item 135. Append a close-out section and commit your files by name.
+
+## Close-out, 2026-12-11
+
+**What changed and why.**
+- `SystemTabShell` draws a round Sessions button (`SessionsCornerButton`, 58 pt, the size of the minimized tab) at the trailing end of the tab bar's line. The tab bar is narrower by the button and a gap; the chat box keeps the full width. When the tab bar minimizes, the button stays where it is and the box narrows on both sides, so the minimized tab, the box and the button share one line. The keyboard hides the button with the tab bar. Pushed pages still show only Back (ca7d1ef kept).
+- iOS 17 and 18: `Shell.bottomBar` puts the same button in `PillTabBar`'s trailing slot. `Shell` passes the button's action (`ShellRoute.sessionsButton`) to both shells, in Kessik Home only; the public edition keeps its Sessions tab and no button.
+- The Sessions sheet opens at the large size (`ShellSheetPresentation` selects `.large` for `.sessions`; the detents stay medium and large).
+- `SessionSections` (in `SessionsView.swift`) turns the sheet's groups into Working, Your turn, then Earlier, newest first in each by the hook's last state change, else the session's start. Needs input joins Your turn. A starting row stays at the top of Working. `SessionsSheet` draws the three groups; the archived and unreachable rows stay in Earlier after the live ones.
+- A tap on a row opens the terminal screen in the reader view: `SessionsView.attach` sets the reader setting on before it opens the terminal. The Reader and Terminal picker in the status line stays one tap away.
+- Start, archive (swipe and menu), restore and Archived sessions are unchanged.
+- Screenshot-only launch arguments: `-KessikSampleSessions` (made-up sessions, opens the sheet) and `-KessikSampleMinimized` (starts minimized).
+
+**Fixed.** Tests in `KessikTests/SessionSectionsTests.swift`. Kessik: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing. Kessik Home: exit 0. `scripts/check-public.sh`: clean.
+
+**Questions answered.** Nothing was asked.
+
+**Left owed.**
+- In Earlier, by unknown state: a session whose state is `unknown` (no agent-status file and nothing the pane fallback could read), and every plain shell (a tmux session that is not Claude, so it has no Claude state). Rows from the stored summary keep their last known group but carry no time, so they sort in Mac order.
+- The tap sets the saved reader choice on, so a person who chose Terminal gets Reader again on the next tap from Sessions. A per-launch reader flag on `TerminalScreen` would avoid that; that file was not this row's.
+- `ShellChrome.sessionsButton` is now unused (still false, still tested in `EditionTests`); a later row can remove it.
+
+## Sign-off, 2026-12-11
+
+Builder: Opus 5.5, worktree agent-a4628ac0ebf9e6aee, branch row-138-build. No relay passes. Not audited: UI row, lands on its gates (the owner reviews UI rows on the phone); the change to Shell.swift and SessionsSheet.swift outside the listed files was read by the coordinator and judged necessary (the list is drawn in SessionsSheet.swift, and Shell.swift wires the button on iOS 17 and 18). Landed on main at 3d85db7 by fast-forward, base unmoved, gates as the builder ran them. Open: the five questions in the close-out (the Reader setting is turned on by a tap from Sessions; plain shells sit in Earlier; summary rows have no time; ShellChrome.sessionsButton is unused).

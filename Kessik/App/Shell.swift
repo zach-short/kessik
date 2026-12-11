@@ -627,7 +627,7 @@ struct Shell: View {
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            SystemTabShell(tabs: tabs, selection: $tab) { item in
+            SystemTabShell(tabs: tabs, selection: $tab, onSessions: sessionsCorner) { item in
                 scrollingPage(item)
             } topBar: {
                 topBar
@@ -1059,16 +1059,20 @@ struct Shell: View {
     }
     #endif
 
+    /// The Sessions corner button at the trailing end of the tab bar's line (item 138). Kessik Home
+    /// only: the public edition has a Sessions tab.
+    private var sessionsCorner: (() -> Void)? {
+        #if KESSIK_HOME
+        { perform(ShellRoute.sessionsButton) }
+        #else
+        nil
+        #endif
+    }
+
     private var bottomBar: some View {
         ShellGlassGroup {
             PillTabBar(tabs: pillTabs, selection: $tab) {
-                #if KESSIK_HOME
-                if ShellChrome.sessionsButton {
-                    FloatingButton(systemImage: "terminal", accessibilityLabel: "Sessions") {
-                        perform(ShellRoute.sessionsButton)
-                    }
-                }
-                #endif
+                if let sessionsCorner { SessionsCornerButton(action: sessionsCorner) }
             }
         }
     }
@@ -1353,15 +1357,25 @@ private struct EdgeFade: View {
 private struct ShellSheetPresentation: ViewModifier {
     var sheet: ShellSheet
     var close: () -> Void
+    /// The height of the Sessions sheet, which opens at the large size (item 138).
+    @State private var detent: PresentationDetent = .large
 
     func body(content: Content) -> some View {
-        content
-            .presentationDetents(sheet.detents)
+        detents(content)
             .presentationDragIndicator(sheet.dragIndicator)
             .presentationBackgroundInteraction(sheet.allowsBackgroundInteraction
                                                ? .enabled(upThrough: .medium) : .automatic)
             .presentationBackground(Theme.background)
             .presentationCornerRadius(Theme.Radius.sheet)
+    }
+
+    @ViewBuilder
+    private func detents(_ content: Content) -> some View {
+        if sheet == .sessions {
+            content.presentationDetents(sheet.detents, selection: $detent)
+        } else {
+            content.presentationDetents(sheet.detents)
+        }
     }
 }
 

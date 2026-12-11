@@ -19,6 +19,86 @@ struct ReadySession: Identifiable {
     var alreadyRunning: Bool
 }
 
+/// The three groups the Sessions sheet draws (item 138): Working, Your turn, then Earlier, each
+/// newest first. A session that asks a question is the person's turn, so it joins Your turn. A
+/// session whose state no hook reported (`unknown`) and a plain shell go to Earlier. A session
+/// this phone is starting stays at the top of Working until a check finds it. Pure, so a test
+/// drives it.
+struct SessionSections: Equatable {
+    var working: [SessionEntry] = []
+    var yourTurn: [SessionEntry] = []
+    /// The live sessions of Earlier. The archived and unreachable rows stay in `SessionGroups.earlier`.
+    var earlier: [SessionEntry] = []
+
+    init(working: [SessionEntry] = [], yourTurn: [SessionEntry] = [], earlier: [SessionEntry] = []) {
+        self.working = working
+        self.yourTurn = yourTurn
+        self.earlier = earlier
+    }
+
+    init(_ groups: SessionGroups) {
+        let starting = groups.working.filter(\.starting)
+        working = starting + Self.newestFirst(groups.working.filter { !$0.starting })
+        yourTurn = Self.newestFirst(groups.needsInput + groups.yourTurn.filter { $0.state != .unknown })
+        earlier = Self.newestFirst(groups.yourTurn.filter { $0.state == .unknown } + groups.shells)
+    }
+
+    /// The time a row sorts by: the last state change its hook wrote, else the start of the session.
+    static func time(of entry: SessionEntry) -> Date {
+        entry.session.status.changed ?? entry.session.created
+    }
+
+    /// Newest first. Rows with the same time keep their order (the order of the saved Macs).
+    static func newestFirst(_ entries: [SessionEntry]) -> [SessionEntry] {
+        entries.enumerated()
+            .sorted { lhs, rhs in
+                let left = time(of: lhs.element), right = time(of: rhs.element)
+                return left != right ? left > right : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+}
+
+/// Made-up sessions on two made-up Macs, for screenshots of the grouped list. Only with the
+/// `-KessikSampleSessions` launch argument; it reads no Mac and runs no action.
+@MainActor
+enum SessionsSample {
+    static var on: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleSessions") }
+
+    static var sheet: some View {
+        let store = AppStore.preview
+        let model = SessionsModel(defaults: nil)
+        let now = Date.now
+        func session(_ name: String, _ state: SessionState, minutes: Double) -> TmuxSession {
+            let at = now.addingTimeInterval(-60 * minutes)
+            let status = state == .unknown ? SessionStatus.unknown : SessionStatus(state: state, source: .agentStatus, changed: at)
+            return TmuxSession(name: name, path: "~/work/\(name)", windows: 1, attached: false,
+                               created: at.addingTimeInterval(-3600), status: status)
+        }
+        let first = store.hosts[0], second = store.hosts[1]
+        model.results = [
+            first.id: MacSessions(id: first.id, macName: first.name, outcome: .sessions([
+                session("site-build", .working, minutes: 2), session("notes", .yourTurn, minutes: 40),
+                session("scratch", .unknown, minutes: 0)])),
+            second.id: MacSessions(id: second.id, macName: second.name, outcome: .sessions([
+                session("api-tests", .working, minutes: 9), session("docs", .needsInput, minutes: 5),
+                session("zsh", .shell, minutes: 0)]))
+        ]
+        model.loaded = true
+        model.showsLive = true
+        let none = SessionsActions(attach: { _ in }, archive: { _ in }, restore: { _ in }, newSession: { _ in },
+                                   addMac: {}, openShell: {}, otherHost: {}, showTmuxHelp: {}, showArchived: {},
+                                   runSnippet: { _ in }, refresh: {})
+        return NavigationStack {
+            SessionsSheet(model: model, actions: none)
+                .background(Theme.background)
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .environment(store)
+        .environment(MacLink(host: first))
+    }
+}
+
 /// The host of the Sessions sheet: the public Sessions tab and the Kessik Home sheet both show
 /// this. It owns the actions (start, attach, archive, restore, the terminals and the step flow
 /// that adds a Mac) and hands the drawing to `SessionsSheet`.
@@ -48,6 +128,9 @@ struct SessionsView: View {
     @State private var quickHost: Host?
     /// The connect step flow, opened by Add a Mac (the same flow as Settings and the empty page).
     @State private var addingMac = false
+    /// A Claude session opens in the reader, the chat view of the terminal screen (item 138). The
+    /// terminal screen reads the same setting, and its Reader and Terminal picker stays one tap away.
+    @AppStorage(SettingsKey.readerView) private var opensReader = true
 
     /// Item 63's channel filter. Nil lists every session.
     var channel: ((TmuxSession) -> Bool)?
@@ -57,6 +140,14 @@ struct SessionsView: View {
     }
 
     var body: some View {
+        if SessionsSample.on {
+            SessionsSample.sheet
+        } else {
+            live
+        }
+    }
+
+    private var live: some View {
         NavigationStack {
             SessionsSheet(model: model, actions: actions, channel: channel, zoom: zoom)
             .refreshable {
@@ -227,6 +318,9 @@ struct SessionsView: View {
     private func attach(_ entry: SessionEntry) async {
         guard await activate(entry.macID) else { fail(notReached("open the session", entry.macName)); return }
         let name = entry.session.name
+        // A tap on a row opens the reader, not the raw terminal. A shell has no conversation, so
+        // the terminal screen shows its terminal whatever this says.
+        opensReader = true
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name, sourceID: entry.id)
     }
 
