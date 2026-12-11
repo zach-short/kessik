@@ -292,3 +292,19 @@ Each mutant is a copy of `job-reply.pl` with one change. Each was run with `scri
 - The answer state, and the new version line, were not seen on a phone or in the simulator. The owner checks them on the phone.
 - Each new Claude Code version needs the P11 key table run again before it goes on the list. Until then its jobs show the version line, and the script refuses them.
 - The limits under "Owed for a later relaxation" in fix round 1 stand.
+
+## Deep review 3 and sign-off, 2026-12-11
+
+Builder: Opus 5.5 (fix round 2, the last allowed). Reviewer: Fable 5.2, independent, read only. Verdict: non-blocking. 2.1.346 is on both lists after a P11 pass; the version line cannot be forged from the capture; every not-sent result types nothing; the builder's 11 mutants and 7 of the reviewer's 11 are caught; test-weakening: none.
+
+Board decision by the coordinator on the owner's behalf: 2.1.341 stays on the list on its manual-mode key table.
+
+Open findings:
+- N1 (open): the Swift leading-character check reads a grapheme and the script reads a code point, so a slash plus a combining mark passes Swift and is refused by the script (fails closed, with the wrong message).
+- N2 (open): no gate case for a version with extra text (a prefix-match mutant survives).
+- N3 (open): no gate case for a screen change above the box after the clear.
+- N4 (open): no script case for leading white space or a non-ASCII digit (the app trims first).
+- N5 (open): the sheet reads the active pane and the script needs exactly one pane (fails closed).
+- Each new Claude Code version needs a P11 pass before it goes on the list (item 140).
+
+Landed by the coordinator after a merge of main and a rerun of the gates.
