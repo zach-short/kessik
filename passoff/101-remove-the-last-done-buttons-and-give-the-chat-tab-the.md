@@ -65,3 +65,23 @@ The owner saw this on a device build: on the Chat tab of Kessik Home, the system
 - Take a screenshot of the Chat tab top on iOS 26 (Kessik Home, the assistant on) and confirm nothing draws under the floating buttons.
 
 Because this is now a visible defect on the owner's phone, build this item on its board tier (Sonnet 5.5), not the trial tier.
+
+## Close-out, 2026-12-10
+
+Built on Sonnet 5.5 (the board tier) on branch `row-101-build`.
+
+What changed:
+- `AssistantView.swift`: the system navigation bar is hidden (`.toolbar(.hidden, for: .navigationBar)`), so nothing draws under the shell's floating buttons. The title row ("Assistant", or "Select chats" and the count while selecting) is the first list row. The new-chat pen is on that row. `Shell.swift` has no top bar hook for a page action, so the pen stays in the page header next to the title, as the brief allows. "Select" sits on the "Recent chats" header row; while selecting, "Done" is on the title row. The bottom bar "Select all" and "Delete" stay a system toolbar. `.shellPagePushed(!path.isEmpty)` is on the list inside the stack. A `contentMargins(.top, 52)` holds the room under the floating buttons: with the bar hidden, the list did not start below the shell's safe area bar on the iOS 27.2 simulator (the title sat behind the menu button until the margin was added). If the shell's inset does reach the list on the iOS 17 and 18 path, that margin may double the gap there; not seen.
+- Done buttons removed: `HealthSheet` (and its own detents), the archived sessions sheet, `ScrollbackSearchSheet`, `AgentSettingsView`, `ClaudeCodeSettingsView`, `GuideSheet`. The tmux help sheet in `SessionsView` was a `SheetScaffold` whose primary action was "Done"; `SheetScaffold` is not owned here, so it is now a plain title, text and command view with medium and large detents. All of these show `.presentationDragIndicator(.visible)`.
+- `Guides.swift`: "Haptics on key taps" is now "Haptics".
+- `EditionTests.swift`: `testGuidesUseTheCurrentHapticsLabel`. The Chat tab push report is covered by the existing `testOnlyTabsThatPushNeedAPushReport`.
+
+Gates: Kessik exit 65, Executed 482 tests, 1 failure (ImageUploadTests.testOtherImagesBecomeJPEG). Kessik Home exit 0, Executed 163 tests, 1 skipped, 0 failures. check-public clean.
+
+Screenshot: `/private/tmp/claude-503/s/573776725330/scratchpad/shots/row-101-chat-top.png` (Kessik Home, assistant on, iOS 27.2 simulator).
+
+Not seen: the selecting state (no Mac, so no chats, so Select is not drawn), any sheet in the simulator, AX5, light mode, VoiceOver, iOS 17 and 18.
+
+## Sign-off, 2026-12-10
+
+Landed on its gates with no auditor: the board session read the diff summary and looked at `row-101-chat-top.png` (nothing under the floating buttons). Owed: the `.contentMargins(.top, 52)` in `AssistantView.swift` is a stopgap, because with the navigation bar hidden the list does not start below the shell top layer; the real fix is in `Shell.swift` (`ShellTopLayer`), and on iOS 17 and 18 the margin may double the gap. The selecting state and the sheets that lost their Done buttons were not seen in the simulator.

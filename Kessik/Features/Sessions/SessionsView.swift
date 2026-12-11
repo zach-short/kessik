@@ -67,12 +67,26 @@ struct SessionsView: View {
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showTmuxHelp) {
-                SheetScaffold(title: "Mac needs one more tool",
-                              context: "Sessions run in tmux. Open Terminal on the Mac, run brew install tmux, then pull down here to refresh.",
-                              primary: CalmAction("Done") { showTmuxHelp = false }) {
+                // No Done button: a swipe down closes the sheet.
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    Text("Mac needs one more tool")
+                        .font(.appTitle2.weight(.bold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Sessions run in tmux. Open Terminal on the Mac, run brew install tmux, then pull down here to refresh.")
+                        .font(.appBody)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     InsetQuote(text: "brew install tmux", mono: true)
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.top, Theme.Space.xl)
+                .background(Theme.background)
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
             .task(id: link.state) {
                 // A change of the link state reads every Mac only once the active Mac is logged in.
@@ -446,9 +460,6 @@ struct ArchivedSessionsView: View {
             .background(Theme.background)
             .navigationTitle("Archived sessions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
-            }
             .overlay {
                 if archived.isEmpty {
                     Text("No archived sessions.")
@@ -457,6 +468,7 @@ struct ArchivedSessionsView: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder

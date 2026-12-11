@@ -73,6 +73,7 @@ struct AssistantView: View {
             // A List, not a ScrollView, so a chat row can swipe and the chats can be selected.
             // The header and the actions card keep their own look as one clear row each.
             List(selection: $selection) {
+                Section { titleRow.plainRow() }
                 if !selecting {
                     Section { header.plainRow() }
                     Section { actions.plainRow() }
@@ -84,27 +85,14 @@ struct AssistantView: View {
             .background(Theme.background)
             .environment(\.editMode, $editMode)
             .refreshable { await refresh() }
-            .navigationTitle(selecting ? (selection.isEmpty ? "Select chats" : "\(selection.count) selected") : "Assistant")
-            .navigationBarTitleDisplayMode(selecting ? .inline : .large)
+            .shellPagePushed(!path.isEmpty)
+            // The shell's floating buttons sit over this page, so the page draws no system
+            // navigation bar of its own: the title, the pen and Select live in the list.
+            .toolbar(.hidden, for: .navigationBar)
+            // With the bar gone the list no longer starts below the shell's floating buttons, so
+            // the list holds that room itself: one 44 pt button and its padding.
+            .contentMargins(.top, 44 + 2 * Theme.Space.xs, for: .scrollContent)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if !convs.isEmpty {
-                        Button(selecting ? "Done" : "Select") {
-                            withAnimation {
-                                editMode = selecting ? .inactive : .active
-                                selection = []
-                            }
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !selecting {
-                        Button { path.append(newChat(nil)) } label: {
-                            Image(systemName: "square.and.pencil")
-                        }
-                        .accessibilityLabel("New chat")
-                    }
-                }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if selecting {
                         Button(selection.count == convs.count ? "Select none" : "Select all") {
@@ -171,6 +159,46 @@ struct AssistantView: View {
     }
 
     // MARK: Sections
+
+    /// The page title with the new chat pen. While selecting it counts the chosen chats and holds
+    /// Done, which ends the selection.
+    private var titleRow: some View {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            Text(selecting ? (selection.isEmpty ? "Select chats" : "\(selection.count) selected") : "Assistant")
+                .font(selecting ? .appTitle3 : .appLargeTitle.weight(.bold))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if selecting {
+                selectButton
+            } else {
+                Button { path.append(newChat(nil)) } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.appTitle3)
+                        .foregroundStyle(Theme.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New chat")
+            }
+        }
+    }
+
+    /// Select starts a selection of chats; Done ends it.
+    private var selectButton: some View {
+        Button(selecting ? "Done" : "Select") {
+            withAnimation {
+                editMode = selecting ? .inactive : .active
+                selection = []
+            }
+        }
+        .font(.appSubheadline.weight(.semibold))
+        .foregroundStyle(Theme.accent)
+        .frame(minHeight: 44)
+        .buttonStyle(.plain)
+    }
 
     /// The status line, or the error in its place, so a failure shows once.
     @ViewBuilder
@@ -288,7 +316,13 @@ struct AssistantView: View {
                 .plainRow()
             }
         } header: {
-            if !selecting { SectionLabel("Recent chats") }
+            if !selecting {
+                HStack {
+                    SectionLabel("Recent chats")
+                    Spacer()
+                    if !convs.isEmpty { selectButton }
+                }
+            }
         }
     }
 

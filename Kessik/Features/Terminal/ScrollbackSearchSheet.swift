@@ -7,7 +7,6 @@ import NIOCore
 /// whole history shows; with text, only the matching lines, each with the lines around it.
 /// A tap copies a line.
 struct ScrollbackSearchSheet: View {
-    @Environment(\.dismiss) private var dismiss
     let client: SSHClient
     let session: String
     @State private var scrollback: Scrollback?
@@ -31,9 +30,6 @@ struct ScrollbackSearchSheet: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
-                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button("Read again", systemImage: "arrow.clockwise") {
                             Task { await load() }
@@ -43,6 +39,7 @@ struct ScrollbackSearchSheet: View {
                 }
                 .safeAreaInset(edge: .bottom) { footer }
         }
+        .presentationDragIndicator(.visible)
         .task { await load() }
         .task(id: SearchKey(query: query, reads: reads)) { await search() }
     }
