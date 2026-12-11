@@ -65,3 +65,9 @@ The owner's words: "all tasks should be started in automode". This replaces the 
 - The sandbox block stays in scope as a second boundary, if the proof shows it works with auto mode; if it blocks ordinary work that auto mode allows, report it and leave the sandbox out.
 - Proof: the same tmux proof in `kessik-test`, now with auto mode: the README append and the Edit run with no prompt; `git push` is still refused.
 - Bridge jobs (the claude-home template has `disableAutoMode: disable`, and the bridge checks the template) are not in this item: the board session writes a home-server row for them.
+
+## Board decisions, 2026-12-11 (on the Deep review of ff82397)
+
+The Deep review was blocking (B1: the Stop completion gate runs a job-written `gateCommand` outside the sandbox; B2: the home folder outside ~/Library was readable with no prompt). The board session decided both on the owner's behalf, by the owner vision and the privacy ranking: B1 removes the Stop gate hook from direct jobs (the job runs its gate in the sandbox); B2 closes the home folder (deny `~/` with the job folder re-opened, or an explicit list). WebFetch and WebSearch are denied for direct jobs. Reversal: each is one edit in `JobStart.swift`.
+
+Follow-up owed (a new row after this lands): toolchain reads (`~/Library/Developer`, the SwiftPM caches), repo-local build output (`xcodebuild -derivedDataPath .build/DerivedData`), and the registry domains (`registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`), each with a proof run. No `github.com` until credentials are closed; the starter runs `git fetch` before the job starts.
