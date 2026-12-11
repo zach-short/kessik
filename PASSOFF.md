@@ -115,7 +115,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 118 | Show the promoted classes on the start card that the owner signs | `OPEN` | Deep (Fable 5.2); Deep review | BL | /Users/zachshort/Developer/home-server/passoff/README.md item 208, 12 | Kessik/Features/Assistant/HandoffCardView.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/BridgeTests.swift |
 | 119 | Show the quiet-window notice in the foreground and sign its display receipt with a no-biometry receipt key | `OPEN` | Deep (Fable 5.2); Deep review | BM | /Users/zachshort/Developer/home-server/passoff/README.md item 211, 102 | Kessik/Features/Assistant/QuietWindowCard.swift, Kessik/Features/Assistant/BridgeLink.swift, Kessik/Features/Assistant/AssistantModels.swift, KessikTests/QuietWindowTests.swift, project.yml |
 | 120 | Deny writes to .claude and .mcp.json in job clones in the job settings template | `HELD` | Mechanical (Sonnet 5.5) | BN | - | claude-home/jobs/settings.job.json |
-| 121 | Run the completion gate and the guard hooks in direct jobs | `IN FLIGHT, 2026-12-10` | Mechanical (Sonnet 5.5) | BO | 112 | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
+| 121 | Run the completion gate and the guard hooks in direct jobs | `DONE, 2026-12-10` | Mechanical (Sonnet 5.5) | BO | 112 | Kessik/Features/Assistant/JobStart.swift, KessikTests/AssistantTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

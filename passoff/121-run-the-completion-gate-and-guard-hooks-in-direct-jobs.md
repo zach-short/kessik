@@ -81,3 +81,7 @@ Left out on purpose: SessionStart banner, hours, and the terminal agent hook (th
 **Gates.** `xcodegen generate` ok. Kessik scheme: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed (the known one). Kessik Home scheme: exit 0, `testJobArgumentsAreModelHooksThenTask` passed. `scripts/check-public.sh`: clean (words file absent, generic half ran).
 
 **Left.** The gate runs unchanged in direct jobs only on a Mac that has the owner's hook files. The bridge start and the claude-home job template stay out of scope.
+
+## Sign-off, 2026-12-10
+
+Builder Sonnet 5.5, branch `row-121-build` (65aa4e7). Not audited: Mechanical, no trigger (3 files, 63 insertions). Proof run in the sandbox: the completion gate ran at Stop with `project,local`, `~/` expanded in hook commands, and a missing hook script did not stop the job. Gates by the builder: Kessik exit 65 with only the known image test, Kessik Home exit 0, check-public clean. Landed on main by merge. Known limit: the hooks run only on a Mac that has the owner's hook files.
