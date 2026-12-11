@@ -85,14 +85,18 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(args[2], "--settings")
         XCTAssertEqual(args[4], "--permission-mode")
         XCTAssertEqual(args[5], "manual")
+        XCTAssertEqual(args[6], "--setting-sources")
+        XCTAssertEqual(args[7], "project,local")
         XCTAssertEqual(Array(args.suffix(2)), ["--", job.task])
-        XCTAssertEqual(args.count, 8)
+        XCTAssertEqual(args.count, 10)
         let settings = try JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any]
         let hooks = settings?["hooks"] as? [String: Any]
         XCTAssertEqual(Set(hooks.map { Array($0.keys) } ?? []), ["UserPromptSubmit", "Stop", "Notification", "SessionEnd"])
         XCTAssertTrue(args[3].contains("/Users/Shared/home-agent/bin/job-event 12 stop"))
         let permissions = settings?["permissions"] as? [String: Any]
         XCTAssertEqual(permissions?["disableAutoMode"] as? String, "disable")
+        let deny = permissions?["deny"] as? [String] ?? []
+        for rule in ["Bash(git push *)", "Bash(gh release *)", "Bash(sudo *)"] { XCTAssertTrue(deny.contains(rule), rule) }
     }
 
     func testJobChecksRejectBadFields() {

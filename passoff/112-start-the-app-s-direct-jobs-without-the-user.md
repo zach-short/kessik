@@ -102,3 +102,15 @@ Builder: Sonnet 5.5 (matches the Mechanical header). Branch `row-112-build`, fas
 ## Owner answer, 2026-12-10
 
 Ship `--setting-sources project,local` now, and add the needed hooks back: a follow-up row (item 121) puts the completion gate and the guard hooks into the job settings JSON. Steps 4 to 6 go ahead.
+
+## Close-out, 2026-12-10 (build, after the owner's answer)
+
+The owner answered: ship `--setting-sources project,local` now; the hooks return in item 121. Built steps 4 to 6.
+
+**What changed.** `JobStart.claudeArguments` now returns `--model <m> --settings <json> --permission-mode manual --setting-sources project,local -- <task>` (10 entries). `JobStart.denyRules` holds `Bash(git push)`, `Bash(git push *)`, `Bash(gh release *)`, `Bash(sudo)` and `Bash(sudo *)`, and `JobStart.settings` writes them as `permissions.deny` next to `disableAutoMode`. The rule syntax is the one the owner's own allow rules use (Context7 was not available in this session). `testJobArgumentsAreModelHooksThenTask` asserts the new order, the count and the deny rules.
+
+**A Bash deny is not a boundary.** An option before the verb passes a deny on the plain form (`git -C . push`). The deny rules are a second layer only. The real close is the bridge start (home-server item 173, then Kessik item 12).
+
+**Gates.** `xcodegen generate`: created. Kessik: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` failed. Kessik Home: exit 0, TEST SUCCEEDED. `scripts/check-public.sh`: exit 0, clean.
+
+**Left.** Jobs lose the user hooks (completion gate, guards), user rules text, plugins and connectors until item 121. Not run: P13-style real job start.

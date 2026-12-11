@@ -14,11 +14,14 @@ enum JobStart {
     static let hook = "/Users/Shared/home-agent/bin/job-event"
 
     /// The arguments after `claude --remote-control <session>`: model, hooks, permission mode, then the task as the first prompt.
-    /// `manual` asks for every prompt that no rule matches, so no classifier approves it. `--` ends the options,
+    /// `manual` asks for every prompt that no rule matches, so no classifier approves it. `--setting-sources project,local`
+    /// leaves out the user settings, so the user allow rules (push, release) do not apply in the job. That also drops the
+    /// user hooks, rules text, plugins and connectors; item 121 brings the needed hooks back. `--` ends the options,
     /// so the task can never be read as a flag such as a second `--settings`.
     static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
         try check(job, home: home)
-        return ["--model", job.model, "--settings", try settings(jobID: job.id), "--permission-mode", "manual", "--", job.task]
+        return ["--model", job.model, "--settings", try settings(jobID: job.id), "--permission-mode", "manual",
+                "--setting-sources", "project,local", "--", job.task]
     }
 
     /// A first prompt that starts with `-` could be read as a flag, `/` runs a slash command and `!` runs
@@ -41,7 +44,12 @@ enum JobStart {
         guard !startsUnsafe(job.task) else { throw Rejected(reason: "the task starts with -, / or !") }
     }
 
-    /// Claude Code settings for one job: four hooks that report its state to the assistant, and auto mode turned off.
+    /// Rules that refuse push, release and sudo. A second layer only: a Bash deny is not a boundary
+    /// (an option before the verb passes a deny on the plain form). The real close is the bridge start
+    /// (home-server item 173, then Kessik item 12).
+    static let denyRules = ["Bash(git push)", "Bash(git push *)", "Bash(gh release *)", "Bash(sudo)", "Bash(sudo *)"]
+
+    /// Claude Code settings for one job: four hooks that report its state to the assistant, auto mode turned off, and deny rules.
     static func settings(jobID: Int) throws -> String {
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
@@ -54,7 +62,7 @@ enum JobStart {
             "Notification": group("needs", matcher: "permission_prompt"),
             "SessionEnd": group("end"),
         ]
-        let settings: [String: Any] = ["hooks": hooks, "permissions": ["disableAutoMode": "disable"]]
+        let settings: [String: Any] = ["hooks": hooks, "permissions": ["disableAutoMode": "disable", "deny": denyRules]]
         let data = try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
