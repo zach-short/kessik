@@ -47,3 +47,7 @@ Built on branch row-133-build.
 - Gates: `Kessik` test exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; `Kessik Home` exit 0 (TEST SUCCEEDED); `check-public.sh` clean (personal-words file absent, generic half ran).
 - Mutants: `tainted != false` to `tainted == true` killed by testAMissingTaintedFlagDrawsNoChangeCard; `isPassed` forced false killed by testAPassedSettingCardHidesChange. Both reverted.
 - Owed: the `Turn` object does not decode `tainted` (the item asked for the message only). The phone does not use the turn flag.
+
+## Sign-off, 2026-12-11
+
+Builder Sonnet 5.5. No separate auditor: Mechanical, 93 lines, no file outside the owned list, no fix round. The board session read the taint diff itself: `Message.appCard` draws a `change` card only when `tainted` is present and false, so a missing flag fails closed; `open` cards are unchanged. Gates: Kessik exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; Kessik Home exit 0; check-public clean. Mutants killed: `tainted == true` (missing-flag test), `isPassed` forced false (passed-state test). Landed by fast-forward. Open: the `Turn` object does not decode `tainted` (the phone does not use it).
