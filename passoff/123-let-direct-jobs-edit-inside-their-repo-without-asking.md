@@ -150,3 +150,7 @@ Builder Opus 5.5, branch `row-123-build`, after `git merge --no-edit main` (clea
 - N4: `/private/var/folders` can be listed from the sandbox.
 - N5: check that the tmux start environment holds no token variable.
 - N6: wk gates inside a job need `~/.wk`.
+
+## Sign-off, 2026-12-11
+
+Builder Opus 5.5; reviewer Fable 5.2, three Deep reviews and two fix rounds. Review 3 verdict: non-blocking. B1 (Stop gate hook outside the sandbox), B2 (home folder readable), B3 (job folder check too loose) and B4 (shared Claude temp folder) are closed. Board decisions on B1 and B2 recorded above. Open, moved to item 134: N7 (a listed folder missing at start makes tmux run the job in the home folder; refuse when <path>/.git is absent before tmux new-session, Tmux.swift:146), N8 (a symlinked list entry in reposCommand), N9 (dead check at JobStart.swift:53), MC (no test with two home folders), and the owed items N2, N4, N5, N6 and the toolchain, DerivedData and registry paths.
