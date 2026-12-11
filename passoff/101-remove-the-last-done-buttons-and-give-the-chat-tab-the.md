@@ -81,3 +81,7 @@ Gates: Kessik exit 65, Executed 482 tests, 1 failure (ImageUploadTests.testOther
 Screenshot: `/private/tmp/claude-503/s/573776725330/scratchpad/shots/row-101-chat-top.png` (Kessik Home, assistant on, iOS 27.2 simulator).
 
 Not seen: the selecting state (no Mac, so no chats, so Select is not drawn), any sheet in the simulator, AX5, light mode, VoiceOver, iOS 17 and 18.
+
+## Sign-off, 2026-12-10
+
+Landed on its gates with no auditor: the board session read the diff summary and looked at `row-101-chat-top.png` (nothing under the floating buttons). Owed: the `.contentMargins(.top, 52)` in `AssistantView.swift` is a stopgap, because with the navigation bar hidden the list does not start below the shell top layer; the real fix is in `Shell.swift` (`ShellTopLayer`), and on iOS 17 and 18 the margin may double the gap. The selecting state and the sheets that lost their Done buttons were not seen in the simulator.
