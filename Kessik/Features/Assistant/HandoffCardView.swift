@@ -3,8 +3,11 @@ import SwiftUI
 /// A job in the chat, as job card 4 of the calm design: the repo icon and the task on top, a
 /// three-part bar (start, work, end), then one status line. Color sits in the marks only: the repo
 /// icon carries the repo color, the status mark and the current bar part carry the status color.
-/// A job that waits for you gets a thin amber outline and one Answer button. A proposed job shows
-/// the exact text Claude gets and starts nothing until Approve.
+/// A job that waits for you gets a thin amber outline, one line with what it asks, and one Open
+/// button that opens the job's sheet. Nothing here answers the job. A proposed job shows the exact
+/// text Claude gets and starts nothing until Approve. While the job starts, works or waits, the
+/// card reads itself again every few seconds (`JobFollow`, item 122), so a job that starts to wait
+/// shows it within seconds, not at the next load of the chat.
 struct HandoffCardView: View {
     var card: Assistant.Card
     var busy: Bool
@@ -14,6 +17,17 @@ struct HandoffCardView: View {
     var onOpen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppStore.self) private var store
+    @Environment(AssistantLink.self) private var assistant
+    @Environment(MacLink.self) private var link
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    /// The card as last read by the follow loop. Nil until a read comes back.
+    @State private var read: Assistant.Card?
+    /// What the job asks, read from its pane while it runs or waits. Nil when no menu shows.
+    @State private var ask: JobAsk?
+    /// Counts the changes of the chat's card, so a loop that stopped starts again.
+    @State private var resume = 0
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 18
     /// The status the card draws. It follows `card.status`, but a successful approval holds the old
     /// stage for a moment so the check shows before the card changes.
@@ -39,6 +53,10 @@ struct HandoffCardView: View {
     }
 
     private var look: JobLook { JobLook(status: shownStatus) }
+    /// The newest card: the one the follow loop read, else the one the chat holds.
+    private var current: Assistant.Card { JobFollow.current(card, read: read) }
+    /// The status to show: the newest card's, or waiting when its pane shows a question.
+    private var liveStatus: String { JobFollow.status(current.status, asks: ask != nil) }
     private var repo: RepoLook { RepoLook(repo: card.repo) }
     private var settle: Animation? { reduceMotion ? nil : Theme.Motion.settle }
 
@@ -69,8 +87,9 @@ struct HandoffCardView: View {
                 .accessibilityHidden(true)
             }
 
-            AgentActivityView(activity: AgentActivity(status: shownStatus, currentStep: card.lastEvent,
-                                                      place: card.repo),
+            AgentActivityView(activity: AgentActivity(status: shownStatus, currentStep: current.lastEvent,
+                                                      place: card.repo,
+                                                      question: ask.map { "Job \(card.id) asks: \($0.summary)" }),
                               form: .compact)
 
             ForEach(card.warnings, id: \.self) { warning in
@@ -100,9 +119,21 @@ struct HandoffCardView: View {
                 failures += 1
             }
         }
+        .task(id: followKey) {
+            guard followKey.runs else { return }
+            await JobFollow.loop { await follow() }
+        }
+        .onChange(of: card) {
+            read = nil
+            resume += 1
+        }
+        .onChange(of: liveStatus) { _, new in
+            guard !approving, !approved else { return }
+            withAnimation(settle) { shownStatus = new }
+        }
         .onChange(of: card.status) { old, new in
             guard old == "proposed", new != "proposed", approving else {
-                withAnimation(settle) { shownStatus = new }
+                withAnimation(settle) { shownStatus = liveStatus }
                 return
             }
             // A successful approval: show the check, then let the card change stage.
@@ -110,11 +141,45 @@ struct HandoffCardView: View {
             approved = true
             Task {
                 try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 650))
-                withAnimation(settle) { shownStatus = card.status }
+                withAnimation(settle) { shownStatus = liveStatus }
                 approved = false
                 approving = false
             }
         }
+    }
+
+    /// The card's loop runs while the job can change, the app is active and no sheet of the same
+    /// job follows it. A new `resume` starts a loop that stopped.
+    private var followKey: JobFollow.Key {
+        JobFollow.Key(runs: JobFollow.follows(status: current.status) && scenePhase == .active
+                          && JobFollowers.shared.cardFollows(card.id),
+                      resume: resume)
+    }
+
+    /// One read of the card, and of the pane while the job runs or waits. Both are reads only.
+    private func follow() async -> JobFollow.Outcome {
+        guard let mac = store.activeMac else { return .failed }
+        let before = liveStatus
+        do {
+            let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [card.id]).card
+            if let fresh, fresh.id == card.id, fresh != current { read = fresh }
+        } catch {
+            return JobFollow.outcome(of: error)
+        }
+        let status = current.status
+        let stage = JobLook(status: status).stage
+        guard stage == .working || stage == .waiting else {
+            ask = nil
+            return .read(changed: liveStatus != before)
+        }
+        do {
+            ask = JobAsk(screen: try await link.run(JobFollow.paneCommand(session: "job-\(card.id)")))
+        } catch {
+            if error is TimedOut { return .timedOut }
+            // A failed pane read keeps no old question once the Mac says the job no longer waits.
+            if status != "waiting" { ask = nil }
+        }
+        return .read(changed: liveStatus != before)
     }
 
     private func approveTapped() {
@@ -156,7 +221,7 @@ struct HandoffCardView: View {
                 .disabled(busy)
             }
         case .waiting:
-            Button("Answer", action: onOpen).buttonStyle(JobPillButtonStyle())
+            Button("Open", action: onOpen).buttonStyle(JobPillButtonStyle())
         case .declined:
             EmptyView()
         default:
