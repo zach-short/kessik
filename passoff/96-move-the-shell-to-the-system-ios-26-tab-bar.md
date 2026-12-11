@@ -94,3 +94,13 @@ Green means: the test run exits 65 with only `ImageUploadTests.testOtherImagesBe
 Also run the app in the simulator and look at what you changed; the gate does not show motion or feel. Take simulator screenshots at the default text size and at AX5 (the largest accessibility size), with Reduce Motion off and on, in dark and light mode, of every screen you changed, and name them in the close-out.
 
 Hand back: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Commit only your own files, by name, with a message that names the change. Then tell the board runner the row is done; do not edit `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md` yourself.
+
+## Added 2026-12-10, before the build: debts this row now owns
+
+Items 95, 101 and 104 left three debts in the shell. This row owns `Shell.swift`, so it pays them. `AssistantView.swift` and `ChatView.swift` join "Files it owns" for the removals only.
+
+1. **The top inset.** With a page's system navigation bar hidden under the shell, the page content does not start below the shell's floating top buttons. Items 101 and 104 added a fixed 52 pt stopgap: `.contentMargins(.top, 52, for: .scrollContent)` in `AssistantView.swift` and a 52 pt top padding from `FloatingButtonMetrics` in `ChatView.swift`. Make `ShellTopLayer` give every page the right top inset on every path (iOS 26 and later, and iOS 17 and 18), then remove both stopgaps. Proof: screenshots of the Chat tab top and an open chat's top, nothing under the floating buttons and no doubled gap.
+2. **The edge swipe on a chat page.** With the chat page's navigation bar hidden (item 104), the edge swipe did not go back in the simulator. Make it go back as it does on every other pushed page (item 84), and say how you checked it; if the simulator cannot test an edge swipe, say so and name the code path.
+3. **Item 95 F3.** With a hardware keyboard the typing box sits on the tab bar: `bottomLayer` needs bottom padding while `typing && !keyboardShown`.
+
+The device-seen owner bugs come first: nothing may draw under the floating buttons on any page.
