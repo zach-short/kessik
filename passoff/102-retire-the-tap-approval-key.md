@@ -86,3 +86,19 @@ Built on branch `row-102-build` by the Default (Opus 5.5) builder. A Deep review
   `git -C "$LIBRARY" show origin/main:approval-keys.txt | grep '^biometric ' | sudo /bin/bash scripts/19-key-pin.sh install`
   Check the fingerprint against the phone and type `pin`. Then `bash scripts/19-key-pin.sh check` and `bridge status` (`key_pin`) must list one key. Until then the tap line in the root-owned pin is inert, because the Mac refuses the tap key at every level (item 199).
 - The owner checks on the phone once item 65 adds a signing control: Face ID shows, and the bridge log shows `use: biometric`.
+
+## Sign-off, 2026-12-10
+
+Builder Opus 5.5, branch `row-102-build` (071f7ae). Deep review by Fable 5.2 on `row-102-audit`: non-blocking, gates reproduced (Kessik exit 65 with only the known image test, Kessik Home exit 0 with 172 tests, check-public clean), mutation checks done. No relay pass, no fix round. Landed on main by merge; main had moved with board files only, so the gates were not run again. The extra file `Kessik/App/KessikApp.swift` (4 lines) was accepted by the board session.
+
+Correction to "What is left" (review N1): the order above is wrong. With `tap` gone from `USES`, the bridge rejects a pin that still holds a tap line, so it would refuse every signature until the re-pin. The right order:
+
+1. This build is on the phone.
+2. The owner removes the tap line from `approval-keys.txt` in the library, pushes, and re-pins with the command above. That command works today.
+3. Then the home-server row removes `tap` from `USES` in `bridge/signature.py` and from the `tap|biometric` case in `scripts/19-key-pin.sh`, and changes the self-test cases.
+
+Findings, open:
+- N2: `retireTapKey` sets its mark even when the delete fails, because `Keychain.delete` ignores the status. A stricter version sets the mark only on success or item-not-found. Low risk: the item left is inert.
+- N3: item 199 needs the owner's `make bridge-install` before the installed bridge refuses the tap key; the close-out assumed it was installed.
+- N4: `docs/design/calm-workflow-2026-12-10.md` lines 271, 308 and 319 still say "signed tap".
+- N5: `ApprovalKey.keychain` and `account` are internal now, for the tests.
