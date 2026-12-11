@@ -199,6 +199,17 @@ final class AppLockTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(second, first)
     }
 
+    /// Review N-a: the away clock is the one that counts sleep. `mach_continuous_time` counts sleep;
+    /// `CLOCK_UPTIME_RAW` does not, so a switch to it is off by the time this Mac or phone has slept.
+    func testMonotonicClockCountsSleep() throws {
+        var timebase = mach_timebase_info_data_t()
+        XCTAssertEqual(mach_timebase_info(&timebase), KERN_SUCCESS)
+        let continuous = TimeInterval(mach_continuous_time()) * TimeInterval(timebase.numer)
+            / TimeInterval(timebase.denom) / 1_000_000_000
+        let clock = try XCTUnwrap(AppLock.monotonicNow())
+        XCTAssertEqual(clock, continuous, accuracy: 0.5)
+    }
+
     // MARK: The first-run flow
 
     func testNewInstallWaitsForTheFirstRunFlow() async throws {
