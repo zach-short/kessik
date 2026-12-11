@@ -67,3 +67,20 @@ Builder Opus 5.5 (matches the Default header), branch `row-134-build` from main 
 **Gates.** Kessik: exit 65, only `ImageUploadTests.testOtherImagesBecomeJPEG` fails. Kessik Home: exit 0, 346 tests, 0 failures. check-public: clean (generic half only; no personal words file in this worktree).
 
 **Open.** A job resume from `JobsView` (`--resume` only) starts without the job settings or the repo check; that is outside this row's files. `ChatView` could show a named reason for `__KESSIK_NO_REPO__` with a new `StartResult` case (a `ChatView.swift` and `SessionsView.swift` change).
+
+## Deep review and sign-off, 2026-12-11
+
+Builder: Opus 5.5, branch row-134-build. No relay passes, no fix rounds. Reviewer: Fable 5.2, independent, read only. Verdict: one blocking finding, pre-existing, and non-blocking findings. Every done-when step is met; test-weakening: none; both changed test literals are real changes of the expected value.
+
+Coordinator decision on the owner's behalf: land this row, because it closes N7, N8, N9 and MC and adds deny rules, and B1 is not a regression. B1 and N1 move to new rows.
+
+- B1 (open, item 141): the nested `.git` Edit rules match only paths named `.git/config` and `.git/hooks`. A job can write a config with `core.fsmonitor` to any folder, write a gitfile `sub/.git` that points at it, and add the gitlink; the owner's next plain `git status` outside the sandbox runs the command. Proven by probe. Home-server bridge jobs have the same gap.
+- N1 (open, item 142): a job restored from the Jobs page runs `claude --resume` with no job settings, so it has the owner's settings, no sandbox and the owner's allow list (JobsView.swift:264).
+- N2 (open): the registry hosts are an exit for repository content (a job can publish to npm with its own token). Kept open for the jobs to do ordinary work; the residual risk is recorded here.
+- N3 (open): writes to a nested `.claude/settings.json` are allowed; a later session started in that folder would load them.
+- N4 (open): the job marker is the string `--settings` in the arguments.
+- N5 (open): the N7 and N8 checks cover the folder and its parent only.
+- N6 (open): an org folder that is a repo hides the repos inside it.
+- N7 (open): the instructions name `xcodebuild -derivedDataPath`, which still exits 65 in the sandbox, and state the pip flag as always needed.
+
+Landed on main by fast-forward, base unmoved, gates as the builder ran them.
