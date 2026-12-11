@@ -64,3 +64,11 @@ Owed:
 - Mutants run, both killed: Undo writes the new value (4 tests failed); Undo uses the checked write of the old slug or string (imported palette, imported font and unset-key tests failed).
 - Gates: Home exit 0; public exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`; check-public clean.
 - N2 stays owed (card state on redraw, old proposals keeping a live Change button; needs `ChatView.swift`).
+
+## Fix round 2, 2026-12-11
+
+- B2 fixed. The snapshot box is now `@State` in `SettingCardView` and is passed to `makeActions`, so a redraw between Change and Undo keeps it.
+- N4: a test with a defaults stub that ignores writes once frozen expects Undo to throw ("Could not undo.").
+- N5: Undo tests for a stored Bool (cursor blink) and a stored number (text size).
+- Mutants, both killed: restore always returns true (`testARestoreThatDoesNotHoldMakesUndoThrow`); a fresh box per `makeActions` call (`testARedrawBetweenChangeAndUndoKeepsTheSnapshot`).
+- Gates: Home exit 0; public exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG`; check-public clean.

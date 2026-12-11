@@ -440,6 +440,72 @@ final class AgentSurfaceTests: XCTestCase {
         XCTAssertEqual(AppSetting.haptics.read(d), "on", "the default shows again")
     }
 
+    func testARedrawBetweenChangeAndUndoKeepsTheSnapshot() async throws {
+        let d = freshDefaults()
+        d.set("light", forKey: SettingsKey.appearance)
+        let box = SettingSnapshotBox()
+        func build() -> ChatCardActions {
+            SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: d, shownOld: "light", box: box,
+                                        changed: { _ in }, dismiss: {})
+        }
+        let first = build()
+        let model = ChatCardActionModel()
+        model.tap(first.primary)
+        await model.finish()
+        let second = build()
+        model.undo(try XCTUnwrap(second.undo))
+        await model.finish()
+        XCTAssertTrue(model.undone)
+        XCTAssertNil(model.undoFailure)
+        XCTAssertEqual(d.string(forKey: SettingsKey.appearance), "light", "the exact old value")
+    }
+
+    func testUndoOfAStoredBoolAndAStoredNumber() async throws {
+        let d = freshDefaults()
+        let (bm, ba) = await run(.cursorBlink, new: "off", stored: false, d)
+        XCTAssertEqual(d.object(forKey: SettingsKey.cursorBlink) as? Bool, false)
+        d.set(true, forKey: SettingsKey.cursorBlink)
+        let (bm2, ba2) = await run(.cursorBlink, new: "off", stored: true, d)
+        XCTAssertEqual(AppSetting.cursorBlink.read(d), "off")
+        bm2.undo(try XCTUnwrap(ba2.undo))
+        await bm2.finish()
+        XCTAssertEqual(d.object(forKey: SettingsKey.cursorBlink) as? Bool, true)
+        _ = (bm, ba)
+        let (nm, na) = await run(.textSize, new: "20", stored: 15.0, d)
+        XCTAssertEqual(d.double(forKey: SettingsKey.terminalFontSize), 20)
+        nm.undo(try XCTUnwrap(na.undo))
+        await nm.finish()
+        XCTAssertTrue(nm.undone)
+        XCTAssertEqual(d.object(forKey: SettingsKey.terminalFontSize) as? Double, 15.0)
+    }
+
+    /// A store that ignores writes once frozen, so a restore does not hold.
+    private final class FrozenDefaults: UserDefaults {
+        var frozen = false
+        override func set(_ value: Any?, forKey defaultName: String) {
+            if !frozen { super.set(value, forKey: defaultName) }
+        }
+        override func removeObject(forKey defaultName: String) {
+            if !frozen { super.removeObject(forKey: defaultName) }
+        }
+    }
+
+    func testARestoreThatDoesNotHoldMakesUndoThrow() async throws {
+        let name = "AgentSurfaceTests-frozen-\(UUID().uuidString)"
+        let d = try XCTUnwrap(FrozenDefaults(suiteName: name))
+        d.removePersistentDomain(forName: name)
+        d.set("light", forKey: SettingsKey.appearance)
+        let (model, actions) = await run(.appearance, new: "dark", stored: nil, d)
+        XCTAssertEqual(model.phase, .done)
+        d.frozen = true
+        model.undo(try XCTUnwrap(actions.undo))
+        await model.finish()
+        XCTAssertFalse(model.undone)
+        XCTAssertEqual(model.undoFailure, "Could not undo.")
+        let unset = freshDefaults()
+        XCTAssertTrue(AppSetting.appearance.restore(nil, unset))
+    }
+
     func testUndoThatCannotRestoreThrowsSoTheFailureShows() async throws {
         let d = freshDefaults()
         let actions = SettingCardView.makeActions(setting: .appearance, new: "dark", defaults: d, shownOld: "light",

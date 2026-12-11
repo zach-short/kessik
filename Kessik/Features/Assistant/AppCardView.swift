@@ -350,6 +350,8 @@ struct SettingCardView: View {
     @State private var old: String
     @State private var run = ChatCardActionModel()
     @State private var dismissed = false
+    /// What Change replaced. It lives as long as the card, so a redraw between Change and Undo keeps it.
+    @State private var box = SettingSnapshotBox()
 
     init(card: AppCard, change: SettingChange, defaults: UserDefaults = .standard) {
         self.card = card
@@ -405,16 +407,15 @@ struct SettingCardView: View {
     }
 
     private var actions: ChatCardActions {
-        Self.makeActions(setting: setting, new: change.new, defaults: defaults, shownOld: old,
+        Self.makeActions(setting: setting, new: change.new, defaults: defaults, shownOld: old, box: box,
                          changed: { old = $0 }, dismiss: { dismissed = true })
     }
 
     /// The card's actions, apart from the view so a test can run them. Change keeps the allowed-list
     /// check. Undo restores the raw stored value that Change replaced (an imported palette or font
     /// is not on the allowed list), and throws when the restore did not hold.
-    static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String,
+    static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String, box: SettingSnapshotBox = SettingSnapshotBox(),
                             changed: @escaping (String) -> Void, dismiss: @escaping () -> Void) -> ChatCardActions {
-        let box = SettingSnapshotBox()
         var out = ChatCardActions(
             primary: ChatCardAction(title: "Change", failureText: "Could not change \(setting.title.lowercased()).") {
                 // Read again at the tap, so Undo restores what was there at that moment.
