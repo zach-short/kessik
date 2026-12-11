@@ -80,4 +80,24 @@ final class TabBarMinimizerTests: XCTestCase {
         bar.scrolled(to: 292)
         XCTAssertFalse(bar.minimized, "the up run started at 299")
     }
+
+    func testTheBounceAtTheBottomDoesNotExpand() {
+        // 1000 points of content in a 600 point page with 100 points of bottom inset: the end is 500.
+        func at(_ y: CGFloat) -> CGFloat {
+            TabBarMinimizer.offset(y: y, content: 1000, container: 600, top: 0, bottom: 100)
+        }
+        var bar = TabBarMinimizer()
+        bar.scrolled(to: at(200))
+        bar.scrolled(to: at(500))
+        XCTAssertTrue(bar.minimized)
+        for y: CGFloat in [530, 560, 540, 510, 500] { bar.scrolled(to: at(y)) }
+        XCTAssertTrue(bar.minimized, "the pull past the end and its bounce back are no move")
+        bar.scrolled(to: at(480))
+        XCTAssertFalse(bar.minimized, "a real scroll up still expands")
+    }
+
+    func testAShortPageHasItsEndAtTheTop() {
+        XCTAssertEqual(TabBarMinimizer.offset(y: 30, content: 200, container: 600, top: 0, bottom: 50), 0)
+        XCTAssertEqual(TabBarMinimizer.offset(y: -20, content: 200, container: 600, top: 0, bottom: 50), -20)
+    }
 }

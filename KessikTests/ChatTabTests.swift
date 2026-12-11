@@ -261,4 +261,13 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(new.convs.first?.readOnly, false)
         XCTAssertTrue(AssistantRequest.verbs.contains("earlier-convs"))
     }
+
+    /// A move of the chat box scrolls the chat down only for an owner within the slack of the end.
+    func testDistanceToEndCountsTheBottomMargin() {
+        // 1000 points of chat, 600 points shown, 100 points of margin under the box.
+        XCTAssertEqual(ChatView.distanceToEnd(offset: 500, container: 600, content: 1000, bottom: 100), 0)
+        XCTAssertEqual(ChatView.distanceToEnd(offset: 300, container: 600, content: 1000, bottom: 100), 200)
+        XCTAssertLessThanOrEqual(ChatView.distanceToEnd(offset: 450, container: 600, content: 1000, bottom: 100), ChatView.endSlack)
+        XCTAssertGreaterThan(ChatView.distanceToEnd(offset: 400, container: 600, content: 1000, bottom: 100), ChatView.endSlack)
+    }
 }

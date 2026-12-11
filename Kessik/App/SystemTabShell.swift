@@ -65,7 +65,11 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                             guard item == selection else { return }
                             userScrolling = phase == .interacting || phase == .decelerating
                         }
-                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                        .onScrollGeometryChange(for: CGFloat.self) {
+                            TabBarMinimizer.offset(y: $0.contentOffset.y, content: $0.contentSize.height,
+                                                   container: $0.containerSize.height,
+                                                   top: $0.contentInsets.top, bottom: $0.contentInsets.bottom)
+                        } action: { _, y in
                             guard item == selection else { return }
                             var next = bar
                             if next.scrolled(to: y, byUser: userScrolling) {
@@ -311,6 +315,14 @@ struct TabBarMinimizer: Equatable {
             changedAt = y
         }
         return minimized != before
+    }
+
+    /// The page's vertical offset for `scrolled(to:)`: 0 at the top, held at the bottom end. A pull
+    /// past the bottom and its bounce back read as no move, so the bounce never expands the bar
+    /// (owner, 2026-12-11). A pull past the top reads below 0, and the top rule expands.
+    static func offset(y: CGFloat, content: CGFloat, container: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
+        let end = max(0, content + top + bottom - container)
+        return min(y + top, end)
     }
 
     /// Expands at once, for a tap on the minimized tab, a tab change or a sent message.

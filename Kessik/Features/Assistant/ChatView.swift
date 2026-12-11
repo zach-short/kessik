@@ -80,6 +80,18 @@ struct ChatView: View {
 
     @Environment(\.shellComposerTop) private var composerTop
     @State private var scrollBottom: CGFloat = 0
+    /// True while the owner reads the end of the chat. Only the owner's own scroll changes it, so a
+    /// move of the chat box (the keyboard, a taller box) never counts as leaving the end.
+    @State private var atEnd = true
+
+    /// Within this many points of the end, the chat counts as read to the end.
+    static let endSlack: CGFloat = 60
+
+    /// The points from the bottom of the visible list to the end of the chat, its bottom margin
+    /// included.
+    static func distanceToEnd(offset: CGFloat, container: CGFloat, content: CGFloat, bottom: CGFloat) -> CGFloat {
+        content + bottom - (offset + container)
+    }
 
     /// How far the chat box reaches up into the list: zero when the list already ends above it.
     private var boxOverlap: CGFloat {
@@ -125,7 +137,11 @@ struct ChatView: View {
             // the box, the list takes it here, so the newest message ends above the box (item 124).
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { scrollBottom = $0 }
             .contentMargins(.bottom, boxOverlap, for: .scrollContent)
-            .onChange(of: boxOverlap) { scrollDown(proxy) }
+            .modifier(ChatEndTracker(atEnd: $atEnd))
+            // A move of the box keeps the newest message above it only for an owner at the end.
+            // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
+            // chat jumped to its end from anywhere (owner, 2026-12-11).
+            .onChange(of: boxOverlap) { if atEnd { scrollDown(proxy) } }
             .refreshable { await refresh() }
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { scrollDown(proxy) }
@@ -397,6 +413,7 @@ struct ChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
+        atEnd = true
         withAnimation(.easeOut(duration: 0.2)) {
             if thinking { proxy.scrollTo("typing", anchor: .bottom) } else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
         }
@@ -724,5 +741,34 @@ struct TypingBubble: View {
             }
         }
         .accessibilityLabel("The assistant is answering")
+    }
+}
+
+/// Keeps `atEnd` for `ChatView`: true while the owner's own scroll rests within
+/// `ChatView.endSlack` of the end of the chat. Before iOS 18 the scroll cannot be read, and
+/// `atEnd` stays true, as before 2026-12-11.
+private struct ChatEndTracker: ViewModifier {
+    @Binding var atEnd: Bool
+    /// The points from the bottom of the visible list to the end of the chat, kept by every scroll.
+    @State private var endDistance: CGFloat = 0
+    @State private var ownerScrolling = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: CGFloat.self) {
+                    ChatView.distanceToEnd(offset: $0.contentOffset.y, container: $0.containerSize.height,
+                                           content: $0.contentSize.height, bottom: $0.contentInsets.bottom)
+                } action: { _, distance in
+                    endDistance = distance
+                    if ownerScrolling { atEnd = distance <= ChatView.endSlack }
+                }
+                .onScrollPhaseChange { _, phase in
+                    ownerScrolling = phase == .interacting || phase == .decelerating
+                    if ownerScrolling { atEnd = endDistance <= ChatView.endSlack }
+                }
+        } else {
+            content
+        }
     }
 }
