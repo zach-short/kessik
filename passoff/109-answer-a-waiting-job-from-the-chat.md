@@ -57,3 +57,7 @@ The model tier of the scope rises to Default with a Deep review, as above. Write
 - The owner is willing to let the agent fill in passwords and run sudo. The board session disagreed (see below); the scope must treat this as **owner's call** and give the narrow alternatives.
 
 The board session's reasons against a general password and sudo power: the agent reads untrusted text (mail, web pages, job output), so a prompt injection that reaches an agent holding passwords or root can steal every secret or undo every boundary on the mini at once, including the `agent` user isolation and the privacy boundary; and a root action cannot be audited or undone by the agent's own log. Narrow alternatives to compare: fixed sudoers entries for named commands through the planned root-owned broker (home-server decision 14); a password manager hand-off that the owner approves on the phone per item, where the agent never sees the value; scoped tokens in the keychain for named services.
+
+## Owner answer, 2026-12-10: question Q-C
+
+The owner named their paid projects; every other project is a passion project. The list is in the owner's private library (`projects.md`, section "Stakes"), not in this public repo. A project not on the list counts as paid. Row K-F is done by that edit.
