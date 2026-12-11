@@ -112,19 +112,71 @@ final class BridgeTests: XCTestCase {
         XCTAssertThrowsError(try Approval.use(for: "release", level: 0))
     }
 
-    func testFaceIDStartsAtLevel3AndTapStaysBelowIt() {
-        XCTAssertEqual(Approval.faceIDLevel, 3)
-        XCTAssertEqual(Approval.use(atLevel: 1), .tap)
-        XCTAssertEqual(Approval.use(atLevel: 2), .tap)
-        XCTAssertEqual(Approval.use(atLevel: 3), .biometric)
-        XCTAssertEqual(Approval.use(atLevel: 4), .biometric)
-        XCTAssertEqual(Approval.Use.allCases, [.tap, .biometric])
+    /// Item 102: the phone makes, lists and pins only the biometric key. The tap use stays only to
+    /// read an old pin line and to name the old Keychain item.
+    func testOnlyTheBiometricKeyIsMade() {
+        XCTAssertEqual(Approval.Use.made, [.biometric])
+        XCTAssertEqual(Approval.Use(rawValue: "tap"), .tap)
+        XCTAssertEqual(ApprovalKey.account(.tap), "approval-tap")
+        XCTAssertEqual(ApprovalKey.account(.biometric), "approval-biometric")
+    }
+
+    /// Review N2: a call with the old tap use throws before a key is read, so no code path can sign
+    /// without Face ID. The biometric use gets past the check (it then fails here only because the
+    /// simulator has no Enclave key, with another reason).
+    func testSignRefusesTheTapKey() async throws {
+        XCTAssertThrowsError(try ApprovalKey.sign(.tap, Data("kessik".utf8), context: nil)) { error in
+            XCTAssertEqual(error.localizedDescription, "Only the Face ID approval key signs. The tap key is retired.")
+        }
+        XCTAssertThrowsError(try ApprovalKey.requireBiometric(.tap))
+        XCTAssertNoThrow(try ApprovalKey.requireBiometric(.biometric))
+        do {
+            _ = try await ApprovalKey.unlock(.tap, reason: "test")
+            XCTFail("unlock gave a context for the tap key")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Only the Face ID approval key signs. The tap key is retired.")
+        }
+        XCTAssertThrowsError(try ApprovalKey.sign(.biometric, Data("kessik".utf8), context: nil)) { error in
+            XCTAssertNotEqual(error.localizedDescription, "Only the Face ID approval key signs. The tap key is retired.")
+        }
+    }
+
+    /// Item 102: the old tap key item is deleted on the first launch, once; the biometric key stays;
+    /// to run the clean-up again is safe.
+    func testRetireTapKeyDeletesOnlyTheTapItemOnce() throws {
+        let suite = "BridgeTests.retire.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let keychain = Keychain(service: "BridgeTests.approval.\(UUID().uuidString)")
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            keychain.deleteAll()
+        }
+        let tap = ApprovalKey.account(.tap), biometric = ApprovalKey.account(.biometric)
+        try keychain.set(Data("old tap handle".utf8), for: tap)
+        try keychain.set(Data("biometric handle".utf8), for: biometric)
+
+        ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
+        XCTAssertNil(keychain.data(for: tap))
+        XCTAssertEqual(keychain.data(for: biometric), Data("biometric handle".utf8))
+        XCTAssertTrue(defaults.bool(forKey: ApprovalKey.tapRetiredKey))
+
+        // Once: a later launch does not run it again.
+        try keychain.set(Data("again".utf8), for: tap)
+        ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
+        XCTAssertNotNil(keychain.data(for: tap))
+
+        // Safe twice: with the mark gone, it runs again, and again with nothing to delete.
+        defaults.removeObject(forKey: ApprovalKey.tapRetiredKey)
+        ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
+        defaults.removeObject(forKey: ApprovalKey.tapRetiredKey)
+        ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
+        XCTAssertNil(keychain.data(for: tap))
+        XCTAssertEqual(keychain.data(for: biometric), Data("biometric handle".utf8))
     }
 
     /// Levels 1 and 2 are not signed as such: a signature always carries level 3 or more, as on the
     /// bridge. So no kind at any level reaches the tap key, and every approval asks for Face ID.
     func testEverySignatureAsksForFaceID() throws {
-        XCTAssertLessThanOrEqual(Approval.faceIDLevel, Approval.signedLevel)
         for (kind, floor) in Approval.floors {
             for level in 1...4 {
                 XCTAssertEqual(try Approval.signedLevel(for: kind, level: level), max(floor, level, 3), "\(kind) \(level)")
@@ -179,16 +231,16 @@ final class BridgeTests: XCTestCase {
         let line = Approval.keyLine(use: .biometric, x963: key.publicKey.x963Representation)
         let ssh = String(openSSHPublicKey: NIOSSHPrivateKey(p256Key: key).publicKey)
         XCTAssertEqual(line, "biometric \(ssh) kessik-approval")
-        XCTAssertTrue(Approval.keyLine(use: .tap, x963: key.publicKey.x963Representation).hasPrefix("tap ecdsa-sha2-nistp256 AAAA"))
+        XCTAssertTrue(line.hasPrefix("biometric ecdsa-sha2-nistp256 AAAA"))
     }
 
     func testSignBuildsThePayloadTheBridgeReads() throws {
-        let tap = P256.Signing.PrivateKey()
+        let key = P256.Signing.PrivateKey()
         var used: Approval.Use?
         let payload = try Approval.sign(kind: "breaker-off", target: "breaker", level: 3, host: host, time: 1_765_400_000,
                                         nonce: nonce) { use, message in
             used = use
-            return try tap.signature(for: message).rawRepresentation
+            return try key.signature(for: message).rawRepresentation
         }
         XCTAssertEqual(used, .biometric)
         XCTAssertEqual(Set(payload.keys), ["kind", "target", "nonce", "time", "sig"])
@@ -197,7 +249,7 @@ final class BridgeTests: XCTestCase {
         XCTAssertNotNil(sig.range(of: "^[A-Za-z0-9_-]{86}$", options: .regularExpression))
         let raw = try XCTUnwrap(unbase64url(sig))
         let message = try Approval.message(host: host, kind: "breaker-off", target: "breaker", nonce: nonce, time: 1_765_400_000)
-        XCTAssertTrue(tap.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: raw), for: message))
+        XCTAssertTrue(key.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: raw), for: message))
         XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: payload))
     }
 
@@ -208,10 +260,10 @@ final class BridgeTests: XCTestCase {
         let line = Self.vector.line
         let fields = line.split(separator: " ")
         XCTAssertEqual(fields.count, 4)
-        XCTAssertEqual(fields[0], "tap")
+        XCTAssertEqual(fields[0], "biometric")
         let blob = try XCTUnwrap(Data(base64Encoded: String(fields[2])))
         let point = blob.suffix(65)
-        XCTAssertEqual(Approval.keyLine(use: .tap, x963: Data(point)), line)
+        XCTAssertEqual(Approval.keyLine(use: .biometric, x963: Data(point)), line)
         let key = try P256.Signing.PublicKey(x963Representation: point)
         let message = try Approval.message(host: Self.vector.host, kind: "breaker-off", target: "breaker",
                                            nonce: Self.vector.nonce, time: Self.vector.time)
@@ -229,10 +281,10 @@ final class BridgeTests: XCTestCase {
         var cases: [[String: Any]] = []
         for i in 0..<24 {
             let key = P256.Signing.PrivateKey()
-            let use: Approval.Use = i % 2 == 0 ? .tap : .biometric
-            let kind = use == .tap ? "breaker-off" : "send-message"
-            let target = use == .tap ? "breaker" : "job-\(i):msg"
-            let payload = try Approval.sign(kind: kind, target: target, level: use == .tap ? 3 : 4, host: host,
+            let use = Approval.Use.biometric
+            let kind = i % 2 == 0 ? "breaker-off" : "send-message"
+            let target = i % 2 == 0 ? "breaker" : "job-\(i):msg"
+            let payload = try Approval.sign(kind: kind, target: target, level: i % 2 == 0 ? 3 : 4, host: host,
                                             time: 1_765_400_000 + i) { _, message in
                 try key.signature(for: message).rawRepresentation
             }
@@ -243,7 +295,7 @@ final class BridgeTests: XCTestCase {
     }
 
     private static let vector = (
-        line: "tap ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCeeltRFc91P9lpqte64plOPXcOzcoVbEMRPSw2xOb4xWJ0CYwIH3jVk8YEG/gVmy3fN4JWm0fSiPAAK8QCiU7w= kessik-approval",
+        line: "biometric ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCeeltRFc91P9lpqte64plOPXcOzcoVbEMRPSw2xOb4xWJ0CYwIH3jVk8YEG/gVmy3fN4JWm0fSiPAAK8QCiU7w= kessik-approval",
         host: "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
         nonce: "CUtrojTejLLr43sVRipURsMf9mA-YhUm",
         time: 1_765_400_000,

@@ -261,7 +261,7 @@ final class ChatCardFeed {
 }
 
 /// One action a card can offer: a title, the work it does and the plain words for its failure.
-/// The work sends one request. Nothing here approves anything: a signed approval stays a signed tap.
+/// The work sends one request. Nothing here approves anything: a signed approval stays Face ID and a signature.
 struct ChatCardAction {
     var title: String
     /// What the person reads when the work throws, as one sentence ("Could not save the draft.").
