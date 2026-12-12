@@ -20,7 +20,7 @@ struct KessikApp: App {
     @State private var lock: AppLock
 
     init() {
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         if UITestMode.isOn {
             UITestMode.prepare()
             _showSplash = State(initialValue: false)

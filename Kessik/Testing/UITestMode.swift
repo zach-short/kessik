@@ -1,10 +1,13 @@
-#if DEBUG
+#if DEBUG && targetEnvironment(simulator)
 import Foundation
 
-/// The test mode of the UI tests, on with the launch argument `-KessikUITest` and only in Debug
-/// builds (docs/design/ui-verification-2026-12-11.md section 3.2). The app lock is off, the splash
-/// is skipped and onboarding counts as done for this launch, and no saved Mac is loaded, so
-/// nothing connects to a Mac. The simulator's saved settings are not changed.
+/// The test mode of the UI tests, on with the launch argument `-KessikUITest`
+/// (docs/design/ui-verification-2026-12-11.md section 3.2). The app lock is off, the splash is
+/// skipped and onboarding counts as done for this launch, and no saved Mac is loaded, so nothing
+/// connects to a Mac. The simulator's saved settings are not changed.
+///
+/// It is only in Debug builds for the simulator. A phone gets a Debug build too
+/// (`scripts/kessik phone`), and that build must not have this way past its lock.
 ///
 /// The fake agent is read from its own argument, `-KessikFakeAgent`, which the test helper passes
 /// together with `-KessikUITest`.
