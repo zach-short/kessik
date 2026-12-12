@@ -1,5 +1,7 @@
 # 144. Sign a bridge start from the app with Face ID, for a test job first
 
+> **Claimed `IN FLIGHT` 2026-12-12.**
+
 *Opened 2026-12-11, to break a circle in the board order. P5 of home-server item 173 needs a start that the phone signs. Row 12 adds that, but row 12 waits on home-server 107, which waits on 173. This row takes only the signed start out of row 12, so P5 can run; row 12 keeps the chat redesign.*
 
 **Model: Default (Opus 5.5), with a Deep review. Lane CE. Waits on home-server item 231.**
