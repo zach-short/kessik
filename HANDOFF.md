@@ -65,6 +65,7 @@ One line per event, unnumbered, oldest first, each ending in a pointer. Closing 
 `- <date> · closed item <n>`, citing the item by its number only.
 
 - 2026-12-10 · board opened from docs/design/calm-workflow-2026-12-10.md
+- 2026-12-12 · board: held items 26, 28, 29, 87, 148, 150 to 153 and 155 to 160 by the owner's decision · PASSOFF.md
 
 ## Style rules
 
