@@ -3,7 +3,8 @@ import AVFoundation
 
 /// Measures the open claims of docs/design/ui-verification-2026-12-11.md (board row 146). Each
 /// result is one line in the test log that starts with `SPIKE`. These tests record numbers and
-/// pass for any answer. They fail only when a measurement cannot be taken.
+/// pass for any answer. They fail when a measurement cannot be taken, and test 5 also fails when a
+/// launch argument passes the app lock.
 @MainActor
 final class SpikeTests: XCTestCase {
     /// The Tasks tab with sample tasks: a page that scrolls, with the chat box under it.
@@ -122,7 +123,8 @@ final class SpikeTests: XCTestCase {
     }
 
     /// Without test mode. The first launch is the control: with the lock on, no page may show.
-    /// `NO` reaches the app as a string. `<false/>` reaches it as a Boolean.
+    /// `NO` reaches the app as a string. `<false/>` reaches it as a Boolean. No argument may pass
+    /// the lock, so the two launches that try must show no page.
     func test5RequireFaceIDArgument() {
         func contentShows(requireFaceID: String) -> (shows: Bool, unlockButton: Bool) {
             let app = XCUIApplication()
@@ -139,12 +141,14 @@ final class SpikeTests: XCTestCase {
         let off = contentShows(requireFaceID: "NO")
         let boolean = contentShows(requireFaceID: "<false/>")
         let answer = on.shows ? "INCONCLUSIVE, the control launch with the lock on also shows content"
-            : off.shows ? "YES, the argument passes the lock"
+            : off.shows || boolean.shows ? "YES, an argument passes the lock"
             : "NO, the lock holds"
         report("SPIKE 5 -requireFaceID YES content shows: \(on.shows), Unlock button: \(on.unlockButton); "
             + "-requireFaceID NO content shows: \(off.shows), Unlock button: \(off.unlockButton); " + answer
             + "; -requireFaceID <false/> content shows: \(boolean.shows), Unlock button: \(boolean.unlockButton)",
             in: self)
+        XCTAssertFalse(off.shows, "-requireFaceID NO passed the lock")
+        XCTAssertFalse(boolean.shows, "-requireFaceID <false/> passed the lock")
     }
 
     /// The time of each frame in the movie, in seconds, in order.

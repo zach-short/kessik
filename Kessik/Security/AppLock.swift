@@ -43,7 +43,9 @@ struct DeviceOwnerUnlocker: AppUnlocker {
 final class AppLock {
     /// Made after the settings are restored and migrated (see `KessikApp.init`). A new install waits
     /// for the first-run flow before it asks.
-    static let shared = AppLock(setupDone: UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone), store: sharedStore)
+    static let shared = AppLock(setupDone: saved(SettingsKey.onboardingDone, .standard,
+                                                 domain: Bundle.main.bundleIdentifier) as? Bool ?? false,
+                                store: sharedStore)
     /// The context store of `shared`, readable from any thread: the login gate runs off the main actor.
     nonisolated static let sharedStore = ContextStore()
 
@@ -129,10 +131,18 @@ final class AppLock {
     nonisolated var context: LAContext? { store.value }
 
     /// The Settings switch. On by default, also before the migration has run.
-    nonisolated static func isEnabled() -> Bool { isEnabled(.standard) }
+    nonisolated static func isEnabled() -> Bool { isEnabled(.standard, domain: Bundle.main.bundleIdentifier) }
 
-    nonisolated static func isEnabled(_ defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: SettingsKey.requireFaceID) as? Bool ?? true
+    nonisolated static func isEnabled(_ defaults: UserDefaults, domain: String?) -> Bool {
+        saved(SettingsKey.requireFaceID, defaults, domain: domain) as? Bool ?? true
+    }
+
+    /// The value of `key` as the app saved it, or nil. Every decision of the lock reads through here:
+    /// a plain read of `UserDefaults` also reads the launch arguments, which win over saved values, so
+    /// `-requireFaceID "<false/>"` would turn the lock off.
+    nonisolated static func saved(_ key: String, _ defaults: UserDefaults, domain: String?) -> Any? {
+        guard let domain else { return nil }
+        return defaults.persistentDomain(forName: domain)?[key]
     }
 
     /// Turns the lock on once for an install made before item 132, where the old "Require Face ID to

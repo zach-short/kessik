@@ -526,15 +526,35 @@ final class AppLockTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defaults.removePersistentDomain(forName: name)
         defer { defaults.removePersistentDomain(forName: name) }
-        XCTAssertTrue(AppLock.isEnabled(defaults), "on by default")
+        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "on by default")
         defaults.set(false, forKey: SettingsKey.requireFaceID)
-        XCTAssertFalse(AppLock.isEnabled(defaults))
+        XCTAssertFalse(AppLock.isEnabled(defaults, domain: name))
         AppLock.migrate(defaults)
-        XCTAssertTrue(AppLock.isEnabled(defaults))
+        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name))
         // The owner turns it off after the migration; later launches keep it off.
         defaults.set(false, forKey: SettingsKey.requireFaceID)
         AppLock.migrate(defaults)
-        XCTAssertFalse(AppLock.isEnabled(defaults))
+        XCTAssertFalse(AppLock.isEnabled(defaults, domain: name))
+    }
+
+    func testALaunchArgumentCannotTurnTheLockOff() throws {
+        let name = "AppLockTests.argument"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        let launch = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            defaults.setVolatileDomain(launch, forName: UserDefaults.argumentDomain)
+        }
+        var arguments = launch
+        arguments[SettingsKey.requireFaceID] = false
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        XCTAssertEqual(defaults.object(forKey: SettingsKey.requireFaceID) as? Bool, false, "a plain read sees the argument")
+        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "nothing saved: on")
+        defaults.set(true, forKey: SettingsKey.requireFaceID)
+        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "saved on wins over the argument")
     }
 
     func testTurningTheLockOnIsTheUnlock() async throws {
