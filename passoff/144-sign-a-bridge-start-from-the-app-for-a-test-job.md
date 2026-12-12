@@ -4,6 +4,12 @@
 
 **Model: Default (Opus 5.5), with a Deep review. Lane CE. Waits on home-server item 231.**
 
+## Owner rule, 2026-12-12: no extra Face ID prompt
+
+This wins over the text below. The tap on Start is the approval. Sign with the app unlock context
+(`BridgeLink.signed` does this already), so that no second Face ID prompt shows. See
+`HANDOFF.md`, Settled, 2026-12-12.
+
 ## Who you are and what to read first
 
 You pick up item 144 on the Kessik board (`PASSOFF.md`). Read, in this order: this file; `Kessik/Features/Assistant/BridgeLink.swift` (`call`, `signed`, `breakerOff`, the approval key); `Kessik/Features/Assistant/AssistantModels.swift` (the bridge reply and signature models); `Kessik/Features/Assistant/JobsView.swift`; home-server `bridge/start.py` (`parse`, `target`, `check_signature`) and item 231's verb, read only; home-server `passoff/173-*.md`, the P5 section, read only.

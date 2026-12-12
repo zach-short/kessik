@@ -36,6 +36,13 @@ pages, onboarding and the two editions. `docs/design/fable-review-2026-12-10.md`
 `docs/design/overnight-brief-2026-12-10.md` where they disagree. Auto-answers, auto-starts,
 credential paths and App Store uploads ship off.
 
+### 2026-12-12: Face ID only at the app door and About me
+
+The owner's rule: Face ID is needed to enter the app and to open About me. Every other action in
+the app runs with no further prompt. Approvals are still signed with the biometric key, on the
+context from the app unlock (item 132), so the bridge does not change. This wins over "Face ID
+each time" in the calm workflow design (the sudo broker included) and in any open row.
+
 ## Code map
 
 - `Kessik/`: the app (App, Components, Features, Models, SSH, Theme).
