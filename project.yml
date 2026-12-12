@@ -71,6 +71,13 @@ targetTemplates:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         BUNDLE_LOADER: $(TEST_HOST)
+  KessikUITestBundle:
+    type: bundle.ui-testing
+    platform: iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
 targets:
   Kessik:
     templates: [KessikApp]
@@ -183,6 +190,32 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/KessikHome.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/KessikHome
         # The test files say `@testable import Kessik`; here that name means Kessik Home.
         OTHER_SWIFT_FLAGS: $(inherited) -module-alias Kessik=KessikHome
+  # UI tests (docs/design/ui-verification-2026-12-11.md). They are slow and are not in the gates.
+  KessikUITests:
+    templates: [KessikUITestBundle]
+    sources:
+      - UITests/Shared
+      - UITests/Public
+    dependencies:
+      - target: Kessik
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).uitests
+        TEST_TARGET_NAME: Kessik
+  KessikHomeUITests:
+    templates: [KessikUITestBundle]
+    configFiles:
+      Debug: Config/Home.xcconfig
+      Release: Config/Home.xcconfig
+    sources:
+      - UITests/Shared
+      - UITests/Home
+    dependencies:
+      - target: KessikHome
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).home.uitests
+        TEST_TARGET_NAME: KessikHome
 schemes:
   # The gate scheme. Its tests run both bundles, so every test runs on the edition it belongs to.
   Kessik:
@@ -197,3 +230,15 @@ schemes:
         KessikHome: all
     test:
       targets: [KessikHomeTests]
+  Kessik UI:
+    build:
+      targets:
+        Kessik: all
+    test:
+      targets: [KessikUITests]
+  Kessik Home UI:
+    build:
+      targets:
+        KessikHome: all
+    test:
+      targets: [KessikHomeUITests]

@@ -12,6 +12,9 @@
 #   scripts/check-public.sh --self-test      plant strings in synthetic copies and prove each
 #                                            one makes the check fail, and that a clean copy passes
 #   scripts/check-public.sh --build-phase    the run-script phase of the Kessik target (below)
+#   scripts/check-public.sh --test-strings-only --app PATH
+#                                            only the test-only strings, for a Release build of
+#                                            either edition (Kessik Home holds personal words)
 #
 # It exits 0 when the scan is clean, 1 on a hit, 2 on a usage or setup error.
 #
@@ -23,6 +26,9 @@
 #      file (the self test uses this). Lines that start with # are comments. A word matches
 #      anywhere, without regard to case: "zach" also catches "zachs-mini.local". A false hit
 #      fails safe.
+#
+# A built app must also hold none of the test-only strings (the UI test mode and its traces, which
+# are inside #if DEBUG).
 #
 # The public sources are Kessik/ without Kessik/Features/Assistant (the exclusion in project.yml),
 # Remote/Sources/RemoteWire and release-notes.json. With --app, every file in the bundle is read
@@ -65,10 +71,16 @@ KNOWN_THIRD_PARTY=(
 # exclusion stopped working.
 HOME_SYMBOLS=('AssistantLink' 'AssistantView' 'JobStart' 'HandoffCardView')
 
-usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+# Strings of the UI test mode and its traces. One of them in a built app means test code reached a
+# Release build. An optimized build keeps a string of 15 bytes or fewer inside its instructions,
+# where strings(1) does not see it. So test code that must be caught holds one of these inside a
+# longer string, as UITestMode.prepare() does.
+TEST_STRINGS=('KessikUITest' 'KessikFixture' 'ui-trace' 'MotionTrace')
+
+usage() { sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die2() { printf 'check-public: %s\n' "$*" >&2; exit 2; }
 
-APP="" WIDE=0 SELFTEST=0 REQUIRE_WORDS=0 GENERIC_ONLY=0 BUILD_PHASE=0
+APP="" WIDE=0 SELFTEST=0 REQUIRE_WORDS=0 GENERIC_ONLY=0 BUILD_PHASE=0 TEST_ONLY=0
 while (( $# )); do
   case "$1" in
     --app) APP="${2:?--app needs a path}"; shift 2 ;;
@@ -77,6 +89,7 @@ while (( $# )); do
     --generic-only) GENERIC_ONLY=1; shift ;;
     --self-test) SELFTEST=1; shift ;;
     --build-phase) BUILD_PHASE=1; shift ;;
+    --test-strings-only) TEST_ONLY=1; shift ;;
     -h|--help) usage ;;
     *) printf 'check-public: no option %s\n' "$1" >&2; usage ;;
   esac
@@ -230,9 +243,10 @@ text_lines() {
   done
 }
 
-# Scans a built app. Every file must be readable, and the main executable must be there.
-scan_app() {
-  local app="$1" exe file rel sym found list out bad=0
+# Reads the strings of a built app into $TMPD/strings, one "file: string" per line. Every file must
+# be readable, and the main executable must be there.
+read_app() {
+  local app="$1" exe file rel list out bad=0
   [[ -d "$app" ]] || die2 "no app at $app"
   printf '==> Scanning the built app %s\n' "$app"
   [[ -r "$app/Info.plist" ]] || die2 "no readable Info.plist in $app"
@@ -259,13 +273,36 @@ scan_app() {
     sed "s|^|$rel: |" "$TMPD/one" >> "$out"
   done < "$list"
   (( bad )) && die2 "files in $app cannot be read, so the scan cannot pass"
+  return 0
+}
 
-  scan_lines "app" < "$out"
-  for sym in "${HOME_SYMBOLS[@]}"; do
-    found="$(grep -F -- "$sym" "$out" | head -1 | cut -d: -f1 || true)"
-    [[ -n "$found" ]] && report "app: Kessik Home code '$sym' in $found"
+# Reports each of the strings "$2..." that the app holds, as a $1.
+scan_app_for() {
+  local what="$1" word found; shift
+  for word in "$@"; do
+    found="$(grep -F -- "$word" "$TMPD/strings" | head -1 | cut -d: -f1 || true)"
+    [[ -n "$found" ]] && report "app: $what '$word' in $found"
   done
   return 0
+}
+
+# Scans a built public app.
+scan_app() {
+  read_app "$1"
+  scan_lines "app" < "$TMPD/strings"
+  scan_app_for "Kessik Home code" "${HOME_SYMBOLS[@]}"
+  scan_app_for "test-only string" "${TEST_STRINGS[@]}"
+}
+
+run_test_strings_check() {
+  [[ -n "$APP" ]] || die2 "--test-strings-only needs --app PATH"
+  read_app "$APP"
+  scan_app_for "test-only string" "${TEST_STRINGS[@]}"
+  if (( HITS )); then
+    printf 'check-public: FAILED, %d test-only strings in the app.\n' "$HITS" >&2
+    return 1
+  fi
+  printf 'check-public: clean. The app holds none of the test-only strings.\n'
 }
 
 run_check() {
@@ -362,6 +399,14 @@ self_test() {
   expect 2 "an app with an unreadable file" "${run[@]}" --app "$tmp/Locked.app"
   chmod 600 "$tmp/Locked.app/data.bin"
 
+  # Test-only strings: the public app scan and the scan of either edition on its own.
+  fake_app "$tmp/TestMode.app" '-KessikUITest'
+  expect 1 "fails on a test-only string in the app" "${run[@]}" --app "$tmp/TestMode.app"
+  expect 1 "--test-strings-only fails on a test-only string" "$check" --test-strings-only --app "$tmp/TestMode.app"
+  fake_app "$tmp/Words.app" 'studio.tail9f2c.ts.net plantedperson'
+  expect 0 "--test-strings-only reads no personal or generic words" "$check" --test-strings-only --app "$tmp/Words.app"
+  expect 2 "--test-strings-only with no app" "$check" --test-strings-only
+
   # Encodings of the words file (audit 2, N7).
   printf '\357\273\277plantedperson\n' > "$tmp/bom.txt"
   printf 'let who = "PlantedPerson"\n' > "$tmp/Kessik/App/Planted.swift"
@@ -432,6 +477,8 @@ if (( BUILD_PHASE )); then
   build_phase
 elif (( SELFTEST )); then
   self_test
+elif (( TEST_ONLY )); then
+  run_test_strings_check
 else
   run_check
 fi

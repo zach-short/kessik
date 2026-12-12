@@ -20,6 +20,19 @@ struct KessikApp: App {
     @State private var lock: AppLock
 
     init() {
+        #if DEBUG
+        if UITestMode.isOn {
+            UITestMode.prepare()
+            _showSplash = State(initialValue: false)
+            _lock = State(initialValue: AppLock(isOn: { false }))
+            // Kept in memory with no Mac, so nothing connects.
+            let store = AppStore(hosts: [])
+            _store = State(initialValue: store)
+            _link = State(initialValue: MacLink(host: .unset))
+            AppFont.styleBars()
+            return
+        }
+        #endif
         // Before AppStore reads the Mac list: a fresh install gets the settings of the last one back.
         SettingsBackup.restoreIfNeeded()
         SettingsBackup.start()

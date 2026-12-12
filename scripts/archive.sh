@@ -15,7 +15,8 @@
 # The checks, in order: the newest entry in release-notes.json is the version in project.yml;
 # scripts/check-public.sh passes its self test and finds nothing in the public sources; the
 # archive has a real bundle id that is not a Kessik Home id, and the privacy manifest; and
-# check-public.sh finds nothing in the built app. A real archive requires the personal words file
+# check-public.sh finds nothing in the built app. Then it builds Kessik Home Release for the
+# simulator, unsigned, and check-public.sh finds no test-only string in it. A real archive requires the personal words file
 # (Config/personal-words.txt); without it the archive stops. --check-only runs without it if it
 # must, and then says plainly that the words half was skipped.
 #
@@ -131,7 +132,19 @@ fi
 echo "    privacy manifest present"
 
 scripts/check-public.sh "${WORDS_ARGS[@]}" --app "$APP_DIR" \
-  || { echo "REFUSING TO SHIP: the built app holds personal data (above)." >&2; exit 1; }
+  || { echo "REFUSING TO SHIP: the built app holds personal data or test code (above)." >&2; exit 1; }
+
+# Kessik Home holds personal words, so the scan above cannot read it. It is checked for test-only
+# strings alone: the test mode must be in no Release build of either edition.
+echo "==> Building Kessik Home Release for the simulator, unsigned, to check for test code"
+xcodebuild -project Kessik.xcodeproj -scheme 'Kessik Home' -configuration Release \
+  -destination 'generic/platform=iOS Simulator' \
+  -skipPackagePluginValidation -skipMacroValidation \
+  -derivedDataPath build/check-home \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+scripts/check-public.sh --test-strings-only --app "$ROOT/build/check-home/Build/Products/Release-iphonesimulator/KessikHome.app" \
+  || { echo "REFUSING TO SHIP: test code is in a Release build (above)." >&2; exit 1; }
 
 if (( CHECK_ONLY )); then
   echo "==> Checks passed. Nothing was archived or exported."
