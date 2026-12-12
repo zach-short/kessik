@@ -401,8 +401,8 @@ enum Bridge {
         var errorDescription: String? { "The app built a bad bridge request." }
     }
 
-    /// The bridge answered with `{"ok": false, ...}`. `detail` is the bridge's own text: it is kept
-    /// for tests and never shown, because it can hold paths and git output.
+    /// The bridge answered with `{"ok": false, ...}`. `detail` is the bridge's own text. It can hold
+    /// paths and git output, so only the start sheet shows it, as one cleaned first line (`startRefusalLine`).
     struct Refused: LocalizedError {
         var detail: String
         var errorDescription: String? { "The bridge on Mac did not make the change. Try again later." }
@@ -859,8 +859,17 @@ extension Bridge {
         }
         guard startModels.contains(f.model) else { throw StartRefused(reason: "That model is not allowed for a test job.") }
         guard startEfforts.contains(f.effort) else { throw StartRefused(reason: "That effort is not allowed.") }
-        guard (8...4000).contains(f.task.unicodeScalars.count), !f.task.contains("\0"), let first = f.task.first, !"-/!".contains(first) else {
+        guard !f.task.contains("\0"),
+              f.task.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count >= 8,
+              f.task.unicodeScalars.count <= 4000, !(taskHead(f.task).map { "-/!".contains($0) } ?? false) else {
             throw StartRefused(reason: "The task must be 8 to 4000 characters and must not start with -, / or !.")
+        }
+    }
+
+    /// The first character that is not white space, a control or a format character (bridge/start.py `task_head`).
+    static func taskHead(_ task: String) -> Character? {
+        task.first { c in
+            !c.isWhitespace && !c.unicodeScalars.allSatisfy { $0.properties.generalCategory == .control || $0.properties.generalCategory == .format }
         }
     }
 
@@ -915,12 +924,25 @@ extension Bridge {
         return try startPayload(f, approval: try await signer(target, preview.level))
     }
 
+    /// The first line of the bridge's reason: a leading "Refused: " dropped, the Mac home shown as "~", at most 200 characters.
+    static func startRefusalLine(_ detail: String, home: String?) -> String {
+        var line = (detail.split(separator: "\n").first.map(String.init) ?? "").trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix("Refused: ") { line = String(line.dropFirst("Refused: ".count)) }
+        if let home, !home.isEmpty { line = line.replacingOccurrences(of: home, with: "~") }
+        return String(line.prefix(200))
+    }
+
+    /// The path with the Mac home shown as "~", for the screen only.
+    static func shownPath(_ path: String, home: String?) -> String {
+        guard let home, !home.isEmpty, path.hasPrefix(home + "/") else { return path }
+        return "~" + path.dropFirst(home.count)
+    }
+
     /// One calm line for a refused or failed call. The bridge's own reason shows when it gave one.
-    static func startMessage(for error: Error, fallback: (Error) -> String) -> String {
+    static func startMessage(for error: Error, home: String? = nil, fallback: (Error) -> String) -> String {
         if let refused = error as? Refused {
-            let first = refused.detail.split(separator: "\n").first.map(String.init) ?? ""
-            let line = first.trimmingCharacters(in: .whitespaces)
-            if !line.isEmpty { return "The bridge refused: " + String(line.prefix(200)) }
+            let line = startRefusalLine(refused.detail, home: home)
+            if !line.isEmpty { return "The bridge refused: " + line }
         }
         if let refused = error as? StartRefused { return refused.reason }
         return fallback(error)

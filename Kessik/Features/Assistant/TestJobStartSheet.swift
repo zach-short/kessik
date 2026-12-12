@@ -22,6 +22,13 @@ struct TestJobStartSheet: View {
     @State private var line: String?
     @State private var started: Bridge.StartResult?
 
+    /// The Mac home, taken from the repo path, so it can be shown as "~".
+    private var home: String? {
+        guard let path, let folder = Bridge.startRepos.first(where: { $0.name == repo })?.folder else { return nil }
+        let tail = "/Developer/" + folder
+        return path.hasSuffix(tail) ? String(path.dropLast(tail.count)) : nil
+    }
+
     private var bridge: BridgeLink { BridgeLink(link: link) }
 
     private var fields: Bridge.StartFields? {
@@ -57,6 +64,7 @@ struct TestJobStartSheet: View {
                 }
                 if let preview {
                     Section("Preview") {
+                        LabeledContent("Folder", value: Bridge.shownPath(previewed?.path ?? "", home: home))
                         LabeledContent("Base", value: String(preview.base.prefix(10)))
                         LabeledContent("Claude home", value: String(preview.claudeHome.prefix(10)))
                         DisclosureGroup("Full commits") {
@@ -67,7 +75,7 @@ struct TestJobStartSheet: View {
                     }
                 }
                 if let started {
-                    Section { Text("Started job \(started.job), \(started.state).").font(.appSubheadline) }
+                    Section { Text("\(started.state == "failed" ? "Job \(started.job) started, then its session ended." : "Started job \(started.job), \(started.state).")").font(.appSubheadline) }
                 }
                 if let line { Section { Text(line).font(.appSubheadline).foregroundStyle(Theme.textSecondary) } }
                 Section {
@@ -95,10 +103,11 @@ struct TestJobStartSheet: View {
     }
 
     private func message(_ error: Error) -> String {
-        Bridge.startMessage(for: error) { BridgeLink.message(for: $0, host: link.host) }
+        Bridge.startMessage(for: error, home: home) { BridgeLink.message(for: $0, host: link.host) }
     }
 
     private func runPreview() async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         line = nil
@@ -109,9 +118,12 @@ struct TestJobStartSheet: View {
             let path = try await bridge.startPath(for: repoInfo)
             self.path = path
             guard let fields else { return }
+            let asked = fields
             let result = try await bridge.previewStart(fields)
-            _ = try Bridge.checkedStartTarget(fields, preview: result)
-            previewed = fields
+            // A reply for fields that changed while it was on the way is dropped.
+            guard self.fields == asked else { return }
+            _ = try Bridge.checkedStartTarget(asked, preview: result)
+            previewed = asked
             preview = result
         } catch {
             line = message(error)
@@ -119,7 +131,7 @@ struct TestJobStartSheet: View {
     }
 
     private func start() async {
-        guard let previewed, let preview else { return }
+        guard !busy, started == nil, let previewed, let preview else { return }
         busy = true
         defer { busy = false }
         line = nil

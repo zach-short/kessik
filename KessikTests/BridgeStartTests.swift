@@ -130,4 +130,22 @@ final class BridgeStartTests: XCTestCase {
         XCTAssertNil(Bridge.startPath(home: "/a/../b", repo: repo))
         XCTAssertNil(Bridge.startPath(home: "/a\n/b", repo: repo))
     }
+
+    func testTaskCheckMatchesTheBridge() {
+        XCTAssertThrowsError(try Bridge.checkedStartFields(fields(task: " -x and more words")))
+        XCTAssertThrowsError(try Bridge.checkedStartFields(fields(task: "\u{FEFF}/skill run now")))
+        XCTAssertThrowsError(try Bridge.checkedStartFields(fields(task: "\n!bang task here")))
+        XCTAssertThrowsError(try Bridge.checkedStartFields(fields(task: "   short   ")))
+        XCTAssertThrowsError(try Bridge.checkedStartFields(fields(task: String(repeating: "a", count: 4001))))
+        XCTAssertNoThrow(try Bridge.checkedStartFields(fields(task: " fine task here ")))
+    }
+
+    func testRefusalLineAndShownPath() {
+        let detail = "Refused: no folder at /Users/example/Developer/sandbox/kessik-test\nsecond line"
+        XCTAssertEqual(Bridge.startRefusalLine(detail, home: "/Users/example"), "no folder at ~/Developer/sandbox/kessik-test")
+        XCTAssertEqual(Bridge.startRefusalLine("plain", home: nil), "plain")
+        XCTAssertEqual(Bridge.startRefusalLine(String(repeating: "x", count: 300), home: nil).count, 200)
+        XCTAssertEqual(Bridge.shownPath(path, home: "/Users/example"), "~/Developer/sandbox/kessik-test")
+        XCTAssertEqual(Bridge.shownPath(path, home: nil), path)
+    }
 }

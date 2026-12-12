@@ -61,3 +61,5 @@ What is fixed: the app signs only a target it computed itself (card, 40 hex comm
 Questions answered: the bridge's refusal reason is shown (first line, 200 characters) in the sheet; other errors use the usual calm text.
 
 Left owed: P5 with the owner (tap Start on the phone, record job, clone, branch, base, probe results in home-server item 173). The sheet itself was not run on a device.
+
+Fix round 1: audit findings N1, N2, N4 (stale reply), refusal text, task check, failed wording.
