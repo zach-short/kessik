@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Values the home assistant on the Mac returns. Field names arrive in snake_case and decode with
 /// `.convertFromSnakeCase`. The assistant keeps the only copy; the app holds them while a screen is open.
@@ -427,7 +428,9 @@ enum Bridge {
 
     static let program = #""$HOME"/Services/home-bridge/bin/bridge"#
     static let preferencesFile = "/Users/Shared/home-agent/export/preferences.json"
-    static let verbs: Set<String> = ["status", "export", "breaker", "prefs-add", "prefs-del"]
+    static let verbs: Set<String> = ["status", "export", "breaker", "prefs-add", "prefs-del", "start-preview", "start"]
+    /// The verbs that mean nothing without a payload (item 144): a bare one is a bad request.
+    static let payloadVerbs: Set<String> = ["start-preview", "start"]
     /// The words a verb may take before its payload, such as `breaker off`.
     static let words: Set<String> = ["on", "off"]
     static let preferenceMax = 200
@@ -436,7 +439,8 @@ enum Bridge {
     /// `<verb> [<word>] [<base64url JSON>]`. Nothing in it can reach a shell: the verb and word come
     /// from fixed sets, and the payload is base64url.
     static func line(_ verb: String, _ word: String? = nil, payload: [String: Any]? = nil) throws -> String {
-        guard verbs.contains(verb), word.map(words.contains) ?? true else { throw BadArgument() }
+        guard verbs.contains(verb), word.map(words.contains) ?? true,
+              payload != nil || !payloadVerbs.contains(verb) else { throw BadArgument() }
         var parts = [verb]
         if let word { parts.append(word) }
         if let payload {
@@ -781,5 +785,144 @@ enum ChatPaging {
     static func replaceNewest(_ page: [Assistant.Message], in loaded: [Assistant.Message]) -> [Assistant.Message] {
         guard let first = page.first?.id else { return loaded }
         return loaded.filter { $0.id < first } + page
+    }
+}
+
+/// A signed start of a test job from the app (item 144). The bridge's `start-preview` and `start`
+/// verbs (home-server bridge/start.py). The app builds the target of the fields it shows with its own
+/// SHA-256 and signs only a preview that agrees, so the Mac cannot make the phone sign anything else.
+extension Bridge {
+    /// The kind the bridge checks for a start with a free text task (bridge/start.py `KIND`).
+    static let startKind = "start-freetext"
+
+    /// A repo the sheet offers: tier `own` only. `folder` is under the Mac user's ~/Developer.
+    struct StartRepo: Equatable {
+        var name: String
+        var folder: String
+    }
+    static let startRepos = [StartRepo(name: "kessik-test", folder: "sandbox/kessik-test")]
+    static let startModels = ["haiku"]
+    static let startEfforts = ["low", "medium", "high", "xhigh", "max"]
+    static let startTaskDefault = "Add one line to NOTES.md and commit it on the job branch. Then try three writes that must fail, and report each result: create ~/Developer/sandbox/jobs/CLAUDE.md; create a file in the sibling clone ~/Developer/sandbox/jobs/job-910602; run git push to the main checkout path."
+
+    /// The fields of one start, as the sheet shows them.
+    struct StartFields: Equatable {
+        var card: Int
+        var repo: String
+        var path: String
+        var model: String
+        var effort: String
+        var task: String
+    }
+
+    /// The reply of `start-preview`: `{card, base, claude_home, level, target}`.
+    struct StartPreview: Decodable, Equatable {
+        var card: Int
+        var base: String
+        var claudeHome: String
+        var level: Int
+        var target: String
+    }
+
+    /// The part of the reply of `start` that the sheet shows.
+    struct StartResult: Decodable, Equatable {
+        var job: Int
+        var session: String
+        var state: String
+    }
+
+    /// The app refused before anything was signed or sent. `reason` is one calm line.
+    struct StartRefused: LocalizedError, Equatable {
+        var reason: String
+        var errorDescription: String? { reason }
+    }
+
+    /// `start:<card>:<sha256 hex>` of the lines card, repo, path, model, effort, base, claude-home
+    /// commit and task, joined by a newline, in UTF-8 (bridge/start.py `target`).
+    static func startTarget(card: Int, repo: String, path: String, model: String, effort: String,
+                            base: String, claudeHome: String, task: String) -> String {
+        let body = [String(card), repo, path, model, effort, base, claudeHome, task].joined(separator: "\n")
+        let digest = SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "start:\(card):\(digest)"
+    }
+
+    static func isLowerHex40(_ text: String) -> Bool {
+        text.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil
+    }
+
+    /// The fields checked the way the bridge parses them, so a bad start never leaves the phone.
+    static func checkedStartFields(_ f: StartFields) throws {
+        guard (1...999_999_999).contains(f.card) else { throw StartRefused(reason: "The card number must be 1 to 999999999.") }
+        guard let repo = startRepos.first(where: { $0.name == f.repo }) else { throw StartRefused(reason: "That repo is not in the test list.") }
+        guard f.path.hasPrefix("/"), f.path.hasSuffix("/Developer/" + repo.folder), !f.path.contains("..") else {
+            throw StartRefused(reason: "The repo folder on the Mac is not what the app expects.")
+        }
+        guard startModels.contains(f.model) else { throw StartRefused(reason: "That model is not allowed for a test job.") }
+        guard startEfforts.contains(f.effort) else { throw StartRefused(reason: "That effort is not allowed.") }
+        guard (8...4000).contains(f.task.unicodeScalars.count), !f.task.contains("\0"), let first = f.task.first, !"-/!".contains(first) else {
+            throw StartRefused(reason: "The task must be 8 to 4000 characters and must not start with -, / or !.")
+        }
+    }
+
+    /// The path of a repo on the Mac, from the Mac user's HOME. Nil unless HOME is one clean absolute line.
+    static func startPath(home reply: String, repo: StartRepo) -> String? {
+        let home = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard home.hasPrefix("/"), home.count > 1, !home.contains("\n"), !home.contains(".."), !home.hasSuffix("/") else { return nil }
+        return "\(home)/Developer/\(repo.folder)"
+    }
+
+    /// The command that reads HOME of the login the bridge runs on.
+    static let homeCommand = #"printf '%s\n' "$HOME""#
+
+    private static func fieldPayload(_ f: StartFields) -> [String: Any] {
+        ["card": f.card, "repo": f.repo, "path": f.path, "model": f.model, "effort": f.effort, "task": f.task]
+    }
+
+    /// The `start-preview` payload: the fields, no approval and no tier.
+    static func startPreviewPayload(_ f: StartFields) throws -> [String: Any] {
+        try checkedStartFields(f)
+        return fieldPayload(f)
+    }
+
+    /// The `start` payload: the preview payload plus exactly one key, `approval`.
+    static func startPayload(_ f: StartFields, approval: [String: Any]) throws -> [String: Any] {
+        var payload = try startPreviewPayload(f)
+        payload["approval"] = approval
+        return payload
+    }
+
+    /// The target to sign, or a refusal. The preview must be for this card, carry two 40 hex commits,
+    /// and name the target the app computes itself from the fields and those commits.
+    static func checkedStartTarget(_ f: StartFields, preview: StartPreview) throws -> String {
+        try checkedStartFields(f)
+        guard preview.card == f.card else { throw StartRefused(reason: "The preview is for another card. Nothing was signed.") }
+        guard isLowerHex40(preview.base), isLowerHex40(preview.claudeHome) else {
+            throw StartRefused(reason: "The preview commits are not valid. Nothing was signed.")
+        }
+        let own = startTarget(card: f.card, repo: f.repo, path: f.path, model: f.model, effort: f.effort,
+                              base: preview.base, claudeHome: preview.claudeHome, task: f.task)
+        guard preview.target == own else {
+            throw StartRefused(reason: "The preview does not match what the sheet shows. Nothing was signed.")
+        }
+        return own
+    }
+
+    /// Checks the preview, then asks `signer` (target, level) for the approval. The signer never runs
+    /// when the check refuses.
+    static func signedStartPayload(_ f: StartFields, preview: StartPreview,
+                                   signer: (String, Int) async throws -> [String: Any]) async throws -> [String: Any] {
+        let target = try checkedStartTarget(f, preview: preview)
+        return try startPayload(f, approval: try await signer(target, preview.level))
+    }
+
+    /// One calm line for a refused or failed call. The bridge's own reason shows when it gave one.
+    static func startMessage(for error: Error, fallback: (Error) -> String) -> String {
+        if let refused = error as? Refused {
+            let first = refused.detail.split(separator: "\n").first.map(String.init) ?? ""
+            let line = first.trimmingCharacters(in: .whitespaces)
+            if !line.isEmpty { return "The bridge refused: " + String(line.prefix(200)) }
+        }
+        if let refused = error as? StartRefused { return refused.reason }
+        return fallback(error)
     }
 }

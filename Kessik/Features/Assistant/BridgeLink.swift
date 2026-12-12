@@ -248,3 +248,27 @@ extension Bridge {
         return .list(items)
     }
 }
+
+/// The test job start (item 144). Only `TestJobStartSheet`'s Start button reaches `startTestJob`.
+extension BridgeLink {
+    /// HOME of the login the bridge runs on, as the path of the repo.
+    func startPath(for repo: Bridge.StartRepo) async throws -> String {
+        _ = try await link.ensureConnected()
+        guard let path = Bridge.startPath(home: try await link.run(Bridge.homeCommand), repo: repo) else {
+            throw Bridge.StartRefused(reason: "The Mac did not give a home folder the app can use.")
+        }
+        return path
+    }
+
+    func previewStart(_ fields: Bridge.StartFields) async throws -> Bridge.StartPreview {
+        try await call(Bridge.StartPreview.self, "start-preview", payload: try Bridge.startPreviewPayload(fields))
+    }
+
+    /// Checks the preview, signs with the app unlock context (no second Face ID prompt), and starts.
+    func startTestJob(_ fields: Bridge.StartFields, preview: Bridge.StartPreview) async throws -> Bridge.StartResult {
+        let payload = try await Bridge.signedStartPayload(fields, preview: preview) { target, level in
+            try await signed(kind: Bridge.startKind, target: target, level: level, reason: "Start test job \(fields.card)")
+        }
+        return try await call(Bridge.StartResult.self, "start", payload: payload)
+    }
+}

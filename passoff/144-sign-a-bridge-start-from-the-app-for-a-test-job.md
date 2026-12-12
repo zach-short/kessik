@@ -49,3 +49,15 @@ The chat redesign and the in-place job card of row 12, starts for repos other th
 ## Hand back
 
 Gates: `xcodegen generate`; `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` (green is exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing); the same with `-scheme 'Kessik Home'` (exit 0); `scripts/check-public.sh` (clean). Then the Deep review, then P5. Append a close-out section and commit your files by name.
+
+## Close-out, 2026-12-12
+
+Built on Sonnet 5.5 as a tier trial.
+
+What changed: a "Start a test job" button on the Jobs toolbar opens `TestJobStartSheet` (repo, model haiku, effort, card number = highest job id + 1, the P5 task text). Preview calls `start-preview`, shows the base and claude-home commits; Start is on only for a preview whose check passed and whose fields still equal the sheet. Start checks again, signs, and calls `start`. `Bridge.startTarget` ports `bridge/start.py target` with CryptoKit SHA-256; three vectors from the bridge's own function are pinned in `KessikTests/BridgeStartTests.swift`.
+
+What is fixed: the app signs only a target it computed itself (card, 40 hex commits, target must all agree, else a calm refusal before the signer runs). The kind is `start-freetext`, not `start` as the item text said (the bridge refuses any other kind); verbs are `start-preview` (no approval, no tier) and `start` (same payload plus `approval`). Per the owner rule the signature uses the app unlock context through `BridgeLink.signed`: no second Face ID prompt. The only caller of `startTestJob`, and so of `signed(kind: "start-freetext")` for a start, is the sheet's Start button. The repo path is built from the Mac login's own `$HOME`, never a stored name. A bare `start` or `start-preview` line without a payload is refused by `Bridge.line`.
+
+Questions answered: the bridge's refusal reason is shown (first line, 200 characters) in the sheet; other errors use the usual calm text.
+
+Left owed: P5 with the owner (tap Start on the phone, record job, clone, branch, base, probe results in home-server item 173). The sheet itself was not run on a device.

@@ -20,6 +20,7 @@ struct JobsView: View {
     @State private var selection = Set<Int>()
     @State private var toast: String?
     @State private var undoIDs: [Int] = []
+    @State private var startingTest = false
 
     private var selecting: Bool { editMode.isEditing }
 
@@ -76,6 +77,11 @@ struct JobsView: View {
                     }
                 }
             }
+            if !selecting, !archivedList {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Start a test job", systemImage: "play.circle") { startingTest = true }
+                }
+            }
             ToolbarItemGroup(placement: .bottomBar) {
                 if selecting {
                     Button(selection.count == jobs.count ? "Select none" : "Select all") {
@@ -96,6 +102,9 @@ struct JobsView: View {
         .preference(key: ShellBottomBarsHidden.self, value: selecting)
         .refreshable { await load() }
         .task { await load() }
+        .sheet(isPresented: $startingTest) {
+            TestJobStartSheet(nextCard: (jobs.map(\.id).max() ?? 0) + 1) { Task { await load() } }
+        }
         .sheet(item: $activity, onDismiss: {
             if let pendingLaunch { launch = pendingLaunch; self.pendingLaunch = nil }
         }) { target in
