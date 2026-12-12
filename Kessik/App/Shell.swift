@@ -699,6 +699,9 @@ struct Shell: View {
                     .modifier(ShellSheetPresentation(sheet: item) { sheet = nil })
             }
             .fullScreenCover(item: $shellHost) { host in TerminalScreen(host: host) }
+            #if DEBUG && targetEnvironment(simulator)
+            .onChange(of: sheet, initial: true) { _, now in DebugState.shared.sheet = now?.rawValue }
+            #endif
             .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
             .environment(\.openAgentTarget) { go($0) }
             #if KESSIK_HOME

@@ -319,7 +319,7 @@ struct FactsView: View {
         guard gate.showsContent else { return }
         #if DEBUG
         // Synthetic facts for simulator screenshots, where no Mac answers. Debug builds only.
-        if ProcessInfo.processInfo.arguments.contains("-KessikSampleFacts") {
+        if SampleFlag.on("-KessikSampleFacts") {
             let t = "2026-12-10T09:00:00-05:00"
             facts = [
                 Assistant.Fact(id: 1, text: "Prefers SwiftUI over UIKit", topic: "work", source: "manual", updatedAt: t),

@@ -744,31 +744,58 @@ struct NeedsInputLine: View {
 // MARK: - Samples
 
 #if DEBUG
+/// The data a UI test fixture puts in place of the samples below.
+struct TaskSampleData {
+    var jobs: [Assistant.Job] = []
+    var notes: [Assistant.Task] = []
+    var seenJobs: Set<Int> = []
+    var chat: [Assistant.Message] = []
+    /// One older page, which loads when the top of the chat comes into view.
+    var older: [Assistant.Message] = []
+    /// A message that arrives 3 seconds after the chat loads.
+    var late: Assistant.Message?
+    var thinking = false
+    /// The jobs list opens in select mode.
+    var selectsJobs = false
+}
+
 /// Synthetic tasks for simulator screenshots, where no Mac answers. Debug builds only:
 /// `-KessikSampleTasks` fills the Tasks tab and the chat, `-KessikSampleTasksEmpty` shows an
 /// empty Tasks tab, and `-KessikSampleProposed` shows a chat with a proposed card.
 enum TaskSamples {
-    static var on: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleTasks") }
-    static var empty: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleTasksEmpty") }
-    static var proposed: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleProposed") }
+    static var on: Bool { SampleFlag.on("-KessikSampleTasks") }
+    static var empty: Bool { SampleFlag.on("-KessikSampleTasksEmpty") }
+    static var proposed: Bool { SampleFlag.on("-KessikSampleProposed") }
     static var any: Bool { on || empty || proposed }
     /// `-KessikSampleOpenTasks` switches to the Tasks tab at launch; `-KessikSampleThread` also
     /// opens the thread of the task that needs input.
-    static var openTasks: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleOpenTasks") || openThread }
-    static var openThread: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleThread") }
+    static var openTasks: Bool { SampleFlag.on("-KessikSampleOpenTasks") || openThread }
+    static var openThread: Bool { SampleFlag.on("-KessikSampleThread") }
     /// `-KessikSampleAll` shows the All list, so every state is on screen.
-    static var allScope: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleAll") }
+    static var allScope: Bool { SampleFlag.on("-KessikSampleAll") }
     /// `-KessikSampleDone` closes the repo groups and opens the Done group, so the whole group
     /// order, with Done last, is on one screen (item 137).
-    static var doneShown: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleDone") }
+    static var doneShown: Bool { SampleFlag.on("-KessikSampleDone") }
 
     private static func ago(_ minutes: Int) -> String {
         let f = ISO8601DateFormatter()
         return f.string(from: Date.now.addingTimeInterval(TimeInterval(-60 * minutes)))
     }
 
+    static var fixture: TaskSampleData?
+
+    /// False in the UI test mode, which must not write the saved settings: it sets the seen
+    /// records for the launch itself.
+    static var keepsSeen: Bool {
+        #if targetEnvironment(simulator)
+        !UITestMode.isOn
+        #else
+        true
+        #endif
+    }
+
     static var jobs: [Assistant.Job] {
-        [
+        fixture?.jobs ?? [
             job(41, "kessik", "Add a calm empty state to the sessions list", "waiting", "needs", 3),
             job(42, "kessik", "Fix the spacing of the chat composer at large text sizes", "started", "started", 1),
             job(43, "home-server", "Add a health check for the mail loop and report it in the digest", "finished", "stop", 300),
@@ -781,10 +808,10 @@ enum TaskSamples {
     }
 
     /// The sample jobs the owner has seen since they ended: they draw as Done (item 137).
-    static let seenJobs: Set<Int> = [47, 48]
+    static var seenJobs: Set<Int> { fixture?.seenJobs ?? [47, 48] }
 
     static var notes: [Assistant.Task] {
-        [
+        fixture?.notes ?? [
             Assistant.Task(id: 7, title: "Renew the car registration", repo: nil, due: nil, done: false,
                            createdAt: ago(90), finishedAt: nil),
             Assistant.Task(id: 8, title: "Check the release notes before the next build", repo: "kessik", due: nil,

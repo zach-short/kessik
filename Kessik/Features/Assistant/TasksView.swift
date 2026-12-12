@@ -470,7 +470,7 @@ struct TasksView: View {
             jobs = TaskSamples.on ? TaskSamples.jobs : []
             notes = TaskSamples.on ? TaskSamples.notes : []
             if TaskSamples.allScope { scope = .all }
-            for job in jobs where TaskSamples.seenJobs.contains(job.id) {
+            for job in jobs where TaskSamples.keepsSeen && TaskSamples.seenJobs.contains(job.id) {
                 TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)
             }
             seenTick += 1

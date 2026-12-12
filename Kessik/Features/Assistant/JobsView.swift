@@ -325,6 +325,7 @@ struct JobsView: View {
         if TaskSamples.on, !archivedList {
             jobs = TaskSamples.jobs
             loaded = true
+            if TaskSamples.fixture?.selectsJobs == true, let first = jobs.first { startSelecting(with: first.id) }
             return
         }
         #endif

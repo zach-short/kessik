@@ -414,6 +414,9 @@ struct ChatView: View {
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
         atEnd = true
+        #if DEBUG && targetEnvironment(simulator)
+        DebugState.shared.scrollToCount += 1
+        #endif
         withAnimation(.easeOut(duration: 0.2)) {
             if thinking { proxy.scrollTo("typing", anchor: .bottom) } else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
         }
@@ -459,10 +462,21 @@ struct ChatView: View {
     private func load(pollInline: Bool = true) async {
         #if DEBUG
         if Self.sampleMode {
-            messages = TaskSamples.proposed ? TaskSamples.proposedChat : TaskSamples.chat
+            let fixture = TaskSamples.fixture
+            messages = fixture?.chat ?? (TaskSamples.proposed ? TaskSamples.proposedChat : TaskSamples.chat)
             jobs = TaskSamples.proposed ? [] : TaskSamples.jobs
+            thinking = fixture?.thinking ?? false
             loaded = true
             if root, TaskSamples.openTasks { openTarget(.tab(.tasks)) }
+            if let fixture, !fixture.older.isEmpty {
+                older = 1
+                try? await Task.sleep(for: .milliseconds(600))
+                pageReady = true
+            }
+            if let late = fixture?.late, !messages.contains(where: { $0.id == late.id }) {
+                try? await Task.sleep(for: .seconds(3))
+                messages.append(late)
+            }
             return
         }
         #endif
@@ -550,6 +564,22 @@ struct ChatView: View {
     /// One older page, above the messages on screen. The message that was at the top stays where it
     /// was, so the place the person reads does not jump.
     private func loadOlder(_ proxy: ScrollViewProxy) async {
+        #if DEBUG
+        if let page = TaskSamples.fixture?.older, !page.isEmpty {
+            let top = messages.first?.id
+            messages = ChatPaging.prepend(page, to: messages)
+            older = nil
+            if let top {
+                var keep = Transaction()
+                keep.disablesAnimations = true
+                withTransaction(keep) { proxy.scrollTo(top, anchor: .top) }
+                #if targetEnvironment(simulator)
+                DebugState.shared.scrollToCount += 1
+                #endif
+            }
+            return
+        }
+        #endif
         guard !loadingOlder, let mac = store.activeMac, let convID,
               let request = ChatPaging.older(conv: convID, cursor: older) else { return }
         loadingOlder = true
@@ -564,6 +594,9 @@ struct ChatView: View {
                 var keep = Transaction()
                 keep.disablesAnimations = true
                 withTransaction(keep) { proxy.scrollTo(top, anchor: .top) }
+                #if DEBUG && targetEnvironment(simulator)
+                DebugState.shared.scrollToCount += 1
+                #endif
             }
         } catch {
             // The top row stays, so the next scroll to it tries again.

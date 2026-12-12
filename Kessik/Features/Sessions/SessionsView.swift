@@ -59,11 +59,17 @@ struct SessionSections: Equatable {
     }
 }
 
+#if DEBUG
 /// Made-up sessions on two made-up Macs, for screenshots of the grouped list. Only with the
-/// `-KessikSampleSessions` launch argument; it reads no Mac and runs no action.
+/// `-KessikSampleSessions` launch argument; it reads no Mac and runs no action. Debug builds only.
 @MainActor
 enum SessionsSample {
-    static var on: Bool { ProcessInfo.processInfo.arguments.contains("-KessikSampleSessions") }
+    static var on: Bool { SampleFlag.on("-KessikSampleSessions") }
+
+    /// One made-up session: its name, state and the minutes since its last change.
+    typealias Row = (name: String, state: SessionState, minutes: Double)
+    /// The sessions of the two Macs that a UI test fixture sets, in place of the usual six.
+    static var fixture: [[Row]]?
 
     static var sheet: some View {
         let store = AppStore.preview
@@ -76,14 +82,14 @@ enum SessionsSample {
                                created: at.addingTimeInterval(-3600), status: status)
         }
         let first = store.hosts[0], second = store.hosts[1]
-        model.results = [
-            first.id: MacSessions(id: first.id, macName: first.name, outcome: .sessions([
-                session("site-build", .working, minutes: 2), session("notes", .yourTurn, minutes: 40),
-                session("scratch", .unknown, minutes: 0)])),
-            second.id: MacSessions(id: second.id, macName: second.name, outcome: .sessions([
-                session("api-tests", .working, minutes: 9), session("docs", .needsInput, minutes: 5),
-                session("zsh", .shell, minutes: 0)]))
+        let rows: [[Row]] = fixture ?? [
+            [("site-build", .working, 2), ("notes", .yourTurn, 40), ("scratch", .unknown, 0)],
+            [("api-tests", .working, 9), ("docs", .needsInput, 5), ("zsh", .shell, 0)],
         ]
+        model.results = Dictionary(uniqueKeysWithValues: zip([first, second], rows).map { mac, list in
+            (mac.id, MacSessions(id: mac.id, macName: mac.name, outcome: .sessions(
+                list.map { session($0.name, $0.state, minutes: $0.minutes) })))
+        })
         model.loaded = true
         model.showsLive = true
         let none = SessionsActions(attach: { _ in }, archive: { _ in }, restore: { _ in }, newSession: { _ in },
@@ -98,6 +104,7 @@ enum SessionsSample {
         .environment(MacLink(host: first))
     }
 }
+#endif
 
 /// The host of the Sessions sheet: the public Sessions tab and the Kessik Home sheet both show
 /// this. It owns the actions (start, attach, archive, restore, the terminals and the step flow
@@ -146,11 +153,15 @@ struct SessionsView: View {
     }
 
     var body: some View {
+        #if DEBUG
         if SessionsSample.on {
             SessionsSample.sheet
         } else {
             live
         }
+        #else
+        live
+        #endif
     }
 
     private var live: some View {

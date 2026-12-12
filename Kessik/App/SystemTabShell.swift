@@ -64,6 +64,9 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                         .onScrollPhaseChange { _, phase in
                             guard item == selection else { return }
                             userScrolling = phase == .interacting || phase == .decelerating
+                            #if DEBUG && targetEnvironment(simulator)
+                            DebugState.shared.phase = "\(phase)"
+                            #endif
                         }
                         .onScrollGeometryChange(for: CGFloat.self) {
                             TabBarMinimizer.offset(y: $0.contentOffset.y, content: $0.contentSize.height,
@@ -71,6 +74,9 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                                                    top: $0.contentInsets.top, bottom: $0.contentInsets.bottom)
                         } action: { _, y in
                             guard item == selection else { return }
+                            #if DEBUG && targetEnvironment(simulator)
+                            DebugState.shared.offset = y
+                            #endif
                             var next = bar
                             if next.scrolled(to: y, byUser: userScrolling) {
                                 withAnimation(motion) { bar = next }
@@ -107,12 +113,16 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
             }
         }
         .onAppear {
+            #if DEBUG
             // Screenshots only: `-KessikSampleMinimized` starts with the tab bar minimized, and
             // `-KessikSampleSessions` opens the Sessions sheet from the corner button's action.
-            let arguments = ProcessInfo.processInfo.arguments
-            if arguments.contains("-KessikSampleMinimized") { bar.scrolled(to: 100) }
-            if arguments.contains("-KessikSampleSessions") { onSessions?() }
+            if SampleFlag.on("-KessikSampleMinimized") { bar.scrolled(to: 100) }
+            if SampleFlag.on("-KessikSampleSessions") { onSessions?() }
+            #endif
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .modifier(UITestShellHook(selection: $selection, minimized: bar.minimized, keyboardUp: keyboardUp))
+        #endif
         .onChange(of: selection) { old, new in
             expand()
             slideIn(from: old, to: new)

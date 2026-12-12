@@ -284,7 +284,7 @@ struct CapabilitiesView: View {
     private func load() async {
         #if DEBUG
         // A synthetic table for simulator screenshots, where no Mac answers. Debug builds only.
-        if ProcessInfo.processInfo.arguments.contains("-KessikSampleCapabilities") {
+        if SampleFlag.on("-KessikSampleCapabilities") {
             table = try? Assistant.decoder().decode(Assistant.Capabilities.self, from: Data(Self.sample.utf8))
             error = nil
             return

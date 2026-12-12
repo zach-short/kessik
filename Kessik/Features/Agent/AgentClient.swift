@@ -487,7 +487,18 @@ final class SSHAgentTransport: AgentTransport {
 /// `-KessikFakeAgent`. It answers from synthetic fixtures and never opens a connection.
 @MainActor
 final class FakeAgentTransport: AgentTransport {
-    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-KessikFakeAgent") }
+    static var isOn: Bool {
+        #if targetEnvironment(simulator)
+        // The UI test mode never connects to a Mac.
+        if UITestMode.isOn { return true }
+        #endif
+        return SampleFlag.on("-KessikFakeAgent")
+    }
+
+    /// The data note the fake agent gives.
+    static let note = "Chats stay on this Mac and go only to a local model."
+    /// The quick-reply choices a UI test fixture sets, in place of the usual two.
+    static var choices: [String]?
 
     /// One fake agent for the whole run, so its chat lasts while the app is open.
     static let shared = FakeAgentTransport()
@@ -512,14 +523,14 @@ final class FakeAgentTransport: AgentTransport {
             reply = ["ok": true, "protocol": AgentWire.protocolName, "version": 1, "name": "Test agent",
                      "groups": ["chat"], "verbs": AgentWire.chatVerbs,
                      "limits": ["request": 16384, "text": 8000, "reply": 1_048_576],
-                     "data": ["leaves_machine": false, "note": "Chats stay on this Mac and go only to a local model."]]
+                     "data": ["leaves_machine": false, "note": Self.note]]
         case "health":
             reply = ["ok": true, "health": ["status": "ok", "detail": "Ready"]]
         case "convs":
             reply = ["ok": true, "convs": [["id": 1, "title": "Today", "last": messages.last?["text"] ?? ""]]]
         case "conv":
             reply = ["ok": true, "messages": messages,
-                     "turn": ["id": 1, "conv_id": 1, "status": "done", "choices": ["Thanks", "Anything else?"]]]
+                     "turn": ["id": 1, "conv_id": 1, "status": "done", "choices": Self.choices ?? ["Thanks", "Anything else?"]]]
         case "send":
             let next = messages.count + 1
             messages.append(["id": next, "role": "user", "text": Self.text(of: line)])
