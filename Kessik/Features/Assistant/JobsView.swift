@@ -329,7 +329,11 @@ struct JobsView: View {
             return
         }
         #endif
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        guard let mac = ListReadFixture.active == nil ? store.activeMac : FakeAgentTransport.mac else { return }
+        #else
         guard let mac = store.activeMac else { return }
+        #endif
         do {
             jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
             error = nil
@@ -337,6 +341,12 @@ struct JobsView: View {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        // Drive another read of this page without a gesture or a write.
+        if await ListReadFixture.active?.requestRefresh(for: archivedList ? "archived-jobs" : "jobs") == true {
+            await load()
+        }
+        #endif
     }
 }
 

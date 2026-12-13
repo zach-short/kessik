@@ -79,7 +79,11 @@ struct DraftsView: View {
     }
 
     private func load() async {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        guard let mac = ListReadFixture.active == nil ? store.activeMac : FakeAgentTransport.mac else { return }
+        #else
         guard let mac = store.activeMac else { return }
+        #endif
         do {
             drafts = try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, "drafts", [50]).drafts
             error = nil
@@ -87,6 +91,12 @@ struct DraftsView: View {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        // Drive another read of this page without a gesture or a write.
+        if await ListReadFixture.active?.requestRefresh(for: "drafts 50") == true {
+            await load()
+        }
+        #endif
     }
 
     private func mark(_ draft: Assistant.Draft, verdict: String, classOK: Bool?, note: String) async {
