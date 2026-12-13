@@ -6,10 +6,7 @@ final class StateTests: XCTestCase {
     static let states: [UIState] = [
         UIState("emptyChat", shows: "Try asking"),
         UIState("shortChat", shows: "water the plants"),
-        UIState("longChat", shows: "Line 20 of a long reply",
-                // A finding for the app, not for the state: the one scroll to the end of a long
-                // lazy chat does not always land at the same place.
-                varies: "the chat's scroll to its newest message lands at more than one place"),
+        UIState("longChat", shows: "Message 150."),
         UIState("geometryChat", shows: "A bubble of middle width"),
         UIState("thinking", shows: "The assistant is answering", moves: "the typing dots"),
         UIState("lateReply", shows: "One more thing", wait: 5),
@@ -37,6 +34,22 @@ final class StateTests: XCTestCase {
         UIState("sampleDone", shows: "Write the release notes"),
         UIState("sampleCapabilities", shows: "Reads your mail", moves: "the agent mark"),
     ]
+
+    // Two identical pictures can still hide the last message behind the composer.
+    func testLongChatEndsAboveComposer() throws {
+        let state = try XCTUnwrap(Self.states.first { $0.name == "longChat" })
+        let app = XCUIApplication.kessik(["-KessikFixture", state.name])
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(try waitForState(state, in: app).still)
+        let message = app.staticTexts[state.shows].firstMatch
+        let send = app.buttons["Send"].firstMatch
+        XCTAssertTrue(message.exists)
+        XCTAssertTrue(send.exists)
+        XCTAssertGreaterThan(message.frame.minY, app.frame.minY)
+        // The label frame excludes the eight points of padding inside the bubble.
+        XCTAssertLessThan(message.frame.maxY + 8, send.frame.minY)
+    }
 
     func testNamesMatchTheApp() throws { try checkNames(Self.states) }
 

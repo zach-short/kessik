@@ -99,6 +99,10 @@ struct ChatView: View {
         return max(0, scrollBottom - composerTop)
     }
 
+    // While the first page settles, let the scroll view follow its bottom edge through
+    // changes in lazy row heights and the composer inset. Short chats keep their top origin.
+    private var openingPage: Bool { older != nil && !pageReady }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -107,17 +111,28 @@ struct ChatView: View {
                         Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                actionTitle: "Open Settings") { showTab(.settings) }
                     }
-                    // Older messages load when the top comes into view (item 127).
-                    if older != nil, pageReady {
+                    // Reserve the loader row immediately. Inserting it later moves the last message.
+                    if older != nil {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .id("older")
-                            .onAppear { Task { await loadOlder(proxy) } }
+                            .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
                             .accessibilityLabel("Loading older messages")
                     }
                     if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
-                    ForEach(TaskChatRow.rows(messages)) { item in
+                    let rows = TaskChatRow.rows(messages)
+                    // Measure the current page together. Older rows stay lazy, so scrolling
+                    // back through history never makes the measured group grow past one page.
+                    let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
+                    ForEach(rows.dropLast(recent)) { item in
                         chatRow(item).id(item.id)
+                    }
+                    if recent > 0 {
+                        VStack(alignment: .leading, spacing: Theme.Space.m) {
+                            ForEach(rows.suffix(recent)) { item in
+                                chatRow(item).id(item.id)
+                            }
+                        }
                     }
                     // A job that waits for the owner gets one line at the end of the chat. It is
                     // drawn from the jobs list, not stored.
@@ -132,6 +147,7 @@ struct ChatView: View {
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.vertical, Theme.Space.m)
             }
+            .defaultScrollAnchor(openingPage ? .bottom : nil)
             .scrollDismissesKeyboard(.interactively)
             // The chat box floats over the page. If the stack did not give the list the room under
             // the box, the list takes it here, so the newest message ends above the box (item 124).
@@ -413,6 +429,7 @@ struct ChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
+        guard !openingPage else { return }
         atEnd = true
         #if DEBUG && targetEnvironment(simulator)
         DebugState.shared.scrollToCount += 1
