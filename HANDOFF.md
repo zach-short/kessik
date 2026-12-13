@@ -22,6 +22,7 @@ Read in this order: this file, then `PASSOFF.md` (what is next), then your item'
 | Test | `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` | design section 10 (not run by the board writer) |
 | Known red test | `ImageUploadTests.testOtherImagesBecomeJPEG` fails; the run is green when it is the only failure (exit 65) | design section 10 |
 | Site build | `cd site && npm run build` | `site/package.json` |
+| Screen walk | `UITests/walk.sh` writes a picture of each named state to `build/walk/`, with top and bottom crops. It does not take a `wk` slot itself, so check `wk slots` first | run 2026-12-12: 32 states, about 6 minutes with a warm cache |
 
 **What an agent cannot verify here.** The physical iPhone, Face ID, App Store Connect and the
 Apple developer portal. A session that needs one ends with exactly what Zach should tap and what

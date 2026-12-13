@@ -145,18 +145,14 @@ extension XCTestCase {
                              "debug.state is not JSON: \(value)", file: file, line: line)
     }
 
-    /// Launches the app into `state`, waits for the screen to rest and reads it. A state that
-    /// moves is read after its wait.
+    /// Waits for `state` in the launched app: its wait, then, unless it moves by design, up to ten
+    /// seconds for two pictures in a row to be the same. `still` is false when that did not happen.
     @MainActor
-    func enter(_ state: UIState) throws -> StateEntry {
-        let app = XCUIApplication.kessik(["-KessikFixture", state.name])
-        app.launch()
-        defer { app.terminate() }
+    func waitForState(_ state: UIState, in app: XCUIApplication) throws -> (picture: Picture, still: Bool) {
         _ = try debugState(app)
         Thread.sleep(forTimeInterval: state.wait)
         var picture = Picture(XCUIScreen.main.screenshot())
-        let rests = state.moves == nil
-        let end = Date().addingTimeInterval(rests ? 10 : 0)
+        let end = Date().addingTimeInterval(state.moves == nil ? 10 : 0)
         var still = false
         while !still, Date() < end {
             Thread.sleep(forTimeInterval: 0.7)
@@ -164,9 +160,26 @@ extension XCTestCase {
             still = next.difference(picture) <= pictureLimit
             picture = next
         }
-        if rests { XCTAssertTrue(still, "\(state.name) did not come to rest") }
-        let words = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", state.shows, state.shows)
-        let shows = app.descendants(matching: .any).matching(words).firstMatch.exists
+        return (picture, still)
+    }
+
+    /// True when some element of the app holds `words`.
+    @MainActor
+    func holds(_ words: String, in app: XCUIApplication) -> Bool {
+        let match = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", words, words)
+        return app.descendants(matching: .any).matching(match).firstMatch.exists
+    }
+
+    /// Launches the app into `state`, waits for the screen to rest and reads it. A state that
+    /// moves is read after its wait.
+    @MainActor
+    func enter(_ state: UIState) throws -> StateEntry {
+        let app = XCUIApplication.kessik(["-KessikFixture", state.name])
+        app.launch()
+        defer { app.terminate() }
+        let (picture, still) = try waitForState(state, in: app)
+        if state.moves == nil { XCTAssertTrue(still, "\(state.name) did not come to rest") }
+        let shows = holds(state.shows, in: app)
         let tree = elements(of: app)
         keepScreenshot("state-\(state.name)")
         let kept = XCTAttachment(string: tree.map(\.line).joined(separator: "\n"))
