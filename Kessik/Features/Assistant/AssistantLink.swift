@@ -53,7 +53,7 @@ final class AssistantLink {
         let line = try AssistantRequest.line(verb, numbers, payload: payload)
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
         if let script = ListReadFixture.active {
-            return try await Self.decode(type, from: script.output(for: line))
+            return try await Self.decode(type, from: script.output(for: line, to: mac))
         }
         #endif
         let client = try await ensureConnected(mac: mac, user: user)

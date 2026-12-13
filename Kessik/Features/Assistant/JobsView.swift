@@ -330,7 +330,7 @@ struct JobsView: View {
         }
         #endif
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        guard let mac = ListReadFixture.active == nil ? store.activeMac : FakeAgentTransport.mac else { return }
+        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
         #else
         guard let mac = store.activeMac else { return }
         #endif
@@ -342,10 +342,7 @@ struct JobsView: View {
         }
         loaded = true
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        // Drive another read of this page without a gesture or a write.
-        if await ListReadFixture.active?.requestRefresh(for: archivedList ? "archived-jobs" : "jobs") == true {
-            await load()
-        }
+        await ListReadFixture.active?.didLoad(archivedList ? "archived-jobs" : "jobs") { await load() }
         #endif
     }
 }

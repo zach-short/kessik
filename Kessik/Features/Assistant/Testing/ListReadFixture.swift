@@ -6,6 +6,9 @@ import notify
 @MainActor
 final class ListReadFixture {
     private(set) static var active: ListReadFixture?
+    private var scenario = ""
+    private var trace = ""
+    private(set) var host = FakeAgentTransport.mac
     private let command: String
     private var replies: [String]
 
@@ -19,6 +22,12 @@ final class ListReadFixture {
         guard UITestMode.isOn, let index = args.firstIndex(of: "-KessikListRead") else { return nil }
         precondition(args.indices.contains(index + 1) && UITestMode.fixtureName == nil)
         let name = args[index + 1]
+        if name == "reviewSaved" || name == "reviewRejected" {
+            let replies = name == "reviewSaved" ? ["before", "saved", "unavailable", "after"] : ["before", "rejected"]
+            active = ListReadFixture(command: "drafts 50", replies: replies)
+            active?.scenario = name
+            return UITestFixture(name: name, tab: .chat, open: .sheet(.drafts))
+        }
         let prefix: String
         let command: String
         let key: String
@@ -34,6 +43,7 @@ final class ListReadFixture {
         }
         let replies: [String]
         switch name.dropFirst(prefix.count) {
+        case "Account": replies = [key + "FilledA", key + "FilledB", "InitialFailure"]
         case "Failure": replies = ["InitialFailure"]
         case "Filled": replies = [key + "FilledA"]
         case "Empty": replies = [key + "Empty"]
@@ -41,7 +51,8 @@ final class ListReadFixture {
         default: preconditionFailure("Unknown list reply")
         }
         active = ListReadFixture(command: command, replies: replies)
-        if replies.count == 2 { active?.listen() }
+        active?.scenario = name
+        if replies.count > 1 { active?.listen() }
         return UITestFixture(name: name, tab: prefix == "drafts" ? .chat : .work, open: open)
     }
 
@@ -74,26 +85,63 @@ final class ListReadFixture {
         notify_cancel(tokens[number - 1])
     }
 
-    func requestRefresh(for line: String) async -> Bool {
-        guard command == line, step == 1 else { return false }
+    // A and B share a view in this stress test. Neither is saved in AppStore.
+    func didLoad(_ line: String, read: @escaping @MainActor () async -> Void) async {
+        guard command == line, step == 1 else { return }
         do {
-            try await wait(2)
-            step = 2
-            return true
+            if scenario.hasSuffix("Account") {
+                try await wait(1)
+                let late = Task { await read() }
+                try await wait(2)
+                precondition(step == 2)
+                host = Host(name: "Fixture B", hostname: "fixture-b.invalid", username: "fixture")
+                await read()
+                precondition(step == 3)
+                UITestMode.recordListStage(scenario + "-b-error")
+                await late.value
+                UITestMode.recordListStage(scenario + "-late")
+            } else {
+                try await wait(2)
+                step = 2
+                await read()
+            }
         } catch {
-            return false
+            // The UI driver fails if a required stage never arrives.
+            return
         }
     }
 
-    func output(for line: String) async throws -> String {
+    private func review(_ line: String) -> String {
+        precondition(!replies.isEmpty)
+        let key = replies.removeFirst()
+        let mark = key == "saved" || key == "rejected"
+        precondition(line == (mark ? ListScenarioInputs.mark : command), "Unexpected review command")
+        trace += mark ? "-mark" : "-list"
+        UITestMode.recordListStage(scenario + trace)
+        guard let reply = ListScenarioInputs.reply(key) else { preconditionFailure("Unknown review reply") }
+        return reply
+    }
+
+    func output(for line: String, to mac: Host) async throws -> String {
+        precondition(mac.id == host.id)
+        if scenario.hasPrefix("review") { return review(line) }
         // The archive push can load its parent Jobs page first.
         if command == "archived-jobs", line == "jobs", let parent = Self.reply(named: "JobsEmpty") {
             return parent
         }
-        guard line == command, !replies.isEmpty, let output = Self.reply(named: replies.removeFirst()) else {
+        guard line == command, !replies.isEmpty else { preconditionFailure("Unexpected list request") }
+        let key = replies.removeFirst()
+        guard let output = Self.reply(named: key) ?? ListScenarioInputs.reply(key) else {
             preconditionFailure("Unexpected Assistant request in a list fixture")
         }
-        if !tokens.isEmpty {
+        if scenario.hasSuffix("Account") {
+            step += 1
+            precondition((mac.id == FakeAgentTransport.mac.id) == (step < 3))
+            if step == 2 {
+                UITestMode.recordListStage(scenario + "-a-pending")
+                try await wait(3)
+            }
+        } else if !tokens.isEmpty {
             precondition(step == 0 || step == 2)
             step += 1
             UITestMode.heldListRead(step == 1 ? 1 : 2)

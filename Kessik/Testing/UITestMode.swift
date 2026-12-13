@@ -56,6 +56,11 @@ enum UITestMode {
     private(set) static var fixture: UITestFixture?
 
     #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+    @MainActor static func recordListStage(_ stage: String) {
+        precondition(ListReadFixture.active != nil)
+        fixture?.name = stage
+    }
+
     @MainActor static func heldListRead(_ number: Int) {
         guard let name = fixture?.name else { preconditionFailure("Missing list fixture") }
         fixture?.name = String(name.prefix { $0 != "-" }) + "-held-" + String(number)
