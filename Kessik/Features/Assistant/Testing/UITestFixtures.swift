@@ -167,6 +167,15 @@ enum UITestFixtures {
 
     /// Ten messages that fit above the chat box, so the chat has nothing to scroll.
     private static var geometry: [Assistant.Message] {
+        if SampleFlag.on("-KessikPreviewQuestion") {
+            var rows = (1...24).map { message($0, $0 % 2 == 1 ? "assistant" : "user", "Earlier message \($0).") }
+            rows[23] = message(24, "user", "Change something in the sample app repo readme")
+            var question = message(25, "assistant", "Which change should I propose for sample-app? I recommend **Remove the README greeting**. I found a stray greeting in README.md. Removing it leaves the instructions intact.")
+            question.tainted = false
+            question.choices = ["Remove the README greeting", "Link NOTES.md in the README", "Add a README usage example"]
+            rows.append(question)
+            return rows
+        }
         let wrapping = "This bubble of my own is long enough that it has to wrap onto a second line and a third."
         let long = "A long reply from the assistant runs the full width of the page. It wraps over several lines, "
             + "so the left edge and the right edge of plain text can be measured against the bubbles."

@@ -22,6 +22,28 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(state["minimized"] as? Bool, false)
     }
 
+    func testProjectQuestion() throws {
+        let app = XCUIApplication.kessik(["-KessikFixture", "geometryChat", "-KessikPreviewQuestion"])
+        app.launch()
+        defer { app.terminate() }
+        let option = app.buttons["Reply: Add a README usage example"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 12))
+        let send = app.buttons["Send"].firstMatch
+        _ = try debugState(app)
+        keepScreenshot("project-question")
+        XCTAssertTrue(option.isHittable)
+        XCTAssertLessThan(option.frame.maxY, send.frame.minY)
+        app.scrollPageDown()
+        _ = try debugState(app)
+        XCTAssertLessThan(option.frame.maxY, send.frame.minY)
+        XCTAssertTrue(app.buttons["Reply: Link NOTES.md in the README"].isHittable)
+        app.buttons["Reply: Remove the README greeting"].tap()
+        // No Mac is saved in test mode. A normal send therefore restores the choice as a draft.
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", "Remove the README greeting")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Remove the README greeting")
+    }
+
     func testArchiveNavigation() {
         let app = XCUIApplication.kessik(["-KessikFixture", "jobsList"])
         app.launch()

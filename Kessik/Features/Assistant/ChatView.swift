@@ -359,6 +359,15 @@ struct ChatView: View {
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Bubble(text: message.text, mine: message.isUser)
+                if message.id == messages.last?.id, !readOnly, !thinking, !closing,
+                   !message.replies.isEmpty, outbox.pending == nil {
+                    AgentReplyChips(choices: message.replies) { choice in
+                        guard !thinking, !closing, !readOnly, outbox.pending == nil,
+                              message.id == messages.last?.id, target.mac == store.activeMac?.id else { return }
+                        outbox.submit(choice)
+                    }
+                    .padding(.horizontal, Theme.Space.s)
+                }
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
                     // A list card from a proposed place keeps the model's reason line.
@@ -544,7 +553,18 @@ struct ChatView: View {
         error = nil
         do {
             // Everything by its id, or null, which the mini routes to Everything. Never an earlier chat.
-            let payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
+            let account = user
+            var payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
+            if let snapshot = await ProjectInspection.inspect(body, history: messages, known: chats.repos, on: mac, link: link) {
+                payload["project"] = snapshot
+            }
+            guard !Task.isCancelled, !closing, store.activeMac?.id == mac.id, store.activeMac?.sameLogin(as: mac) == true,
+                  store.activeMac?.jump == mac.jump,
+                  user == account, chats.state.shown.instance == target.instance else {
+                thinking = false
+                outbox.restore(body, notice: ChatOutbox.lostNotice)
+                return
+            }
             let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
             // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
