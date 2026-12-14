@@ -59,7 +59,11 @@ final class AssistantLink {
         let client = try await ensureConnected(mac: mac, user: user)
         let output: String
         do {
-            output = String(buffer: try await withTimeout(20) { try await client.executeCommand(line) })
+            // The assistant writes JSON to stdout and maintenance warnings to stderr.
+            // Citadel's shorter overload throws on any stderr, even after a successful reply.
+            output = String(buffer: try await withTimeout(20) {
+                try await client.executeCommand(line, mergeStreams: false)
+            })
         } catch {
             if error is TimedOut || !client.isConnected { dropClient() }
             throw error
