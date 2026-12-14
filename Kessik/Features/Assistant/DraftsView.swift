@@ -5,12 +5,35 @@ import SwiftUI
 /// every later email from them; drafts marked good become examples of Zach's voice.
 struct DraftsView: View {
     @Environment(AppStore.self) private var store
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+
+    var body: some View {
+        DraftsPage()
+            .id(AssistantListAccount(store.activeMac, user))
+    }
+}
+
+private struct DraftsPage: View {
+    @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var drafts: [Assistant.Draft] = []
     @State private var loaded = false
+    @State private var reading = false
+    @State private var failure: String?
+    @State private var source: AssistantListAccount?
+    @State private var request = UUID()
+    private var readHost: Host? {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let fixture = ListReadFixture.active { return fixture.host }
+        #endif
+        return store.activeMac
+    }
     @State private var error: String?
     @State private var open: Assistant.Draft?
+    @State private var saving = false
+    @State private var pendingReviews = Set<Int>()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The note the last review saved, shown at the top so Zach sees what the loop took from it.
     @State private var learned: Assistant.SenderNote?
 
@@ -19,11 +42,15 @@ struct DraftsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
+                ListReadStatus(name: "drafts", loaded: loaded, reading: reading, failure: failure,
+                               saved: !pendingReviews.isEmpty) {
+                    Task { await load() }
+                }
                 if let error { Notice.failure(error) }
                 if let learned {
-                    Notice(Self.learnedText(learned), icon: "brain", tone: .info)
+                    Notice(DraftsView.learnedText(learned), icon: "brain", tone: .info)
                 }
-                if loaded {
+                if loaded, !drafts.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("\(toReview)")
                             .font(.appLargeTitle.weight(.bold))
@@ -35,12 +62,8 @@ struct DraftsView: View {
                     .padding(.vertical, Theme.Space.xs)
                 }
                 if loaded, drafts.isEmpty {
-                    Text("No shadow drafts yet. The mail loop saves one here when an email needs a reply.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Space.l)
-                        .card()
+                    AssistantListEmpty(symbol: "envelope", title: "No shadow drafts yet.",
+                                       message: "When an email needs a reply, the assistant saves a draft here.")
                 }
                 if !drafts.isEmpty {
                     VStack(spacing: 0) {
@@ -50,6 +73,7 @@ struct DraftsView: View {
                             }
                             Button { open = draft } label: { DraftRow(draft: draft) }
                                 .buttonStyle(.plain)
+                                .disabled(saving || reading || pendingReviews.contains(draft.id))
                         }
                     }
                     .card()
@@ -70,6 +94,7 @@ struct DraftsView: View {
         }
         // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
+        .transaction { if reduceMotion { $0.disablesAnimations = true } }
         .sheet(item: $open) { draft in
             DraftReviewSheet(draft: draft) { verdict, classOK, note in
                 open = nil
@@ -79,36 +104,59 @@ struct DraftsView: View {
     }
 
     private func load() async {
-        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
-        #else
-        guard let mac = store.activeMac else { return }
-        #endif
-        do {
-            drafts = try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, "drafts", [50]).drafts
+        let account = AssistantListAccount(readHost, user)
+        if source != account {
+            source = account
+            loaded = false
+            drafts = []
+            learned = nil; open = nil; pendingReviews.removeAll()
             error = nil
-        } catch {
-            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        } else if reading {
+            return
         }
-        loaded = true
+        let token = UUID()
+        request = token
+        failure = nil
+        guard let mac = readHost else {
+            reading = false
+            failure = "Select a Mac in Settings to connect."
+            return
+        }
+        reading = true
+        defer { if request == token { reading = false } }
+        do {
+            let result = try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, "drafts", [50]).drafts
+            guard request == token, account == AssistantListAccount(readHost, user) else { return }
+            drafts = result
+            loaded = true
+            pendingReviews.removeAll()
+        } catch {
+            guard request == token, account == AssistantListAccount(readHost, user) else { return }
+            failure = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
+        reading = false
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
         await ListReadFixture.active?.didLoad("drafts 50") { await load() }
         #endif
     }
 
     private func mark(_ draft: Assistant.Draft, verdict: String, classOK: Bool?, note: String) async {
-        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
-        #else
-        guard let mac = store.activeMac else { return }
-        #endif
+        guard let mac = readHost, !saving, !reading, !pendingReviews.contains(draft.id),
+              source == AssistantListAccount(mac, user) else { return }
+        let account = source
+        saving = true
+        defer { saving = false }
+        self.error = nil
         var payload: [String: Any] = ["verdict": verdict, "note": note]
         payload["class_ok"] = classOK.map { $0 as Any } ?? NSNull()
         do {
             let reply = try await assistant.call(AssistantReply.Learned.self, to: mac, user: user, "draft-mark", [draft.id], payload: payload)
-            withAnimation { learned = reply.learned }
+            guard account == AssistantListAccount(readHost, user) else { return }
+            pendingReviews.insert(draft.id)
+            withAnimation(reduceMotion ? nil : .default) { learned = reply.learned }
             await load()
         } catch {
+            guard account == AssistantListAccount(readHost, user) else { return }
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
     }

@@ -3,11 +3,32 @@ import SwiftUI
 /// Claude jobs the assistant handed off: working, waiting for you, done. Tap one to attach to its tmux session.
 struct JobsView: View {
     @Environment(AppStore.self) private var store
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    var archivedList = false
+
+    var body: some View {
+        JobsPage(archivedList: archivedList)
+            .id(AssistantListAccount(store.activeMac, user))
+    }
+}
+
+private struct JobsPage: View {
+    @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var jobs: [Assistant.Job] = []
     @State private var loaded = false
+    @State private var reading = false
+    @State private var failure: String?
+    @State private var source: AssistantListAccount?
+    @State private var request = UUID()
+    private var readHost: Host? {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let fixture = ListReadFixture.active { return fixture.host }
+        #endif
+        return store.activeMac
+    }
     @State private var error: String?
     @State private var launch: SessionLaunch?
     /// The job whose activity sheet is open. A job tap opens this, never the terminal (item 104).
@@ -21,6 +42,9 @@ struct JobsView: View {
     @State private var toast: String?
     @State private var undoIDs: [Int] = []
     @State private var startingTest = false
+    #if DEBUG
+    @State private var showingRecovery = false
+    #endif
 
     private var selecting: Bool { editMode.isEditing }
 
@@ -33,14 +57,17 @@ struct JobsView: View {
         // page could not go back.
         List(selection: selecting ? $selection : nil) {
             if let error { Notice.failure(error).plainRow() }
+            if !loaded || reading || failure != nil {
+                ListReadStatus(name: archivedList ? "archived jobs" : "jobs", loaded: loaded,
+                               reading: reading, failure: failure) {
+                    Task { await load() }
+                }.plainRow()
+            }
             if loaded, jobs.isEmpty {
-                Text(archivedList ? "No archived jobs."
-                     : "No jobs yet. Ask the assistant for code work, such as \"update the settings page in my app\", and approve the card.")
-                    .font(.appSubheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Theme.Space.l)
-                    .card()
+                AssistantListEmpty(symbol: archivedList ? "archivebox" : "briefcase",
+                                   title: archivedList ? "No archived jobs." : "No jobs yet.",
+                                   message: archivedList ? "Jobs you archive appear here. You can restore them to Jobs."
+                                   : "Ask the assistant for code work, then approve the job card.")
                     .plainRow()
             }
             if archivedList {
@@ -61,6 +88,7 @@ struct JobsView: View {
             }
         }
         .listStyle(.plain)
+        .contentMargins(.bottom, selecting ? 0 : 2 * BottomBarMetrics.height + Theme.Space.l, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.editMode, $editMode)
@@ -78,6 +106,11 @@ struct JobsView: View {
                 }
             }
             if !selecting, !archivedList {
+                #if DEBUG
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Preview job recovery", systemImage: "arrow.clockwise.icloud") { showingRecovery = true }
+                }
+                #endif
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Start a test job", systemImage: "play.circle") { startingTest = true }
                 }
@@ -102,6 +135,9 @@ struct JobsView: View {
         .preference(key: ShellBottomBarsHidden.self, value: selecting)
         .refreshable { await load() }
         .task { await load() }
+        #if DEBUG
+        .sheet(isPresented: $showingRecovery) { RecoveryPreview() }
+        #endif
         .sheet(isPresented: $startingTest) {
             TestJobStartSheet(nextCard: (jobs.map(\.id).max() ?? 0) + 1) { Task { await load() } }
         }
@@ -253,6 +289,7 @@ struct JobsView: View {
     /// when the archive still holds it. A session that is gone or not reachable leaves the job as it is.
     private func setArchived(_ ids: [Int], _ on: Bool, undo: Bool = false) async {
         guard let mac = store.activeMac, !ids.isEmpty else { return }
+        error = nil
         let moved = jobs.filter { ids.contains($0.id) }
         withAnimation { jobs.removeAll { ids.contains($0.id) }; toast = nil }
         undoIDs = []
@@ -329,18 +366,37 @@ struct JobsView: View {
             return
         }
         #endif
-        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
-        #else
-        guard let mac = store.activeMac else { return }
-        #endif
-        do {
-            jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
+        let account = AssistantListAccount(readHost, user)
+        if source != account {
+            source = account
+            loaded = false
+            jobs = []
+            selection = []; editMode = .inactive; activity = nil; undoIDs = []; toast = nil
             error = nil
-        } catch {
-            self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        } else if reading {
+            return
         }
-        loaded = true
+        let token = UUID()
+        request = token
+        failure = nil
+        guard let mac = readHost else {
+            reading = false
+            failure = "Select a Mac in Settings to connect."
+            return
+        }
+        reading = true
+        defer { if request == token { reading = false } }
+        do {
+            let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
+            guard request == token, account == AssistantListAccount(readHost, user) else { return }
+            jobs = result
+            loaded = true
+            selection.formIntersection(result.map(\.id))
+        } catch {
+            guard request == token, account == AssistantListAccount(readHost, user) else { return }
+            failure = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
+        reading = false
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
         await ListReadFixture.active?.didLoad(archivedList ? "archived-jobs" : "jobs") { await load() }
         #endif
