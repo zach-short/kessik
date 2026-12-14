@@ -2,6 +2,26 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testBottomPull() throws {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat"])
+        app.launch()
+        defer { app.terminate() }
+        let last = app.staticTexts["Message 150."].firstMatch
+        let send = app.buttons["Send"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 12))
+        for i in 0...2 {
+            if i > 0 { app.scrollPageDown() }
+            let state = try debugState(app)
+            print("BOTTOM", i, state, last.frame.maxY, send.frame.minY)
+            keepScreenshot("bottom-\(i)")
+            XCTAssertLessThan(last.frame.maxY + 8, send.frame.minY)
+            if i > 0 { XCTAssertEqual(state["minimized"] as? Bool, true) }
+        }
+        app.scrollPageUp()
+        let state = try debugState(app)
+        XCTAssertEqual(state["minimized"] as? Bool, false)
+    }
+
     func testArchiveNavigation() {
         let app = XCUIApplication.kessik(["-KessikFixture", "jobsList"])
         app.launch()

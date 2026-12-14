@@ -143,6 +143,10 @@ struct ChatView: View {
                     }
                     if thinking { TypingBubble().id("typing") }
                     if let error { Notice.failure(error) }
+                    // A physical end target includes the full composer clearance, even when
+                    // the newest message sits in the measured page or has reply buttons.
+                    Color.clear.frame(height: boxOverlap + Theme.Space.l)
+                        .accessibilityHidden(true).id("chat-end")
                 }
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.vertical, Theme.Space.m)
@@ -152,7 +156,6 @@ struct ChatView: View {
             // The chat box floats over the page. If the stack did not give the list the room under
             // the box, the list takes it here, so the newest message ends above the box (item 124).
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { scrollBottom = $0 }
-            .contentMargins(.bottom, boxOverlap, for: .scrollContent)
             .modifier(ChatEndTracker(atEnd: $atEnd))
             // A move of the box keeps the newest message above it only for an owner at the end.
             // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
@@ -435,7 +438,7 @@ struct ChatView: View {
         DebugState.shared.scrollToCount += 1
         #endif
         withAnimation(.easeOut(duration: 0.2)) {
-            if thinking { proxy.scrollTo("typing", anchor: .bottom) } else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            proxy.scrollTo("chat-end", anchor: .bottom)
         }
     }
 

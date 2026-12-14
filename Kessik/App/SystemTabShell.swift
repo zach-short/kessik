@@ -78,12 +78,23 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                             DebugState.shared.offset = y
                             #endif
                             var next = bar
-                            if next.scrolled(to: y, byUser: userScrolling) {
+                            if next.scrolled(to: y, byUser: userScrolling && item != .chat) {
                                 withAnimation(motion) { bar = next }
                             } else {
                                 bar = next
                             }
                         }
+                        // Only a finger reversal can reopen the chat bar. The elastic return,
+                        // a row growing and a programmatic jump all move the content offset.
+                        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
+                            guard item == selection, item == .chat, !keyboardUp,
+                                  abs(value.translation.height) > abs(value.translation.width) else { return }
+                            if value.translation.height > 0 {
+                                expand()
+                            } else if bar.canMinimize {
+                                withAnimation(motion) { bar.minimize() }
+                            }
+                        }, isEnabled: item == .chat)
                         .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in
                             withAnimation(motion) {
                                 if hidden { barsHidden.insert(item) } else { barsHidden.remove(item) }
@@ -333,6 +344,14 @@ struct TabBarMinimizer: Equatable {
     static func offset(y: CGFloat, content: CGFloat, container: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
         let end = max(0, content + top + bottom - container)
         return min(y + top, end)
+    }
+
+    var canMinimize: Bool { last > Self.topZone }
+
+    mutating func minimize() {
+        minimized = true
+        anchor = last
+        changedAt = nil
     }
 
     /// Expands at once, for a tap on the minimized tab, a tab change or a sent message.
