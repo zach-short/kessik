@@ -329,7 +329,11 @@ struct JobsView: View {
             return
         }
         #endif
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
+        #else
         guard let mac = store.activeMac else { return }
+        #endif
         do {
             jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
             error = nil
@@ -337,6 +341,9 @@ struct JobsView: View {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        await ListReadFixture.active?.didLoad(archivedList ? "archived-jobs" : "jobs") { await load() }
+        #endif
     }
 }
 

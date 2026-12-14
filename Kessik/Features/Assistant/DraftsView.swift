@@ -79,7 +79,11 @@ struct DraftsView: View {
     }
 
     private func load() async {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
+        #else
         guard let mac = store.activeMac else { return }
+        #endif
         do {
             drafts = try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, "drafts", [50]).drafts
             error = nil
@@ -87,10 +91,17 @@ struct DraftsView: View {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
         loaded = true
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        await ListReadFixture.active?.didLoad("drafts 50") { await load() }
+        #endif
     }
 
     private func mark(_ draft: Assistant.Draft, verdict: String, classOK: Bool?, note: String) async {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        guard let mac = ListReadFixture.active?.host ?? store.activeMac else { return }
+        #else
         guard let mac = store.activeMac else { return }
+        #endif
         var payload: [String: Any] = ["verdict": verdict, "note": note]
         payload["class_ok"] = classOK.map { $0 as Any } ?? NSNull()
         do {
