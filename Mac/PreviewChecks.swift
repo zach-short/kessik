@@ -3,7 +3,23 @@ import AppKit
 
 @main
 struct PreviewChecks {
-    @MainActor static func main() throws {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await check()
+                print("Mac checks complete.")
+                exit(0)
+            } catch {
+                fputs("Mac checks failed: \(error)\n", stderr)
+                exit(1)
+            }
+        }
+        app.run()
+    }
+
+    @MainActor static func check() async throws {
         let draft = { (text: String, local: Bool) in
             RunPlan.draft(ownerText: text, route: .managed, builder: .claude, localOnly: local)
         }
@@ -22,7 +38,7 @@ struct PreviewChecks {
         task.answerOnce(task.choices[0])
         precondition(task.answer == task.choices[2])
         print("Routing, local-only and answer checks passed.")
-        _ = NSApplication.shared
+        try await FindChecks.run()
         let size = NSSize(width: 1090, height: 738)
         let view = NSHostingView(rootView: Desk().frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
         view.frame = NSRect(origin: .zero, size: size)

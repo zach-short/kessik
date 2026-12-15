@@ -7,6 +7,14 @@ struct KessikPreview: App {
         WindowGroup("Kessik") { Desk().frame(minWidth: 920, minHeight: 635) }
             .defaultSize(width: 1090, height: 738)
             .windowStyle(.hiddenTitleBar)
+        Window("Find in a window", id: "window-search") { FindWindow() }
+            .defaultSize(width: 920, height: 720)
+            .defaultLaunchBehavior(.suppressed)
+        MenuBarExtra("Kessik", systemImage: "viewfinder") {
+            OpenWindowSearch()
+            Divider()
+            Button("Quit Kessik") { NSApp.terminate(nil) }
+        }
     }
 }
 
@@ -42,6 +50,7 @@ struct Desk: View {
                     Image(systemName: "square.stack.3d.up")
                     Text(newTask ? "New task" : item.project).fontWeight(.medium)
                     Spacer()
+                    OpenWindowSearch()
                     Label("Offline preview", systemImage: "circle.dashed").font(.callout).foregroundStyle(.secondary)
                 }.padding(.horizontal, 26).frame(height: 60)
                 Divider()

@@ -2,12 +2,36 @@
 
 This native SwiftUI app is an offline interaction test. It shares the landscape renderer with Kessik Home. It has no server connection, file access to projects, provider credentials or paid model calls. Window state is temporary.
 
-Run `bash Mac/build.sh` from the repository root to build `build/Kessik Mac Preview.app`. This ad hoc signature is for local testing. To check the routing logic and render a sample window on the Mac, run the following commands from the same folder.
+Run `bash Mac/build.sh` from the repository root to build `build/Kessik Mac Preview.app` for macOS 26 or later. The ad hoc signature is for local testing.
+
+## Find text in another window
+
+In Kessik, press Shift-Command-F. You can also open Find in a window from the menu bar. Choose a window with Command-O or select Try sample. Type "show me pause task" in the sample. The gold outline marks the matching line. Type "Kessik" to find several lines. Command-G and Shift-Command-G move between matches.
+
+Kessik takes one snapshot of the selected window. It reads the image on this Mac with Apple Vision and uses no chat allowance. It does not listen, send images, click controls or follow screen changes. Select the window again after a change. Check the recognized text before you press Shift-Command-C to copy the line to the local clipboard.
+
+Stop discards pending results. Clear image or close the search window to discard the image and search text. An active recognition request can finish in the background. Its result cannot reopen the image. Copied text stays on the clipboard.
+
+## Check the preview
+
+Run `bash Mac/check.sh --capture-own-window` in a logged-in Mac session. It disables network access for the test process. It uses a private test clipboard and captures only a window it creates. Omit the flag to skip the live window and keyboard checks. The test writes sample images to `build/`.
+
+## Reproduce the search benchmark
+
+Run both implementations on the same Mac with the same language, fonts and system version. When a shared build slot applies, run each script through that slot.
 
 ```sh
-swiftc -parse-as-library -D PREVIEW_CHECK Mac/RunPlan.swift Mac/Desk.swift Mac/PreviewChecks.swift Kessik/Features/Assistant/TideScene.swift -o build/desk-check
-build/desk-check
+mkdir -p build
+bash Mac/benchmark.sh reference > build/reference.csv
+bash Mac/benchmark.sh current > build/current.csv
+python3 -B Mac/Checks/summarize.py build/reference.csv build/current.csv
 ```
+
+The reference reads the same pixels again for each query. The current version recognizes each new snapshot once. Both use the same Vision settings. This is a comparison of two implementations of a new feature. The original Mac preview had no window search.
+
+Each round uses two rendered 1800 by 1200 task lists. The second moves a control, replaces a row and changes the appearance. Each list gets three queries. The check requires the expected count, order, exact text and location, including duplicates and a missing label. All 48 checks must pass. The first round warms the system. The report includes its first call separately.
+
+Time starts with the image and query available. It ends after drawing the image and match marks to a bitmap. The median total covers seven rounds of six queries. Individual medians cover 14 first searches and 28 follow-ups. Window selection, capture, human input, display refresh and copying are outside this measurement. The separate live check times capture through verified copy, including polling, after recognition has warmed up.
 
 ## Try the flow
 
