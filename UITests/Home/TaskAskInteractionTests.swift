@@ -3,12 +3,13 @@ import XCTest
 
 @MainActor
 final class TaskAskInteractionTests: XCTestCase {
-    private let app = XCUIApplication.kessik(["-KessikFixture", "jobsList", "-KessikAskLostReply"])
+    private var app: XCUIApplication!
     private let first = "Task 1 is in progress."
     private let second = "Task 1 now needs a decision."
 
     func testFollowUpAfterLostReplyAndTaskSwitch() throws {
         continueAfterFailure = false
+        app = .kessik(["-KessikFixture", "jobsList", "-KessikAskLostReply"])
         app.launch()
         defer { app.terminate() }
         XCTAssertEqual(try debugState(app)["fixture"] as? String, "jobsList")
@@ -41,6 +42,33 @@ final class TaskAskInteractionTests: XCTestCase {
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", text)).count, 1,
                            "Missing or duplicated history: \(text)")
         }
+    }
+
+    func testNamedQuestionFromMainChat() throws {
+        continueAfterFailure = false
+        app = .kessik(["-KessikFixture", "sampleTasks"])
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertEqual(try debugState(app)["fixture"] as? String, "sampleTasks")
+        let previous = app.staticTexts["Nothing before noon. A call at 2 pm."].firstMatch
+        XCTAssertTrue(previous.waitForExistence(timeout: 6))
+
+        // Two tasks belong to the same project. The most recent card names a third task.
+        let question = "Does task 42 need me?"
+        ask(question)
+        checkVisible("Task 42 is in progress.")
+        XCTAssertTrue(app.staticTexts["Fix the spacing of the chat composer at large text sizes"].exists)
+        XCTAssertTrue(app.staticTexts[question].exists)
+        XCTAssertFalse(app.buttons["Stop and archive"].exists)
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+
+        ask("What about now?")
+        checkVisible("Task 42 now needs a decision.")
+        XCTAssertTrue(app.staticTexts["What about now?"].exists)
+        tap(app.buttons["task.ask.back"].firstMatch)
+        XCTAssertTrue(previous.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts[question].exists, "The task question also appeared in main chat")
+        XCTAssertFalse(app.buttons["Stop and archive"].exists)
     }
 
     private var field: XCUIElement {

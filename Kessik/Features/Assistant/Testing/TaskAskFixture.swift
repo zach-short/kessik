@@ -1,7 +1,7 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import Foundation
 
-/// A disposable mini for the jobsList fixture. Accept only the real encoded task request.
+/// A disposable mini for the active sample tasks. Accept only the real encoded task request.
 @MainActor
 final class TaskAskFixture {
     static let active: TaskAskFixture? = UITestMode.isOn ? TaskAskFixture() : nil
@@ -19,8 +19,8 @@ final class TaskAskFixture {
         let padding = String(repeating: "=", count: (4 - body.utf8.count % 4) % 4)
         guard let bytes = Data(base64Encoded: body + padding),
               let request = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-              let job = request["job"] as? Int, (1...4).contains(job),
-              let repo = request["repo"] as? String, repo == (job == 3 ? "sample-site" : "sample-app")
+              let job = request["job"] as? Int, let repo = request["repo"] as? String,
+              TaskSamples.jobs.contains(where: { $0.id == job && $0.repo == repo })
         else { throw Failure.invalidRequest }
 
         var turns = history[job] ?? []
