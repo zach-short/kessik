@@ -220,6 +220,11 @@ final class TaskUITests: XCTestCase {
         test.lastEvent = "stop"
         XCTAssertTrue(rules.verify(test, actual: "expected"))
         let account = AssistantListAccount(mac, "agent")
+        let chat = TaskDiscussion(account: account, target: JobActivityTarget(job: test), sourceJob: test)
+        XCTAssertTrue(try XCTUnwrap(chat.activity(in: [test], account: account, rules: rules)).verified)
+        var updated = test
+        updated.updatedAt = "2026-12-10T10:01:00Z"
+        XCTAssertFalse(try XCTUnwrap(chat.activity(in: [updated], account: account, rules: rules)).verified)
         XCTAssertFalse(rules.visibleInJobsCard(test, waiting: WaitingQuestions(), account: account))
         XCTAssertEqual(rules.reporting(item, job: test).look.state, .done)
         defaults.set("always", forKey: rules.key(test.path) + ".review")
@@ -287,6 +292,42 @@ final class TaskUITests: XCTestCase {
         }
         XCTAssertNil(NamedWorkerRequest("Close worker 143")?.question)
         XCTAssertNil(NamedWorkerRequest("Show worker 143")?.question)
+    }
+
+    func testOpenTaskRequiresAFreshUniqueWorkerOnTheOriginalAccount() throws {
+        let account = AssistantListAccount(nil, "agent")
+        let original = job("waiting", id: 42, event: "needs")
+        var selected = try XCTUnwrap(JobActivityTarget(item: XCTUnwrap(TaskItem(job: original))))
+        selected.preview = TaskQuestion(title: "Should the test cover large text?")
+        let chat = TaskDiscussion(account: account, target: selected, sourceJob: original)
+        chat.draft = "Unsent question"
+        let other = job("started", id: 43)
+        let otherAccount = AssistantListAccount(nil, "other")
+        XCTAssertNil(chat.activity(in: [original], account: otherAccount, rules: nil))
+        XCTAssertNil(chat.activity(in: [other], account: account, rules: nil))
+        XCTAssertNil(chat.activity(in: [original, original], account: account, rules: nil))
+        var archived = original
+        archived.archivedAt = original.updatedAt
+        var moved = original
+        moved.path += "/another"
+        var wrongSession = original
+        wrongSession.session = other.session
+        var older = original
+        older.updatedAt = "2026-12-10T09:59:59Z"
+        for invalid in [archived, moved, wrongSession, older, job("started", id: 42, repo: "other"),
+                        job("waiting", id: 42, task: "Other work"), job("proposed", id: 42)] {
+            XCTAssertNil(chat.activity(in: [invalid], account: account, rules: nil))
+        }
+        let current = try XCTUnwrap(chat.activity(in: [other, original], account: account, rules: nil))
+        XCTAssertEqual(current.question, selected.preview)
+        let changed = job("started", id: 42, updatedAt: "2026-12-10T10:01:00Z")
+        let fresh = try XCTUnwrap(chat.activity(in: [changed, other], account: account, rules: nil))
+        XCTAssertNil(fresh.question)
+        XCTAssertEqual(fresh.jobID, 42)
+        XCTAssertNil(chat.activity(in: [original], account: account, rules: nil))
+        XCTAssertEqual(chat.draft, "Unsent question")
+        let fromActivity = TaskDiscussion(account: account, target: selected)
+        XCTAssertNil(fromActivity.activity(in: [original], account: account, rules: nil))
     }
 
     func testMainChatSubmitsOneQuestionThenOnlyReadsOnReopen() async throws {

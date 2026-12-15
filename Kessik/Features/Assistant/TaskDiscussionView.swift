@@ -10,10 +10,16 @@ struct TaskDiscussionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
+    @Environment(MacLink.self) private var link
     @Environment(\.channelAccent) private var accent
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var focused = false
     @State private var atEnd = true
+    @State private var activity: TaskThreadTarget?
+    @State private var openingTask = false
+    @State private var activityError: String?
+    @State private var localQuestion: TaskQuestion?
+    private var fromChat: Bool { discussion.sourceJob != nil }
 
     private var current: Bool {
         discussion.matches(target, account: AssistantListAccount(store.activeMac, user))
@@ -30,8 +36,23 @@ struct TaskDiscussionView: View {
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .background(Theme.background.ignoresSafeArea())
         .modifier(SwipeRightToClose { dismiss() })
-        .onChange(of: current) { if !current { dismiss() } }
+        .onChange(of: current) {
+            if !current {
+                activity = nil
+                dismiss()
+            }
+        }
+        .fullScreenCover(item: $activity) { opened in
+            if current { TaskThreadView(target: opened, fromDiscussion: true) }
+        }
+        .task(id: openingTask) { if openingTask { await openTask() } }
         .task { await read(discussion.takeOpening()) }
+        .task {
+            // The main list only checks its six most recent waiting tasks.
+            guard let job = discussion.sourceJob, job.status == "waiting",
+                  workerQuestion == nil, let item = TaskItem(job: job) else { return }
+            localQuestion = await questionForWorker(job, item: item)
+        }
     }
 
     private var header: some View {
@@ -44,7 +65,7 @@ struct TaskDiscussionView: View {
                     .floatingSurface(in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Back to task")
+            .accessibilityLabel(fromChat ? "Back to chat" : "Back to task")
             .accessibilityIdentifier("task.ask.back")
             if current {
                 VStack(alignment: .leading, spacing: 2) {
@@ -57,6 +78,26 @@ struct TaskDiscussionView: View {
                 .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 0)
+            if current && fromChat {
+                Button {
+                    focused = false
+                    activityError = nil
+                    openingTask = true
+                } label: {
+                    HStack(spacing: Theme.Space.xs) {
+                        if openingTask { ProgressView().controlSize(.small) }
+                        Text("Open task").font(.appSubheadline.weight(.medium))
+                    }
+                    .foregroundStyle(QuietStyle.accent(accent))
+                    .padding(.horizontal, Theme.Space.m)
+                    .frame(minHeight: 44)
+                    .floatingSurface(in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(openingTask || discussion.busy)
+                .accessibilityIdentifier("task.ask.activity")
+                .accessibilityHint("Check this task and open its activity. No reply is sent.")
+            }
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.s)
@@ -86,6 +127,7 @@ struct TaskDiscussionView: View {
                             }
                         }
                     }
+                    phoneEvidence
                     if let question = discussion.pending {
                         Bubble(text: question.text, mine: true)
                     } else if discussion.turns?.isEmpty == true, discussion.draft.isEmpty,
@@ -98,6 +140,9 @@ struct TaskDiscussionView: View {
                     }
                     if let error = discussion.error {
                         failure(error)
+                    }
+                    if let activityError {
+                        Text(verbatim: activityError).font(.appSubheadline).foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,6 +161,9 @@ struct TaskDiscussionView: View {
             }
             .onChange(of: discussion.turns?.last?.id) {
                 if atEnd, discussion.turns?.isEmpty == false { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: activityError) {
+                if activityError != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: discussion.error) {
                 if discussion.error != nil { proxy.scrollTo("end", anchor: .bottom) }
@@ -140,20 +188,93 @@ struct TaskDiscussionView: View {
                 .lineLimit(3).textSelection(.enabled)
             Text("The assistant checks the task record. Only a reply from the task page goes to the worker.")
                 .font(.appFootnote).foregroundStyle(Theme.textSecondary)
-            if let workerQuestion {
-                DisclosureGroup("Worker question on this phone") {
-                    Text(verbatim: ([workerQuestion.title] + workerQuestion.options).joined(separator: "\n"))
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.appSubheadline).frame(minHeight: 44)
-            } else if let workerUpdate {
-                DisclosureGroup("Worker update on this phone") {
-                    Text(verbatim: workerUpdate).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.appSubheadline).frame(minHeight: 44)
-            }
         }
+    }
+
+    /// This is the phone's snapshot when the owner opened the conversation.
+    /// It cannot authorize an answer or contribute text to the assistant request.
+    @ViewBuilder private var phoneEvidence: some View {
+        if let workerQuestion = workerQuestion ?? localQuestion {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Label("Worker question when opened", systemImage: "text.bubble")
+                    .font(.appFootnote.weight(.medium)).foregroundStyle(Theme.textSecondary)
+                Text(verbatim: workerQuestion.title).font(.appBody).textSelection(.enabled)
+                ForEach(workerQuestion.options.indices, id: \.self) { index in
+                    Text(verbatim: "\(index + 1). " + workerQuestion.options[index])
+                        .font(.appSubheadline).textSelection(.enabled)
+                }
+            }
+        } else if target.verified {
+            Label("This phone verified one new line in README.md", systemImage: "checkmark.circle")
+                .font(.appSubheadline).foregroundStyle(Theme.online)
+        } else if let workerUpdate {
+            DisclosureGroup("Worker update on this phone") {
+                Text(verbatim: workerUpdate).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.appSubheadline).frame(minHeight: 44)
+        }
+    }
+
+    private func questionForWorker(_ job: Assistant.Job, item: TaskItem) async -> TaskQuestion? {
+        let account = discussion.account
+        func connected() -> Bool {
+            #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+            if TaskAskFixture.active != nil { return true }
+            #endif
+            guard let mac = store.activeMac else { return false }
+            return mac.id == link.host.id && mac.sameLogin(as: link.host) && mac.jump == link.host.jump
+        }
+        guard current, connected() else { return nil }
+        let questions = await WaitingQuestions.read(.init([job], account, 0), link: link)
+        guard current, connected(), !Task.isCancelled, discussion.sourceJob == job else { return nil }
+        return questions.applying(item, account: account).question
+    }
+
+    private func openTask() async {
+        defer { openingTask = false }
+        guard current, fromChat, activity == nil else { return }
+        do {
+            let jobs: [Assistant.Job]
+            #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+            if TaskAskFixture.active != nil {
+                jobs = TaskSamples.jobs
+            } else {
+                jobs = try await readJobs()
+            }
+            #else
+            jobs = try await readJobs()
+            #endif
+            guard current, !Task.isCancelled else { return }
+            let account = AssistantListAccount(store.activeMac, user)
+            let rules = store.activeMac.map { TaskRules(mac: $0, user: user) }
+            guard let item = discussion.activity(in: jobs, account: account, rules: rules) else {
+                activityError = "Could not verify this task. Check the current list in Tasks."
+                return
+            }
+            #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+            if TaskAskFixture.active != nil {
+                // Simulator snapshots have fresh timestamps on every jobs read.
+                // Re-read the selected question without touching saved settings.
+                var sample = item
+                if let fresh = discussion.sourceJob, fresh.status == "waiting" {
+                    sample.question = await questionForWorker(fresh, item: item)
+                }
+                guard current, !Task.isCancelled else { return }
+                activity = TaskThreadTarget(item: sample, newCount: 0)
+                return
+            }
+            #endif
+            activity = TaskThreadTarget.open(item, mac: account.id)
+        } catch {
+            guard current, !Task.isCancelled else { return }
+            activityError = "Could not reach the Mac. Tap Open task to try again."
+        }
+    }
+
+    private func readJobs() async throws -> [Assistant.Job] {
+        guard let mac = store.activeMac, current else { throw AssistantRequest.BadArgument() }
+        return try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
     }
 
     private var suggestions: some View {

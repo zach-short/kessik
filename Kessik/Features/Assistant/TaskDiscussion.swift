@@ -36,6 +36,8 @@ final class TaskDiscussion: Identifiable {
 
     let account: AssistantListAccount
     let selection: JobActivityTarget
+    /// Only a direct question from Chat needs a route to the task page.
+    private(set) var sourceJob: Assistant.Job?
     var job: Int { selection.id }
     var repo: String { selection.title }
     var task: String { selection.task }
@@ -46,10 +48,34 @@ final class TaskDiscussion: Identifiable {
     private(set) var busy = false
     private(set) var error: String?
 
-    init(account: AssistantListAccount, target: JobActivityTarget, opening: Question? = nil) {
+    init(account: AssistantListAccount, target: JobActivityTarget, opening: Question? = nil,
+         sourceJob: Assistant.Job? = nil) {
         self.account = account
         selection = target
         self.opening = opening
+        self.sourceJob = sourceJob
+    }
+
+    /// A new snapshot may advance the same job. Never substitute a newer job
+    /// in the same project or a job under a different path or login.
+    func activity(in jobs: [Assistant.Job], account: AssistantListAccount, rules: TaskRules?) -> TaskItem? {
+        guard let sourceJob, self.account == account, sourceJob.archivedAt == nil,
+              sourceJob.id == job, sourceJob.repo == repo, sourceJob.task == task,
+              sourceJob.session == "job-\(job)" else { return nil }
+        let candidates = jobs.filter { $0.id == job }
+        guard candidates.count == 1, let fresh = candidates.first,
+              fresh.repo == repo, fresh.task == task, fresh.path == sourceJob.path,
+              fresh.archivedAt == nil, fresh.session == "job-\(job)",
+              let before = TaskItem.parse(sourceJob.updatedAt), let now = TaskItem.parse(fresh.updatedAt),
+              now >= before, sourceJob.status != "finished" || fresh.status == "finished",
+              var item = TaskItem(job: fresh) else { return nil }
+        if fresh == sourceJob && fresh.updatedAt == selection.activity.updatedAt &&
+            fresh.status == selection.activity.status && fresh.lastEvent == selection.activity.lastEvent {
+            item.question = selection.preview
+            item.workerUpdate = selection.workerUpdate
+        }
+        self.sourceJob = fresh
+        return rules?.reporting(item, job: fresh) ?? item
     }
 
     /// A question already submitted in Chat replaces the initial history read.

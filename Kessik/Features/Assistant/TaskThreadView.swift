@@ -8,6 +8,7 @@ struct TaskThreadView: View {
     @State private var showAppearance = false
     @State private var reviewInReader = false
     var target: TaskThreadTarget
+    let fromDiscussion: Bool
     /// Finishes or opens again an own task note. Returns true when the mini made the change.
     /// Nil for a job: phase 1 has no verb that may finish a job.
     var onFinish: ((Int, Bool) async -> Bool)?
@@ -18,8 +19,9 @@ struct TaskThreadView: View {
     @State private var finishing = false
     @State private var launch: SessionLaunch?
 
-    init(target: TaskThreadTarget, onFinish: ((Int, Bool) async -> Bool)? = nil) {
+    init(target: TaskThreadTarget, fromDiscussion: Bool = false, onFinish: ((Int, Bool) async -> Bool)? = nil) {
         self.target = target
+        self.fromDiscussion = fromDiscussion
         self.onFinish = onFinish
         _done = State(initialValue: target.item.look.state == .noteDone)
     }
@@ -30,7 +32,7 @@ struct TaskThreadView: View {
     var body: some View {
         Group {
             if let activity = JobActivityTarget(item: item) {
-                JobActivitySheet(target: activity, embedded: true, onRead: { openTerminal(reader: true) }) {
+                JobActivitySheet(target: activity, embedded: true, fromDiscussion: fromDiscussion, onRead: { openTerminal(reader: true) }) {
                     openTerminal()
                 }
             } else {

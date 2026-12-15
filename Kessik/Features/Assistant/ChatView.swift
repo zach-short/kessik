@@ -765,8 +765,12 @@ struct ChatView: View {
                 }
                 var active = waiting.applying(item, account: account)
                 if let report = reports[job.id], report.job == job { active.workerUpdate = report.text }
+                if let mac = store.activeMac, active.question == nil {
+                    active = TaskRules(mac: mac, user: user).reporting(active, job: job)
+                }
                 guard let selection = JobActivityTarget(item: active) else { return }
-                taskDiscussion = TaskDiscussion(account: account, target: selection, opening: question)
+                taskDiscussion = TaskDiscussion(account: account, target: selection,
+                                                opening: question, sourceJob: job)
             } else if !named.closing {
                 if let item = TaskItem(job: job) { openThread(item) }
             } else if let choice = ChatTaskClose(job) {
