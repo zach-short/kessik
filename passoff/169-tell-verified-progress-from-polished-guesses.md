@@ -1,5 +1,7 @@
 # 169. Tell verified progress from polished guesses
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik Dream Big run.
 
 **Model: Default (Opus 5.5). Lane DD. Waits on 164.**
@@ -35,3 +37,5 @@ Tools/team/team.py, Tools/team/evidence.py, Tools/team/test_progress_claims.py
 ## Hand back
 
 From `Tools/team`, run `python3 -B offline_tests.py .` and the unchanged relevant challenge checks in `CONVERSATION.md`. Report an expected HOLD as a hold. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+> **Held, 2026-12-15 18:09 EST (autopilot run docs/incomplete/autopilot-2026-12-15).** Built on branch `row-169-build` (272f62c, 8588ab2, 8f46e80; not on main), two fix rounds used. Done: the other-task report exemption was reversed to main's veto (selected_reply identical to main; 0 of 170 Deep-review veto probes lifted); bare outcome sentences are cut from teaching answers; 34 DeepReview tests added; offline_tests 77 OK; release hold unchanged. Left (blocking, final audit): with no work in view, the definition exemption keeps drafts main cuts ("Done means the migration finished.", "Green means it shipped.", "The export finished, which means done."; 33 of 52 end-to-end pairs) because "means" is in HEDGE (team.py:249), the `general` exemption returns before main's catch-all (team.py:251, :257-264), and SPECIFIC misses mid-sentence "it" and bare past tense (team.py:215). Smallest fix: drop "means?" from HEDGE or let the exemption keep only what main's catch-all would keep; pin "The export finished, which means done." Also open: N1-N5 in the branch close-out. Reports: docs/incomplete/autopilot-2026-12-15/STATE.md.
