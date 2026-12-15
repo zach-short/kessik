@@ -1488,7 +1488,7 @@ struct TypingBubble: View {
 /// Keeps `atEnd` for `ChatView`: true while the owner's own scroll rests within
 /// `ChatView.endSlack` of the end of the chat. Before iOS 18 the scroll cannot be read, and
 /// `atEnd` stays true, as before 2026-12-11.
-private struct ChatEndTracker: ViewModifier {
+struct ChatEndTracker: ViewModifier {
     @Binding var atEnd: Bool
     /// Keep the latest threshold result for the start of a gesture, including after layout changes.
     @State private var nearEnd = true

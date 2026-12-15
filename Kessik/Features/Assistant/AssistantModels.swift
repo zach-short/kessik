@@ -389,7 +389,7 @@ enum AssistantRequest {
         "ping", "convs", "earlier-convs", "conv", "send", "send-receipt", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest", "capabilities", "proactive-set", "surface-set",
-        "tasks", "task-add", "task-finish", "task-del",
+        "tasks", "task-ask", "task-add", "task-finish", "task-del",
     ]
 
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil) throws -> String {

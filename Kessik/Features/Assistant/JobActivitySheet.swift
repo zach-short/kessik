@@ -17,6 +17,7 @@ struct JobActivityTarget: Identifiable, Equatable {
     var reviewed = false
     var verified = false
     var preview: TaskQuestion?
+    var workerUpdate: String?
 
     init?(item: TaskItem) {
         guard let job = item.jobID else { return nil }
@@ -27,6 +28,7 @@ struct JobActivityTarget: Identifiable, Equatable {
         reviewed = item.look.state == .done
         verified = item.verified
         preview = item.question
+        workerUpdate = item.workerUpdate
     }
 
     /// A job from the Tasks tab. The session shows only while the job can have one.
@@ -95,6 +97,8 @@ struct JobActivitySheet: View {
     @State private var paneVersion: String?
     @State private var reports: [String] = []
     @State private var openedFor: AssistantListAccount?
+    @State private var discussion: TaskDiscussion?
+    @State private var asking: TaskDiscussion?
     @State private var currentQuestion: TaskQuestion?
     @State private var checked = false
     private var question: TaskQuestion? { checked ? currentQuestion : target.preview }
@@ -226,7 +230,7 @@ struct JobActivitySheet: View {
                 }
                 if replyOpen || sending {
                     if draft.isEmpty, question == nil, !sending {
-                        Button("Ask for a progress update", systemImage: "text.bubble") {
+                        Button("Ask the worker for an update", systemImage: "text.bubble") {
                             draft = "What did you finish, what did you verify, and what is left on this task?"
                             fieldFocused = true
                         }
@@ -264,7 +268,7 @@ struct JobActivitySheet: View {
     private var replyField: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField(question == nil ? "Ask this worker" : "Reply to the task", text: $draft)
+                TextField("Reply to the worker", text: $draft)
                     .font(.appBody)
                     .focused($fieldFocused)
                     .submitLabel(.send)
@@ -348,6 +352,26 @@ struct JobActivitySheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                if let openedFor, openedFor == AssistantListAccount(store.activeMac, user) {
+                    Button {
+                        if discussion?.matches(target, account: openedFor) != true {
+                            discussion = TaskDiscussion(account: openedFor, target: target)
+                        }
+                        asking = discussion
+                    } label: {
+                        HStack(spacing: Theme.Space.s) {
+                            Image(systemName: "bubble.left.and.text.bubble.right")
+                            Text("Ask about this task")
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.appCaption)
+                        }
+                        .font(.appSubheadline.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("task.ask.open")
+                    .accessibilityHint("Ask the assistant without sending a reply to the worker.")
+                }
                 if question != nil { answerSection }
                 if target.verified {
                     Label("Verified one new line in README.md", systemImage: "checkmark.circle.fill")
@@ -374,9 +398,9 @@ struct JobActivitySheet: View {
                 }
                 if question == nil { answerSection }
                 if activity.status == "started", embedded {
-                    Text("The worker is busy. You can draft a question now and send it when the worker pauses.")
+                    Text("The worker is busy. You can send this draft when the worker pauses.")
                         .font(.appFootnote).foregroundStyle(Theme.textSecondary)
-                    TextField("Ask this worker", text: $draft, axis: .vertical)
+                    TextField("Draft a message to the worker", text: $draft, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
                 }
@@ -393,10 +417,16 @@ struct JobActivitySheet: View {
         .presentationCornerRadius(Theme.Radius.sheet)
         // The sheet owns the loop of its job while it is up; the card of the job pauses its own.
         .onAppear {
-            openedFor = AssistantListAccount(store.activeMac, user)
+            if openedFor == nil { openedFor = AssistantListAccount(store.activeMac, user) }
             JobFollowers.shared.sheetOpened(target.id)
         }
+        .fullScreenCover(item: $asking) { conversation in
+            TaskDiscussionView(discussion: conversation, target: target, workerQuestion: question,
+                               workerUpdate: reports.last ?? target.workerUpdate)
+        }
         .onChange(of: AssistantListAccount(store.activeMac, user)) {
+            asking = nil
+            discussion = nil
             reports = []
             pane = nil
             currentQuestion = nil
