@@ -29,12 +29,14 @@ final class TaskAskInteractionTests: XCTestCase {
 
         // Both tasks have the same project. The project cannot serve as the history key.
         open(4)
+        checkVisible("Task 4 needs your input.")
         XCTAssertFalse(app.staticTexts[first].exists)
         XCTAssertFalse(app.staticTexts[second].exists)
         close()
 
         open(1)
         checkVisible(second)
+        XCTAssertFalse(app.staticTexts["Task 4 needs your input."].exists)
         for text in ["How is it going?", first, "And now?", second] {
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", text)).count, 1,
                            "Missing or duplicated history: \(text)")

@@ -5,7 +5,10 @@ import Foundation
 @MainActor
 final class TaskAskFixture {
     static let active: TaskAskFixture? = UITestMode.isOn ? TaskAskFixture() : nil
-    private var history: [Int: [[String: String]]] = [:]
+    private var history = [
+        4: [["request_id": UUID().uuidString, "question": "Do I need to help?",
+             "answer": "Task 4 needs your input."]]
+    ]
     private var loseReply = ProcessInfo.processInfo.arguments.contains("-KessikAskLostReply")
     private enum Failure: Error { case lostReply, invalidRequest }
 
