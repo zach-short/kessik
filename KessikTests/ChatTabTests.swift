@@ -304,6 +304,21 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertEqual(ProjectInspection.project("go ahead", previous: ["You pick", "demo"], names: names), "demo")
     }
 
+    func testInspectionOnlyForwardsKnownEvidence() throws {
+        let report = #"{"flags":["board"],"evidence":[["board",42,"frames","both"],["commit",2,"sync","all"]],"title":"Private"}"#
+        let result = try XCTUnwrap(ProjectInspection.snapshot(report, name: "sample"))
+        XCTAssertEqual(result["name"] as? String, "sample")
+        XCTAssertEqual((result["evidence"] as? [[Any]])?.count, 2)
+        XCTAssertNil(result["title"])
+        for invalid in ["Private", "frames with extra text", "audio\n"] {
+            XCTAssertNil(ProjectInspection.snapshot(report.replacingOccurrences(of: "frames", with: invalid), name: "sample"))
+        }
+        for (value, invalid) in [("42", "-1"), ("42", "1000000"), (",2,", ",23,"), ("commit", "message"),
+                                 ("both", "other"), ("sync", "notes"), ("all", "windows")] {
+            XCTAssertNil(ProjectInspection.snapshot(report.replacingOccurrences(of: value, with: invalid), name: "sample"))
+        }
+    }
+
     func testChoicesStayWithTheAssistantInACleanTopic() throws {
         let raw = #"{"ok":true,"messages":[{"id":12,"role":"assistant","text":"Which change?","created_at":"today","choices":["Add tests","Update docs"],"tainted":false}]}"#
         var m = try XCTUnwrap(AssistantLink.decode(AssistantReply.Conv.self, from: raw).messages.first)

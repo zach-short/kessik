@@ -1,7 +1,7 @@
 import Foundation
 
 /// Inspect only a project explicitly named in the owner's message. The command takes a
-/// verified project path, never a model argument. Only fixed flags cross to the assistant.
+/// verified project path, never a model argument. Only checked categories and counts cross to the assistant.
 enum ProjectInspection {
     static func resolve(_ text: String, names: [String]) -> String? {
         match(text, names: names).name
@@ -23,7 +23,7 @@ enum ProjectInspection {
     }
 
     private static func followUp(_ body: String) -> Bool {
-        body.range(of: #"\b(the repo|same (repo|project)|you (pick|choose|decide)|just (do|complete)|i (said|don.t care)|go ahead|what do you recommend|show (me )?(options|choices))\b|^\d{1,9}$"#,
+        body.range(of: #"\b(the repo|same (repo|project)|you (pick|choose|decide)|just (do|complete)|i (said|don.t care)|go ahead|what do you recommend|continue where we (stopped|left off)|show (me )?(options|choices))\b|^\d{1,9}$"#,
                                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -65,10 +65,31 @@ enum ProjectInspection {
               !path.contains("\n") else { return nil }
         let command = "/usr/bin/python3 -I -S -c " + Tmux.quote(probe) + " " + Tmux.quote(path)
         guard let result = try? await link.run(command), link.host.id == mac.id, link.host.sameLogin(as: mac) else { return nil }
-        let flags = result.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard flags.count <= signals.count, flags.allSatisfy(signals.contains) else { return nil }
-        return ["name": name, "flags": flags]
+        return snapshot(result, name: name)
     }
+
+    static func snapshot(_ result: String, name: String) -> [String: Any]? {
+        guard result.utf8.count <= 4096,
+              let data = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
+              let flags = data["flags"] as? [String], flags.count <= signals.count,
+              flags.allSatisfy(signals.contains),
+              let evidence = data["evidence"] as? [[Any]], evidence.count <= 22 else { return nil }
+        var checked = [[Any]]()
+        for item in evidence {
+            guard item.count == 4, let source = item[0] as? String, let value = item[1] as? Int,
+                  let area = item[2] as? String, areas.contains(area),
+                  let platform = item[3] as? String,
+                  (source == "board" && (0...999999).contains(value) && ["all", "windows", "both"].contains(platform))
+                  || (source == "commit" && (1...12).contains(value) && platform == "all") else { return nil }
+            checked.append([source, value, area, platform])
+        }
+        return ["name": name, "flags": flags, "evidence": checked]
+    }
+
+    private static let areas: Set<String> = [
+        "frames", "sync", "audio", "startup", "crash", "recovery", "chat", "tests",
+        "navigation", "build", "accessibility", "minigames", "lobby_audio", "shaders"
+    ]
 
     private static let signals: Set<String> = [
         "readme", "greeting", "notes", "notes_link", "setup", "example", "testing", "tests",
@@ -139,7 +160,93 @@ if stat.S_ISREG(mode("README.md")):
     for flag, words in (("setup","install|setup|getting started|quick start|build and run"), ("example","example|usage"), ("testing","test|verif")):
         if re.search(r"(?m)^#+ .*(" + words + ")",sections): tags.add(flag)
 elif mode("README.md"): sys.exit(1)
-print(" ".join(sorted(tags)))
+# Only report categories, numbered open rows and recent commit counts.
+# Do not run Git or follow a worktree pointer into another directory.
+areas = [
+    ("frames", r"frame (?:times?|rates?|drops?)|fps|stutter|run smoothly|rendering performance"),
+    ("sync", r"multiplayer|netcode|desync|synchronization|matchmaking"),
+    ("audio", r"music|audio|soundtrack|sound effects?"),
+    ("startup", r"startup|launch time|shader (?:preparation|compilation)"),
+    ("crash", r"crash(?:es|ing)?|hangs?|freezes?"),
+    ("recovery", r"reconnect(?:ion|ing)?|resume|recovery|restore"),
+    ("chat", r"chat|conversations?|composer"),
+    ("tests", r"flaky|failing tests?|test failures?"),
+    ("navigation", r"sidebar|navigation|tabs?|drawer"),
+    ("build", r"build time|build speed|incremental builds?"),
+    ("accessibility", r"accessibility|voiceover|dynamic type"),
+]
+def area(title):
+    for key, pattern in areas:
+        if re.search(r"\b(?:" + pattern + r")\b", title, re.I):
+            if key == "frames" and re.search(r"\bminigames?\b", title, re.I): return "minigames"
+            if key == "audio" and re.search(r"\blobby\b", title, re.I): return "lobby_audio"
+            if key == "startup" and re.search(r"\bshader\b", title, re.I): return "shaders"
+            return key
+evidence = []
+def board_items(file):
+    if not stat.S_ISREG(mode(file)): return
+    doc = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    with os.fdopen(doc, "rb") as f:
+        s = os.fstat(doc)
+        if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size > 262144: return
+        body = f.read(262145)
+        if len(body) > 262144: return
+    fence = None
+    for line in body.decode().splitlines():
+        line = line.strip()
+        if line.startswith(("~~~", chr(96)*3)):
+            if not fence: fence = line[:3]
+            elif line.startswith(fence): fence = None
+            continue
+        if fence or len(line) > 2048: continue
+        if file == "TODO.md":
+            m = re.fullmatch(r"[-*] \[ \] (.+)", line)
+            if not m: continue
+            number, title = 0, m[1]
+        else:
+            row = [c.strip().strip(chr(96)) for c in line.strip("|").split("|")]
+            if len(row) < 6 or row[2] != "OPEN" or row[5] not in ("", "-"): continue
+            if not re.fullmatch(r"[1-9][0-9]{0,5}", row[0]): continue
+            number, title = int(row[0]), row[1]
+        if re.search(r"blocked|on hold|depends on|waiting for|\bheld\b", title, re.I): continue
+        key = area(title)
+        if not key: continue
+        platform = "all"
+        if re.search(r"\bwindows\b", title, re.I):
+            platform = "both" if re.search(r"\bmac(?:os)?\b", title, re.I) else "windows"
+        item = ("board", number, key, platform)
+        if not any(e[2] == key for e in evidence): evidence.append(item)
+        if len(evidence) == 8: return
+for file in ("PASSOFF.md", "TODO.md"):
+    if len(evidence) == 8: break
+    try: board_items(file)
+    except (OSError, UnicodeError): pass
+
+def recent():
+    import time
+    git = os.open(".git", folder, dir_fd=fd)
+    try: logs = os.open("logs", folder, dir_fd=git)
+    finally: os.close(git)
+    try: doc = os.open("HEAD", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=logs)
+    finally: os.close(logs)
+    with os.fdopen(doc, "rb") as f:
+        s = os.fstat(doc)
+        if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1: return
+        f.seek(max(0, s.st_size-32768))
+        lines = f.read(32768).splitlines()
+    counts = {}
+    for line in reversed(lines[-12:]):
+        stamp, _, message = line.partition(b"\t")
+        m = re.search(rb" ([0-9]{10}) [+-][0-9]{4}$", stamp)
+        if not m or not 0 <= time.time() - int(m[1]) <= 14*86400: continue
+        if not message.startswith((b"commit: ", b"commit (initial): ", b"commit (amend): ")): continue
+        key = area(message.decode("utf8", errors="replace"))
+        if key: counts[key] = counts.get(key, 0) + 1
+    for key, n in counts.items():
+        evidence.append(("commit", n, key, "all"))
+try: recent()
+except OSError: pass
+print(json.dumps(dict(flags=sorted(tags), evidence=evidence)))
 """#
 }
 
