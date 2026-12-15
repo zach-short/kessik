@@ -1,0 +1,40 @@
+#!/bin/bash
+# Run from the private assignment directory. Supply a prepared project and a fresh run name.
+set -euo pipefail
+umask 077
+tools=$(cd "$(dirname "$0")" && pwd)
+project=$(cd "$1" && pwd)
+run=$2
+shift 2
+[[ "$project" = "$PWD/"* && "$run" =~ ^[a-zA-Z0-9_-]+$ && -d "$project/Kessik.xcodeproj" ]]
+out=$PWD/$run
+mkdir "$out"
+derived=$PWD/InteractionDerivedData
+cd "$HOME/Developer/zach-short/kessik"
+wk run --slot xcode -- xcrun simctl list devices available -j >"$out/devices.json"
+device=$(python3 - "$out/devices.json" <<'PY'
+import json, sys
+rows = [d for group in json.load(open(sys.argv[1]))["devices"].values()
+        for d in group if d["name"] == "kessik-05-interactions"]
+if len(rows) != 1 or not rows[0]["deviceTypeIdentifier"].endswith(".iPhone-17"):
+    sys.exit("Need one dedicated kessik-05-interactions iPhone 17")
+print(rows[0]["udid"])
+PY
+)
+if (($# == 0)); then
+    set -- DeskInteractionTests ZZChatEndTests FourScreenTests ListReviewTests/testReviewRejected \
+        ListReadTests/testDraftsFailure ListRefreshTests/testDraftsRefreshFailure ListAccountTests/testDraftsAccount
+fi
+args=()
+for test in "$@"; do args+=("-only-testing:KessikHomeUITests/$test"); done
+export TEST_RUNNER_INTERACTION_OUT="$out" TEST_RUNNER_KESSIK_WALK_OUT="$out/walk"
+status=0
+wk run --slot xcode -- /usr/bin/time -p xcodebuild test -project "$project/Kessik.xcodeproj" \
+    -scheme 'Kessik Home UI' -destination "platform=iOS Simulator,id=$device" \
+    -derivedDataPath "$derived" -resultBundlePath "$out/tests.xcresult" \
+    -skipPackagePluginValidation -skipMacroValidation -parallel-testing-enabled NO \
+    "${args[@]}" >"$out/log" 2>&1 || status=$?
+grep -E 'error:|Test Case .* (passed|failed|skipped)|^real ' "$out/log" || true
+python3 "$tools/report.py" "$out"
+echo "$out"
+exit "$status"
