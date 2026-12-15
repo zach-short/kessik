@@ -46,6 +46,7 @@ on operate(argv)
     if fileName does not start with (exchangePath & "/Reach-") then error "Unexpected test path"
     set leafName to item -1 of (my splitItems(fileName, "/"))
     set stem to item 1 of (my splitItems(leafName, "."))
+    set destination to POSIX file fileName
     with timeout of 25 seconds
         if appName = "TextEdit" then
             tell application id "com.apple.TextEdit"
@@ -66,7 +67,9 @@ on operate(argv)
                     if changes is not {} then save doc
                     close doc saving no
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
-                    set doc to my findTextEdit(fileName, leafName, stem)
+                    set reopened to open destination
+                    my checkState(fileName, path of reopened)
+                    set doc to reopened
                     set finalState to my textState(doc)
                 on error why number codeNumber
                     try
@@ -93,13 +96,12 @@ on operate(argv)
                         end if
                     end repeat
                     my checkState(predicted, my pageState(doc))
-                    if changes is {} then
-                        close doc saving no
-                    else
-                        close doc saving yes
-                    end if
+                    if changes is not {} then save doc
+                    close doc saving no
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
-                    set doc to my findPages(fileName, leafName, stem)
+                    set reopened to open destination
+                    my checkState(fileName, POSIX path of (file of reopened as alias))
+                    set doc to reopened
                     set finalState to my pageState(doc)
                 on error why number codeNumber
                     try
@@ -124,13 +126,12 @@ on operate(argv)
                         set value of cell (my cellLabelForIndex(loc)) of grid to newValue
                     end repeat
                     my checkState(predicted, my rangeState(grid))
-                    if changes is {} then
-                        close doc saving no
-                    else
-                        close doc saving yes
-                    end if
+                    if changes is not {} then save doc
+                    close doc saving no
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
-                    set doc to my findNumbers(fileName, leafName, stem)
+                    set reopened to open destination
+                    my checkState(fileName, POSIX path of (file of reopened as alias))
+                    set doc to reopened
                     set finalState to my rangeState(table 1 of sheet 1 of doc)
                 on error why number codeNumber
                     try
