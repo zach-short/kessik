@@ -63,8 +63,10 @@ LIMIT = re.compile(r"\b(?:local(?:-only)?|spend nothing|cost nothing|zero.cost|"
                    r"keep (?:every|all|the) original|list only|no edits?)\b")
 TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$")
 # A capital letter alone never makes a project. "Plan dinner for Friday."
-# stays ordinary advice unless the conversation is about projects.
-EVIDENCE = re.compile(r"\b(?:project|projects|repo|repository)\b|^(?:defer|postpone) +\w|\w +can wait\b", re.I)
+# stays ordinary advice. Only a request that the owner follows by deferring
+# another project ("Defer Drift.") names a project with a bare word.
+DEFER = re.compile(r"(?:no other changes[.,] +)?(?:(?:defer|postpone) +(?:project +)?([\w-]+)"
+                   r"|(?:project +)?([\w-]+) +can wait)")
 CALENDAR = terms("""monday tuesday wednesday thursday friday saturday sunday weekend
 january february march april may june july august september october november december
 today tomorrow tonight easter christmas""")
@@ -104,9 +106,17 @@ class Dialogue:
 
     def __init__(self, messages):
         self.clear()
-        self.evidence = any(m["role"] == "user" and (
-            EVIDENCE.search(unquoted(m["content"])) or WORKER.search(unquoted(m["content"]).lower()))
-            for m in messages)
+        # Mark the request nearest before each deferral, with no other
+        # request naming a trailing word in between.
+        self.anchored, waiting = set(), False
+        for m in reversed(messages):
+            text = unquoted(m["content"]) if m["role"] == "user" else ""
+            if DEFER.fullmatch(text.casefold().strip(" .!?")):
+                waiting = True
+            elif text and WORK.match(text.lower()) and TAIL.search(text):
+                if waiting:
+                    self.anchored.add(text)
+                waiting = False
         days = iter(getattr(messages, "days", ()))
         for m in messages:
             if m["role"] != "user":
@@ -160,7 +170,7 @@ class Dialogue:
             return tail[1]
         # An unknown name opens the conversation's first project only. Once a
         # project is known, a new destination needs explicit project wording.
-        if (WORK.match(low) and self.evidence and not self.projects
+        if (WORK.match(low) and text in self.anchored and not self.projects
                 and tail[1].casefold() not in CALENDAR):
             return tail[1]
         return None
@@ -248,9 +258,7 @@ class Dialogue:
                 WORK.match(q) and (SCOPE.search(text) or self.trailing(text)) and "?" not in text):
             return
         # A postponed project is an option, never a change of focus.
-        deferred = re.fullmatch(
-            r"(?:no other changes[.,] +)?(?:(?:defer|postpone) +(?:project +)?([\w-]+)"
-            r"|(?:project +)?([\w-]+) +can wait)", q)
+        deferred = DEFER.fullmatch(q)
         if deferred:
             name = next(x for x in deferred.groups() if x)
             spelling = re.search(r"\b" + re.escape(name) + r"\b", text, re.I)[0]

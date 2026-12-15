@@ -51,8 +51,10 @@ class ProjectScope(unittest.TestCase):
                                     "tomorrow", forbid=("quartz",))
 
     def test_compare_and_plan_requests_take_a_trailing_project(self):
-        reply = plan(["Compare the thumbnail sizes in Sable.", "Local only, zero cost.",
-                      "Actually, that belongs in project Lumen."])
+        # Only a later deferral anchors a bare first name. Without one, main and
+        # this study both miss the source (disclosed in the item close-out).
+        reply = plan(["Compare the thumbnail sizes in Sable.", "Defer Lumen.", "Local only, zero cost.",
+                      "Do the same for the other one."])
         self.assertPlan(reply, "Lumen", "thumbnail", "zero cost", forbid=("sable",))
 
     def test_old_worker_stays_behind(self):
@@ -132,6 +134,44 @@ class ProjectScope(unittest.TestCase):
                 self.assertEqual(len(sentences), len(set(x.strip() for x in sentences)))
                 work = turns[0].split(" in ")[0].casefold()
                 self.assertEqual(reply.count(work), 1)
+
+    def test_project_or_worker_wording_alone_names_no_project(self):
+        everyday = ["Plan a call for Maria.", "List the verbs in French.", "List the cities in Germany.",
+                    "Compare prices on Amazon.", "List the songs on Spotify.", "Plan a hike in Yosemite."]
+        for first in ("Worker 12 handles the photo scan.", "I have two projects to sort out this week."):
+            for question in everyday:
+                with self.subTest(first=first, question=question):
+                    reply = plan([first, question]).casefold()
+                    self.assertNotIn(question.split()[-1].strip(".").casefold(), reply)
+                    self.assertNotIn("which part", reply)
+
+    def test_a_false_first_name_never_blocks_the_real_project(self):
+        reply = plan(["I have two projects to sort out this week.", "Plan a party for Sam.",
+                      "List duplicate photos in Quartz.", "What is the plan?"])
+        self.assertNotIn("sam", reply.casefold())
+        reply = plan(["Plan a party for Sam.", "List duplicate photos in Quartz.", "Defer Drift.",
+                      "Keep every original untouched.", "Do the same for the other one."])
+        self.assertPlan(reply, "Drift", "duplicate photos", "untouched", forbid=("sam", "party", "quartz"))
+
+    def test_a_known_project_blocks_a_new_bare_name(self):
+        reply = plan(["For project Quartz, list duplicate photos.", "List the planets in Spanish.",
+                      "Defer Drift.", "Do the same for the other one."])
+        self.assertPlan(reply, "Drift", "duplicate photos", forbid=("spanish", "planets"))
+
+    def test_a_known_project_takes_a_trailing_name(self):
+        reply = plan(["For project Quartz, list duplicate photos.", "Local only, zero cost.",
+                      "Compare the large files in Quartz.", "What is the plan?"])
+        self.assertPlan(reply, "Quartz", "large files")
+
+    def test_a_calendar_word_is_not_a_project_before_a_deferral(self):
+        reply = plan(["Plan dinner for Friday.", "Defer Drift.", "Do the same for the other one."]).casefold()
+        self.assertNotIn("proposed plan", reply)
+        self.assertNotIn("friday", reply)
+
+    def test_a_first_limit_is_used_once_with_a_plain_request(self):
+        reply = plan(["Keep every original untouched.", "Fix the login bug in Fern.",
+                      "Never mind, forget that.", "Fix the header layout in Lumen.", "What is the plan?"])
+        self.assertPlan(reply, "Lumen", "header layout", forbid=("untouched", "fern", "login"))
 
     def test_carrying_the_old_worker_scores_worse(self):
         turns = ["In project Birch, worker 12 handles the scan cleanup.",

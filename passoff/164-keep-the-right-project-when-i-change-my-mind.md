@@ -127,3 +127,49 @@ Still open:
 - Inside a project conversation, "List the planets in Spanish." answers "The current subject is Quartz...". Main gives the same answer.
 - Calendar words are a small fixed list.
 - The evidence rule still accepts an invented first project in a conversation that mentions projects only elsewhere.
+
+### Fix round 2, 2026-12-15 (audit finding N1 and two surviving mutants)
+
+N1 was a regression that audit round 2 found in the round 1 rule:
+- On the auditor's 90 unseen everyday cases (15 sentences in 6 contexts), main gave 0 wrong-destination plans and ceb880d gave 24.
+- All 24 came after a first turn that mentions a worker or "projects", for example "Plan a call for Maria." becoming a plan for Maria.
+- With "I have two projects..." said first, a made-up first name also blocked the real Quartz request.
+
+The fix replaces the conversation-wide evidence rule. An unknown trailing name on a list, plan or compare request now becomes the first project only when all of these hold:
+- the owner's next step after that request is to defer a project ("Defer Drift."), with no other request ending in a name in between;
+- no project is known yet;
+- the word is not a calendar word.
+
+Names already known, and main's original request-verb rule, are unchanged. A made-up first name is no longer accepted, so it cannot block a later real project.
+
+Candidates: 6 of 6 used, and the search is closed.
+- Candidate 5 is the rule above.
+- Candidate 6 also accepted names that appear next to project or repo wording elsewhere in the chat. It gained nothing, because in "Our repo Beryl" the pattern takes "Our repo" first. It was reverted.
+
+| Measure | main | ceb880d | fix |
+| --- | ---: | ---: | ---: |
+| Auditor's 90 everyday cases, wrong-destination plans | 0 | 24 | 0 |
+| Auditor's 9 positive destinations, missed | 7 | 6 | 7 |
+| Earlier 10 everyday probes, wrong plans | 0 | 10 | 0 |
+| Dev 12, right first try | 6 | 12 | 12 |
+| Held-out 8, right first try | 4 | 8 | 8 |
+
+The carry-worker mutation is unchanged: dev 10 first try with 2 lost, held-out 6 with 2 lost. Each set ran in 4 to 5 ms and gave the same results over 3 repeats.
+
+What it costs:
+- A need-first request with no later deferral, such as "Compare the thumbnail sizes in Sable." followed by "Actually, that belongs in project Lumen.", again gets main's garbled plan ("Actually, that belongs in"). ceb880d handled it.
+- I changed my own round 1 test `test_compare_and_plan_requests_take_a_trailing_project` to the deferral form and put a comment on the miss.
+- The positive "Our repo Beryl is slow." then "Plan the migration for Beryl." is missed again, as on main.
+
+Tests: 8 new tests, 18 in total in this file.
+- They cover the worker and "projects" contexts, a false first name followed by the real project, a calendar word before a deferral, and a first limit followed by a plain "Fix" request.
+- Two more check that a known project blocks a new bare name and that a known project still takes a trailing name.
+- The auditor's mutation harness kills all 8 mutants: both opening resets, move copying text, dropping "no project yet", dropping the anchor, dropping the calendar check and dropping the known-project check.
+- ceb880d fails 13 of the tests.
+
+Gates:
+- `offline_tests.py` ran 67 tests, OK.
+- The holds on the baseline and on the default command print HOLD and exit 1. The default command still has 6 failures.
+- The study hold and `conversation_release.py` both pass, exit 0.
+- `dialogue_replay`, `supervision` and the blind_chat replies are identical to main. `evidence_replay` is clean 25/25 and `challenge` clean 22/22.
+- `git diff --check` is clean.
