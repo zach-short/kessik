@@ -90,6 +90,7 @@ struct TideHome: View {
             let top = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
                 header(plain: compact)
+                    .opacity(expanded ? 0 : 1)
                 if !compact {
                     greeting
                         .foregroundStyle(.white)
@@ -98,13 +99,14 @@ struct TideHome: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: hero-54, alignment: .top)
                         .overlay {
-                            Button { expanded = true } label: {
+                            Button(action: toggleLandscape) {
                                 Color.clear.contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Show landscape full screen")
                             .accessibilityValue(scene.rawValue)
                         }
+                        .opacity(expanded ? 0 : 1)
                 }
                 VStack(spacing: 0) {
                     ScrollView {
@@ -120,21 +122,27 @@ struct TideHome: View {
                     dock
                 }
                 .background(paper, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
+                .offset(y: expanded && !reduceMotion ? proxy.size.height + proxy.safeAreaInsets.bottom - hero : 0)
+                .opacity(expanded && reduceMotion ? 0 : 1)
             }
-            .background(alignment: .top) {
-                if !compact {
-                    artwork(animate: !expanded && !choosingScene && activity == nil)
-                        .frame(height: top + hero + 32)
-                        .overlay(alignment: .top) {
-                            if scheme == .light {
-                                LinearGradient(stops: [.init(color: .white.opacity(0.74), location: 0),
-                                                       .init(color: .white.opacity(0.56), location: 0.42),
-                                                       .init(color: .clear, location: 1)],
-                                               startPoint: .top, endPoint: .bottom)
-                                    .frame(height: top + 26)
-                            }
-                        }
-                        .offset(y: -top)
+            .allowsHitTesting(!expanded)
+            .accessibilityHidden(expanded)
+            .background {
+                if !compact || expanded {
+                    landscape(headerHeight: top + hero + 32, inset: top)
+                        .ignoresSafeArea()
+                }
+            }
+            .overlay {
+                if expanded {
+                    Button(action: toggleLandscape) {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close full-screen landscape")
+                    .accessibilityValue(scene.rawValue)
+                    .accessibilityAction(.escape, toggleLandscape)
+                    .ignoresSafeArea()
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: scene)
@@ -144,27 +152,41 @@ struct TideHome: View {
             SceneChooser(scene: $profiles.scene)
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
-        .fullScreenCover(isPresented: $expanded) {
-            Button { expanded = false } label: {
-                GeometryReader { proxy in
-                    let size = proxy.size
-                    let scale = max(size.width / 400, size.height / 345)
-                    artwork(animate: true)
-                        .frame(width: 400 * scale, height: 345 * scale)
-                        .offset(x: (size.width - 400 * scale) * sceneAnchor,
-                                y: (size.height - 345 * scale) * 0.7)
-                }
-                .clipped()
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close full-screen landscape")
-            .accessibilityValue(scene.rawValue)
-            .accessibilityAction(.escape) { expanded = false }
-            .ignoresSafeArea()
-            .statusBarHidden()
-            .persistentSystemOverlays(.hidden)
+        .statusBarHidden(expanded)
+        .persistentSystemOverlays(expanded ? .hidden : .automatic)
+    }
+
+    private func toggleLandscape() {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .timingCurve(0.32, 0, 0.16, 1, duration: 0.62)) {
+            expanded.toggle()
         }
+    }
+
+    private func landscape(headerHeight: CGFloat, inset: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let scale = max(size.width / 400, size.height / 345)
+            let width = expanded ? 400 * scale : size.width
+            let height = expanded ? 345 * scale : headerHeight
+            // Keep the live scene running through the zoom. Reduce Motion crossfades the two crops.
+            artwork(animate: !choosingScene && activity == nil)
+                .frame(width: width, height: height)
+                .offset(x: (size.width - width) * sceneAnchor,
+                        y: expanded ? (size.height - height) * 0.7 : 0)
+                .id(reduceMotion && expanded)
+                .transition(.opacity)
+                .overlay(alignment: .topLeading) {
+                    if scheme == .light {
+                        LinearGradient(stops: [.init(color: .white.opacity(0.74), location: 0),
+                                               .init(color: .white.opacity(0.56), location: 0.42),
+                                               .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(width: size.width, height: inset + 26)
+                            .opacity(expanded ? 0 : 1)
+                    }
+                }
+        }
+        .clipped()
     }
 
     private func artwork(animate: Bool) -> some View {
