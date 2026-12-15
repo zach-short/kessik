@@ -564,7 +564,7 @@ struct ChatView: View {
             }
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
-                Bubble(text: message.text, mine: message.isUser)
+                Bubble(text: message.text, mine: message.isUser, date: TaskItem.parse(message.createdAt))
                 if message.id == messages.last?.id, boardAdvice == nil, !readOnly, !thinking, !closing,
                    !message.replies.isEmpty, outbox.pending == nil {
                     ChatReplies(choices: message.replies) { choice in
@@ -1523,13 +1523,46 @@ struct OwnerBubble: ViewModifier {
     }
 }
 
-/// Keep the assistant's answer full width and the owner's message on the right.
+/// Keep the assistant's answer full width and the owner's message on the right. With a `date`,
+/// the time stays hidden until the owner taps the bubble, and another tap hides it again.
 struct Bubble: View {
     var text: String
     var mine: Bool
+    var date: Date? = nil
+    @State private var showsTime = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if let date {
+            VStack(alignment: mine ? .trailing : .leading, spacing: Theme.Space.xs) {
+                content
+                    .contentShape(Rectangle())
+                    // Simultaneous, so a link in the assistant's answer still opens.
+                    .simultaneousGesture(TapGesture().onEnded {
+                        withAnimation(.easeOut(duration: 0.15)) { showsTime.toggle() }
+                    })
+                    .accessibilityAction(named: showsTime ? "Hide time" : "Show time") { showsTime.toggle() }
+                if showsTime {
+                    Text(verbatim: Self.time(date))
+                        .font(.appCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        } else {
+            content
+        }
+    }
+
+    static func time(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? time
+            : date.formatted(date: .abbreviated, time: .omitted) + " · " + time
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if mine {
             Text(verbatim: text)
                 .font(.appBody)
