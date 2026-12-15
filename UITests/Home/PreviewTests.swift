@@ -51,6 +51,17 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(scene.value as? String, "Northern Lights")
         try check(CGRect(x: 72, y: 62, width: 52, height: 62), name: "Aurora")
         keepScreenshot("profile-aurora")
+        scene.tap()
+        let preview = app.buttons["Northern Lights"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 4))
+        let tile = preview.frame
+        try check(CGRect(x: tile.minX+12, y: tile.minY+8, width: 68, height: 42), name: "Selected aurora")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 4))
+        app.buttons["Show landscape full screen"].tap()
+        XCTAssertTrue(app.buttons["Close full-screen landscape"].waitForExistence(timeout: 4))
+        try check(CGRect(x: 72, y: 135, width: 142, height: 200), name: "Full-screen aurora")
+        keepScreenshot("expanded-aurora")
     }
 
     func testTaskFlow() throws {

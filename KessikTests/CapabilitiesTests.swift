@@ -192,6 +192,34 @@ final class TideSceneTests: XCTestCase {
         }
     }
 
+    func testExpandedScenes() throws {
+        let scenes = TideScene.allCases.filter { $0 != .plain }
+        for scene in scenes {
+            func render(_ time: Double) throws -> Data {
+                let view = TideFrame(scene: scene, light: TideLight(hour: 22), time: time, headerHeight: 345)
+                    .frame(width: 400, height: 805)
+                return try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData())
+            }
+            let still = try render(17)
+            XCTAssertEqual(still, try render(17), scene.rawValue)
+            XCTAssertNotEqual(still, try render(19), scene.rawValue)
+        }
+        let sheet = VStack(spacing: 2) {
+            ForEach([22.0, 18.5, 12], id: \.self) { hour in
+                HStack(spacing: 2) {
+                    ForEach(scenes, id: \.self) { scene in
+                        TideFrame(scene: scene, light: TideLight(hour: hour), time: 17, headerHeight: 172.5)
+                            .frame(width: 200, height: 402)
+                    }
+                }
+            }
+        }
+        let attachment = XCTAttachment(image: try XCTUnwrap(ImageRenderer(content: sheet).uiImage))
+        attachment.name = "expanded-scenes"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testLightingContactSheet() throws {
         let sheet = VStack(spacing: 1) {
             ForEach(TideScene.allCases.filter { $0 != .plain }, id: \.self) { scene in

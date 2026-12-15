@@ -66,12 +66,12 @@ struct TideLight: Equatable {
     }
 }
 
-/// Thumbnails use the local light but do not schedule animation frames.
+/// Home and its selected thumbnail share the clock. Other thumbnails stay still.
 struct TideArtwork: View {
     let scene: TideScene
     var animate = false
     var weather = SceneWeather.clear
-    @Environment(\.scenePhase) private var phase
+    var headerHeight: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
@@ -79,7 +79,8 @@ struct TideArtwork: View {
         if scene != .plain {
             TimelineView(.everyMinute) { clock in
                 TideFrame(scene: scene, light: TideLight(date: clock.date),
-                          time: animate && phase == .active && !reduceMotion && !lowPower ? nil : 0, weather: weather)
+                          time: animate && !reduceMotion && !lowPower ? nil : 0, headerHeight: headerHeight,
+                          weather: weather)
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -95,6 +96,7 @@ struct TideFrame: View {
     let scene: TideScene
     let light: TideLight
     let time: TimeInterval?
+    var headerHeight: CGFloat?
     var weather = SceneWeather.clear
 
     var body: some View {
@@ -114,8 +116,14 @@ struct TideFrame: View {
 
     private func layer(_ draw: @escaping (Landscape) -> Void) -> some View {
         Canvas { context, size in
-            context.scaleBy(x: size.width / 400, y: size.height / 345)
-            draw(Landscape(c: context, light: light, weather: scene == .plain ? .clear : weather))
+            // Keep the original 400 by 345 view at the same scale throughout the reveal.
+            let height = max(1, min(headerHeight ?? size.height, size.height))
+            let extra = (size.height / height - 1) * 345
+            let sky = extra * 0.68
+            context.scaleBy(x: size.width / 400, y: height / 345)
+            context.translateBy(x: 0, y: sky)
+            draw(Landscape(c: context, light: light, weather: scene == .plain ? .clear : weather,
+                           skyDepth: sky, groundDepth: extra - sky))
         }
     }
 }
@@ -124,6 +132,11 @@ private struct Landscape {
     var c: GraphicsContext
     let light: TideLight
     var weather = SceneWeather.clear
+    let skyDepth: CGFloat
+    let groundDepth: CGFloat
+    private var bottom: CGFloat { 345 + groundDepth }
+    private var reveal: CGFloat { min(1, skyDepth / 200) }
+
     typealias Point = (CGFloat, CGFloat)
 
     func background(_ scene: TideScene) {
@@ -179,10 +192,14 @@ private struct Landscape {
     private func sky(_ evening: [Int], day: [Int], night: [Int], sun: Point, radius: CGFloat) {
         let colors = evening.indices.map { light.tint(evening[$0], day: day[$0], night: night[$0]) }
         let stops = zip(colors, [0.0,0.52,0.80,1.0]).map { Gradient.Stop(color: $0, location: $1) }
-        c.fill(Path(CGRect(x: 0,y: 0,width: 400,height: 345)), with:
-                .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: 0,y: 236)))
-        if weather == .clear || weather == .clouds { stars(130, height: 183) }
-        let x = sun.0, y = sun.1 - light.day*16 - light.night*10
+        let zenith = CGPoint(x: 0, y: -skyDepth)
+        c.fill(Path(CGRect(x: 0, y: -skyDepth, width: 400, height: skyDepth+bottom)), with:
+                .linearGradient(Gradient(stops: stops), startPoint: zenith, endPoint: CGPoint(x: 0,y: 236)))
+        if weather == .clear || weather == .clouds {
+            stars(130, height: 183)
+            if skyDepth > 0 { highSky() }
+        }
+        let x = sun.0, y = sun.1 - light.day*16 - light.night*10 - skyDepth*0.32
         let glow = light.tint(0xffdea2, day: 0xfffbcd, night: 0x96cfff)
         let disc = light.tint(0xfff3c9, day: 0xffffee, night: 0xe4f3ff)
         defer { cloudCover() }
@@ -196,39 +213,75 @@ private struct Landscape {
     }
 
 
+    private func highSky() {
+        // A diagonal band of starlight. Anchor the stars in world coordinates as the sky opens.
+        let night = light.night * reveal
+        if night > 0 {
+            for i in 1...34 {
+                let x = noise(i+56)*490-45
+                let y = 18-x*0.77 + 84*(noise(i+388)-0.5)
+                halo(x,y,42+noise(i)*61,ink(i%2 == 0 ? 0xa9afff : 0x73bfdc).opacity(0.029*night))
+            }
+            for i in 1...580 {
+                let x = noise(i+1500)*400
+                let spread = noise(i+713)+noise(i+1230)-1
+                let y = 18-x*0.77+spread*101
+                dot(x,y,0.2+noise(i)*0.49,.white.opacity(night*(0.12+noise(i+371)*0.52)))
+            }
+        }
+        for i in 1...240 {
+            let x = noise(i+300)*400, y = -noise(i+900)*480
+            let alpha = (0.24+noise(i+600)*0.64)*(1-light.day)
+            if i%31 == 0 { halo(x,y,9,ink(0xb4ddff).opacity(alpha*0.42)) }
+            dot(x,y,0.32+noise(i)*0.75,.white.opacity(alpha))
+        }
+        // High cirrus picks up the warm light near the horizon.
+        var haze = self
+        haze.c.opacity = reveal * (1-light.night) * 0.24
+        for i in 1...12 {
+            let x = noise(i)*550-130, y = 102-noise(i+66)*300
+            let w = 67+noise(i+842)*130
+            haze.ribbon(0xfff6dd, [(x,y),(x+w*0.7,y-13),(x+w,y-9),(x+w*0.4,y-4),(x,y)])
+        }
+    }
+
     private func cloudCover() {
         guard weather != .clear else { return }
         let mist = light.tint(0x978fa4, day: 0xb5c6d0, night: 0x39496a)
         let overcast = weather != .clouds
         let gradient = Gradient(colors: [ink(0x1c283f).opacity(overcast ? 0.5 : 0.12),
                                          mist.opacity(overcast ? 0.42 : 0.08), .clear])
-        c.fill(Path(CGRect(x: 0, y: 0, width: 400, height: 240)),
-               with: .linearGradient(gradient, startPoint: .zero, endPoint: CGPoint(x: 0, y: 240)))
+        c.fill(Path(CGRect(x: 0, y: -skyDepth, width: 400, height: 240+skyDepth)),
+               with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: -skyDepth), endPoint: CGPoint(x: 0, y: 240)))
     }
 
     private func weatherMotion(_ time: Double) {
         guard weather != .clear else { return }
         let mist = light.tint(0xb8a6b4, day: 0xdce6ed, night: 0x55678a)
         var cloud = self
-        cloud.c.scaleBy(x: 1, y: 0.29)
+        cloud.c.translateBy(x: 0, y: -skyDepth*0.55)
+        cloud.c.scaleBy(x: 1, y: 0.29+skyDepth/1350)
         for i in 1...16 {
             let drift = 11*sin(time*0.048 + Double(i))
             cloud.halo(noise(i)*440-20+drift, 285+noise(i+43)*225, 62+noise(i+70)*85, mist.opacity(0.32))
         }
         guard weather == .rain || weather == .snow else { return }
         let snow = weather == .snow
+        // Tile the same falling particles vertically so opening the view never rewinds them.
         for i in 1...56 {
             let depth = noise(i+100)
             let rate = (snow ? 12.0 : 116.0) * (0.7 + depth)
-            let y = (noise(i+50)*360 + time*rate).truncatingRemainder(dividingBy: 360) - 10
-            let x = noise(i)*440 - 20 + (snow ? 6*sin(time*0.55+Double(i)) : -0.11*y)
-            if snow {
-                dot(x, y, 0.65+depth, .white.opacity(0.24+depth*0.38))
-            } else {
-                var drop = Path()
-                drop.move(to: CGPoint(x: x, y: y))
-                drop.addLine(to: CGPoint(x: x+0.9, y: y-5-depth*5))
-                c.stroke(drop, with: .color(.white.opacity(0.12+depth*0.20)), lineWidth: 0.75)
+            let phase = (noise(i+50)*360 + time*rate).truncatingRemainder(dividingBy: 360) - 10
+            for y in stride(from: phase-720, through: bottom+12, by: 360) where y >= -skyDepth-10 {
+                let x = noise(i)*440 - 20 + (snow ? 6*sin(time*0.55+Double(i)) : -0.11*y)
+                if snow {
+                    dot(x, y, 0.65+depth, .white.opacity(0.24+depth*0.38))
+                } else {
+                    var drop = Path()
+                    drop.move(to: CGPoint(x: x, y: y))
+                    drop.addLine(to: CGPoint(x: x+0.9, y: y-5-depth*5))
+                    c.stroke(drop, with: .color(.white.opacity(0.12+depth*0.20)), lineWidth: 0.75)
+                }
             }
         }
     }
@@ -237,7 +290,7 @@ private struct Landscape {
         defer { weatherMotion(time) }
         switch scene {
         case .harbor:
-            ripples(time, y: 238, depth: 72, reflection: 286)
+            ripples(time, y: 238, depth: 72+groundDepth, reflection: 286)
             let pulse = pow((1 + sin(time*1.25)) / 2, 4)
             halo(315,231,10 + 5*pulse,ink(0xffdf91).opacity(0.3 + 0.66*pulse))
             var sail = self
@@ -259,7 +312,15 @@ private struct Landscape {
                 ribbon(0x383451, [(x-5,y-lift),(x-1,y-2),(x,y),(x+2,y-3),(x+6,y-lift-1),
                                   (x+2,y-1),(x,y+1.8),(x-1,y-0.6),(x-5,y-lift)])
             }
-        case .lights: aurora(time)
+        case .lights:
+            if skyDepth > 0 {
+                var veil = self
+                veil.c.opacity = 0.48*reveal
+                veil.c.translateBy(x: 400, y: -skyDepth*0.4)
+                veil.c.scaleBy(x: -1, y: 1)
+                veil.aurora(time+14)
+            }
+            aurora(time)
         case .grove:
             for i in 1...29 {
                 let phase = time*(0.35+0.37*noise(i))+Double(i)
@@ -270,7 +331,7 @@ private struct Landscape {
                 dot(x,y,1,ink(0xffedab).opacity(blink))
             }
         case .skyline:
-            ripples(time, y: 270, depth: 48, reflection: nil)
+            ripples(time, y: 270, depth: 48+groundDepth, reflection: nil)
             for i in 1...6 {
                 let distance = (time*8+Double(i)*69).truncatingRemainder(dividingBy: 420)
                 let x = (i % 2 == 0 ? distance : 420-distance) - 10
@@ -278,13 +339,13 @@ private struct Landscape {
                 halo(x,252,4,lamp.opacity(0.66))
                 dot(x,252,1,lamp)
             }
-        case .coast: ripples(time, y: 228, depth: 63, reflection: 270)
+        case .coast: ripples(time, y: 228, depth: 63+groundDepth*0.55, reflection: 270)
         case .plain: break
         }
     }
 
     private func ripples(_ time: Double, y: CGFloat, depth: CGFloat, reflection: CGFloat?) {
-        for i in 1...144 {
+        for i in 1...(144+Int(groundDepth)) {
             let d = noise(i+200)*depth
             let x: CGFloat
             let color: Color
@@ -309,9 +370,11 @@ private struct Landscape {
         let drift = 0.18*time
         for i in -1...201 {
             let x = Double(i)*2
-            let height = 116 + sin(x/68 + 0.47*sin(drift))*39 + sin(x/31 - drift)*17
+            let fold = sin(x/68 + 0.47*sin(drift))*39 + sin(x/31 - drift)*17
+            let height = 116 + fold*(1+reveal*0.65) - skyDepth*0.41
             let end = CGPoint(x: x, y: height)
-            let start = CGPoint(x: x+28+11*sin(drift+x/96), y: height-113-noise(i)*20)
+            let lean = 28+11*sin(drift+x/96) + reveal*(200-x)*0.31
+            let start = CGPoint(x: x+lean, y: height-113-noise(i)*20-skyDepth*0.62)
             var ray = Path()
             ray.move(to: start)
             ray.addLine(to: end)
@@ -333,6 +396,13 @@ private struct Landscape {
         shape(0xffce9f, [(202,273),(217,274),(204,275)])
     }
 
+    // Open the foreground along the ground plane. Leave the distant terrain and sky fixed.
+    private func ground(_ points: [Point]) -> [Point] {
+        points.map { x, y in
+            (x, y + groundDepth * max(0, (y-253)/92))
+        }
+    }
+
     private func shape(_ color: Int, _ vertices: [Point]) {
         var path = Path()
         path.addLines(vertices.map { CGPoint(x: $0.0, y: $0.1) })
@@ -342,12 +412,12 @@ private struct Landscape {
 
     private func water(_ colors: [Int], day: [Int], night: [Int], from y: CGFloat) {
         let stops = colors.indices.map { light.tint(colors[$0], day: day[$0], night: night[$0]) }
-        c.fill(Path(CGRect(x: 0, y: y, width: 400, height: 345-y)), with:
+        c.fill(Path(CGRect(x: 0, y: y, width: 400, height: bottom-y)), with:
                 .linearGradient(Gradient(colors: stops), startPoint: CGPoint(x: 0, y: y),
-                                endPoint: CGPoint(x: 0, y: 345)))
+                                endPoint: CGPoint(x: 0, y: bottom)))
     }
 
-    private func band(_ colors: [Int], from y: CGFloat = 0, to bottom: CGFloat = 345) {
+    private func band(_ colors: [Int], from y: CGFloat = 0) {
         c.fill(Path(CGRect(x: 0, y: y, width: 400, height: bottom - y)), with:
                 .linearGradient(Gradient(colors: colors.map(ink)), startPoint: CGPoint(x: 0, y: y),
                                 endPoint: CGPoint(x: 0, y: bottom)))
@@ -406,6 +476,33 @@ private struct Landscape {
         shape(0x604f72, [(400,195),(377,199),(358,209),(341,214),(327,224),(293,230),(229,243),(400,248)])
         water([0xffcb88,0xa66b84,0x53416c,0x222946], day: [0x94dada,0x5298ba,0x2f6784,0x183951],
               night: [0x8c9ae4,0x475f9a,0x263a6e,0x172041], from: 238)
+        reflection(286, at: 240, color: light.tint(0xffca75, day: 0xd7feff, night: 0xb9ceff),
+                   width: 41, length: groundDepth+55)
+    }
+
+    private func closeTrees(_ color: Int) {
+        guard groundDepth > 0 else { return }
+        let edge = bottom-24
+        var trees = self
+        trees.c.opacity = reveal
+        trees.shape(color, [(0,edge-35),(123,edge-7),(132,bottom),(0,bottom)])
+        trees.shape(color, [(400,edge-29),(322,edge-15),(304,bottom),(400,bottom)])
+        trees.pines(color,(0,edge-28),(122,edge-3),groundDepth*1.37,26)
+        trees.pines(color,(400,edge-19),(328,edge-11),groundDepth*1.64,12)
+        trees.ribbon(color, [(0,edge-42),(53,edge-18),(132,edge-8),(212,bottom+8),(328,edge-12),
+                       (374,edge-22),(400,edge-35),(400,bottom),(400,bottom),(204,bottom),(0,bottom)])
+    }
+
+    // Reflected light breaks into wider horizontal fragments nearer the viewer.
+    private func reflection(_ x: CGFloat, at y: CGFloat, color: Color, width: CGFloat, length: CGFloat) {
+        guard groundDepth > 0 else { return }
+        for i in 1...140 {
+            let d = noise(i+Int(x))
+            let w = width*(0.2+0.8*d)
+            let center = x + (noise(i+20)-noise(i+840))*w
+            let rect = CGRect(x: center-w*0.3, y: y+d*length, width: w*0.6, height: 0.55+d*1.45)
+            c.fill(Path(rect), with: .color(color.opacity(reveal*(1-d)*0.32)))
+        }
     }
 
     private func shore() {
@@ -420,24 +517,33 @@ private struct Landscape {
         shape(0x222946, [(310,260),(313,232),(318,232),(320,260)])
         shape(0x222946, [(309,235),(309,229),(315,225),(321,229),(321,235)])
         shape(0xffdf91, [(312,230),(318,230),(318,233),(312,233)])
-        shape(0x141d33, [(0,260),(51,273),(93,289),(124,307),(158,311),(203,333),(290,297),(350,279),(400,242),(400,345),(0,345)])
-        pines(0x141d33,(0,268),(121,306),79,44)
+        let near = bottom-34
+        ribbon(0x141d33, [(0,260),(78,297),(147,315),(62,328),(27,near),
+                          (144,bottom+8),(312,near),(373,near-29),(274,305),
+                          (344,289),(400,242),(400,bottom),(400,bottom),(200,bottom),(0,bottom)])
+        shape(0x141d33, [(0,260),(126,300),(148,315),(0,304)])
+        pines(0x141d33,(0,266),(121,301),79,44)
         pines(0x141d33,(401,258),(302,301),90,48)
+        closeTrees(0x0a1426)
         for (x,y): Point in [(110,174),(131,183),(89,163)] {
             shape(0x604f72, [(x,y),(x+5,y),(x+8,y+2),(x+10,y-2),(x+16,y-4),(x+11,y),(x+8,y+5),(x+5,y+2)])
         }
     }
 
     func mesa() {
-        shape(0xe58450, [(0,242),(155,218),(195,216),(202,195),(221,195),(226,213),(301,220),(400,216),(400,345),(0,345)])
-        shape(0xb45246, [(0,187),(11,193),(20,215),(57,226),(131,234),(194,237),(228,223),(248,219),(257,202),(262,171),(301,170),(304,192),(311,197),(314,209),(321,193),(325,182),(331,183),(337,204),(367,211),(400,215),(400,345),(0,345)])
+        shape(0xe58450, ground([(0,242),(155,218),(195,216),(202,195),(221,195),(226,213),(301,220),(400,216),(400,345),(0,345)]))
+        shape(0xb45246, ground([(0,187),(11,193),(20,215),(57,226),(131,234),(194,237),(228,223),(248,219),(257,202),(262,171),(301,170),(304,192),(311,197),(314,209),(321,193),(325,182),(331,183),(337,204),(367,211),(400,215),(400,345),(0,345)]))
         shape(0x8b4149, [(273,174),(301,170),(304,192),(311,197),(314,209),(321,193),(325,182),(331,183),(337,204),(367,211),(400,215),(400,245),(210,238),(261,225),(275,204)])
-        shape(0x743146, [(0,170),(25,174),(30,194),(36,201),(37,210),(48,217),(54,188),(68,189),(71,214),(83,224),(106,235),(153,246),(220,255),(400,252),(400,345),(0,345)])
-        shape(0x55253d, [(0,253),(115,259),(217,262),(280,250),(352,228),(365,213),(380,211),(400,199),(400,345),(0,345)])
-        shape(0xffb979, [(156,242),(240,246),(167,255),(232,260),(280,268),(201,285),(174,301),(90,312),(164,283),(250,268),(148,255),(222,246)])
-        shape(0x281c35, [(0,241),(53,257),(95,273),(137,298),(175,314),(243,306),(289,285),(331,270),(400,247),(400,345),(0,345)])
+        shape(0x743146, ground([(0,170),(25,174),(30,194),(36,201),(37,210),(48,217),(54,188),(68,189),(71,214),(83,224),(106,235),(153,246),(220,255),(400,252),(400,345),(0,345)]))
+        shape(0x55253d, ground([(0,253),(115,259),(217,262),(280,250),(352,228),(365,213),(380,211),(400,199),(400,345),(0,345)]))
+        ribbon(0xffb979, ground([(156,242),(265,244),(186,253),(137,258),(239,263),
+                                (358,271),(196,291),(116,302),(121,322),(21,323),(112,296),
+                                (143,289),(213,282),(340,269),(216,266),(119,259),(182,252),
+                                (251,245),(156,242)]))
+        shape(0x281c35, ground([(0,241),(53,257),(95,273),(137,298),(175,314),(243,306),(289,285),(331,270),(400,247),(400,345),(0,345)]))
         for (x,y): Point in [(54,266),(349,274),(375,262)] {
             let h: CGFloat = x == 349 ? 35 : 55
+            let y = y + groundDepth * max(0, (y-253)/92)
             var cactus = Path()
             cactus.move(to: CGPoint(x:x,y:y))
             cactus.addLine(to: CGPoint(x:x,y:y-h))
@@ -463,9 +569,17 @@ private struct Landscape {
         shape(0xffd17b, [(237,240),(246,240),(246,249),(237,249)])
         shape(0xffd17b, [(266,241),(277,241),(277,247),(266,247)])
         halo(242,245,24,ink(0xffbb64).opacity(0.75 - 0.52*light.day))
-        shape(0x101f38, [(0,248),(115,280),(216,308),(310,279),(400,248),(400,345),(0,345)])
+        reflection(251, at: 263, color: ink(0xffcb73), width: 20, length: groundDepth*0.74)
+        reflection(148, at: 276, color: ink(0x80ffe0), width: 64, length: groundDepth+34)
+        let edge = bottom-42
+        ribbon(0x101f38, [(0,248),(77,271),(132,291),(74,297),(46,edge-11),
+                          (178,bottom+26),(355,edge),(377,331),(265,311),
+                          (354,274),(400,248),(400,bottom),(400,bottom),(200,bottom),(0,bottom)])
+        ribbon(0x7199ba, [(265,311),(318,289),(353,277),(323,302),(265,311)])
         pines(0x101f38,(0,253),(124,285),94,41)
-        pines(0x101f38,(400,255),(304,285),96,32)
+        shape(0x101f38, [(400,246),(299,289),(276,305),(400,294)])
+        pines(0x101f38,(400,252),(304,292),96,32)
+        closeTrees(0x081528)
     }
 }
 
@@ -484,15 +598,15 @@ private extension Landscape {
     }
 
     func grove() {
-        ribbon(0x739679, [(0,207),(35,169),(108,218),(195,266),(296,216),(360,170),(400,184),
-                          (409,238),(400,265),(205,290),(0,269)])
-        ribbon(0x508071, [(0,221),(55,199),(145,252),(198,264),(277,245),(367,198),(400,227),
-                          (430,278),(385,307),(204,306),(0,299)])
-        ribbon(0xbdd4af, [(10,259),(86,250),(201,261),(263,270),(361,244),(337,275),(49,287)])
-        ribbon(0x346b5d, [(0,220),(69,241),(129,271),(194,293),(265,264),(317,243),(400,226),
-                          (423,293),(400,345),(160,357),(0,345)])
-        ribbon(0x194d47, [(0,241),(147,304),(257,287),(355,268),(400,233),(421,297),(400,345),(200,365),(0,345)])
-        ribbon(0x9cb697, [(144,321),(160,295),(224,286),(273,278),(203,265),(306,276),(243,291),(178,309),(201,345)])
+        ribbon(0x739679, ground([(0,207),(35,169),(108,218),(195,266),(296,216),(360,170),(400,184),
+                          (409,238),(400,265),(205,290),(0,269)]))
+        ribbon(0x508071, ground([(0,221),(55,199),(145,252),(198,264),(277,245),(367,198),(400,227),
+                          (430,278),(385,307),(204,306),(0,299)]))
+        ribbon(0xbdd4af, ground([(10,259),(86,250),(201,261),(263,270),(361,244),(337,275),(49,287)]))
+        ribbon(0x346b5d, ground([(0,220),(69,241),(129,271),(194,293),(265,264),(317,243),(400,226),
+                          (423,293),(400,345),(160,357),(0,345)]))
+        ribbon(0x194d47, ground([(0,241),(147,304),(257,287),(355,268),(400,233),(421,297),(400,345),(200,365),(0,345)]))
+        ribbon(0x9cb697, ground([(144,321),(160,295),(224,286),(273,278),(203,265),(306,276),(243,291),(178,309),(201,345)]))
         for i in 1...27 {
             let right = i % 2 == 0
             let x = right ? 400 - noise(i)*71 : noise(i)*71
@@ -500,16 +614,16 @@ private extension Landscape {
             let y = 242 + min(x,400-x)*0.46
             let w = 1 + 2*noise(i+30)
             let green = i < 16 ? 0x3d7365 : 0x245648
-            shape(green, [(x-w,y),(x+slope-w/2,0),(x+slope+w/2,0),(x+w,y)])
+            shape(green, [(x-w,y),(x+slope-w/2,-skyDepth),(x+slope+w/2,-skyDepth),(x+w,y)])
         }
         let jade = 0x0d3835
         for (x,dx): Point in [(13,24),(48,-21),(78,-37),(351,39),(386,-19)] {
-            let w: CGFloat = x == 99 || x == 344 ? 3.5 : 6
-            shape(jade, [(x-w,345),(x+dx-w*0.65,0),(x+dx+w*0.65,0),(x+w,345)])
-            for j in 1...6 {
+            let w: CGFloat = 6
+            shape(jade, [(x-w,bottom),(x+dx-w*0.65,-skyDepth),(x+dx+w*0.65,-skyDepth),(x+w,bottom)])
+            for j in -Int(skyDepth/47)-1...Int(bottom/47) {
                 let y = CGFloat(j)*47 + x.truncatingRemainder(dividingBy: 21)
                 if y > 104 && y < 193 { continue }
-                let center = x+dx*(1-y/345)
+                let center = x+dx*(bottom-y)/(bottom+skyDepth)
                 shape(0x538571, [(center-w-1,y),(center+w+1,y-1),(center+w,y+1),(center-w,y+2)])
                 let d: CGFloat = x < 200 ? 1 : -1
                 let end = center + d*(18+noise(j+Int(x))*34)
@@ -522,7 +636,7 @@ private extension Landscape {
                 }
             }
         }
-        ribbon(0x0d3835, [(0,251),(95,278),(161,335),(294,337),(400,248),(420,320),(400,345),(200,355),(0,345)])
+        ribbon(0x0d3835, ground([(0,251),(95,278),(161,335),(294,337),(400,248),(420,320),(400,345),(200,355),(0,345)]))
     }
 
     func skyline() {
@@ -556,6 +670,11 @@ private extension Landscape {
         }
         water([0x655c91,0x2f3665,0x0c1431], day: [0x8294c9,0x537094,0x293556],
               night: [0x49447d,0x21315c,0x0c1431], from: CGFloat(river))
+        for i in 1...24 {
+            let color = ink(i%3 == 0 ? 0xffb875 : 0x999fff)
+            reflection(noise(i)*400, at: 270, color: color.opacity(0.82-0.6*light.day),
+                       width: 8+noise(i+70)*13, length: (groundDepth+48)*(0.27+noise(i+80)*0.73))
+        }
     }
 
     private func bridge() {
@@ -577,7 +696,16 @@ private extension Landscape {
         }
         c.stroke(wires, with: .color(ink(bridge)), lineWidth: 1.1)
         shape(bridge, [(0,254),(400,254),(400,260),(0,260)])
-        shape(0x090e24, [(0,268),(109,309),(260,341),(400,285),(400,345),(0,345)])
+        ribbon(0x090e24, [(0,283),(25,bottom-52),(163,bottom-37),(302,bottom-18),(400,bottom-71),
+                          (400,bottom),(400,bottom),(200,bottom),(0,bottom)])
+        if groundDepth > 0 {
+            var rail = self
+            rail.c.opacity = reveal
+            for x in stride(from: CGFloat(15), to: 410, by: 74) {
+                rail.shape(0x070b1c, [(x,bottom),(x,bottom-68),(x+5,bottom-68),(x+5,bottom)])
+            }
+            rail.shape(0x070b1c, [(0,bottom-70),(400,bottom-70),(400,bottom-63),(0,bottom-63)])
+        }
     }
 
     func coast() {
@@ -587,19 +715,20 @@ private extension Landscape {
         shape(0x296874, [(400,167),(386,183),(372,181),(359,197),(345,203),(338,220),(295,227),(400,235)])
         water([0x1a7582,0x39beb8,0xa5e6d0,0x318fa4], day: [0x127699,0x29b8bd,0xa1f3da,0x2289ab],
               night: [0x1c566d,0x116886,0x70bec6,0x197682], from: 228)
+        reflection(271, at: 229, color: ink(0xffecac), width: 44, length: 62+groundDepth*0.36)
     }
 
     private func beach() {
-        ribbon(0xe9f6df, [(0,249),(68,248),(117,271),(178,298),(314,285),(379,278),(400,282),
-                          (328,349),(100,344),(8,332),(0,249)])
-        ribbon(0xf1c384, [(0,252),(60,250),(108,272),(163,302),(288,291),(364,280),(400,286),
-                          (390,352),(213,355),(70,355),(0,340)])
-        ribbon(0xc58b62, [(0,264),(97,271),(158,315),(277,341),(400,294),(411,354),(201,356),(22,361),(0,335)])
+        ribbon(0xe9f6df, ground([(0,249),(68,248),(117,271),(178,298),(314,285),(379,278),(400,282),
+                          (328,349),(100,344),(8,332),(0,249)]))
+        ribbon(0xf1c384, ground([(0,252),(60,250),(108,272),(163,302),(288,291),(364,280),(400,286),
+                          (390,352),(213,355),(70,355),(0,340)]))
+        ribbon(0xc58b62, ground([(0,264),(97,271),(158,315),(277,341),(400,294),(411,354),(201,356),(22,361),(0,335)]))
         let palm = 0x0b3843
         for (x,y): Point in [(74,203),(21,227),(354,202)] {
             let d: CGFloat = x > 200 ? -1 : 1
             let base = x-59*d
-            ribbon(palm, [(base,338),(x-32*d,200),(x,y),(x-22*d,200),(base+19*d,338)])
+            ribbon(palm, [(base,bottom-7),(x-32*d,200),(x,y),(x-22*d,200),(base+19*d,bottom-7)])
             for i in 0...8 {
                 let angle = CGFloat(i)*0.39
                 let endX = x+cos(angle)*78
@@ -615,17 +744,18 @@ private extension Landscape {
                 }
             }
         }
-        shape(0x072e36, [(0,245),(23,266),(69,275),(99,309),(198,332),(311,319),(364,278),(400,266),(400,345),(0,345)])
+        ribbon(0x072e36, ground([(0,245),(30,259),(71,309),(108,345),(216,332),
+                                 (319,322),(400,266),(400,345),(400,345),(210,345),(0,345)]))
     }
 
     func hills() {
-        ribbon(0xaf7050, [(0,200),(84,189),(148,218),(211,236),(254,207),(337,176),(400,208),
-                          (439,305),(230,345),(4,347),(0,311)])
-        ribbon(0x966041, [(0,209),(72,192),(185,231),(244,258),(345,208),(388,199),(400,202),
-                          (429,344),(188,345),(22,345),(0,331)])
-        ribbon(0xd9a550, [(0,245),(91,207),(200,248),(306,280),(400,235),(420,346),(220,345),(12,353),(0,337)])
-        ribbon(0x9a8338, [(0,286),(89,290),(190,247),(333,193),(400,233),(420,356),(251,345),(10,347),(0,345)])
-        ribbon(0x5f6434, [(0,226),(98,215),(208,278),(291,330),(400,255),(429,345),(214,345),(45,349),(0,337)])
+        ribbon(0xaf7050, ground([(0,200),(84,189),(148,218),(211,236),(254,207),(337,176),(400,208),
+                          (439,305),(230,345),(4,347),(0,311)]))
+        ribbon(0x966041, ground([(0,209),(72,192),(185,231),(244,258),(345,208),(388,199),(400,202),
+                          (429,344),(188,345),(22,345),(0,331)]))
+        ribbon(0xd9a550, ground([(0,245),(91,207),(200,248),(306,280),(400,235),(420,346),(220,345),(12,353),(0,337)]))
+        ribbon(0x9a8338, ground([(0,286),(89,290),(190,247),(333,193),(400,233),(420,356),(251,345),(10,347),(0,345)]))
+        ribbon(0x5f6434, ground([(0,226),(98,215),(208,278),(291,330),(400,255),(429,345),(214,345),(45,349),(0,337)]))
         let olive = 0x313f2d
         for (x,y): Point in [(182,252),(205,242),(222,237),(236,232),(251,229),(311,222),(325,221),(345,224),(365,225),(384,230),(39,232),(68,230),(97,236)] {
             let top = y-18-25*noise(Int(x))
@@ -636,10 +766,18 @@ private extension Landscape {
         shape(0x793b2f, [(256,208),(270,195),(292,195),(306,208),(280,208),(270,199)])
         shape(0x522f28, [(267,225),(267,215),(273,215),(273,225)])
         for x in [285,295] { c.fill(Path(CGRect(x:x,y:211,width:3,height:5)), with: .color(ink(0x57342b))) }
-        ribbon(0xf2c478, [(271,224),(200,239),(272,247),(370,256),(206,297),(364,248),(261,249),(192,240),(271,224)])
-        ribbon(0x303f2f, [(0,274),(61,243),(209,289),(312,319),(400,254),(426,347),(229,345),(30,350),(0,340)])
-        shape(0x182e29, [(0,332),(240,330),(400,283),(400,345),(0,345)])
-        ribbon(0x182e29, [(0,284),(92,267),(175,305),(251,334),(400,273),(430,350),(180,345),(22,351),(0,345)])
+        ribbon(0xf2c478, ground([(271,224),(200,239),(272,247),(370,256),(206,297),(364,248),(261,249),(192,240),(271,224)]))
+        // Furrows converge on the farm and follow the curve of the hillside.
+        var field = self
+        field.c.opacity = reveal * 0.55
+        for i in 0..<10 {
+            let x = CGFloat(i)*15
+            field.ribbon(0x666a32, ground([(277+x*0.33,249),(281+x*0.73,269),(187+x*1.5,309),
+                                            (293+x*0.73,269),(277+x*0.33,249)]))
+        }
+        ribbon(0x303f2f, ground([(0,274),(61,243),(209,289),(312,319),(400,254),(426,347),(229,345),(30,350),(0,340)]))
+        shape(0x182e29, ground([(0,332),(240,330),(400,283),(400,345),(0,345)]))
+        ribbon(0x182e29, ground([(0,284),(92,267),(175,305),(251,334),(400,273),(430,350),(180,345),(22,351),(0,345)]))
         for (x,h): Point in [(20,112),(47,86),(69,122),(365,91),(385,75)] {
             ribbon(0x182e29, [(x,296),(x-17,280),(x,296-h),(x+17,280),(x,296)])
         }

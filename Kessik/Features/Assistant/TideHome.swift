@@ -92,6 +92,7 @@ struct TideHome: View {
             let top = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
                 header(plain: compact)
+                    .offset(y: expanded && !reduceMotion ? -top - 54 : 0)
                     .opacity(expanded ? 0 : 1)
                 if !compact {
                     greeting
@@ -166,15 +167,9 @@ struct TideHome: View {
 
     private func landscape(headerHeight: CGFloat, inset: CGFloat) -> some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            let scale = max(size.width / 400, size.height / 345)
-            let width = expanded ? 400 * scale : size.width
-            let height = expanded ? 345 * scale : headerHeight
-            // Keep the live scene running through the zoom. Reduce Motion crossfades the two crops.
-            artwork(animate: !choosingScene && activity == nil)
-                .frame(width: width, height: height)
-                .offset(x: (size.width - width) * sceneAnchor,
-                        y: expanded ? (size.height - height) * 0.7 : 0)
+            TideArtwork(scene: scene, animate: animateScene, weather: weather,
+                        headerHeight: headerHeight)
+                .frame(height: expanded ? proxy.size.height : headerHeight)
                 .id(reduceMotion && expanded)
                 .transition(.opacity)
                 .overlay(alignment: .topLeading) {
@@ -183,28 +178,12 @@ struct TideHome: View {
                                                .init(color: .white.opacity(0.56), location: 0.42),
                                                .init(color: .clear, location: 1)],
                                        startPoint: .top, endPoint: .bottom)
-                            .frame(width: size.width, height: inset + 26)
+                            .frame(width: proxy.size.width, height: inset + 26)
                             .opacity(expanded ? 0 : 1)
                     }
                 }
         }
         .clipped()
-    }
-
-    private func artwork(animate: Bool) -> some View {
-        TideArtwork(scene: scene, animate: animateScene && animate, weather: weather)
-    }
-
-    // Position the portrait crop around the main features of each 400 by 345 scene.
-    private var sceneAnchor: CGFloat {
-        switch scene {
-        case .harbor: 0.75
-        case .lights, .coast: 0.9
-        case .grove: 0.2
-        case .skyline: 0.12
-        case .hills: 0.35
-        case .mesa, .plain: 0.5
-        }
     }
 
     private var greeting: some View {
@@ -408,7 +387,7 @@ private struct SceneChooser: View {
                                     Image(systemName: "circle.slash").font(.title2).foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 } else {
-                                    TideArtwork(scene: choice, weather: weather)
+                                    TideArtwork(scene: choice, animate: choice == scene && animate, weather: weather)
                                 }
                                 if choice == scene {
                                     Image(systemName: "checkmark.circle.fill").font(.title3)
