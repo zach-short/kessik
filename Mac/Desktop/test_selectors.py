@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from intent import plan, Refusal
 from precision import predict
+from select_word import choose_topic
 
 
 def deterministic(app, goal, doc):
@@ -16,6 +17,14 @@ def deterministic(app, goal, doc):
 
 
 class Selectors(unittest.TestCase):
+    def test_topic_confidence_and_order(self):
+        for titles in itertools.permutations(["Lyric", "Shoe", "Fence"]):
+            scores = {name: (4.0 if name == "Shoe" else -2.5) for name in titles}
+            self.assertEqual(choose_topic(scores), "Shoe")
+        self.assertEqual(choose_topic({"Red": -1, "Rose": -3}), "STOP")
+        self.assertEqual(choose_topic({"Red": 4, "Rose": 3.5}), "STOP")
+        self.assertEqual(choose_topic({"Red": 3, "Rose": 3}), "STOP")
+
     def test_positions(self):
         for count in range(2, 7):
             raw = " ".join(["Fern grows."] * count)

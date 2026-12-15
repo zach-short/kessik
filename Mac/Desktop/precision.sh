@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
 export DO_NOT_TRACK=1 TOKENIZERS_PARALLELISM=false QT_QPA_PLATFORM=offscreen
-B=Mac/Desktop
 P="$HOME/Services/kessik-local/vision/env/bin/python"
 D=build/mac-desktop-proof
 deny='(version 1)(allow default)(deny network*)'
@@ -13,9 +12,11 @@ test -x "$P"
 test -s "$D/adapted/plan.safetensors"
 J=$(mktemp -d build/reach-precision-XXXXXX)
 echo "Evidence in $J"
-mkdir "$J/source" "$J/second" "$J/base"
+mkdir "$J/source" "$J/second" "$J/third" "$J/base"
 git archive 187272965d6f58e65e30ebde0fb39dadd6d2d7f5 Mac/Desktop | tar -x -C "$J/source"
 git archive cc2001a77fcecce865ddbc291c0a23d40df95dcb Mac/Desktop | tar -x -C "$J/second"
+git archive 5c7e2f70b3753462b4eff5d9b9d5ae5ede7cfb58 Mac/Desktop | tar -x -C "$J/third"
+B="$J/third/Mac/Desktop"
 old="$J/source/Mac/Desktop"
 middle="$J/second/Mac/Desktop"
 "$P" -IB "$old/unseen.py" "$J/base/holdout.json" 732914
