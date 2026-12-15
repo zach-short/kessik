@@ -375,13 +375,14 @@ struct TideHome: View {
                 } label: {
                     HStack(spacing: 12) {
                         let profile = profiles.profile(suggestion.repo)
-                        AgentMark(style: profile.style, state: .idle, size: 24,
-                                  colorOverride: profile.accent, isActive: false)
-                            .frame(width: 32, height: 32)
-                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: suggestion.repo).font(.appFootnote.weight(.semibold))
-                                .foregroundStyle(profile.accent)
+                            HStack(spacing: 5) {
+                                AgentMark(style: profile.style, state: .idle, size: 14,
+                                          colorOverride: profile.accent, isActive: false)
+                                    .accessibilityHidden(true)
+                                Text(verbatim: suggestion.repo).font(.appFootnote.weight(.semibold))
+                                    .foregroundStyle(profile.accent)
+                            }
                             Text(verbatim: suggestion.title).font(.appBody.weight(.medium)).lineLimit(2)
                             Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
                         }
