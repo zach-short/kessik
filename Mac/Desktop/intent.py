@@ -173,7 +173,103 @@ def scoped_edit(app, request, document):
     return Edit(sum(map(len, words[:row])) + pos + 1, verb, old, new)
 
 
-def text_action(app, request, document, select):
+class Clarification(Refusal):
+    """A one-turn caller must treat a pending question as a stop."""
+    def __init__(self, role, names):
+        self.role = role
+        self.names = tuple(names)
+        choices = ", ".join(names[:-1]) + " or " + names[-1]
+        super().__init__(f"Which {role} do you mean, {choices}?")
+
+
+# Simple active statements only. A model guess alone cannot establish a role.
+ACTIVITIES = {
+    "tailor": r"sews?|sewed|stitches|stitched|mends?|mended|alters?|altered|hems?|hemmed|tailors?|tailored",
+    "baker": r"bakes?|baked",
+    "driver": r"drives?|drove",
+    "painter": r"paints?|painted",
+    "mechanic": r"services?|serviced|repairs?|repaired",
+    "seller": r"sells?|sold",
+    "printer": r"prints?|printed",
+    "sorter": r"sorts?|sorted",
+    "teacher": r"teaches|taught",
+    "singer": r"sings?|sang",
+    "editor": r"edits?|edited",
+    "cook": r"cooks?|cooked",
+    "chef": r"cooks?|cooked",
+    "courier": r"delivers?|delivered",
+    "interpreter": r"translates?|translated|interprets?|interpreted",
+    "florist": r"arranges? flowers|arranged flowers",
+    "guide": r"guides?|guided|leads? walks|led walks",
+}
+
+
+# Restrict the other statements in a roster too. An unknown action could
+# describe another person in the same role with different words.
+ROSTER_ACTION = re.compile(
+    r"(?:" + "|".join(ACTIVITIES.values()) +
+    r"|at|appears|starts|begins|ends|opens|closes|leads|checks|counts|filed|revised|approved"
+    r"|copied|priced|signed|greets|plays|trims)(?: [a-z]+)*")
+
+
+def role_name(role, document, select, answer):
+    role = role.lower()
+    literal = role.startswith("person who ")
+    if literal:
+        activity = re.escape(role[len("person who "):])
+    else:
+        # Regular forms such as sign/signed/signer and approve/approved/approver.
+        activity = ACTIVITIES.get(role)
+        if not activity and role.endswith("er") and len(role) > 3:
+            root = role[:-2]
+            activity = rf"{root}(?:s|es|ed)"
+    titles = {role} | {name for name, pattern in ACTIVITIES.items() if pattern == activity}
+    predicates = [rf"(?:(?:is|works as) (?:a |an |the )?)?{re.escape(title)}" for title in titles]
+    if activity:
+        predicates.append(rf"(?:{activity})(?: [a-z]+)*")
+    lines, names = [], []
+    for sentence in re.split(r"[.!?\n]+", document):
+        line = sentence.strip()
+        if not line:
+            continue
+        # Do not drop a second actor from a compound statement.
+        require(not re.search(
+            r"\b(?:and|but|or|formerly|now|instead|not|never|while|although|until|previously)\b", line, FLAGS))
+        # A schedule or location can end with a capitalized day or place.
+        if re.fullmatch(r"[A-Z][a-z]+ (?:at|on|near|begins|ends|starts) [A-Z][a-z]+", line):
+            continue
+        subject = re.fullmatch(r"([A-Z][a-z]+) ([a-z]+(?: [a-z]+)*)", line)
+        if not subject:
+            require(re.fullmatch(r"[A-Z][a-z]+(?: [A-Z][a-z]+)?", line))
+            continue
+        if any(re.fullmatch(pattern, subject[2]) for pattern in predicates):
+            lines.append(line)
+            names.append(subject[1])
+        else:
+            # A literal predicate needs no inference about unrelated activities.
+            require(literal or ROSTER_ACTION.fullmatch(subject[2])
+                    or re.fullmatch(r"(?:is|works as) (?:a|an|the) [a-z]+", subject[2])
+                    or (len(line.split()) == 2 and line in document.splitlines()))
+            # An unparsed role reference must not silently narrow the choices.
+            require(not re.search(rf"\b{re.escape(role)}\b", subject[2]))
+            if activity:
+                require(not re.search(rf"\b(?:{activity})\b", subject[2]))
+    require(names)
+    words = re.findall(WORD, document.lower())
+    require(all(words.count(name.lower()) == 1 for name in names))
+    if len(names) > 1:
+        if answer is None:
+            raise Clarification(role, names)
+        prompt, name = answer
+        require((prompt.role, prompt.names) == (role, tuple(names)) and name in names)
+        return name
+    # The existing selector must also agree. It has no authority to settle ties.
+    name = select(f"Who is the {role}? Give only the name.", "\n".join(lines))
+    require(name == names[0])
+    return name
+
+
+def text_action(app, request, document, select, answer=None):
     if app == "Chrome":
         request = re.sub(r"^in the bookmark title, ", "", request, flags=FLAGS)
         about = re.fullmatch(rf"(?:call|name) the {WORD} bookmark {WORD}", request, FLAGS)
@@ -185,23 +281,20 @@ def text_action(app, request, document, select):
             return "replace", title, about[2]
     elif app in ("TextEdit", "Pages"):
         request = re.sub(r" in the (?:handout|document|letter|memo)$", "", request, flags=FLAGS)
-        direct_role = re.fullmatch(rf"(bold|italicize) the name of the {WORD}", request, FLAGS)
-        if direct_role:
-            style = "bold" if direct_role[1].lower() == "bold" else "italic"
-            request = f"make the name of the {direct_role[2]} {style}"
-        role = re.fullmatch(rf"(?:make|format) the name of the {WORD} (?:in )?(bold|italic)", request, FLAGS)
-        if role:
-            lines = [line for line in document.splitlines() if re.match(r"^[A-Z][a-z]+ [a-z]+ .+", line)]
-            require(lines)
-            name = select(f"Who is the {role[1]}? Answer with the person's name.", "\n".join(lines))
-            unique(line for line in lines if line.split()[0] == name)
-            return role[2].lower(), name, ""
+        descriptor = r"(?:name of the )?(person who [a-z ]+?|[a-z]+)"
+        direct = re.fullmatch(rf"(bold|italicize) the {descriptor}", request, FLAGS)
+        styled = re.fullmatch(
+            rf"(?:make|format|emphasize) the {descriptor} (?:in )?(bold|italic)", request, FLAGS)
+        if (direct or styled) and re.search(r"\b(?:name of the|person who)\b", request, FLAGS):
+            role, style = styled.groups() if styled else direct.groups()[::-1]
+            verb = "bold" if style.lower() == "bold" else "italic"
+            return verb, role_name(role, document, select, answer), ""
         attribute = re.fullmatch(rf"(?:change|switch|set|update) the {WORD} {WORD} to {WORD}", request, FLAGS)
         if attribute:
             subject, field, new = attribute.groups()
             line = unique(s for s in document.splitlines() if subject.lower() in re.findall(WORD, s.lower()))
-            answer = select(f"What is the current {field} of the {subject}?", line)
-            value = unique(w for w in re.findall(WORD, line) if w.lower() == answer.lower())
+            selection = select(f"What is the current {field} of the {subject}?", line)
+            value = unique(w for w in re.findall(WORD, line) if w.lower() == selection.lower())
             require(value.lower() not in (subject.lower(), field.lower()))
             return "replace", value, new
         style = re.fullmatch(rf"use (bold|italics?) for {WORD}", request, FLAGS)
@@ -210,7 +303,7 @@ def text_action(app, request, document, select):
             kind, word = style.groups() if style else give.groups()[::-1]
             return kind.lower().rstrip("s"), word, ""
         indirect = re.fullmatch(
-            r"(?:make|emphasize|format) (the (?:name of the person who|thing|item|person who) [a-z ]+?) (?:in )?(bold|italic)",
+            r"(?:make|emphasize|format) (the (?:thing|item) [a-z ]+?) (?:in )?(bold|italic)",
             request, FLAGS)
         if indirect:
             # Require one line with the most matching nontrivial request words.
@@ -245,7 +338,7 @@ def text_action(app, request, document, select):
     return verb, old, tail[0] if tail else ""
 
 
-def plan(app, goal, document, select):
+def plan(app, goal, document, select, *, answer=None):
     request = " ".join(goal.split())
     request = re.sub(r"(?:[.]? (?:and |then )?save(?: the [a-z]+)?)?[.]?$", "", request, flags=FLAGS)
     require(not re.search(r"\b(?:not|never|except|unless|ignore|instead|if|without|or|skip)\b", request, FLAGS))
@@ -274,7 +367,7 @@ def plan(app, goal, document, select):
         elif app in ("TextEdit", "Pages") and (positional := ordinal_edit(part, document)):
             edit = positional
         else:
-            verb, old, new = text_action(app, part, document, select)
+            verb, old, new = text_action(app, part, document, select, answer)
             require(re.fullmatch(WORD, old) and new != old)
             if app == "Godot":
                 words = [node.split()[1] for node in document.splitlines()]
