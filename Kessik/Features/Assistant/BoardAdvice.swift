@@ -37,8 +37,11 @@ struct BoardAdvice: Identifiable {
     let unavailable: BoardRequest.Row?
     let openCount: Int
     let readyCount: Int
+    let listing: Bool
 
-    init(project: String, question: String, board: BoardRequest.Board, jobs: [Assistant.Job] = []) {
+    init(project: String, question: String, board: BoardRequest.Board, jobs: [Assistant.Job] = [],
+         listing: Bool = false) {
+        self.listing = listing
         self.project = project
         self.question = question
         let open = board.rows.filter { $0.status == "OPEN" }
@@ -48,6 +51,10 @@ struct BoardAdvice: Identifiable {
         }
         readyCount = candidates.count
         unavailable = open.first(where: { $0.blocker != nil })
+        if listing {
+            rows = Array(open.prefix(3))
+            return
+        }
         let words = Self.focus(question, project: project)
         let ranked = candidates.sorted { a, b in
             let left = Self.matches(a, words).count
@@ -152,7 +159,9 @@ struct BoardSuggestions: View {
             if !advice.question.isEmpty { Bubble(text: advice.question, mine: true) }
             Text("\(advice.project) · \(advice.openCount) open · \(advice.readyCount) available")
                 .font(.appFootnote).foregroundStyle(Theme.textSecondary)
-            if advice.rows.isEmpty, let row = advice.unavailable {
+            if advice.openCount == 0 {
+                Text("There are no open rows on this board.").font(.appBody)
+            } else if advice.rows.isEmpty, let row = advice.unavailable {
                 Button { show(BoardRequest(project: advice.project, number: row.id)) } label: {
                     Text(verbatim: "#\(row.id) · \(row.title)")
                 }.buttonStyle(.plain)
@@ -164,13 +173,19 @@ struct BoardSuggestions: View {
             ForEach(advice.rows) { row in
                 Button { show(BoardRequest(project: advice.project, number: row.id)) } label: {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                        Text(row.id == advice.rows.first?.id ? "Recommended · #\(row.id)" : "Row #\(row.id)")
+                        Text(!advice.listing && row.id == advice.rows.first?.id ? "Recommended · #\(row.id)" : "Row #\(row.id)")
                             .font(.appFootnote.weight(.semibold)).foregroundStyle(Theme.accent)
                         Text(verbatim: row.title).font(.appBody.weight(.semibold))
-                        if let summary = row.summary, row.id == advice.rows.first?.id {
+                        if !advice.listing, let summary = row.summary, row.id == advice.rows.first?.id {
                             Text(verbatim: summary).font(.appSubheadline).lineLimit(4)
                         }
-                        Text(advice.reason(row)).font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                        if advice.listing {
+                            if let blocker = row.blocker {
+                                Text(verbatim: blocker).font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                            }
+                        } else {
+                            Text(advice.reason(row)).font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -178,7 +193,7 @@ struct BoardSuggestions: View {
                 .buttonStyle(.plain)
             }
             if !advice.question.isEmpty {
-                Button("Open the board") { show(BoardRequest(project: advice.project)) }
+                BoardOpenButton(project: advice.project) { show(BoardRequest(project: advice.project)) }
             }
         }
     }

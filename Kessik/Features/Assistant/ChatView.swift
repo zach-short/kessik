@@ -154,7 +154,7 @@ struct ChatView: View {
                                 .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
                                 .accessibilityLabel("Loading older messages")
                         }
-                        if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
+                        if !readOnly, boardAdvice == nil, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                         ForEach(rows.dropLast(recent)) { item in
                             chatRow(item).id(item.id)
                         }
@@ -546,10 +546,26 @@ struct ChatView: View {
                 ProgressView("Checking weekly Claude usage")
                     .font(.appFootnote)
             }
+        } else if message.id == messages.last?.id, boardAdvice == nil, !readOnly, !thinking,
+                  !closing, outbox.pending == nil, target.mac == questionAccount.id,
+                  let offer = BoardChatAction.offer(in: messages, names: boardNames) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                if let caption = offer.caption { Bubble(text: caption, mine: false) }
+                BoardOpenButton(project: offer.project) {
+                    guard !thinking, !closing, !readOnly, outbox.pending == nil,
+                          message.id == messages.last?.id, target.mac == questionAccount.id,
+                          target.instance == chats.state.shown.instance else { return }
+                    if offer.project.isEmpty {
+                        outbox.submit("Show board rows")
+                    } else if boardNames.contains(offer.project) {
+                        boardRequest = BoardRequest(project: offer.project)
+                    }
+                }
+            }
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Bubble(text: message.text, mine: message.isUser)
-                if message.id == messages.last?.id, !readOnly, !thinking, !closing,
+                if message.id == messages.last?.id, boardAdvice == nil, !readOnly, !thinking, !closing,
                    !message.replies.isEmpty, outbox.pending == nil {
                     ChatReplies(choices: message.replies) { choice in
                         guard !thinking, !closing, !readOnly, outbox.pending == nil,
@@ -642,11 +658,13 @@ struct ChatView: View {
             await prepareTasks(nil, named: request, question: question)
             return
         }
-        if pending.fromComposer {
+        if pending.fromComposer || BoardChatAction.isChoice(body) {
             let source = questionAccount
-            let isAdvice = BoardAdvice.requested(body)
-            let start = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject)
-            if (isAdvice || start != nil), let mac = store.activeMac,
+            let read = ProjectReadIntent.mentionsBoard(body)
+            let advice = pending.fromComposer && BoardAdvice.requested(body)
+            let start = pending.fromComposer && BoardAdvice.start(body, names: boardNames, previous: boardAdvice,
+                                                                   lastProject: boardProject) != nil
+            if (read || advice || start), !Self.sampleMode, let mac = store.activeMac, mac.id == target.mac,
                chats.repos.isEmpty || chats.repoAccount != source || chats.reposSent != true {
                 thinking = true
                 chats.selectProjects(for: source)
@@ -655,39 +673,31 @@ struct ChatView: View {
                 guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
                       target.instance == chats.state.shown.instance else { return }
             }
-            if let row = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject) {
+            if start, let row = BoardAdvice.start(body, names: boardNames, previous: boardAdvice, lastProject: boardProject) {
                 boardRequest = row
                 return
             }
-            if let request = BoardAdvice.recommendation(body, names: chats.repos, previous: boardProject) {
-                boardAdvice = nil
-                boardProject = nil
-                guard !request.project.isEmpty, let mac = store.activeMac else {
-                    boardRequest = request
-                    return
-                }
-                thinking = true
-                error = nil
-                await loadJobs()
-                let board = try? await request.read(mac: mac, link: link, jobs: jobs)
-                thinking = false
-                guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
-                      target.instance == chats.state.shown.instance else { return }
-                guard let board, !board.rows.isEmpty else {
-                    // The sheet can retry a failed read and shows an empty board explicitly.
-                    boardRequest = request
-                    return
-                }
-                boardProject = request.project
-                boardAdvice = BoardAdvice(project: request.project, question: body, board: board, jobs: jobs)
+            if advice, let request = BoardAdvice.recommendation(body, names: boardNames, previous: boardProject) {
+                await answerBoard(request, question: body, listing: false)
                 return
+            }
+            if read {
+                let history = BoardChatAction.previous(in: messages, names: boardNames)
+                let previous = pending.fromComposer ? boardProject ?? history : history
+                if let request = ProjectReadIntent.resolve(body, names: boardNames, previous: previous) {
+                    let explicit = BoardRequest.parse(body, names: boardNames) != nil
+                    if explicit || request.number != nil || !request.openOnly || !pending.fromComposer {
+                        if request.project != boardProject { boardAdvice = nil }
+                        if request.project.isEmpty { boardProject = nil }
+                        boardRequest = request
+                    } else {
+                        await answerBoard(request, question: body, listing: true)
+                    }
+                    return
+                }
             }
         }
         boardAdvice = nil
-        if (pending.fromComposer || body == "Show board rows"), let request = BoardRequest.parse(body, names: chats.repos) {
-            boardRequest = request
-            return
-        }
         boardProject = nil
         if let lookup = ChatTaskLookup(body) {
             await prepareTasks(lookup)
@@ -698,6 +708,42 @@ struct ChatView: View {
             return
         }
         await send(body, id: pending.id, fromComposer: pending.fromComposer)
+    }
+
+    private var boardNames: [String] {
+        Self.sampleMode || chats.repoAccount == questionAccount ? chats.repos : []
+    }
+
+    private func answerBoard(_ request: BoardRequest, question: String, listing: Bool) async {
+        let source = questionAccount
+        let last = messages.last?.id
+        boardAdvice = nil
+        boardProject = nil
+        guard !request.project.isEmpty else { boardRequest = request; return }
+        thinking = true
+        error = nil
+        let board = await readBoard(request, for: source)
+        thinking = false
+        guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
+              target.instance == chats.state.shown.instance, last == messages.last?.id else { return }
+        guard let board else {
+            // The board page explains the failure and can retry without sending a chat message.
+            boardRequest = request
+            return
+        }
+        boardProject = request.project
+        boardAdvice = BoardAdvice(project: request.project, question: question, board: board, jobs: jobs, listing: listing)
+    }
+
+    private func readBoard(_ request: BoardRequest, for source: AssistantListAccount) async -> BoardRequest.Board? {
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let fixture = BoardChatFixture.active { return fixture.board(for: request) }
+        #endif
+        guard let mac = store.activeMac, target.mac == mac.id else { return nil }
+        await loadJobs()
+        guard source == questionAccount, !Task.isCancelled, !closing, !readOnly,
+              target.instance == chats.state.shown.instance else { return nil }
+        return try? await request.read(mac: mac, link: link, jobs: jobs)
     }
 
     private var closePicker: some View {
@@ -995,6 +1041,12 @@ struct ChatView: View {
         if Self.sampleMode {
             let fixture = TaskSamples.fixture
             messages = fixture?.chat ?? (TaskSamples.proposed ? TaskSamples.proposedChat : TaskSamples.chat)
+            #if targetEnvironment(simulator) && KESSIK_HOME
+            if let boardFixture = BoardChatFixture.active {
+                chats.repos = boardFixture.repos
+                messages = boardFixture.messages
+            }
+            #endif
             jobs = TaskSamples.proposed ? [] : TaskSamples.jobs
             thinking = fixture?.thinking ?? false
             loaded = true

@@ -292,6 +292,52 @@ final class PrimaryThreadTests: XCTestCase {
 }
 
 final class ProjectQuestionTests: XCTestCase {
+    func testBoardListingShowsOpenWorkEvenWhenNoWorkerCanStart() {
+        let rows = (1...5).map { id in
+            BoardRequest.Row(id: id, title: "Check item \(id)", status: id == 1 ? "DONE" : "OPEN",
+                             model: "Default", lane: "A", waits: "#6", files: "", prompt: nil,
+                             blocker: "Waiting on #6.")
+        }
+        let board = BoardRequest.Board(source: "PASSOFF.md", rows: rows)
+        let advice = BoardAdvice(project: "sample", question: "Open work is sample", board: board, listing: true)
+        XCTAssertEqual(advice.openCount, 4)
+        XCTAssertEqual(advice.readyCount, 0)
+        XCTAssertEqual(advice.rows.map(\.id), [2, 3, 4])
+        XCTAssertEqual(advice.rows.first?.blocker, "Waiting on #6.")
+        XCTAssertNil(advice.rows.first?.reference)
+    }
+
+    func testBoardCardUsesOnlyCurrentOwnerContext() throws {
+        let names = ["sample", "other"]
+        let first = Assistant.Message(id: 1, role: "user", text: "Open work is sample", createdAt: "", tainted: false, topicId: 1)
+        var latest = Assistant.Message(id: 3, role: "user", text: "Show the board", createdAt: "", tainted: false, topicId: 1)
+        var reply = Assistant.Message(id: 4, role: "assistant", text: "Type \"Show the board\" in Chat and choose other.",
+                                      createdAt: "", tainted: false, topicId: 1)
+        func offer() -> BoardChatAction? { BoardChatAction.offer(in: [first, latest, reply], names: names) }
+        XCTAssertEqual(offer()?.project, "sample")
+        XCTAssertNil(offer()?.caption)
+        XCTAssertEqual(BoardChatAction.offer(in: [first, latest, reply], names: ["other"])?.project, "")
+        reply.text = "I cannot display the board directly. You must type Show the board in the Chat to open it on your phone."
+        XCTAssertEqual(offer()?.project, "sample")
+        reply.text = "Check the project."
+        XCTAssertNil(offer())
+        for choice in ["Show board rows", "Show the board"] {
+            reply.choices = [choice]
+            XCTAssertEqual(offer()?.project, "sample")
+            XCTAssertEqual(offer()?.caption, reply.text)
+        }
+        reply.topicId = 2
+        XCTAssertEqual(offer()?.project, "")
+        reply.topicId = 1
+        latest.text = "Open work is unknown"
+        XCTAssertEqual(offer()?.project, "")
+        reply.tainted = true
+        XCTAssertNil(offer())
+        reply.tainted = false
+        reply.choices = ["Start row 1"]
+        XCTAssertNil(offer())
+    }
+
     func testBoardRankingAndFollowUpKeepTheRecommendedOrder() throws {
         let stamp = String(repeating: "b", count: 64)
         func row(_ id: Int, _ title: String, unlocks: Int = 0, status: String = "OPEN") -> BoardRequest.Row {

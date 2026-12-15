@@ -387,6 +387,14 @@ private struct BoardPage: View {
         let original = account
         board = nil
         failure = false
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let fixture = BoardChatFixture.active {
+            board = fixture.board(for: request)
+            loadedFor = original
+            failure = board == nil
+            return
+        }
+        #endif
         guard let mac = store.activeMac else { failure = true; return }
         let jobs = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
         guard !Task.isCancelled, original == account else { return }
