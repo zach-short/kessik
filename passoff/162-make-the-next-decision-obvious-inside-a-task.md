@@ -37,3 +37,44 @@ Kessik/Features/Assistant/JobActivitySheet.swift, Kessik/Features/Assistant/Task
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh` and `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`. Also run the Kessik scheme for shared code. Use the shared Xcode slot. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Close-out, 2026-12-15
+
+**Gap found before editing.** The task page (the embedded `JobActivitySheet`) started with "Ask about this task", then the worker's own reports, then the task, and only then the state word. A skim stopped at the first decisive word. In a report such as "40 of 41 tests passed; testSortOrder failed", that word was "passed". Old progress read "Working, 3 h ago" below "41 of 41 unit tests passed". With two workers in one project, the header named only the project. The task title appeared below the reports, or not at all for a verified task.
+
+**What changed.**
+- `TaskBrief` in `JobActivitySheet.swift` is a pure model, and the page now opens with it. It shows the task's own title first. A headline follows that names who acts next ("Needs you: ...", "Your turn: ...", "Working. Nothing needs you yet.", "Nothing needs you. Verified."). Then it shows what changed, quoted as "Worker: ...", and a line that says what is not verified. Each state has its own symbol and color.
+- A worker that waits for input and a worker that runs checks never share a headline, symbol or tone.
+- Only the phone's README check can say "Verified".
+- A working job with no new event or output for 30 minutes says "Needs you: no progress for ...". The 30 minutes match the follow loop's quiet limit. Output is the printed `⏺`/`⎿` lines (`JobFollow.printed`), so a spinner that only counts seconds is not progress.
+- A stopped or failing read says "Cannot confirm that the worker runs" with the age of the last check, and offers Check again.
+- The full evidence stays below: worker updates, the full request when it is longer than the title, the activity view, the terminal and Reader links, and the reply path.
+- `TaskThreadView.swift` needed no change.
+
+**Measurement (frozen before edits).** The model is a scripted 2 a.m. skim, not a human trial. It reads top to bottom and decides at the first cue word. The cue words come from the app's own state words plus "passed"/"failed". It assumes 200 words a minute and 2 s a scroll. The iPhone 17 screen model is 40 characters by 35 rows at the default size and 13 by 11 at AX5. The baseline screen transcribes the c7dfb66 order. The expected answers live only in `KessikTests/JobActivitySheetTests.swift` (`TaskBriefDecisionTests`).
+
+| Set and size | Wrong next person | First-screen right call naming the task | Estimated time to decide (sum) |
+|---|---|---|---|
+| Frozen 4 (waiting question, stale progress, failed check, verified), baseline, default and AX5 | 2/4 | 0/4 | 15.9 s |
+| Frozen 4, after, default and AX5 | 0/4 | 4/4 | 16.5 s |
+| Held-out 5, baseline | 5/5 | 0/5 | 21.0 s |
+| Held-out 5, after | 0/5 | 5/5 | 14.4 s |
+| Plausible failure: stale shown as live, AX5 | 1/4 | 3/4 | 15.9 s |
+| Plausible failure: failed check summarized as a pass, AX5 | 1/4 | 3/4 | 12.9 s |
+
+The time per case stays about 4 s, which is under the 10-second goal. The gain is correctness, not speed: a 10x time ratio is not meaningful here. The task title is read first, and that costs about 2 words a case.
+
+**Tuning.** The stretch target, set after the baseline, was 0/4 wrong at both sizes, 4/4 first-screen at AX5 and 0/5 wrong held out. The counter used 2 of 6 candidates.
+- Candidate 1 (brief, headline first; about 6.5 min): 0/4 wrong and 0/5 held out, but 0/4 first-screen naming the task.
+- Candidate 2 (task title above the headline; 78 s): met the target.
+- The full suite re-ran and repeated it.
+
+**Answered.** The four frozen states and five held-out states now name the next person correctly in the model. A waiting worker and a working worker are distinct. AX5 with two workers in one project gets the right call on the first screen in the model.
+
+**Still owed.**
+- No human timing.
+- No screenshot at AX5 on the simulator or device.
+- The screen model's characters per row are an estimate.
+- A card-opened sheet has no change time until its first read, so stale detection starts only from events seen while the sheet is open.
+- Failure wording relies on the worker's words. A report without failure words still says "Not verified", never a pass.
+- The owner should open a Needs-input task and a Working task in the same project at the largest text size and confirm that the first screen shows the title and headline.
