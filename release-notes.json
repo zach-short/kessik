@@ -58,6 +58,26 @@
           "detail": "The picker lists repos in ~/Developer/<owner>/ as well as in ~/Projects."
         },
         {
+          "kind": "new",
+          "title": "Home is a chat",
+          "detail": "The Chat tab is now one conversation with your agent. Sessions, chats and places moved into the drawer, and tapping a job opens its activity sheet."
+        },
+        {
+          "kind": "better",
+          "title": "The system tab bar",
+          "detail": "Tabs now use the iOS 26 tab bar, with the composer riding the keyboard, a send button that lowers it, and a draft that comes back if a send waits."
+        },
+        {
+          "kind": "better",
+          "title": "Clearer cards",
+          "detail": "Job and chat cards show running, passed and failed states, with a retry on failure. Remote keys show when pressed, and Settings is one grouped list."
+        },
+        {
+          "kind": "better",
+          "title": "Approvals use Face ID",
+          "detail": "Approving at the highest level now signs with your biometric key, so Face ID runs."
+        },
+        {
           "kind": "fixed",
           "title": "Tailscale on campus Wi-Fi",
           "detail": "Kessik finds the Mac's Tailscale address on networks that block its name, and connects to a Tailscale address with no resolver."
