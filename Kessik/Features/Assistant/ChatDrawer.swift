@@ -176,6 +176,7 @@ final class ChatList {
     func selectProjects(for account: AssistantListAccount) {
         guard account != repoAccount else { return }
         repoAccount = account
+        primaryIDs.removeAll()
         repos = []
         reposSent = nil
         finishedFirstRepoRead = false
@@ -331,25 +332,27 @@ final class ChatList {
         }
         loading = true
         defer { loading = false }
-        await syncRepos(mac: mac, assistant: assistant, link: link, user: user)
-        guard source == repoAccount, !Task.isCancelled else { return }
-        await syncSurface(mac: mac, assistant: assistant, user: user,
-                          remote: UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled))
         do {
             let list = try await assistant.call(AssistantReply.ConvList.self, to: mac, user: user, "convs")
             guard source == repoAccount, !Task.isCancelled else { return }
             convs = list.convs
             primaryIDs[mac.id] = list.primary
+            state.openNewest(convs, primary: list.primary, mac: mac.id)
+            noteLoaded(mac: mac.id)
             let status = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
             guard source == repoAccount, !Task.isCancelled else { return }
             health = status
             error = nil
-            state.openNewest(convs, primary: list.primary, mac: mac.id)
-            noteLoaded(mac: mac.id)
         } catch {
             guard source == repoAccount, !Task.isCancelled else { return }
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
+        // Neither project discovery nor the surface handshake gates the first transcript.
+        guard source == repoAccount, !Task.isCancelled else { return }
+        await syncRepos(mac: mac, assistant: assistant, link: link, user: user)
+        guard source == repoAccount, !Task.isCancelled else { return }
+        await syncSurface(mac: mac, assistant: assistant, user: user,
+                          remote: UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled))
     }
 
     /// Sends the repo list from the admin login, so the assistant knows names and folders but never

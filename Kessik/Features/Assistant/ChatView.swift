@@ -65,8 +65,12 @@ struct ChatView: View {
     @State private var thread: TaskThreadTarget?
     /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
-    /// A poll that pull to refresh started, so the refresh can end while a reply still comes.
-    @State private var pollTask: Task<Void, Never>?
+    @State private var delivery = ChatDelivery()
+    @Environment(\.chatVisible) private var chatVisible
+    private var canRead: Bool {
+        chatVisible && scenePhase == .active && !closing &&
+            (!root || (target.instance == chats.state.shown.instance && chats.state.path.isEmpty))
+    }
     /// The cursor of the next older page, or nil when no older message is left (item 127).
     @State private var older: Int?
     @State private var loadingOlder = false
@@ -129,26 +133,28 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if root, store.activeMac == nil, !Self.sampleMode {
-                        Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
-                               actionTitle: "Open Settings") { showTab(.settings) }
-                    }
-                    // Reserve the loader row immediately. Inserting it later moves the last message.
-                    if older != nil {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .id("older")
-                            .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
-                            .accessibilityLabel("Loading older messages")
-                    }
-                    if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
                     let rows = TaskChatRow.rows(messages)
-                    // Measure the current page together. Older rows stay lazy, so scrolling
-                    // back through history never makes the measured group grow past one page.
+                    // Keep the measured page outside the lazy history. A single
+                    // lazy child as tall as a page can disappear at the end.
                     let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
-                    ForEach(rows.dropLast(recent)) { item in
-                        chatRow(item).id(item.id)
+                    LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
+                        if root, store.activeMac == nil, !Self.sampleMode {
+                            Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
+                                   actionTitle: "Open Settings") { showTab(.settings) }
+                        }
+                        // Reserve the loader row immediately. Inserting it later moves the last message.
+                        if older != nil {
+                            ProgressView()
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .id("older")
+                                .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
+                                .accessibilityLabel("Loading older messages")
+                        }
+                        if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
+                        ForEach(rows.dropLast(recent)) { item in
+                            chatRow(item).id(item.id)
+                        }
                     }
                     if recent > 0 {
                         VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -166,7 +172,10 @@ struct ChatView: View {
                     }
                     if !closeChoices.isEmpty { closePicker }
                     if let closeNotice { Bubble(text: closeNotice, mine: false) }
-                    if thinking { TypingBubble().id("typing") }
+                    if let receipt = delivery.receipt, receipt.message > (messages.last?.id ?? 0) {
+                        Bubble(text: receipt.text, mine: true)
+                    }
+                    if thinking { TypingBubble(label: delivery.status).id("typing") }
                     if let error { Notice.failure(error) }
                     // A physical end target includes the full composer clearance, even when
                     // the newest message sits in the measured page or has reply buttons.
@@ -220,6 +229,9 @@ struct ChatView: View {
                 if old == nil || atEnd || messages.last?.isUser == true { scrollDown(proxy) }
             }
             .onChange(of: thinking) { if atEnd { scrollDown(proxy) } }
+            .onChange(of: delivery.receipt?.message) { _, id in
+                if id != nil { scrollDown(proxy) }
+            }
             .onChange(of: taskMatches) { if taskLookup != nil { scrollDown(proxy) } }
             .onChange(of: boardAdvice?.id) { if boardAdvice != nil { scrollDown(proxy) } }
             .onChange(of: closeChoices) { scrollDown(proxy) }
@@ -255,9 +267,22 @@ struct ChatView: View {
         .task(id: chats.taskUpdate) {
             if let update = chats.taskUpdate { await apply(update) }
         }
-        .task {
-            await sendPending()
-            await load()
+        .task(id: canRead) {
+            delivery.setVisible(canRead)
+            guard canRead else { return }
+            if outbox.pending?.target == target.instance {
+                Task { await sendPending() }
+            } else {
+                await load()
+            }
+        }
+        .onChange(of: NetworkMonitor.shared.changes) { old, _ in
+            guard old > 0, canRead, !delivery.sending, !Self.sampleMode else { return }
+            if NetworkMonitor.shared.isOnline {
+                if thinking || delivery.interrupted { follow() }
+            } else {
+                delivery.offline()
+            }
         }
         .onAppear {
             if let taskWatch { chats.taskWatch = taskWatch }
@@ -266,7 +291,7 @@ struct ChatView: View {
         .onDisappear {
             if chats.taskWatch?.instance == target.instance { chats.taskWatch = nil }
             if root { outbox.showsJump = false }
-            pollTask?.cancel()
+            delivery.setVisible(false)
             if let convID {
                 chats.setWriting(convID, false)
                 chats.noteSeen(conv: convID, mac: target.mac)
@@ -287,7 +312,7 @@ struct ChatView: View {
             guard root, convID == nil, !thinking, now.instance == target.instance, let id = now.convID else { return }
             convID = id
             loaded = false
-            Task { await load() }
+            if canRead, !Self.sampleMode { follow() }
         }
         .sheet(item: $boardRequest) { request in
             ProjectBoardSheet(request: request, project: $boardProject, prepare: prepareRow) { repo, draft in
@@ -831,7 +856,9 @@ struct ChatView: View {
         #if DEBUG && targetEnvironment(simulator)
         DebugState.shared.scrollToCount += 1
         #endif
-        withAnimation(.easeOut(duration: 0.2)) {
+        // The measured page can change height while SwiftUI inserts the
+        // reply. An animated scroll would target its previous height.
+        withAnimation(older == nil ? .easeOut(duration: 0.2) : nil) {
             proxy.scrollTo("chat-end", anchor: .bottom)
         }
     }
@@ -895,7 +922,7 @@ struct ChatView: View {
     private func refresh() async {
         let kinds = ChatCardKind.allCases.filter { kind in messages.contains { $0.cardKind == kind } }
         await cards.reload(kinds, using: fetchCard)
-        if !thinking { await load(pollInline: false) }
+        if !thinking { await load(includeJobs: false) }
         await loadJobs()
     }
 
@@ -927,9 +954,8 @@ struct ChatView: View {
         activity = JobActivityTarget(job: job)
     }
 
-    /// Reads the chat. A running reply is polled inline on open; pull to refresh starts the poll in
-    /// its own task, so the refresh ends at once.
-    private func load(pollInline: Bool = true) async {
+    /// Read the transcript independently of job and card lookups.
+    private func load(includeJobs: Bool = true) async {
         #if DEBUG
         if Self.sampleMode {
             let fixture = TaskSamples.fixture
@@ -950,39 +976,62 @@ struct ChatView: View {
             return
         }
         #endif
-        guard let mac = store.activeMac else { return }
-        // A new chat has no messages to read; the needs-input lines still come from the jobs.
-        guard let convID else {
-            if pollInline { await loadJobs() }
-            return
+        guard canRead, !delivery.sending else { return }
+        if root, convID == nil, let primary = chats.state.shown.convID {
+            convID = primary
+            loaded = false
         }
-        do {
-            let r = try await readNewest(mac: mac, conv: convID)
-            messages = loaded ? ChatPaging.replaceNewest(r.messages, in: messages) : r.messages
-            if !loaded {
-                older = r.older
-                Task {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    pageReady = true
-                }
+        follow()
+        if includeJobs { await loadJobs() }
+    }
+
+    private func follow(sent: AssistantReply.SentSurface? = nil,
+                        complete: @escaping (Assistant.Turn?) async -> Void = { _ in }) {
+        guard canRead, let mac = store.activeMac, target.mac == mac.id, let conv = convID else { return }
+        guard NetworkMonitor.shared.isOnline else { delivery.offline(); return }
+        let source = questionAccount
+        let cursor = sent != nil && loaded && !messages.isEmpty ? messages.last?.id : nil
+        delivery.follow(conv: conv, after: cursor, last: messages.last?.id ?? 0, current: {
+            source == questionAccount && conv == convID && !closing &&
+                (!root || chats.state.shown.instance == target.instance)
+        }, read: { after in
+            if let after {
+                return try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: source.user,
+                                                "conv", [conv, after])
             }
-            replyReadOnly = r.readOnly
-            loaded = true
-            error = nil
-            chats.noteSeen(conv: convID, mac: target.mac)
-            if pollInline { await loadJobs() }
-            if r.turn?.isRunning == true {
-                thinking = true
-                if pollInline {
-                    _ = await poll(mac: mac, conv: convID)
+            return try await readNewest(mac: mac, conv: conv)
+        }, apply: { page, newest in
+            if newest {
+                let gap = page.older != nil && (page.messages.first?.id ?? 0) > (messages.last?.id ?? 0)
+                if !loaded || messages.isEmpty || gap {
+                    messages = page.messages
+                    older = page.older
+                    if !pageReady {
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(600))
+                            pageReady = true
+                        }
+                    }
                 } else {
-                    pollTask?.cancel()
-                    pollTask = Task { _ = await poll(mac: mac, conv: convID) }
+                    messages = ChatPaging.replaceNewest(page.messages, in: messages)
                 }
+                loaded = true
+                chats.noteSeen(conv: conv, mac: target.mac)
+            } else if !page.messages.isEmpty {
+                messages.append(contentsOf: page.messages)
             }
-        } catch {
-            self.error = describe(error, mac)
-        }
+            if let readOnly = page.readOnly { replyReadOnly = readOnly }
+            error = nil
+            thinking = page.turn?.isRunning == true
+            if thinking { chats.setWriting(conv, true) }
+        }, failed: { failure, stopped in
+            if stopped {
+                thinking = false
+                error = failure.map { describe($0, mac) } ?? "Chat updates stopped. Reopen Chat to check the reply."
+            } else {
+                error = "Chat may be out of date. Trying to reconnect."
+            }
+        }, finished: complete)
     }
 
     private func prepareRow(_ project: String, _ row: BoardRequest.Row) {
@@ -999,13 +1048,15 @@ struct ChatView: View {
     }
 
     private func send(_ body: String, id: UUID, fromComposer: Bool, board: [String: Any]? = nil) async {
-        guard let mac = store.activeMac else {
+        guard let mac = store.activeMac, target.mac == mac.id else {
             outbox.restore(body, notice: ChatOutbox.noMacNotice)
             return
         }
+        delivery.beginSend()
         thinking = true
         error = nil
         let account = user
+        let originalChat = convID
         func sameAccount() -> Bool {
             store.activeMac?.id == mac.id && store.activeMac?.sameLogin(as: mac) == true &&
                 store.activeMac?.jump == mac.jump && user == account
@@ -1030,6 +1081,7 @@ struct ChatView: View {
                 }
             }
             guard current() else {
+                delivery.endSend()
                 thinking = false
                 if sameAccount() { outbox.restore(body, notice: ChatOutbox.lostNotice) }
                 return
@@ -1038,22 +1090,31 @@ struct ChatView: View {
                 try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: account, verb, payload: data)
             }
             // The Mac accepted the send. Leaving this chat must not restore a second copy.
-            guard current() else { thinking = false; return }
+            guard current() else { delivery.endSend(); thinking = false; return }
+            delivery.endSend(.init(message: sent.message, turn: sent.turn, text: body))
             // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
             Task {
                 guard sameAccount() else { return }
                 await chats.noteSurface(held, mac: mac, assistant: assistant, user: account, remote: remoteEnabled)
             }
+            if originalChat != sent.conv {
+                messages = []
+                older = nil
+                loaded = false
+                pageReady = false
+            }
             convID = sent.conv
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)
             chats.noteSeen(conv: sent.conv, mac: target.mac)
-            let result = await poll(mac: mac, conv: sent.conv)
-            if let plannedPath, sent.permitsImmediateTest(after: result), error == nil, current() {
-                await runRequestedTest(sent, body: body, path: plannedPath, mac: mac, rules: rules)
+            follow(sent: sent) { result in
+                if let plannedPath, sent.permitsImmediateTest(after: result), error == nil, current() {
+                    await runRequestedTest(sent, body: body, path: plannedPath, mac: mac, rules: rules)
+                }
             }
         } catch {
+            delivery.endSend()
             thinking = false
             guard sameAccount() else { return }
             // The fixed refusals of an earlier chat or a channel show as they are; the draft stays.
@@ -1075,6 +1136,7 @@ struct ChatView: View {
                 return try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv",
                                                 request.numbers, payload: request.payload)
             } catch is AssistantLink.Refused {
+                try Task.checkCancellation()
                 paged = false
             }
         }
@@ -1105,9 +1167,12 @@ struct ChatView: View {
         loadingOlder = true
         defer { loadingOlder = false }
         let top = messages.first?.id
+        let source = questionAccount
         do {
             let r = try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv",
                                              request.numbers, payload: request.payload)
+            guard !Task.isCancelled, source == questionAccount, self.convID == convID,
+                  top == messages.first?.id, older == request.before else { return }
             messages = ChatPaging.prepend(r.messages, to: messages)
             older = r.older
             if let top {
@@ -1119,29 +1184,10 @@ struct ChatView: View {
                 #endif
             }
         } catch {
+            guard !Task.isCancelled, source == questionAccount, self.convID == convID else { return }
             // The top row stays, so the next scroll to it tries again.
             self.error = describe(error, mac)
         }
-    }
-
-    /// Asks for new messages every 1.5 seconds until the turn ends, for up to 10 minutes.
-    private func poll(mac: Host, conv: Int) async -> Assistant.Turn? {
-        defer { thinking = false }
-        let start = Date.now
-        var misses = 0
-        while !Task.isCancelled, Date.now.timeIntervalSince(start) < 600 {
-            do {
-                let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [conv, messages.last?.id ?? 0])
-                messages.append(contentsOf: r.messages.filter { m in !messages.contains { $0.id == m.id } })
-                misses = 0
-                if r.turn?.isRunning != true { return r.turn }
-            } catch {
-                misses += 1
-                if misses >= 3 { self.error = describe(error, mac); return nil }
-            }
-            try? await Task.sleep(for: .seconds(1.5))
-        }
-        return nil
     }
 
     /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.
@@ -1154,8 +1200,13 @@ struct ChatView: View {
     }
 
     private func reload(card id: Int) async {
+        let source = questionAccount
+        let generation = delivery.generation
         guard let mac = store.activeMac, let convID,
-              let r = try? await readNewest(mac: mac, conv: convID) else { return }
+              let r = try? await readNewest(mac: mac, conv: convID),
+              !Task.isCancelled, source == questionAccount, generation == delivery.generation,
+              self.convID == convID, (r.messages.last?.id ?? 0) >= (messages.last?.id ?? 0),
+              r.turn == nil || r.turn?.convId == convID else { return }
         messages = ChatPaging.replaceNewest(r.messages, in: messages)
     }
 
@@ -1415,17 +1466,18 @@ struct Bubble: View {
 
 /// Only the active reply animates. Historical messages stay still.
 struct TypingBubble: View {
+    let label: String
     @Environment(ChatProfiles.self) private var profiles
 
     var body: some View {
         let profile = profiles.profile()
         HStack(spacing: Theme.Space.s) {
             AgentMark(style: profile.style, state: .working, size: 30, colorOverride: profile.accent)
-            Text("Thinking").font(.appSubheadline).foregroundStyle(Theme.textSecondary)
+            Text(verbatim: label).font(.appSubheadline).foregroundStyle(Theme.textSecondary)
         }
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The assistant is answering")
+        .accessibilityLabel(label == "Thinking" ? "The assistant is answering" : label)
     }
 }
 

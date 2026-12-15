@@ -962,7 +962,7 @@ struct Shell: View {
     private func page(_ item: ShellTab) -> some View {
         switch item {
         #if KESSIK_HOME
-        case .chat: assistantGate { AssistantView() }
+        case .chat: assistantGate { AssistantView().environment(\.chatVisible, tab == .chat && !atHome) }
         case .tasks: assistantGate { route(ShellRoute.tasks) }
         #else
         case .chat: AgentChatView()

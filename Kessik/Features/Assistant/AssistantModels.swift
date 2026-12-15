@@ -134,6 +134,7 @@ enum Assistant {
         var status: String
         var error: String?
 
+        var activity: String? = nil
         var isRunning: Bool { status == "queued" || status == "running" }
     }
 
