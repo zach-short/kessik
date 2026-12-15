@@ -1,5 +1,7 @@
 # 162. Make the next decision obvious inside a task
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik Dream Big run.
 
 **Model: Default (Opus 5.5). Lane DB. Waits on nothing.**
