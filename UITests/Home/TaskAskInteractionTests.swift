@@ -57,14 +57,36 @@ final class TaskAskInteractionTests: XCTestCase {
         let question = "Does task 42 need me?"
         ask(question)
         checkVisible("Task 42 is in progress.")
-        XCTAssertTrue(app.staticTexts["Fix the spacing of the chat composer at large text sizes"].exists)
+        let title = app.staticTexts["Fix the spacing of the chat composer at large text sizes"].firstMatch
+        XCTAssertTrue(title.exists)
         XCTAssertTrue(app.staticTexts[question].exists)
         XCTAssertFalse(app.buttons["Stop and archive"].exists)
         XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
 
-        ask("What about now?")
+        // Inspect this worker without sending it the assistant draft or opening a second conversation.
+        let followUp = "What about now?"
+        tap(field)
+        app.typeText(followUp)
+        XCTAssertEqual(field.value as? String, followUp)
+        let activity = app.buttons["task.ask.activity"].firstMatch
+        tap(activity)
+        let busy = app.staticTexts["The worker is busy. You can send this draft when the worker pauses."].firstMatch
+        XCTAssertTrue(busy.waitForExistence(timeout: 6))
+        XCTAssertTrue(title.isHittable, "Opened the wrong worker")
+        XCTAssertFalse(app.buttons["task.ask.open"].exists)
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+        XCTAssertFalse(app.buttons["Stop and archive"].exists)
+        XCTAssertTrue(field.exists)
+        XCTAssertNotEqual(field.value as? String, followUp, "Copied a private question into the worker draft")
+
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(activity.waitForExistence(timeout: 6))
+        checkVisible("Task 42 is in progress.")
+        XCTAssertEqual(field.value as? String, followUp)
+        XCTAssertFalse(app.staticTexts["Task 42 now needs a decision."].exists, "Visit sent a second question")
+        tap(app.buttons["Send"].firstMatch)
         checkVisible("Task 42 now needs a decision.")
-        XCTAssertTrue(app.staticTexts["What about now?"].exists)
+        XCTAssertTrue(app.staticTexts[followUp].exists)
         tap(app.buttons["task.ask.back"].firstMatch)
         XCTAssertTrue(previous.waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts[question].exists, "The task question also appeared in main chat")
@@ -87,6 +109,7 @@ final class TaskAskInteractionTests: XCTestCase {
         let title = "Sample job number \(number): make one small change and check it"
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch)
         tap(app.buttons["task.ask.open"].firstMatch)
+        XCTAssertFalse(app.buttons["task.ask.activity"].exists)
         XCTAssertTrue(field.waitForExistence(timeout: 6) && field.isHittable)
     }
 
