@@ -939,6 +939,13 @@ final class HomeLeadTests: XCTestCase {
         let projects = s.projects.sorted { pins.contains($0) && !pins.contains($1) }
         let ranked = HomeSuggestion.ranked(jobs: s.jobs, notes: s.notes, projects: projects, pinned: pins,
                                            boards: s.boards, excluding: picked?.repo, now: now)
+        // The live task never comes back in the list; only a due note from its project may.
+        if let repo = picked?.repo {
+            for row in ranked where row.repo == repo {
+                XCTAssertTrue(row.reason.hasSuffix("Due today") || row.reason.hasSuffix("Overdue"),
+                              "\(s.name): live task listed again as \(row.reason)")
+            }
+        }
         let lead = HomeLead.choose(item: picked, suggestions: ranked)
         let shown = (picked.map { [Pick(repo: $0.repo ?? "", place: .thread)] } ?? []) + ranked.map(pick)
         return (lead, shown)
@@ -1062,6 +1069,30 @@ final class HomeLeadTests: XCTestCase {
         XCTAssertEqual(with.map(\.repo), ["beta"])
     }
 
+    func testTheLiveTaskNeverAppearsInTheList() throws {
+        let waiting = Self.job(1, "alpha", "waiting", minutes: 30)
+        let jobs = [waiting, Self.job(2, "alpha", "started", minutes: 3), Self.job(3, "alpha", "failed", minutes: 60)]
+        let notes = [Self.note(4, "alpha"), Self.note(5, "alpha", due: Self.day(-1))]
+        let picked = try XCTUnwrap(TideFocus.pick(jobs, mac: UUID(), now: Self.now))
+        XCTAssertEqual(picked.jobID, 1)
+        let ranked = HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: ["alpha"], pinned: ["alpha"],
+                                           boards: [Self.board("alpha")], excluding: "alpha", now: Self.now)
+        XCTAssertEqual(ranked.map(\.reason), ["Pinned · Overdue"])
+        XCTAssertEqual(HomeLead.choose(item: picked, suggestions: ranked), .task(picked))
+        XCTAssertTrue(HomeSuggestion.ranked(jobs: [waiting], notes: [], projects: [], pinned: [], boards: [],
+                                            excluding: "alpha", now: Self.now).isEmpty)
+    }
+
+    func testAFailedTaskReadIsNotShownAsAnEmptyList() {
+        let failed = HomeLead.missing(connected: true, macError: false, taskReadFailed: true)
+        XCTAssertEqual(failed.title, "Your tasks did not load")
+        XCTAssertTrue(failed.body.contains("cannot recommend"))
+        let empty = HomeLead.missing(connected: true, macError: false, taskReadFailed: false)
+        XCTAssertEqual(empty.title, "What is on your mind?")
+        XCTAssertNotEqual(failed.title, empty.title)
+        XCTAssertEqual(HomeLead.missing(connected: false, macError: false, taskReadFailed: true).title, "Connect your Mac")
+    }
+
     func testHomeSaysWhatIsMissingAndNeverDisplacesAWaitingQuestion() throws {
         let pinnedOnly = HomeSuggestion.ranked(jobs: [], notes: [], projects: ["alpha"], pinned: ["alpha"],
                                                boards: [], excluding: nil, now: Self.now)
@@ -1158,8 +1189,9 @@ final class HomeLeadTests: XCTestCase {
             Self.score(Self.newest(s), shown: result.shown, expected: expected, into: &recency)
         }
         print("HOMESCORE history home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
-        // Baseline before item 163: 180 of 300 irrelevant, 484 taps. Stretch target: at most 15.
-        XCTAssertLessThanOrEqual(home.irrelevant, 15)
+        // Baseline before item 163: 180 of 300 irrelevant, 484 taps. Stretch target was at most 15;
+        // the observed result is 0, so the bound is tightened to catch a regression.
+        XCTAssertLessThanOrEqual(home.irrelevant, 2)
         XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
     }
 
@@ -1174,7 +1206,7 @@ final class HomeLeadTests: XCTestCase {
             Self.score(Self.newest(s), shown: result.shown, expected: expected, into: &recency)
         }
         print("HOMESCORE unseen home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps)")
-        XCTAssertLessThanOrEqual(home.irrelevant, 15)
+        XCTAssertLessThanOrEqual(home.irrelevant, 2)
         XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
     }
 }

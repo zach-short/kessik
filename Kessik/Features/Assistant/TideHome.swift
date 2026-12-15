@@ -25,7 +25,8 @@ struct HomeSuggestion: Identifiable, Equatable {
         func offer(_ repo: String, _ title: String, _ reason: String, _ priority: Int, _ date: Date,
                    _ destination: Destination = .tasks) {
             // A due note outranks live work, so it stays even in the project of the live task.
-            guard !repo.isEmpty, repo != excluding || priority <= 2 else { return }
+            // Nothing else from that project: the live task itself must not appear twice.
+            guard !repo.isEmpty, repo != excluding || priority == 2 else { return }
             let star = pinned.contains(repo)
             let rank = priority - (star ? 1 : 0)
             let row = Self(repo: repo, title: title, reason: star ? "Pinned · " + reason : reason,
@@ -80,6 +81,16 @@ enum HomeLead: Equatable {
         if let first = suggestions.first, first.urgent, item?.look.state != .needsInput { return .suggestion(first) }
         if let item { return .task(item) }
         return suggestions.first.map { .suggestion($0) } ?? .none
+    }
+
+    /// What Home says when it has nothing to recommend, naming what is missing.
+    static func missing(connected: Bool, macError: Bool, taskReadFailed: Bool) -> (title: String, body: String) {
+        if !connected { return ("Connect your Mac", "Choose a Mac in Settings to start a conversation and see your tasks.") }
+        if macError { return ("Your Mac did not answer", "Check the connection in Settings. Your chat and tasks stay on your Mac.") }
+        if taskReadFailed {
+            return ("Your tasks did not load", "Without your tasks, Home cannot recommend anything yet. Open Tasks to try again.")
+        }
+        return ("What is on your mind?", "Start a conversation or pin a project from the menu.")
     }
 }
 
@@ -156,10 +167,12 @@ struct TideHome<Header: View, Footer: View>: View {
             if item.verified { return "README test passed" }
             return item.title
         }
-        if !connectedAccount { return "Connect your Mac" }
-        if chats.error != nil && suggestions.isEmpty { return "Your Mac did not answer" }
-        if taskReadFailed && suggestions.isEmpty { return "Your tasks did not load" }
-        return suggestions.isEmpty ? "What is on your mind?" : "Up next"
+        if !connectedAccount || suggestions.isEmpty { return missing.title }
+        return "Up next"
+    }
+
+    private var missing: (title: String, body: String) {
+        HomeLead.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
     }
 
     private var summary: String {
@@ -179,10 +192,7 @@ struct TideHome<Header: View, Footer: View>: View {
             default: return item.detail ?? ""
             }
         }
-        if !connectedAccount { return "Choose a Mac in Settings to start a conversation and see your tasks." }
-        if chats.error != nil { return "Check the connection in Settings. Your chat and tasks stay on your Mac." }
-        if taskReadFailed { return "Without your tasks, Home cannot recommend anything yet. Open Tasks to try again." }
-        return "Start a conversation or pin a project from the menu."
+        return missing.body
     }
 
     var body: some View {
@@ -423,7 +433,9 @@ struct TideHome<Header: View, Footer: View>: View {
     private func projectIdeas(_ list: [HomeSuggestion]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if item != nil {
-                Text("Other projects").font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
+                // A due note can come from the live task's own project.
+                Text(list.contains { $0.repo == item?.repo } ? "Also on your list" : "Other projects")
+                    .font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             }
             ForEach(list) { suggestion in

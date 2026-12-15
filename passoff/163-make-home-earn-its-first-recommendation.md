@@ -79,3 +79,16 @@ argument, `mac: mac.id`, in the `HomeSuggestion.ranked` call near Shell.swift:11
 `testAReadResultIsNotSuggestedWhenTheMacIsKnown` shows it works. Not verified: the new "Up next" layout
 on a device or in the screen walk; the oracle tiers follow the settled order and the existing live-task
 order (failure, work, worker reply, review), which is a reading of the rule, not an owner decision.
+
+### Audit fix round 1, 2026-12-15
+
+- B1, found in audit: the `excluding` exemption let a waiting question through, so when the live task
+  was a waiting question it came back under "Other projects". The exemption is now only a due note
+  (raw priority 2). `testTheLiveTaskNeverAppearsInTheList` covers it, and the scoring harness now fails
+  any frozen or history scenario that lists the live task again.
+- N1: the history thresholds are tightened from 15 to 2 for both seed sets (observed 0 and 1).
+- N2: the empty-state wording moved to `HomeLead.missing`; `testAFailedTaskReadIsNotShownAsAnEmptyList`
+  fails if a failed read reads like an empty list.
+- N3: when the list holds a due note from the live task's own project, its header reads
+  "Also on your list" instead of "Other projects".
+- Frozen scenarios, seeds and oracle are unchanged. Tuning budget: still 1 of 6 candidates used.
