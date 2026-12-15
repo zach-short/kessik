@@ -27,6 +27,24 @@ enum ProjectInspection {
                                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    /// A project memory command that the mini always answers from its saved decisions
+    /// (home-server agent/assistant/project_memory.py), so a project check would not be used.
+    /// Keep it narrow: a message that the mini can pass on to the project path must still be checked.
+    /// The same messages are in the mini's eval/project_memory_selftest.py, step "phone".
+    static func memoryCommand(_ body: String) -> Bool {
+        let text = body.replacingOccurrences(of: "\u{2019}", with: "'").trimmingCharacters(in: .whitespacesAndNewlines)
+        func has(_ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        let lead = #"^(?:(?:ok|okay|hey|so|and|also|now)[,\s]+)?(?:please\s+)?"#
+        let recall = #"(?:what (?:do|did) you (?:remember|know|have saved|have)|what (?:have|did) i (?:told|tell|said|say|saved?|decided?)(?: you)?|what are (?:my|the) (?:[\w-]+ ){0,3}?(?:priorities|decisions|limits)|what(?:'s| is| have you) saved|do you remember what i (?:said|told you|decided)|(?:show|tell) me what you (?:remember|know|have saved)|(?:show|list|tell) (?:me )?(?:my |the |your )?(?:priorities|project memory|decisions|memory))\b"#
+        let memoryWords = #"\b(?:first|then|priority|priorities|before|alone|rule out|top|order|limit|limits|constraint)\b"#
+        let decisionWords = #"\b(?:priority|priorities|limit|limits|constraint|constraints|rule|rules|order|decision|decisions|memory|everything you (?:know|remember))\b"#
+        return has(lead + recall)
+            || (has(lead + #"(?:remember|keep in mind)\b"#) && has(memoryWords))
+            || (has(lead + #"(?:forget|stop remembering)\b"#) && has(decisionWords))
+    }
+
     /// Earlier owner messages arrive newest first. Do not cross an unrelated request.
     static func project(_ body: String, previous: [String], names: [String]) -> String? {
         let current = match(body, names: names)
@@ -44,6 +62,8 @@ enum ProjectInspection {
         // A task choice already has evidence and must never be treated as a second request.
         guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
               history.last?.replies.contains(body) != true || known.contains(body) else { return nil }
+        // The mini answers a memory command that names its project from memory, before any project check.
+        if memoryCommand(body), match(body, names: known).name != nil { return nil }
         let previous: [String]
         if followUp(body), let topic = history.last?.topicId, history.last?.tainted == false {
             let recent = history.suffix(12).reversed().prefix { $0.topicId == topic && $0.tainted == false && $0.role != "card" }

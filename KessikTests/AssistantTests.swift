@@ -850,4 +850,29 @@ final class ChatTabTests: XCTestCase {
         // A new list reads the same record back.
         XCTAssertEqual(ChatList(defaults: defaults).seen(for: macA), [1: seenTime])
     }
+
+    /// The mini answers these from project memory, so the phone runs no project check for them.
+    /// Keep this list the same as step "phone" in the mini's eval/project_memory_selftest.py.
+    func testAProjectMemoryCommandSkipsTheProjectCheck() {
+        for text in ["Remember this for Arcade. Multiplayer comes first, then audio.",
+                     "Keep in mind for Arcade: leave the art direction alone.",
+                     "Remember for arcade: the shaders don\u{2019}t matter, leave them alone.",
+                     "Forget the priorities for Arcade.",
+                     "Please forget the art direction limit for arcade.",
+                     "What do you remember about Arcade?",
+                     "What are my Arcade priorities?",
+                     "What\u{2019}s saved for arcade?",
+                     "Show me what you remember for Arcade."] {
+            XCTAssertTrue(ProjectInspection.memoryCommand(text), text)
+        }
+        // These can reach the project path on the mini, so the phone still checks the project.
+        for text in ["What should we work on in Arcade?",
+                     "Remember the Arcade demo is on Friday.",
+                     "Forget about the multiplayer bug in Arcade, it is fixed.",
+                     "Actually, put audio first for Arcade.",
+                     "Remove the greeting from the Arcade README.",
+                     "Fix the first crash in Arcade."] {
+            XCTAssertFalse(ProjectInspection.memoryCommand(text), text)
+        }
+    }
 }
