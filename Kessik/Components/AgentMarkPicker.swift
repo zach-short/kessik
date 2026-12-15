@@ -62,18 +62,20 @@ struct AgentMarkPicker: View {
                       colorOverride: held == nil ? tint : nil)
                 .accessibilityHidden(true)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Lazy, so a well scrolled off screen disappears and its loop pauses.
-                LazyHStack(spacing: Theme.Space.m) {
-                    ForEach(AgentMarkStyle.allCases) { style in
-                        well(style)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.l)
+            ViewThatFits(in: .horizontal) {
+                wells.fixedSize(horizontal: true, vertical: false)
+                ScrollView(.horizontal, showsIndicators: false) { wells }
             }
         }
         .sensoryFeedback(.selection, trigger: selection)
         .onDisappear { stopPreview() }
+    }
+
+    private var wells: some View {
+        HStack(spacing: Theme.Space.m) {
+            ForEach(AgentMarkStyle.allCases) { style in well(style) }
+        }
+        .padding(.horizontal, Theme.Space.l)
     }
 
     private func well(_ style: AgentMarkStyle) -> some View {
@@ -168,3 +170,167 @@ extension AgentMarkPicker {
         }
     }
 }
+
+extension EnvironmentValues {
+    @Entry var channelAccent: Color = Theme.accent
+}
+
+#if KESSIK_HOME
+enum ChatTone: String, CaseIterable {
+    case coral, rose, plum, violet, blue, sky, teal, moss, graphite
+
+    private var pair: (light: Int, dark: Int) {
+        switch self {
+        case .coral: (0xD9403B, 0xFF615C)
+        case .rose: (0xC2417A, 0xF07AA8)
+        case .plum: (0x9140A8, 0xC77DDB)
+        case .violet: (0x5B4AC4, 0x9C8CF2)
+        case .blue: (0x2F64D1, 0x6FA2FF)
+        case .sky: (0x1C83A6, 0x5CC6E8)
+        case .teal: (0x128A74, 0x4FD1B8)
+        case .moss: (0x5E7A22, 0xA9C46A)
+        case .graphite: (0x5C5C66, 0xA3A3AD)
+        }
+    }
+
+    var color: Color {
+        if self == .coral { return Theme.accent }
+        return Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? pair.dark : pair.light
+            return UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+                           blue: CGFloat(hex & 255) / 255, alpha: 1)
+        })
+    }
+
+    static func initial(_ style: AgentMarkStyle) -> Self {
+        switch style {
+        case .prompt: .coral
+        case .orb: .violet
+        case .pulse: .teal
+        case .orbit: .blue
+        case .pixel: .rose
+        }
+    }
+}
+
+struct ChatProfile: Equatable {
+    var style: AgentMarkStyle
+    var tone: ChatTone
+    var accent: Color { tone.color }
+}
+
+/// Each project and Everything have independent artwork. Only explicit choices go to disk.
+/// A mark remembers its own color when the owner switches away and back.
+@Observable final class ChatProfiles {
+    private let defaults: UserDefaults?
+    private var selections: [String: ChatProfile] = [:]
+    private var colors: [String: ChatTone] = [:]
+
+    init(defaults: UserDefaults? = .standard) {
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestMode.isOn { self.defaults = nil; return }
+        #endif
+        self.defaults = defaults
+    }
+
+    private func channel(_ repo: String?) -> String? { repo.map { "repo:" + $0 } }
+
+    private func colorKey(_ repo: String?) -> String {
+        "channelColor." + (channel(repo) ?? "everything")
+    }
+
+    func profile(_ repo: String? = nil) -> ChatProfile {
+        let key = colorKey(repo)
+        if let cached = selections[key] { return cached }
+        let style = defaults.map { AgentMarkStore.style(for: channel(repo), repo: repo, defaults: $0) }
+            ?? repo.map(AgentMarkStyle.forRepo) ?? .standard
+        let tone = defaults?.string(forKey: key).map { ChatTone(rawValue: $0) ?? .coral }
+        return ChatProfile(style: style, tone: tone ?? .initial(style))
+    }
+
+    func select(_ style: AgentMarkStyle, repo: String? = nil, tone: ChatTone? = nil) {
+        let key = colorKey(repo)
+        let saved = "profileColor." + style.rawValue + "." + key
+        let picked = tone ?? colors[saved] ?? defaults?.string(forKey: saved).flatMap(ChatTone.init(rawValue:))
+            ?? .initial(style)
+        colors[saved] = picked
+        selections[key] = ChatProfile(style: style, tone: picked)
+        if let defaults {
+            AgentMarkStore.set(style, for: channel(repo), defaults: defaults)
+            defaults.set(picked.rawValue, forKey: key)
+            defaults.set(picked.rawValue, forKey: saved)
+        }
+    }
+}
+
+struct ChatAppearance: View {
+    @Environment(ChatProfiles.self) private var profiles
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    var repo: String? = nil
+
+    var body: some View {
+        let profile = profiles.profile(repo)
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Theme.Space.xl) {
+                    AgentMarkPicker(selection: Binding(get: { profiles.profile(repo).style }, set: {
+                        profiles.select($0, repo: repo)
+                    }), tint: profile.accent, previewSize: 92)
+                    VStack(spacing: Theme.Space.s) {
+                        Text(profile.tone.rawValue.capitalized)
+                            .font(.appSubheadline.weight(.medium))
+                            .foregroundStyle(Theme.textSecondary)
+                        HStack(spacing: Theme.Space.m) {
+                            ForEach(ChatTone.allCases.prefix(5), id: \.self) { swatch($0, profile) }
+                        }
+                        HStack(spacing: Theme.Space.m) {
+                            ForEach(ChatTone.allCases.dropFirst(5), id: \.self) { swatch($0, profile) }
+                        }
+                    }
+                    .sensoryFeedback(.selection, trigger: profile.tone)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Theme.Space.l)
+                .animation(reduced ? nil : Theme.Motion.quick, value: profile)
+            }
+            .frame(maxWidth: .infinity)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(repo ?? "Chat appearance")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { dismiss() } label: { Image(systemName: "checkmark") }
+                        .accessibilityLabel("Close appearance")
+                }
+            }
+            .tint(profile.accent)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func swatch(_ tone: ChatTone, _ profile: ChatProfile) -> some View {
+        let selected = profile.tone == tone
+        return Button {
+            profiles.select(profile.style, repo: repo, tone: tone)
+        } label: {
+            Circle().fill(tone.color)
+                .frame(width: 32, height: 32)
+                .overlay {
+                    if selected {
+                        Image(systemName: "checkmark").font(.body.bold()).dynamicTypeSize(...DynamicTypeSize.large)
+                            .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                        Circle().stroke(Theme.textPrimary, lineWidth: 2).padding(-4)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tone.rawValue.capitalized)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+#endif

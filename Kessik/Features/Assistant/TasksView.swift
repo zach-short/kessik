@@ -9,6 +9,7 @@ import SwiftUI
 /// swipe deletes it, each with an inline Undo. Nothing here starts, approves, pushes or answers a
 /// job, and no job text is sent to any verb.
 struct TasksView: View {
+    @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatList.self) private var chats
@@ -273,7 +274,7 @@ struct TasksView: View {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
                     .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(group.done ? Theme.textTertiary : look?.color ?? Theme.textSecondary)
+                    .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
                     .accessibilityHidden(true)
                 Text(verbatim: group.name)
                     .font(.appFootnote.weight(.semibold))

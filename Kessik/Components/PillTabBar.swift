@@ -100,6 +100,7 @@ extension PillTabBar where Trailing == EmptyView {
 }
 
 private struct PillTabButton<ID: Hashable>: View {
+    @Environment(\.channelAccent) private var channelAccent
     var tab: PillTab<ID>
     var selected: Bool
     var space: Namespace.ID
@@ -120,7 +121,7 @@ private struct PillTabButton<ID: Hashable>: View {
                 .overlay(alignment: .topTrailing) {
                     if let badge = tab.badge { BadgeView(badge: badge).offset(x: 10, y: -6) }
                 }
-            .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
+            .foregroundStyle(selected ? channelAccent : Theme.textSecondary)
             .padding(.horizontal, Theme.Space.m)
             .frame(maxWidth: .infinity, minHeight: PillTabBar<ID, EmptyView>.minTarget)
             .background {

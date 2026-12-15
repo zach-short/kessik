@@ -594,6 +594,7 @@ struct Shell: View {
     @State private var outbox = ChatOutbox()
     /// The chats of the drawer and the chat the Chat tab shows (item 110).
     @State private var chats = ChatList()
+    @State private var profiles = ChatProfiles()
     /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
     @Environment(AssistantLink.self) private var assistant
@@ -707,6 +708,8 @@ struct Shell: View {
             #if KESSIK_HOME
             .environment(outbox)
             .environment(chats)
+            .environment(profiles)
+            .environment(\.channelAccent, profiles.profile().accent)
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
             .task(id: "\(connection.status)|\(tab.rawValue)|\(scenePhase)") { await loadTaskBadge() }
             #endif
@@ -1423,15 +1426,28 @@ private struct UnreadDot: View {
     }
 }
 
-/// The agent's own mark in the centre button (item 131), in the accent color and still, with a
-/// small dot at its corner in the tint of the connection state. The label carries the state.
+/// The dot always reports the Mac connection, independent of the chosen appearance.
 private struct StatusMark: View {
+    #if KESSIK_HOME
+    @Environment(ChatProfiles.self) private var profiles
+    @Environment(ChatList.self) private var chats
+    @Environment(ConnectionState.self) private var connection
+    #endif
     var tint: Color
     static let dot: CGFloat = 9
 
     var body: some View {
-        AgentMark(style: AgentMarkStore.style(for: nil), state: .idle, size: 26,
-                  colorOverride: Theme.accent, isActive: false)
+        Group {
+            #if KESSIK_HOME
+            let profile = profiles.profile()
+            let busy = chats.state.shown.convID.map { chats.writing.contains($0) } ?? false
+            let mood = AgentMood.resolve(AgentSignals(link: .init(connection.status), working: busy))
+            AgentMark(style: profile.style, state: mood, size: 28, colorOverride: profile.accent)
+            #else
+            AgentMark(style: AgentMarkStore.style(for: nil), state: .idle, size: 26,
+                      colorOverride: Theme.accent, isActive: false)
+            #endif
+        }
             .frame(width: 30, height: 30)
             .overlay(alignment: .bottomTrailing) {
                 Circle()

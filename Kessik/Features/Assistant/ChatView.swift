@@ -361,12 +361,12 @@ struct ChatView: View {
                 Bubble(text: message.text, mine: message.isUser)
                 if message.id == messages.last?.id, !readOnly, !thinking, !closing,
                    !message.replies.isEmpty, outbox.pending == nil {
-                    AgentReplyChips(choices: message.replies) { choice in
+                    ChatReplies(choices: message.replies) { choice in
                         guard !thinking, !closing, !readOnly, outbox.pending == nil,
                               message.id == messages.last?.id, target.mac == store.activeMac?.id else { return }
                         outbox.submit(choice)
                     }
-                    .padding(.horizontal, Theme.Space.s)
+                    .padding(.top, Theme.Space.xs)
                 }
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
@@ -764,8 +764,56 @@ struct ChatView: View {
     }
 }
 
-/// One message in chat layout 3: your words sit in a grey bubble on the right; the assistant's reply
-/// is plain text across the full width, with no bubble.
+/// A reply only sends text. Long choices wrap instead of hiding the difference between tasks.
+private struct ChatReplies: View {
+    var choices: [String]
+    var onTap: (String) -> Void
+    @Environment(\.channelAccent) private var accent
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(choices.indices, id: \.self) { index in
+                if index > 0 { Divider().padding(.leading, 44) }
+                let choice = choices[index]
+                Button { onTap(choice) } label: {
+                    HStack(spacing: Theme.Space.m) {
+                        Image(systemName: "arrowshape.turn.up.left")
+                            .font(.appFootnote.weight(.medium))
+                            .foregroundStyle(accent)
+                            .frame(width: 20)
+                        Text(verbatim: choice)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reply: \(choice)")
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+    }
+}
+
+struct OwnerBubble: ViewModifier {
+    @Environment(\.channelAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background {
+            UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20,
+                                   bottomTrailingRadius: 6, topTrailingRadius: 20)
+                .fill(accent.opacity(scheme == .dark ? 0.30 : 0.16))
+        }
+    }
+}
+
+/// Keep the assistant's answer full width and the owner's message on the right.
 struct Bubble: View {
     var text: String
     var mine: Bool
@@ -780,7 +828,7 @@ struct Bubble: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, Theme.Space.m)
                     .padding(.vertical, Theme.Space.s)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .modifier(OwnerBubble())
             }
         } else {
             Text(LocalizedStringKey(text))
@@ -793,26 +841,18 @@ struct Bubble: View {
     }
 }
 
-/// Three dots while the local model works.
+/// Only the active reply animates. Historical messages stay still.
 struct TypingBubble: View {
-    @State private var phase = 0
+    @Environment(ChatProfiles.self) private var profiles
 
     var body: some View {
-        HStack(spacing: Theme.Space.xs) {
-            ForEach(0..<3) { i in
-                Circle()
-                    .fill(Theme.textTertiary)
-                    .frame(width: 7, height: 7)
-                    .opacity(phase == i ? 1 : 0.35)
-            }
+        let profile = profiles.profile()
+        HStack(spacing: Theme.Space.s) {
+            AgentMark(style: profile.style, state: .working, size: 30, colorOverride: profile.accent)
+            Text("Thinking").font(.appSubheadline).foregroundStyle(Theme.textSecondary)
         }
-        .padding(.vertical, Theme.Space.s)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(350))
-                withAnimation(.easeInOut(duration: 0.2)) { phase = (phase + 1) % 3 }
-            }
-        }
+        .padding(.vertical, Theme.Space.xs)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("The assistant is answering")
     }
 }

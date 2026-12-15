@@ -513,6 +513,7 @@ struct DrawerIcon: View {
 /// Settings button at the bottom. There is no list of chats, no search and no pen. It moves as
 /// `Drawer` does and uses its measures.
 struct ChatDrawer: View {
+    @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
@@ -693,9 +694,10 @@ struct ChatDrawer: View {
     /// The agent mark in its accent circle, the name, and the status line with its colored dot.
     private var header: some View {
         stack {
-            AgentMark(style: .standard, state: .idle, size: 24, colorOverride: .white, isActive: false)
+            let profile = profiles.profile()
+            AgentMark(style: profile.style, state: .idle, size: 26, colorOverride: profile.accent, isActive: false)
                 .frame(width: 40, height: 40)
-                .background(Theme.accent, in: Circle())
+                .background(profile.accent.opacity(0.14), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -751,7 +753,7 @@ struct ChatDrawer: View {
             onShowChat()
         } label: {
             stack {
-                DrawerIcon(symbol: "square.stack.3d.up.fill", tint: Theme.accent)
+                DrawerIcon(symbol: "square.stack.3d.up.fill", tint: profiles.profile().accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Everything")
                         .font(.appBody.weight(.semibold))
@@ -790,7 +792,7 @@ struct ChatDrawer: View {
                     branch(last: !projects.more && index == projects.shown.count - 1) {
                         showTasks(repo)
                     } label: {
-                        row(icon: look.symbol, tint: look.color, label: repo) { EmptyView() }
+                        row(icon: look.symbol, tint: profiles.profile(repo).accent, label: repo) { EmptyView() }
                     }
                     .accessibilityLabel(repo)
                     .accessibilityHint("Shows the tasks of this project.")

@@ -6,6 +6,8 @@ import SwiftUI
 /// server. The +, mic and voice buttons show only when their handler is passed: dictation and
 /// voice mode pass theirs in later rows, and this file has no speech code.
 struct PillComposer: View {
+    @Environment(\.channelAccent) private var channelAccent
+    @Environment(\.colorScheme) private var scheme
     @Binding var text: String
     var prompt: String = "Message"
     var onSend: (String) -> Void
@@ -157,7 +159,7 @@ struct PillComposer: View {
     static func slotSize(_ control: Control) -> CGFloat { Layout.slot }
 
     /// The fill of the send button. It follows the channel color (owner's call A of the reference
-    /// observation); until `\.channelAccent` lands with item 63 it is the current accent.
+    /// observation).
     static func sendFill(enabled: Bool, accent: Color = Theme.accent) -> Color {
         enabled ? accent : Theme.surfaceRaised
     }
@@ -247,8 +249,12 @@ struct PillComposer: View {
             action = { onVoice?() }
         case .send(let isOn):
             control = .send
-            fill = Self.sendFill(enabled: isOn)
+            fill = Self.sendFill(enabled: isOn, accent: channelAccent)
+            #if KESSIK_HOME
+            ink = isOn ? (scheme == .dark ? .black : .white) : Theme.textTertiary
+            #else
             ink = isOn ? Color.white : Theme.textTertiary
+            #endif
             enabled = isOn
             action = { submit() }
         }

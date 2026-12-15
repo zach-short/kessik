@@ -9,6 +9,7 @@ import SwiftUI
 /// card reads itself again every few seconds (`JobFollow`, item 122), so a job that starts to wait
 /// shows it within seconds, not at the next load of the chat.
 struct HandoffCardView: View {
+    @Environment(ChatProfiles.self) private var profiles
     var card: Assistant.Card
     var busy: Bool
     var onApprove: () -> Void
@@ -112,7 +113,7 @@ struct HandoffCardView: View {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: repo.symbol)
                     .font(.appFootnote)
-                    .foregroundStyle(repo.color)
+                    .foregroundStyle(profiles.profile(card.repo).accent)
                     .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 Text(card.task)

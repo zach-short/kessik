@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Kessik
 
 /// The agent page (item 131): the rows, the source icons, the fixed rows and the status line.
@@ -73,5 +74,55 @@ final class CapabilitiesTests: XCTestCase {
         XCTAssertEqual(ShellStatusTone.centreLabel(.connected), "Kessik, Connected to your Mac")
         XCTAssertEqual(ShellStatusTone.centreLabel(.needsLogin), "Kessik, Your Mac needs a login")
         XCTAssertEqual(ShellStatusTone.centreLabel(.macNotAnswering), "Kessik, Mac offline")
+    }
+}
+
+@MainActor
+final class ChatProfileTests: XCTestCase {
+    func testEachProjectAndMarkKeepsItsChoiceAfterRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ChatProfiles(defaults: defaults)
+        XCTAssertEqual(profiles.profile(), ChatProfile(style: .prompt, tone: .coral))
+        profiles.select(.orb, tone: .teal)
+        profiles.select(.pixel, repo: "everything", tone: .moss)
+        profiles.select(.orbit)
+        let fresh = ChatProfiles(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        XCTAssertEqual(fresh.profile(), ChatProfile(style: .orbit, tone: .blue))
+        XCTAssertEqual(fresh.profile("everything"), ChatProfile(style: .pixel, tone: .moss))
+        fresh.select(.orb)
+        XCTAssertEqual(fresh.profile(), ChatProfile(style: .orb, tone: .teal))
+        XCTAssertEqual(fresh.profile("other").style, AgentMarkStyle.forRepo("other"))
+    }
+
+    func testReadabilityOfAllNineColors() {
+        func channels(_ color: UIColor, _ traits: UITraitCollection) -> [Double] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            XCTAssertTrue(color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a))
+            return [r, g, b, a].map(Double.init)
+        }
+        func blend(_ top: [Double], _ bottom: [Double], _ opacity: Double) -> [Double] {
+            (0..<3).map { top[$0] * opacity + bottom[$0] * (1 - opacity) }
+        }
+        func luminance(_ rgb: [Double]) -> Double {
+            let l = rgb.prefix(3).map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] + 0.05
+        }
+        XCTAssertEqual(ChatTone.allCases.count, 9)
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let bg = channels(Theme.uiBackground, traits)
+            let ink = channels(Theme.uiTextPrimary, traits)
+            for tone in ChatTone.allCases {
+                let accent = channels(UIColor(tone.color), traits)
+                let bubble = blend(accent, bg, style == .dark ? 0.30 : 0.16)
+                let text = blend(ink, bubble, ink[3])
+                let ratio = luminance(text) / luminance(bubble)
+                XCTAssertGreaterThanOrEqual(max(ratio, 1 / ratio), 4.5, tone.rawValue)
+                let arrow = style == .dark ? luminance(accent) / 0.05 : 1.05 / luminance(accent)
+                XCTAssertGreaterThanOrEqual(arrow, 3.0, tone.rawValue)
+            }
+        }
     }
 }

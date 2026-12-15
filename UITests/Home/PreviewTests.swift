@@ -2,6 +2,80 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testChatAppearance() throws {
+        let app = XCUIApplication.kessik(["-KessikFixture", "geometryChat", "-KessikPreviewQuestion", "-KessikSampleCapabilities"])
+        app.launch()
+        defer { app.terminate() }
+        let center = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kessik,")).firstMatch
+        guard center.waitForExistence(timeout: 12) else { return XCTFail("Missing agent") }
+        center.tap()
+        let edit = app.buttons["Edit chat appearance"]
+        guard edit.waitForExistence(timeout: 5) else { return XCTFail("Missing appearance control") }
+        edit.tap()
+        let orb = app.buttons["Orb mark"]
+        guard orb.waitForExistence(timeout: 5) else { return XCTFail("Missing picker") }
+        orb.tap()
+        let teal = app.buttons["Teal"]
+        teal.tap()
+        app.buttons["Prompt mark"].tap()
+        orb.tap()
+        XCTAssertTrue(teal.isSelected)
+        keepScreenshot("profile-picker")
+        app.buttons["Close appearance"].tap()
+        XCTAssertEqual(edit.value as? String, "Orb, teal")
+        keepScreenshot("profile-agent")
+        edit.swipeDown()
+        let option = app.buttons["Reply: Add a README usage example"].firstMatch
+        guard option.waitForExistence(timeout: 5) else { return XCTFail("Chat did not return") }
+        keepScreenshot("profile-chat")
+        XCTAssertTrue(option.isHittable)
+        option.tap()
+        XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
+        keepScreenshot("profile-send")
+    }
+
+    func testProjectListAppearance() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleCapabilities", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let boards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Boards and repos")).firstMatch
+        guard boards.waitForExistence(timeout: 12) else { return XCTFail("Missing projects") }
+        if !boards.isHittable { app.scrollPageDown() }
+        boards.tap()
+        let edit = app.buttons["Edit appearance for notes-app"]
+        guard edit.waitForExistence(timeout: 6) else { return XCTFail("Missing project") }
+        edit.tap()
+        app.buttons["Orbit mark"].tap()
+        app.buttons["Violet"].tap()
+        app.buttons["Close appearance"].tap()
+        XCTAssertEqual(edit.value as? String, "Orbit, violet")
+        keepScreenshot("profile-projects")
+    }
+
+    func testProjectAppearance() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleThread", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let edit = app.buttons["Edit project appearance"]
+        guard edit.waitForExistence(timeout: 12) else { return XCTFail("Missing project control") }
+        edit.tap()
+        app.buttons["Pixel mark"].tap()
+        app.buttons["Close appearance"].tap()
+        keepScreenshot("profile-thread")
+        edit.tap()
+        XCTAssertTrue(app.buttons["Pixel mark"].isSelected)
+        XCTAssertTrue(app.buttons["Rose"].isSelected)
+    }
+
+    func testWorkingAppearance() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "thinking", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let label = app.descendants(matching: .any)["The assistant is answering"].firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 12))
+        keepScreenshot("profile-thinking")
+    }
+
     func testBottomPull() throws {
         let app = XCUIApplication.kessik(["-KessikFixture", "longChat"])
         app.launch()

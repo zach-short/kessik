@@ -7,6 +7,8 @@ import SwiftUI
 /// It starts, approves, pushes and answers nothing. Its controls are the back button, the quiet
 /// "Open the terminal" link of the agent activity view, and, for a note only, the finish check.
 struct TaskThreadView: View {
+    @Environment(ChatProfiles.self) private var profiles
+    @State private var showAppearance = false
     var target: TaskThreadTarget
     /// Finishes or opens again an own task note. Returns true when the mini made the change.
     /// Nil for a job: phase 1 has no verb that may finish a job.
@@ -37,6 +39,7 @@ struct TaskThreadView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 ThreadBubble(text: item.request, mine: true)
+                    .environment(\.channelAccent, profiles.profile(item.repo).accent)
                 if item.isNote {
                     noteBody
                 } else {
@@ -56,6 +59,7 @@ struct TaskThreadView: View {
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
+        .sheet(isPresented: $showAppearance) { ChatAppearance(repo: item.repo) }
         .modifier(SwipeRightToClose { dismiss() })
     }
 
@@ -77,7 +81,21 @@ struct TaskThreadView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 Spacer(minLength: 0)
-                if item.isNote { check }
+                if item.isNote {
+                    check
+                } else if let repo = item.repo {
+                    let profile = profiles.profile(repo)
+                    Button { showAppearance = true } label: {
+                        AgentMark(style: profile.style, state: projectMood, size: 27,
+                                  colorOverride: profile.accent)
+                            .frame(width: 44, height: 44)
+                            .floatingSurface(in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit project appearance")
+                    .accessibilityValue(repo)
+                }
             }
         }
         .padding(.horizontal, Theme.Space.l)
@@ -114,6 +132,15 @@ struct TaskThreadView: View {
         .floatingSurface(in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var projectMood: AgentMood {
+        switch look.state {
+        case .working: .working
+        case .needsInput, .yourTurn: .waiting
+        case .failed: .error
+        default: .idle
+        }
     }
 
     private var stateText: Text? {
@@ -218,11 +245,14 @@ struct ThreadBubble<Content: View>: View {
     var body: some View {
         HStack {
             if mine { Spacer(minLength: 56) }
-            content()
+            let message = content()
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
-                .background(mine ? Theme.surfaceRaised : Theme.surface,
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            if mine {
+                message.modifier(OwnerBubble())
+            } else {
+                message.background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+            }
             if !mine { Spacer(minLength: 32) }
         }
     }

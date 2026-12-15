@@ -21,6 +21,7 @@ import SwiftUI
 
 @available(iOS 26.0, *)
 struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
+    @Environment(\.channelAccent) private var channelAccent
     var tabs: [ShellTab]
     @Binding var selection: ShellTab
     /// Opens the Sessions sheet from the round corner button at the trailing end of the tab bar's
@@ -215,7 +216,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                 .imageScale(.large)
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(channelAccent)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 { BadgeView(badge: .count(count)).offset(x: 10, y: -6) }
                 }

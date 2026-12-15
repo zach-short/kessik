@@ -6,6 +6,8 @@ import SwiftUI
 /// policy, so the detail page labels them "as the bridge reports them" and never as a guarantee.
 /// Kessik Home only.
 struct CapabilitiesView: View {
+    @Environment(ChatProfiles.self) private var profiles
+    @State private var showAppearance = false
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -64,11 +66,24 @@ struct CapabilitiesView: View {
     /// The agent mark large in a round surface, centred, and the name under it.
     private var header: some View {
         VStack(spacing: Theme.Space.s) {
-            AgentMark(style: AgentMarkStore.style(for: nil), state: .idle, size: 56,
-                      colorOverride: Theme.accent)
-                .frame(width: 96, height: 96)
-                .background(Theme.surfaceRaised, in: Circle())
-                .accessibilityHidden(true)
+            let profile = profiles.profile()
+            Button { showAppearance = true } label: {
+                AgentMark(style: profile.style, state: .idle, size: 58, colorOverride: profile.accent)
+                    .frame(width: 96, height: 96)
+                    .background(profile.accent.opacity(0.12), in: Circle())
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil")
+                            .font(.body.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.large)
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 30, height: 30)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit chat appearance")
+            .accessibilityValue("\(profile.style.name), \(profile.tone.rawValue)")
+            .sheet(isPresented: $showAppearance) { ChatAppearance() }
             Text(Self.agentName)
                 .font(.appTitle2)
                 .foregroundStyle(Theme.textPrimary)
@@ -528,11 +543,13 @@ private struct CapabilityDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Text(item.title)
-                        .font(.appTitle2)
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
+                    if !isProjects {
+                        Text(item.title)
+                            .font(.appTitle2)
+                            .foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     Text(item.line)
                         .font(.appBody)
                         .foregroundStyle(Theme.textSecondary)
@@ -626,29 +643,37 @@ private struct ProjectSearch: ViewModifier {
     }
 }
 
-/// One project of the projects list, with its `RepoLook` icon and color.
+/// A project can have its own appearance before it has any tasks.
 private struct ProjectRow: View {
+    @Environment(ChatProfiles.self) private var profiles
+    @State private var showAppearance = false
     var name: String
 
     var body: some View {
-        let look = RepoLook(repo: name)
-        HStack(spacing: Theme.Space.m) {
-            Image(systemName: look.symbol)
-                .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 30, height: 30)
-                .background(look.color, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
-                .accessibilityHidden(true)
-            Text(name)
-                .font(.appHeadline)
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let profile = profiles.profile(name)
+        Button { showAppearance = true } label: {
+            HStack(spacing: Theme.Space.m) {
+                AgentMark(style: profile.style, state: .idle, size: 22, colorOverride: profile.accent,
+                          isActive: false)
+                    .frame(width: 34, height: 34)
+                    .background(profile.accent.opacity(0.14), in: Circle())
+                Text(verbatim: name)
+                    .font(.appHeadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "pencil")
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.vertical, Theme.Space.s)
+            .padding(.horizontal, Theme.Space.l)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, Theme.Space.m)
-        .padding(.horizontal, Theme.Space.l)
-        .frame(minHeight: 52)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit appearance for \(name)")
+        .accessibilityValue("\(profile.style.name), \(profile.tone.rawValue)")
+        .sheet(isPresented: $showAppearance) { ChatAppearance(repo: name) }
     }
 }
 
