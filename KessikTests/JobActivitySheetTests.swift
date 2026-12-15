@@ -493,6 +493,73 @@ final class TaskBriefDecisionTests: XCTestCase {
         XCTAssertEqual(TaskBrief(input, now: Self.now).headline, "Checking the worker")
     }
 
+    static func running(_ now: Date = TaskBriefDecisionTests.now) -> TaskBrief {
+        TaskBrief(.init(status: "started", lastEvent: "started", task: "Tidy the settings page",
+                        progressAt: now.addingTimeInterval(-60), checkedAt: now), now: now)
+    }
+
+    /// Audit B1: the waiting stage itself (status `waiting`, event `needs` or none), with and
+    /// without a plain question, never reads like a running worker.
+    func testAWaitingWorkerNeverLooksLikeARunningOne() {
+        let running = Self.running()
+        XCTAssertEqual(running.next, .worker)
+        let question = TaskQuestion(title: "Which branch should I use?", options: ["main", "release"])
+        for event in ["needs", nil] as [String?] {
+            for asked in [question, nil] as [TaskQuestion?] {
+                let label = "\(event ?? "nil") \(asked == nil ? "no question" : "question")"
+                let input = TaskBrief.Input(status: "waiting", lastEvent: event, question: asked,
+                                            report: "Progress: 41 tests passed", task: "Speed up the sort tests",
+                                            progressAt: Self.now, checkedAt: Self.now)
+                let brief = TaskBrief(input, now: Self.now)
+                XCTAssertEqual(brief.next, .owner, label)
+                XCTAssertTrue(brief.headline.hasPrefix("Needs you"), label)
+                XCTAssertNotEqual(brief.headline, running.headline, label)
+                XCTAssertNotEqual(brief.symbol, running.symbol, label)
+                XCTAssertNotEqual(brief.tone, running.tone, label)
+                if asked != nil { XCTAssertEqual(brief.change, question.title, label) }
+            }
+        }
+    }
+
+    /// Audit B2: a sheet opened from a chat card knows no change time. It never says Working on
+    /// that alone, and a job stuck while the owner watches becomes Needs you.
+    func testAChatCardJobWithNoChangeTimeIsNotDrawnAsLive() {
+        func brief(watched minutes: Double, stopped: Bool = false) -> TaskBrief {
+            TaskBrief(.init(status: "started", lastEvent: nil, report: "Progress: running the UI tests",
+                            task: "Add search to the archive page", progressAt: nil, checkedAt: Self.now,
+                            watchingSince: Self.now.addingTimeInterval(-minutes * 60), readStopped: stopped), now: Self.now)
+        }
+        let early = brief(watched: 2)
+        XCTAssertEqual(early.next, .unknown)
+        XCTAssertFalse(early.headline.contains("Working"))
+        XCTAssertNil(TaskBriefDecisionTests.cue(early.headline))
+        let stuck = brief(watched: 31, stopped: true)
+        XCTAssertEqual(stuck.next, .owner)
+        XCTAssertTrue(stuck.headline.hasPrefix("Needs you: no change seen"))
+        // With the job's real change time from the jobs list, an hours-old job is stale at once.
+        let known = TaskBrief(.init(status: "started", lastEvent: nil, task: "Add search to the archive page",
+                                    progressAt: Self.now.addingTimeInterval(-3 * 3600), checkedAt: Self.now,
+                                    watchingSince: Self.now), now: Self.now)
+        XCTAssertEqual(known.next, .owner)
+        XCTAssertEqual(known.headline, "Needs you: no progress for 3 h")
+    }
+
+    /// Audit N3: the stale rule's boundary, and stale progress wins over a stopped read.
+    func testStaleBoundaryAt29And30Minutes() {
+        func brief(_ minutes: Double, checked: Double = 0, stopped: Bool = false) -> TaskBrief {
+            TaskBrief(.init(status: "started", lastEvent: "started", task: "Tidy the settings page",
+                            progressAt: Self.now.addingTimeInterval(-minutes * 60),
+                            checkedAt: Self.now.addingTimeInterval(-checked * 60), readStopped: stopped), now: Self.now)
+        }
+        XCTAssertEqual(brief(29).next, .worker)
+        XCTAssertEqual(brief(29).headline, "Working. Nothing needs you yet.")
+        XCTAssertEqual(brief(30).next, .owner)
+        XCTAssertEqual(brief(30).headline, "Needs you: no progress for 30 min")
+        XCTAssertEqual(brief(180, checked: 10, stopped: true).next, .owner)
+        // Progress just before the last read, with the read stopped since: unknown, not stale.
+        XCTAssertEqual(brief(11, checked: 10, stopped: true).next, .unknown)
+    }
+
     func testPrintedOutputIgnoresTheSpinner() {
         let a = "⏺ Running the tests\n  ⎿  12 passed\n✻ Cooking… (35s)\n❯ "
         let b = "⏺ Running the tests\n  ⎿  12 passed\n✻ Cooking… (36s)\n❯ "

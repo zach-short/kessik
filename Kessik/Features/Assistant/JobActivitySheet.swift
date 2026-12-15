@@ -101,6 +101,9 @@ struct TaskBrief: Equatable {
         var progressAt: Date?
         /// The last successful read of the job while the task is open. Nil before the first.
         var checkedAt: Date?
+        /// The first successful read while the task is open. With no known change time, quiet is
+        /// measured from here, so an unknown time is never drawn as live progress.
+        var watchingSince: Date?
         /// True when the newest read failed or the follow loop stopped.
         var readStopped = false
     }
@@ -199,18 +202,26 @@ struct TaskBrief: Equatable {
             change = nil
             unverified = nil
         case .working:
-            let quietFor = input.progressAt.map { now.timeIntervalSince($0) }
+            // Quiet counts only the time that was observed: up to the last good read, or up to now
+            // before the first read, when the known change time is all there is.
+            let since = input.progressAt ?? input.watchingSince
+            let quietFor = since.map { (input.checkedAt ?? now).timeIntervalSince($0) }
             let checkedFor = input.checkedAt.map { now.timeIntervalSince($0) }
-            if input.readStopped, checkedFor.map({ $0 >= Self.checkAfter }) ?? true {
+            if let since, let quietFor, quietFor >= Self.staleAfter {
+                let what = input.progressAt == nil ? "Needs you: no change seen " : "Needs you: no progress "
+                (next, tone, headline) = (.owner, .failure, what + Self.span(since, now: now))
+                change = said.map { "Last update: " + $0 } ?? "Check that the worker still runs."
+            } else if input.readStopped, checkedFor.map({ $0 >= Self.checkAfter }) ?? true {
                 (next, tone, headline) = (.unknown, .quiet, "Cannot confirm that the worker runs")
                 change = input.checkedAt.map { "Last checked " + AgentActivity.ago($0, now: now) + "." }
                     ?? "The job could not be read."
                 if let said { change = (change ?? "") + " " + said }
-            } else if let quietFor, quietFor >= Self.staleAfter, let since = input.progressAt {
-                (next, tone, headline) = (.owner, .failure, "Needs you: no progress " + Self.span(since, now: now))
-                change = said.map { "Last update: " + $0 } ?? "Check that the worker still runs."
-            } else if quietFor == nil, input.checkedAt == nil {
+            } else if input.progressAt == nil, input.checkedAt == nil {
                 (next, tone, headline) = (.unknown, .quiet, "Checking the worker")
+            } else if input.progressAt == nil {
+                (next, tone, headline) = (.unknown, .quiet, "Last change unknown. Watching the worker")
+                change = (input.watchingSince.map { "No change seen since you opened this " + AgentActivity.ago($0, now: now) + "." }
+                    ?? "No change seen yet.") + (said.map { " " + $0 } ?? "")
             } else {
                 (next, tone, headline) = (.worker, .working, "Working. Nothing needs you yet.")
                 unverified = "Nothing is verified until it finishes."
@@ -269,7 +280,12 @@ struct JobActivitySheet: View {
     /// Freshness of what the sheet shows (item 162): the last good read, the newest sign of
     /// progress seen while open, the printed output last read, and whether the loop stopped.
     @State private var checkedAt: Date?
+    @State private var watchingSince: Date?
     @State private var progressAt: Date?
+    /// The job's own change time from the jobs list, read once when the target has none (a sheet
+    /// opened from a chat card: the card carries no time).
+    @State private var changedAt: Date?
+    @State private var timeTried = false
     @State private var printed: [String]?
     @State private var readStopped = false
     @State private var resume = 0
@@ -279,8 +295,9 @@ struct JobActivitySheet: View {
         TaskBrief(.init(status: activity.status, lastEvent: read?.lastEvent ?? target.activity.lastEvent ?? target.activity.currentStep,
                         verified: target.verified, reviewed: target.reviewed, question: question,
                         ask: ask?.text, report: reports.last ?? (checked ? nil : target.workerUpdate),
-                        task: target.task, progressAt: progressAt ?? target.activity.date,
-                        checkedAt: checkedAt, readStopped: readStopped), now: now)
+                        task: target.task,
+                        progressAt: [progressAt, changedAt, target.activity.date].compactMap { $0 }.max(),
+                        checkedAt: checkedAt, watchingSince: watchingSince, readStopped: readStopped), now: now)
     }
 
     private func color(_ tone: TaskBrief.Tone) -> Color {
@@ -293,37 +310,45 @@ struct JobActivitySheet: View {
         }
     }
 
-    /// One surface for the decision. Headline first, so the largest text sizes still show who acts.
+    /// One surface for the decision. The task title, then who acts, so the largest text sizes still
+    /// show both on the first screen.
     private var briefSection: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let brief = brief(now: context.date)
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                if !brief.task.isEmpty {
-                    Text(verbatim: brief.task)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    if !brief.task.isEmpty {
+                        Text(verbatim: brief.task)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(2)
+                    }
+                    Label {
+                        Text(verbatim: brief.headline)
+                    } icon: {
+                        Image(systemName: brief.symbol).foregroundStyle(color(brief.tone))
+                    }
+                    .font(.appHeadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    if let change = brief.change {
+                        Text(verbatim: change)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(4)
+                            .textSelection(.enabled)
+                    }
+                    if let unverified = brief.unverified {
+                        Text(verbatim: unverified)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
-                Label {
-                    Text(verbatim: brief.headline)
-                } icon: {
-                    Image(systemName: brief.symbol).foregroundStyle(color(brief.tone))
-                }
-                .font(.appHeadline)
-                .foregroundStyle(Theme.textPrimary)
-                if let change = brief.change {
-                    Text(verbatim: change)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(4)
-                        .textSelection(.enabled)
-                }
-                if let unverified = brief.unverified {
-                    Text(verbatim: unverified)
-                        .font(.appFootnote)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                if brief.next == .unknown, readStopped {
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // VoiceOver hears who acts first, then the task and the rest.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(([brief.headline, brief.task] + [brief.change, brief.unverified].compactMap { $0 })
+                    .filter { !$0.isEmpty }.joined(separator: ". "))
+                if readStopped {
                     Button("Check again", systemImage: "arrow.clockwise") {
                         readStopped = false
                         resume += 1
@@ -665,7 +690,10 @@ struct JobActivitySheet: View {
             ask = nil
             draft = ""
             checkedAt = nil
+            watchingSince = nil
             progressAt = nil
+            changedAt = nil
+            timeTried = false
             printed = nil
         }
         .onDisappear { JobFollowers.shared.sheetClosed(target.id) }
@@ -675,6 +703,7 @@ struct JobActivitySheet: View {
                 let outcome = await follow()
                 if case .read = outcome {
                     checkedAt = .now
+                    if watchingSince == nil { watchingSince = checkedAt }
                     readStopped = false
                 } else {
                     readStopped = true
@@ -703,6 +732,15 @@ struct JobActivitySheet: View {
                   openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
             if let read, read.status != fresh.status || read.lastEvent != fresh.lastEvent { progressAt = .now }
             read = fresh
+            if target.activity.date == nil, !timeTried {
+                // One read of the jobs list for the job's real change time. Reads only.
+                timeTried = true
+                if let jobs = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
+                   let job = jobs.first(where: { $0.id == target.id && $0.repo == target.title && $0.task == target.task }),
+                   openedFor == AssistantListAccount(store.activeMac, user) {
+                    changedAt = AgentActivity(job: job).date
+                }
+            }
         } catch {
             return JobFollow.outcome(of: error)
         }

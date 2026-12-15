@@ -75,6 +75,19 @@ The time per case stays about 4 s, which is under the 10-second goal. The gain i
 - No human timing.
 - No screenshot at AX5 on the simulator or device.
 - The screen model's characters per row are an estimate.
-- A card-opened sheet has no change time until its first read, so stale detection starts only from events seen while the sheet is open.
 - Failure wording relies on the worker's words. A report without failure words still says "Not verified", never a pass.
 - The owner should open a Needs-input task and a Working task in the same project at the largest text size and confirm that the first screen shows the title and headline.
+
+**Audit fixes, round 1 (found in audit).**
+- B1: no test reached the waiting stage itself (status `waiting` with event `needs` or none). `testAWaitingWorkerNeverLooksLikeARunningOne` now covers both events, with and without a plain question. It asserts Needs you and the owner as next person, and a headline, symbol and tone that differ from a running job. Both of the auditor's mutants now fail it:
+  - question headline set to "Working": 4 failures;
+  - the whole waiting stage drawn as working: 20 failures.
+- B2: a sheet opened from a chat card had no change time. It showed "Working. Nothing needs you yet." for about 35 minutes and never said "no progress". Now:
+  - The sheet reads the jobs list once for the job's real `updatedAt`. This is the read-only `jobs` verb that the reply check already uses.
+  - Until that time is known, the brief says "Last change unknown. Watching the worker", not Working.
+  - Quiet is measured from the first read, and only across the time that was observed. A job that does not move for 30 minutes becomes "Needs you: no change seen for ...".
+  - Stale progress now wins over a stopped read.
+  - `testAChatCardJobWithNoChangeTimeIsNotDrawnAsLive` covers this path. A mutant that draws the unknown time as Working fails it with 3 failures.
+- N3: `testStaleBoundaryAt29And30Minutes` checks the boundary: 29 minutes is Working and 30 is Needs you.
+- N4: VoiceOver reads the brief as one label with the headline first. Check again stays a separate button.
+- The frozen reader, cases and expected answers are unchanged. Rerun after the fixes: frozen 0/4 wrong and 4/4 first-screen at both sizes (baseline 2/4 and 0/4); held out 0/5 (baseline 5/5); the two plausible failures still score 1/4 wrong. Candidates used: 3 of 6.
