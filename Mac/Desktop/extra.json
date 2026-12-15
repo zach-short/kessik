@@ -1,0 +1,58 @@
+[
+  {
+    "app": "Chrome",
+    "id": "Chrome-1",
+    "document": "Gardening ideas\nKitchen catalog\nRenovation photos",
+    "goal": "Rename Gardening to Patio.",
+    "expected": "replace Gardening Patio"
+  },
+  {
+    "app": "Chrome",
+    "id": "Chrome-2",
+    "document": "Rail timetables\nCampsite reservations\nPacking list",
+    "goal": "In the bookmark title, replace Campsite with Cabin.",
+    "expected": "replace Campsite Cabin"
+  },
+  {
+    "app": "Chrome",
+    "id": "Chrome-3",
+    "document": "Glassware designs\nGift registry\nSourdough notes",
+    "goal": "Change the bookmark from Gift to Wedding.",
+    "expected": "replace Gift Wedding"
+  },
+  {
+    "app": "Chrome",
+    "id": "Chrome-4",
+    "document": "Recipes\nMaps\nForecast",
+    "goal": "Call the weather bookmark Weather.",
+    "expected": "replace Forecast Weather"
+  },
+  {
+    "app": "Blender",
+    "id": "Blender-1",
+    "document": "Crate\nLantern\nPortrait",
+    "goal": "Rename Crate to Freight.",
+    "expected": "replace Crate Freight"
+  },
+  {
+    "app": "Blender",
+    "id": "Blender-2",
+    "document": "Pedestal\nDaylight\nOpening",
+    "goal": "Replace Daylight with Softbox and save.",
+    "expected": "replace Daylight Softbox"
+  },
+  {
+    "app": "Blender",
+    "id": "Blender-3",
+    "document": "Bench\nFill\nSide",
+    "goal": "Give the camera named Side the new name Profile.",
+    "expected": "replace Side Profile"
+  },
+  {
+    "app": "Blender",
+    "id": "Blender-4",
+    "document": "Counter\nSunset\nDetail",
+    "goal": "Rename the light to Glow.",
+    "expected": "replace Sunset Glow"
+  }
+]

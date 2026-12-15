@@ -76,11 +76,21 @@ Settings > Tabs moves them to the bottom. Settings > Landscape and the full-scre
 Edit button use the same scene editor. Settings > Design gallery uses sample data
 in Home debug builds only.
 
+### 2026-12-15 Mac window search
+
+The Mac preview reads one window snapshot on request. Search and copy run on the
+Mac without chat calls. Ask mini can send the reviewed text over SSH for a
+suggested line. The 60-second test directs clicks only to its own grid.
+Search cannot operate the source window. See
+[Mac checks and benchmark](Mac/README.md) for the network restriction in tests
+and the timing boundaries. The task workspace still uses sample data.
+
 ## Code map
 
 - `Kessik/`: the app (App, Components, Features, Models, SSH, Theme).
 - `KessikTests/`: unit tests.
-- `Remote/`: Kessik Remote, the Mac app.
+- `Remote/`: Kessik Remote, the Mac input helper.
+- `Mac/`: the native desktop preview and local window search.
 - `site/`: the Astro site.
 - `scripts/`: the `kessik` CLI, `archive.sh`, `store-shots.sh`.
 - `docs/design/`: designs and reviews.

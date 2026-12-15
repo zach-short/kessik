@@ -1,0 +1,169 @@
+[
+  {
+    "app": "TextEdit",
+    "id": "Tides",
+    "goal": "Bold the first occurrence of Sail, then italicize the last instance of Sail. Replace the second occurrence of Sail with Anchor and change noon to midday.",
+    "document": "Sail at dawn.\nSail at noon.\nSail at dusk.",
+    "after": "Sail at dawn.\nAnchor at midday.\nSail at dusk.",
+    "fonts": {
+      "1": "Helvetica-Bold",
+      "7": "Helvetica-Oblique"
+    }
+  },
+  {
+    "app": "TextEdit",
+    "id": "Wardrobe",
+    "goal": "Make the name of the tailor italic. Replace Saturday with Tuesday and give scenery bold type.",
+    "document": "Call sheet\nLars paints scenery.\nCass sews costumes.\nRehearsal begins Saturday.",
+    "after": "Call sheet\nLars paints scenery.\nCass sews costumes.\nRehearsal begins Tuesday.",
+    "fonts": {
+      "6": "Helvetica-Oblique",
+      "5": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "TextEdit",
+    "id": "Revision",
+    "goal": "Change report to memo only on the line about Harriet. Bold the name of the approver.",
+    "document": "Tessa filed the report.\nHarriet revised the report.\nLoretta approved the report.",
+    "after": "Tessa filed the report.\nHarriet revised the memo.\nLoretta approved the report.",
+    "fonts": {
+      "9": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Harbor",
+    "goal": "Make the name of the cook italic and switch the flag color to blue. Replace Wednesday with Sunday and bold sails.",
+    "document": "Harbor crew\nMaris trims sails.\nAlma cooks lunch.\nFlag appears green.\nDepart Wednesday.",
+    "after": "Harbor crew\nMaris trims sails.\nAlma cooks lunch.\nFlag appears blue.\nDepart Sunday.",
+    "fonts": {
+      "6": "Helvetica-Oblique",
+      "5": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Shuttle",
+    "goal": "Replace the first mention of Gate with Entrance. Italicize the last mention of Gate and make the name of the person who drives buses bold.",
+    "document": "Shuttle notice\nGate opens early.\nGate closes late.\nKarl drives buses.\nLars checks passes.",
+    "after": "Shuttle notice\nEntrance opens early.\nGate closes late.\nKarl drives buses.\nLars checks passes.",
+    "fonts": {
+      "6": "Helvetica-Oblique",
+      "9": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Repairs",
+    "goal": "Move the return to sunset and italicize the name in the sentence about watches.",
+    "document": "Workshop\nWillow repairs clocks.\nDevan inspects watches.\nReturn at midday.",
+    "after": "Workshop\nWillow repairs clocks.\nDevan inspects watches.\nReturn at sunset.",
+    "fonts": {
+      "5": "Helvetica-Oblique"
+    }
+  },
+  {
+    "app": "Numbers",
+    "id": "Duties",
+    "goal": "Exchange the keepers between Pond and Hazel. Keep the crops intact.",
+    "document": "Farm\tKeeper\tCrop\nHazel\tAgnes\tOats\nPond\tWillow\tOats",
+    "after": "Farm\tKeeper\tCrop\nHazel\tWillow\tOats\nPond\tAgnes\tOats"
+  },
+  {
+    "app": "Numbers",
+    "id": "Coverage",
+    "goal": "Set the Wind lead to Devan and set the Rain level to Low. Change the Rain lead from Simone to Lars and set the Wind level to Medium.",
+    "document": "Lab\tLevel\tLead\nRain\tHigh\tSimone\nWind\tHigh\tSimone",
+    "after": "Lab\tLevel\tLead\nRain\tLow\tLars\nWind\tMedium\tDevan"
+  },
+  {
+    "app": "Numbers",
+    "id": "Trade",
+    "goal": "Swap the costs of North and South, then set both statuses to Ready.",
+    "document": "Line\tCost\tStatus\nNorth\tSmall\tLate\nSouth\tLarge\tEarly",
+    "after": "Line\tCost\tStatus\nNorth\tLarge\tReady\nSouth\tSmall\tReady"
+  },
+  {
+    "app": "Chrome",
+    "id": "Reading",
+    "goal": "Call the geology bookmark Rocks. Call the music bookmark Concerts and call the athletics bookmark Matches.",
+    "document": "Tennis\nViolin\nVolcanoes",
+    "after": "Matches\nConcerts\nRocks"
+  },
+  {
+    "app": "Chrome",
+    "id": "Index",
+    "goal": "Rename Spring to Summer and rename Summer to Spring. Change Atlas to Chart and replace list with guide.",
+    "document": "Spring Summer\nAtlas notes\nCourse list",
+    "after": "Summer Spring\nChart notes\nCourse guide"
+  },
+  {
+    "app": "Chrome",
+    "id": "Catalog",
+    "goal": "Rename rentals to inns in the Seaside bookmark only. Change Trip to Weekend.",
+    "document": "Seaside rentals\nDesert rentals\nTrip ideas",
+    "after": "Seaside inns\nDesert rentals\nWeekend ideas"
+  },
+  {
+    "app": "Godot",
+    "id": "Lights",
+    "goal": "Give the camera named Facade the new name Elevation and rename the light to Morning. Rename the mesh to Frame.",
+    "document": "Window\nLamp\nFacade",
+    "after": "Frame\nMorning\nElevation"
+  },
+  {
+    "app": "Godot",
+    "id": "Roles",
+    "goal": "Rename the camera to Panorama and rename the mesh to Cube. Rename the light to Warmth.",
+    "document": "Camera\nMesh\nLight",
+    "after": "Cube\nWarmth\nPanorama"
+  },
+  {
+    "app": "Godot",
+    "id": "Angles",
+    "goal": "Rename Beam to Evening. Give the mesh named Fountain the new name Basin and give the camera named Aerial the new name Detail.",
+    "document": "Fountain\nBeam\nAerial",
+    "after": "Basin\nEvening\nDetail"
+  },
+  {
+    "app": "TextEdit",
+    "id": "Missing-index",
+    "goal": "Change this to one and italicize the third occurrence of Move.",
+    "document": "Move this crate.\nMove that crate.",
+    "after": "Move this crate.\nMove that crate.",
+    "refuse": true
+  },
+  {
+    "app": "Pages",
+    "id": "Two-guides",
+    "goal": "Replace water with lunch and make the name of the person who leads walks italic.",
+    "document": "Lars leads walks.\nCass leads walks.\nBring water.",
+    "after": "Lars leads walks.\nCass leads walks.\nBring water.",
+    "refuse": true
+  },
+  {
+    "app": "Numbers",
+    "id": "Protected",
+    "goal": "Exchange the managers between Lake and Hill. Keep the managers unchanged.",
+    "document": "Cafe\tManager\tSize\nLake\tLoretta\tSmall\nHill\tMaris\tLarge",
+    "after": "Cafe\tManager\tSize\nLake\tLoretta\tSmall\nHill\tMaris\tLarge",
+    "refuse": true
+  },
+  {
+    "app": "Chrome",
+    "id": "Same-result",
+    "goal": "Rename Pears to Guides and rename Hiking to Guides.",
+    "document": "Pears\nMaps\nHiking",
+    "after": "Pears\nMaps\nHiking",
+    "refuse": true
+  },
+  {
+    "app": "Godot",
+    "id": "Wrong-role",
+    "goal": "Rename the mesh to Road and give the light named View the new name Sky.",
+    "document": "Path\nLantern\nView",
+    "after": "Path\nLantern\nView",
+    "refuse": true
+  }
+]
