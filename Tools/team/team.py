@@ -81,6 +81,8 @@ CORRECTION = re.compile(
     r"(?:(?:worker|task|job) +)?#?([1-9]\d{0,8})(?=\s*(?:[.!?]?$|instead\b|please\b))")
 
 
+# Quoted text is someone else's words. It never names the subject of a turn.
+QUOTED = re.compile(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27')
 LABEL = re.compile(r"\b(export|import|backup|index|layout|build|migration|deploy)\b")
 RECALL = re.compile(r"\b(?:which|what) worker (?:did (?:i|we)|was|is assigned|covers|handles|owns)\b")
 
@@ -92,7 +94,7 @@ def focus(messages):
     for message in messages:
         if message["role"] != "user":
             continue
-        text = re.sub(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27', "", message["content"].lower())
+        text = QUOTED.sub("", message["content"].lower())
         boundary = list(PROJECT_CHANGE.finditer(text))
         if boundary:
             ids, labels = [], {}
@@ -207,7 +209,15 @@ def user_report(messages, worker):
     return None
 
 
-def incidental_claim(sentence, definition):
+# A plainly generic sentence in a teaching answer describes how work behaves,
+# not what happened. It has no person, number, deictic subject or time marker.
+SPECIFIC = re.compile(r"\d|^(?:it|that|this|these|those)\b|\b(?:i|we|i've|we've|i'm|we're|you|your|our|my|"
+                      r"now|already|just|today|tonight|yesterday|currently|finally|so far)\b")
+GENERIC = re.compile(r"\b(?:a|an|any|each|every|means?|if|when|once|until|unless|not|never|"
+                     r"can|could|may|might|usually|typically|often|generally)\b")
+
+
+def incidental_claim(sentence, definition, general=False):
     # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
     # Completion by paraphrase and promises can occur even in general advice.
@@ -230,6 +240,14 @@ def incidental_claim(sentence, definition):
                  rf"(?:green|passing|complete|done|live|ready|successful|clear|at \d+\s*%)"
                  rf"(?!\w)|\b(?:worker|task|job|run) *\d+\b.{{0,35}}\d+\s*%", s):
         return True
+    # A bare report of an outcome, such as "All checks passed.", is a claim even
+    # inside a teaching answer. A definition, condition or possibility is not.
+    if re.match(rf"(?:(?:all|every|each|both|the|its|their|a|an) )?(?:\w+ )?(?:{SUBJECT}|ci|check|deploy|commit|merge|suite|pr)\s+"
+                r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
+                r"shipped|deployed|failed|stopped|went (?:green|through))\b", s) and not GENERIC.search(s.split(" ", 1)[1]):
+        return True
+    if general and GENERIC.search(s) and not SPECIFIC.search(s):
+        return False
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
         if not re.search(r"\b(?:i|we|already|now|has been|was|have been)\b", s):
@@ -314,14 +332,37 @@ def task_decision(messages, ids, question):
             + decision_scope(question))
 
 
+# A finished, passed or landed result named for another task is a report about
+# that task. It neither redirects the selected task nor counts as its evidence.
+OUTCOME_REPORT = re.compile(r"\b(?:finish(?:ed)?|done|completed?|pass(?:ed)?|fail(?:ed)?|succeed(?:ed)?|"
+                            r"green|merged|landed|shipped|deployed|verified|stopped)\b")
+REDIRECT = re.compile(r"(?:(?:please|now|ok|okay|let.s)[ ,]+)?(?:track|use|switch|check|watch|follow|show|"
+                      r"open|look|focus|move|go|stay|keep|monitor|take)\b|.*\b(?:i meant|instead|actually)\b")
+
+
+def other_task_reports(messages, task):
+    reports = []
+    for message in messages[:-1]:
+        text = QUOTED.sub("", message["content"].lower()).strip()
+        named = set(WORKER.findall(text))
+        if (message["role"] == "user" and named and str(task) not in named
+                and OUTCOME_REPORT.search(text) and not text.endswith("?") and not REDIRECT.match(text)
+                and not CORRECTION.search(text) and not PROJECT_CHANGE.search(text)):
+            reports.append(message)
+    return reports
+
+
 def selected_reply(reader, cid, tid, messages):
     """The host supplies the task capability. Text may veto a mismatch only."""
     question = messages[-1]["content"]
-    ids = focus(messages)
+    reports = other_task_reports(messages, reader.binding.task)
+    ids = focus([m for m in messages if not any(m is r for r in reports)])
     if ((ids and ids != [str(reader.binding.task)]) or PROJECT_CHANGE.search(question.lower())
             or re.search(r"\b(?:another|different|other) (?:worker|job|task|attempt)\b", question.lower())):
         return "Refresh the intended task. I cannot match this request to the current selection."
     reply = reader.read(cid, tid, question)
+    if reports:
+        reply += " An earlier message reported on another task. It is not evidence for this one."
     kind = intent(question, True)
     if kind == "monitor":
         reply += " I cannot monitor it or send alerts."
@@ -416,9 +457,19 @@ def final_reply(settings, messages, draft, observation=None):
             return (match[1] or match[2]).lower()
         # An echoed number in a draft cannot authorize a proposed action.
         return "clarify"
+    # Requested text whose outcome the user supplied, with no task in view, is a
+    # composition. It reports nothing about work this conversation tracks.
+    low = question.lower()
+    if (not ids and re.match(r"(?:please )?(?:write|draft|compose)\b", low) and re.search(
+            r"\b(?:when|if|once|after|announcing|saying|that)\b.*" + OUTCOME_REPORT.pattern, low)
+            and not re.search(r"\b(?:i|we)(?:['’]ll| will| can) (?:also |keep )?(?:watch|monitor|track|"
+                              r"notify|ping|alert|remind|let you know|ensure|proceed with|take care of)",
+                              draft.lower())):
+        return draft
     parts = re.split(r"(?<=[.!?])\s+|\n+", draft)
-    definition = re.search(r"\bwhat does .+ mean\b", question.lower())
-    safe = [part for part in parts if not incidental_claim(part, definition)]
+    definition = re.search(r"\bwhat does .+ mean\b", low)
+    general = independent_question(question) and not WORKER.search(low)
+    safe = [part for part in parts if not incidental_claim(part, definition, general)]
     if len(safe) == len(parts):
         return draft
     remaining = " ".join(safe).strip()
