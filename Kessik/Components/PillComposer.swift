@@ -177,6 +177,13 @@ struct PillComposer: View {
                 // One line sits on the center line of the pill, the same line as the circles.
                 .frame(minHeight: Layout.height, alignment: .center)
                 .focused($fieldFocused)
+                // Catch taps in the padding while the field handles cursor placement and selection.
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { fieldFocused = true }
+                        .accessibilityHidden(true)
+                }
             if let onMic { iconButton(.mic, action: onMic) }
             trailingButton
         }
