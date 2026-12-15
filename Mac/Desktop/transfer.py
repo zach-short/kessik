@@ -73,6 +73,29 @@ def commands_for(command):
     return [command] if command else []
 
 
+def updated_titles(command, initial):
+    if not command:
+        return None
+    if not isinstance(command, list):
+        match = operand(command, initial)
+        if not match or command[0] != "replace":
+            return None
+        token = match[1]
+        return (initial[:token.start()] + command[2] + initial[token.end():]).splitlines()
+    tokens = list(re.finditer("[A-Za-z]+", initial))
+    if len({edit.index for edit in command}) != len(command):
+        return None
+    # Work backwards so a longer replacement cannot move a later target.
+    for edit in sorted(command, key=lambda e: -e.index):
+        if edit.verb != "replace" or not 1 <= edit.index <= len(tokens):
+            return None
+        token = tokens[edit.index - 1]
+        if token.group() != edit.old or edit.old == edit.new or not re.fullmatch("[A-Za-z]+", edit.new):
+            return None
+        initial = initial[:token.start()] + edit.new + initial[token.end():]
+    return initial.splitlines()
+
+
 def bookmarks(worker, folder, goal, initial, resolve=proposal):
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as path, sync_playwright() as pw:
@@ -94,11 +117,8 @@ def bookmarks(worker, folder, goal, initial, resolve=proposal):
             if titles != initial.splitlines():
                 raise ValueError("Unexpected profile contents")
             data, command = resolve(worker, folder, goal, "\n".join(titles))
-            commands = commands_for(command)
-            if commands and all(c[0] == "replace" and operand(c, initial) for c in commands):
-                # Resolve every word against the original snapshot, including rename cycles.
-                changes = {old: new for _, old, new in commands}
-                updated = [re.sub(r"\b[A-Za-z]+\b", lambda m: changes.get(m[0], m[0]), t) for t in titles]
+            updated = updated_titles(command, "\n".join(titles))
+            if updated:
                 if len(set(updated)) != len(updated):
                     data["stop"] = "conflicting bookmark titles"
                 else:
