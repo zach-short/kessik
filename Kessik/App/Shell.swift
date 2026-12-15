@@ -674,6 +674,7 @@ struct Shell: View {
             #if KESSIK_HOME
             .accessibilityHidden(atHome)
             .allowsHitTesting(!atHome)
+            .animation(nil, value: atHome)
             .overlay {
                 if atHome {
                     TideHome(item: focusAccount == account ? focusTask : nil, taskReadFailed: taskReadFailed,
@@ -690,7 +691,7 @@ struct Shell: View {
                                  tab = .tasks
                              }, settings: { present(.settings) })
                         .id(account)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -24)))
+                        .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? Theme.Motion.fade : .easeInOut(duration: 0.28), value: atHome)

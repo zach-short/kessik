@@ -310,12 +310,14 @@ struct TideHome: View {
             .accessibilityLabel("Continue chat")
         }
         .buttonStyle(.plain)
-        .padding(6)
+        .padding(BottomBarMetrics.inset)
+        .frame(minHeight: BottomBarMetrics.height)
         .background(scheme == .dark ? .white.opacity(0.065) : Color.white, in: Capsule())
         .overlay(Capsule().strokeBorder(.primary.opacity(0.09)))
         .shadow(color: .black.opacity(0.05), radius: 12, y: 4)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, BottomBarMetrics.side)
+        .padding(.top, 10)
+        .padding(.bottom, Theme.Space.xs)
     }
 }
 

@@ -343,6 +343,23 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(scene.value as? String, "None")
     }
 
+    func testHomeAndTasksShareBarPosition() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        app.launch()
+        defer { app.terminate() }
+        let message = app.buttons["Message Kessik"]
+        guard message.waitForExistence(timeout: 10) else { return XCTFail("Missing Home composer") }
+        let center = message.frame.midY
+        app.buttons["All tasks"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Task options"].waitForExistence(timeout: 5))
+        XCTAssertFalse(message.exists)
+        let chat = app.buttons["Chat"].firstMatch
+        XCTAssertEqual(chat.frame.midY, center, accuracy: 1)
+        app.buttons["Home"].firstMatch.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertEqual(message.frame.midY, center, accuracy: 1)
+    }
+
     func testHomeChat() {
         let app = XCUIApplication.kessik(["-KessikFixture", "geometryChat", "-KessikPreviewHome",
                                          "-appearance", "light"])
