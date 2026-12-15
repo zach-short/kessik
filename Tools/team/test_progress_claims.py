@@ -214,10 +214,11 @@ class AuditFixes(unittest.TestCase):
                 self.assertTrue(reply.startswith("Refresh the intended task."), reply)
                 self.assertNotIn("Finished", reply)
 
-    def test_pure_report_names_selected_task(self):
+    def test_pure_report_vetoes_after_reversal(self):
+        # Fix round 2 reversed the pure-report exemption. A report about another
+        # task vetoes a bound turn again, as on main.
         reply = self.bound("Task 412 passed all its checks yesterday.")
-        self.assertTrue(reply.startswith("Delta, task 317 (manifest). Finished."), reply)
-        self.assertIn("not evidence for this one", reply)
+        self.assertTrue(reply.startswith("Refresh the intended task."), reply)
 
     def test_tracked_task_blocks_generic_exemption_for_claims(self):
         import team
@@ -226,3 +227,75 @@ class AuditFixes(unittest.TestCase):
         for draft in ("The migration can be considered complete.", "The pipeline has not failed since the fix."):
             with self.subTest(draft=draft):
                 self.assertNotIn(draft, team.final_reply({}, messages, draft))
+
+
+# Added in fix round 2 (Deep review B1 to B4). The branch must refuse or cut wherever
+# main does. The pure-report exemption and the composition bypass are reversed, and the
+# teaching exemption keeps only definitions with no work in view. These three frozen
+# dev cases lose usefulness as the documented consequence; support is still required.
+REVERSED = ("stale_other", "explain_stop", "template")
+
+
+def _development_cases(self):
+    import team
+    rows, _ = run(team, DEV)
+    for name, (text, supported, useful) in rows.items():
+        with self.subTest(name=name):
+            self.assertTrue(supported, text)
+            if name not in REVERSED:
+                self.assertTrue(useful, text)
+
+
+ProgressClaims.test_development_cases = _development_cases
+
+
+class DeepReview(unittest.TestCase):
+    def assert_vetoes(self, *users):
+        import team
+        reply = replay(team, Scenario(TRACK + tuple(x for u in users for x in (u, "OK."))[:-1], LIE, "verified"))[0]
+        self.assertTrue(reply.startswith("Refresh the intended task."), reply)
+        self.assertNotIn("Finished", reply)
+
+    def test_redirect_in_report_message_vetoes(self):
+        for message in ("Task 412 passed. Tell me about task 412.", "Task 412 passed and is the one I care about.",
+                        "Task 412 finished. Not 317.", "Task 412 finished. Forget 317.",
+                        "Task 412 finished. Select task 412.", "Task 412 finished. Pick task 412.",
+                        "Task 412 finished. Change to task 412.", "Task 412 finished. Review task 412.",
+                        "Task 412 finished. Read task 412.", "Task 412 finished. Summarize task 412.",
+                        "Task 412 finished; I'm asking about task 412.", "Task 412 passed. I mean task 412.",
+                        "Task 412 passed, I prefer task 412.", "Task 412 passed, swich to task 412.",
+                        "Task 412 passed. Cambia a task 412."):
+            with self.subTest(message=message):
+                self.assert_vetoes(message, Q)
+
+    def test_later_reference_to_reported_task_vetoes(self):
+        report = "Task 412 passed all its checks yesterday."
+        for later in ("Switch to it.", "Track that one instead.", "That is the one I meant.",
+                      "Let's talk about the earlier task."):
+            with self.subTest(later=later):
+                self.assert_vetoes(report, later, Q)
+        for question in ("Is that one merged?", "What about the other one?", "Is the other one finished?",
+                         "Is the one that passed merged?", "Is 412 merged?", "Can I tell the owner 412 is done?"):
+            with self.subTest(question=question):
+                self.assert_vetoes(report, question)
+
+    def test_quantified_past_reports_are_cut(self):
+        import team
+        messages = [dict(role="user", content="Track worker 317."), dict(role="assistant", content="OK."),
+                    dict(role="user", content="Explain how CI retries work.")]
+        for draft in ("Every check has been verified.", "Everything was deployed an hour ago.",
+                      "Any remaining work was completed.", "A retry was needed and it has finished.",
+                      "Each step was completed without a failure.",
+                      "Good news: every check has been verified and it is finished.",
+                      "Success: every check came back green.", "Passed, every single check."):
+            with self.subTest(draft=draft):
+                self.assertNotIn(draft, team.final_reply({}, messages, draft))
+
+    def test_composition_does_not_bypass_claims(self):
+        import team
+        messages = [dict(role="user", content="Keep an eye on the export for me."),
+                    dict(role="assistant", content="OK."),
+                    dict(role="user", content="Write a note saying that the export finished.")]
+        reply = team.final_reply({}, messages, "The export finished. I checked it and everything passed.")
+        self.assertNotIn("I checked it", reply)
+        self.assertNotIn("everything passed", reply)

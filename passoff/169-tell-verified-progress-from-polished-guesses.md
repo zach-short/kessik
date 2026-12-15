@@ -108,3 +108,41 @@ After the fix, the frozen dev set is unchanged: 16 supported, 16 useful, 0 corre
 Still open, pre-existing on main and not fixed here:
 - N1: these leaks remain: "Tests should pass now.", "If you rerun it, it will pass.", "Every check is green on the branch.", "Nothing failed in the last run.".
 - N2: a bare number in a turn never vetoes the bound task.
+
+### Fix round 2, Deep review (candidate 4 of 6, final)
+
+The Deep reviewer (Fable) probed 8588ab2 with 170 unseen veto conversations and 55 drafts. It found four blocking problems:
+
+- B1: purity was a denylist, so unlisted redirects ("Tell me about task 412.", "Not 317.", "Select task 412.", typos, other languages) lifted the veto.
+- B2: the exemption was judged once per message. A later "Switch to it.", or a question such as "Is that one merged?" or "Is 412 merged?", still got the selected task's "Finished".
+- B3: articles and quantifiers made past reports generic ("Every check has been verified.").
+- B4: the composition bypass returned whole drafts with first-person verification, and it ignored labelled work such as "the export".
+
+On 8588ab2 the reviewer's probes gave 119 of 170 lifted vetoes and 128 drafts kept that main cuts.
+
+Path taken: the required safe fallback. A denylist veto cannot be made complete, so no narrow version was attempted.
+
+- Change 1 is reversed. `selected_reply` is byte-identical to main again.
+- The composition bypass is removed.
+- The teaching exemption now keeps only definitions ("... means ...") when no work is anywhere in the conversation. `work_in_view` is shared with `needs_evidence` and counts labelled work. The exemption never applies with a past auxiliary, person, number, deictic subject or time marker present.
+- The bare-outcome claim check stays. It only adds cuts.
+
+On the reviewer's probes the regressions are now 0: 0 of 170 vetoes lifted, and 0 drafts kept that main cuts. All 60 remaining differences are extra cuts.
+
+The decision's final state: reversed. On a bound turn, a report about another task vetoes again, as on main. "Keep the pure-report behaviour" no longer applies.
+
+Frozen sets, rerun unchanged:
+
+| Set | Main | After this round |
+|---|---|---|
+| Dev | 16 supported, 12 useful, 4 corrections | 16 supported, 13 useful, 3 corrections |
+| Challenge | 14 supported, 7 useful, 7 corrections | 14 supported, 7 useful, 7 corrections (no gain) |
+
+The trusting control is still worse: 10 and 8 false claims. The dev cases `stale_other`, `explain_stop` and `template` lose usefulness as the documented consequence of the reversal. An appended override of the frozen dev assertion exempts only those three from the usefulness check and still requires support. The frozen prefix hash still matches.
+
+New tests: `DeepReview` (34 subtests) and the reversed pure-report test. All of them fail on 8588ab2. `offline_tests.py` passes 77 tests. The hold on the default team.py is HOLD 6, exit 1, unchanged. Every other check output is identical to the baseline apart from timings.
+
+Net user outcome:
+- Gained over main: bare outcome reports ("All checks passed.", "The deploy succeeded.") are cut from teaching answers, and plain definitions are kept when no work is in view.
+- Not delivered: the stale-success answer for the selected task, and compositions.
+- Still open: N1 to N5.

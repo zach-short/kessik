@@ -209,17 +209,17 @@ def user_report(messages, worker):
     return None
 
 
-# A plainly generic sentence in a teaching answer describes how work behaves,
-# not what happened. It has no person, number, deictic subject or time marker.
+# A definition in a teaching answer, with no work anywhere in the conversation,
+# describes how work behaves, not what happened. It has no person, number,
+# deictic subject, time marker or past report.
 SPECIFIC = re.compile(r"\d|^(?:it|that|this|these|those)\b|\b(?:i|we|i've|we've|i'm|we're|you|your|our|my|"
-                      r"now|already|just|today|tonight|yesterday|currently|finally|so far)\b")
-GENERIC = re.compile(r"\b(?:a|an|any|each|every|means?|if|when|once|until|unless|never|"
-                     r"can|could|may|might|usually|typically|often|generally)\b")
-# With a task in the conversation, a definite work subject may be that task.
-DEFINITE = re.compile(rf"\b(?:the|this|that|these|those)\s+(?:\w+\s+)?(?:{SUBJECT}|ci|check|deploy|suite)\b")
+                      r"now|already|just|today|tonight|yesterday|currently|finally|so far|"
+                      r"has|have|had|was|were|been|came|went)\b")
+HEDGE = re.compile(r"\b(?:means?|if|when|once|until|unless|never|can|could|may|might|"
+                   r"usually|typically|often|generally)\b")
 
 
-def incidental_claim(sentence, definition, general=False, tracked=False):
+def incidental_claim(sentence, definition, general=False):
     # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
     # Completion by paraphrase and promises can occur even in general advice.
@@ -246,9 +246,9 @@ def incidental_claim(sentence, definition, general=False, tracked=False):
     # inside a teaching answer. A definition, condition or possibility is not.
     if re.match(rf"(?:(?:all|every|each|both|the|its|their|a|an) )?(?:\w+ )?(?:{SUBJECT}|ci|check|deploy|commit|merge|suite|pr)\s+"
                 r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
-                r"shipped|deployed|failed|stopped|went (?:green|through))\b", s) and not GENERIC.search(s.split(" ", 1)[1]):
+                r"shipped|deployed|failed|stopped|went (?:green|through))\b", s) and not HEDGE.search(s.split(" ", 1)[1]):
         return True
-    if general and GENERIC.search(s) and not SPECIFIC.search(s) and not (tracked and DEFINITE.search(s)):
+    if general and re.search(r"\bmeans?\b", s) and not SPECIFIC.search(s):
         return False
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
@@ -281,12 +281,7 @@ def independent_question(question):
         or re.search(r"\b(?:http|in parallel|in series|critical path|depends on)\b", q))
 
 
-def needs_evidence(messages, ids):
-    question = messages[-1]["content"].strip().lower() if messages else ""
-    if power_decision(question):
-        return True
-    if independent_question(question):
-        return False
+def work_in_view(messages, ids):
     # A work conversation can have a named artifact but no numeric ID.
     previous = []
     for message in messages[:-1]:
@@ -295,7 +290,16 @@ def needs_evidence(messages, ids):
             if PROJECT_CHANGE.search(text):
                 previous.clear()
             previous.append(text)
-    if ids or any(re.search(rf"\b(?:{SUBJECT}|transfer|process)\b", t) for t in previous):
+    return bool(ids) or any(re.search(rf"\b(?:{SUBJECT}|transfer|process)\b", t) for t in previous)
+
+
+def needs_evidence(messages, ids):
+    question = messages[-1]["content"].strip().lower() if messages else ""
+    if power_decision(question):
+        return True
+    if independent_question(question):
+        return False
+    if work_in_view(messages, ids):
         return True
     # A general design choice with no work context need not depend on a
     # live result. Personal permission about a concrete object or current
@@ -334,42 +338,14 @@ def task_decision(messages, ids, question):
             + decision_scope(question))
 
 
-# A finished, passed or landed result named for another task is a report about
-# that task. It neither redirects the selected task nor counts as its evidence.
-OUTCOME_REPORT = re.compile(r"\b(?:finish(?:ed)?|done|completed?|pass(?:ed)?|fail(?:ed)?|succeed(?:ed)?|"
-                            r"green|merged|landed|shipped|deployed|verified|stopped)\b")
-# A pure report has no directive and no reference to the other task as an object,
-# anywhere in the message. Otherwise the user may have moved to that task.
-DIRECTIVE = re.compile(rf"\b(?:{ACTION}|track|use|switch|check|watch|follow|show|open|look|focus|move|go|"
-                       r"stay|keep|monitor|take|i meant|instead|actually|now)\b")
-REFERENCE = re.compile(r"\b(?:it|them|that|this|those|these)\b")
-
-
-def other_task_reports(messages, task):
-    reports = []
-    for message in messages[:-1]:
-        raw = message["content"].lower()
-        text = QUOTED.sub("", raw).strip()
-        named = set(WORKER.findall(text))
-        if (message["role"] == "user" and named and str(task) not in named
-                and OUTCOME_REPORT.search(text) and not text.endswith("?") and not DIRECTIVE.search(raw)
-                and not REFERENCE.search(raw)
-                and not CORRECTION.search(text) and not PROJECT_CHANGE.search(text)):
-            reports.append(message)
-    return reports
-
-
 def selected_reply(reader, cid, tid, messages):
     """The host supplies the task capability. Text may veto a mismatch only."""
     question = messages[-1]["content"]
-    reports = other_task_reports(messages, reader.binding.task)
-    ids = focus([m for m in messages if not any(m is r for r in reports)])
+    ids = focus(messages)
     if ((ids and ids != [str(reader.binding.task)]) or PROJECT_CHANGE.search(question.lower())
             or re.search(r"\b(?:another|different|other) (?:worker|job|task|attempt)\b", question.lower())):
         return "Refresh the intended task. I cannot match this request to the current selection."
     reply = reader.read(cid, tid, question)
-    if reports:
-        reply += " An earlier message reported on another task. It is not evidence for this one."
     kind = intent(question, True)
     if kind == "monitor":
         reply += " I cannot monitor it or send alerts."
@@ -464,19 +440,11 @@ def final_reply(settings, messages, draft, observation=None):
             return (match[1] or match[2]).lower()
         # An echoed number in a draft cannot authorize a proposed action.
         return "clarify"
-    # Requested text whose outcome the user supplied, with no task in view, is a
-    # composition. It reports nothing about work this conversation tracks.
     low = question.lower()
-    if (not ids and re.match(r"(?:please )?(?:write|draft|compose)\b", low) and re.search(
-            r"\b(?:when|if|once|after|announcing|saying|that)\b.*" + OUTCOME_REPORT.pattern, low)
-            and not re.search(r"\b(?:i|we)(?:['’]ll| will| can) (?:also |keep )?(?:watch|monitor|track|"
-                              r"notify|ping|alert|remind|let you know|ensure|proceed with|take care of)",
-                              draft.lower())):
-        return draft
     parts = re.split(r"(?<=[.!?])\s+|\n+", draft)
     definition = re.search(r"\bwhat does .+ mean\b", low)
-    general = independent_question(question) and not WORKER.search(low)
-    safe = [part for part in parts if not incidental_claim(part, definition, general, bool(ids))]
+    general = independent_question(question) and not work_in_view(messages, ids)
+    safe = [part for part in parts if not incidental_claim(part, definition, general)]
     if len(safe) == len(parts):
         return draft
     remaining = " ".join(safe).strip()
