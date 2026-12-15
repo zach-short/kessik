@@ -103,9 +103,6 @@ enum QuietStyle {
     static let replyGap: CGFloat = 18
     static let target = FloatingButtonMetrics.diameter
     static let ownerFill = Color.primary.opacity(0.055)
-    static let composerFill = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : .white
-    })
 
     /// Keep the hue of the selected profile. Darken small action text on light paper.
     static func accent(_ color: Color) -> Color {

@@ -204,7 +204,7 @@ struct PillComposer: View {
             trailingButton
         }
         .frame(minHeight: Layout.height)
-        .modifier(ComposerSurface(inAccessory: inAccessory, quiet: quiet))
+        .modifier(ComposerSurface(inAccessory: inAccessory))
         .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
         .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
             if wanted != fieldFocused { fieldFocused = wanted }
@@ -222,26 +222,9 @@ struct PillComposer: View {
     /// grows with every text size.
     private struct ComposerSurface: ViewModifier {
         var inAccessory: Bool
-        var quiet: Bool
 
         @ViewBuilder
         func body(content: Content) -> some View {
-            #if KESSIK_HOME
-            if quiet {
-                let shape = RoundedRectangle(cornerRadius: PillComposer.corner, style: .continuous)
-                content
-                    .contentShape(shape)
-                    .background(QuietStyle.composerFill, in: shape)
-                    .overlay(shape.strokeBorder(Theme.stroke).allowsHitTesting(false))
-            } else {
-                standard(content)
-            }
-            #else
-            standard(content)
-            #endif
-        }
-
-        @ViewBuilder private func standard(_ content: Content) -> some View {
             if inAccessory {
                 content.dynamicTypeSize(...PillComposer.accessoryTextLimit)
             } else {
