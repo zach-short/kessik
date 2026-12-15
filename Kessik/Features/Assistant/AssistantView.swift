@@ -26,7 +26,10 @@ extension AssistantRoute {
         var agentSource: AgentSurfaceSource {
             switch self {
             case .chat: .covered(by: "chat")
-            case .jobs: .covered(by: "work")
+            case .jobs:
+                // Old cards use "work". Keep the wire id and route it to the same list.
+                .entry(.place("work", "Tasks", "Project tasks and personal reminders",
+                              symbol: "checklist", path: "Tasks", target: .tab(.tasks)))
             case .drafts: .covered(by: "drafts")
             case .facts: .covered(by: "about-me")
             case .deleted:

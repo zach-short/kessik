@@ -37,7 +37,7 @@ enum AgentMarkStore {
     }
 }
 
-/// Picks a channel's mark. A large live preview in the channel color sits over a row of the five
+/// Picks a channel's mark. A large live preview in the channel color sits over a grid of
 /// marks, each in a 56 pt well playing its idle loop. A tap selects a mark and the preview morphs;
 /// a touch and hold on a well plays that mark through the other states. Stand-alone: the channel
 /// sheets add it (row 63).
@@ -63,17 +63,25 @@ struct AgentMarkPicker: View {
                 .accessibilityHidden(true)
 
             ViewThatFits(in: .horizontal) {
-                wells.fixedSize(horizontal: true, vertical: false)
-                ScrollView(.horizontal, showsIndicators: false) { wells }
+                #if KESSIK_HOME
+                VStack(spacing: Theme.Space.m) {
+                    wells(AgentMarkStyle.allCases.prefix(4))
+                    wells(AgentMarkStyle.allCases.dropFirst(4))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                #else
+                wells(AgentMarkStyle.allCases[...]).fixedSize(horizontal: true, vertical: false)
+                #endif
+                ScrollView(.horizontal, showsIndicators: false) { wells(AgentMarkStyle.allCases[...]) }
             }
         }
         .sensoryFeedback(.selection, trigger: selection)
         .onDisappear { stopPreview() }
     }
 
-    private var wells: some View {
+    private func wells(_ styles: ArraySlice<AgentMarkStyle>) -> some View {
         HStack(spacing: Theme.Space.m) {
-            ForEach(AgentMarkStyle.allCases) { style in well(style) }
+            ForEach(styles) { style in well(style) }
         }
         .padding(.horizontal, Theme.Space.l)
     }
@@ -209,6 +217,9 @@ enum ChatTone: String, CaseIterable {
         case .pulse: .teal
         case .orbit: .blue
         case .pixel: .rose
+        case .tern: .sky
+        case .sprig: .moss
+        case .bloom: .plum
         }
     }
 }
@@ -223,6 +234,9 @@ struct ChatProfile: Equatable {
 /// A mark remembers its own color when the owner switches away and back.
 @Observable final class ChatProfiles {
     private let defaults: UserDefaults?
+    var scene: TideScene = .harbor {
+        didSet { defaults?.set(scene.rawValue, forKey: TideScene.key) }
+    }
     private var selections: [String: ChatProfile] = [:]
     private var colors: [String: ChatTone] = [:]
 
@@ -231,6 +245,9 @@ struct ChatProfile: Equatable {
         if UITestMode.isOn { self.defaults = nil; return }
         #endif
         self.defaults = defaults
+        if let name = defaults?.string(forKey: TideScene.key), let saved = TideScene(rawValue: name) {
+            scene = saved
+        }
     }
 
     private func channel(_ repo: String?) -> String? { repo.map { "repo:" + $0 } }
@@ -307,7 +324,7 @@ struct ChatAppearance: View {
             }
             .tint(profile.accent)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(520), .large])
         .presentationDragIndicator(.visible)
     }
 

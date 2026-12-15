@@ -2,6 +2,54 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testHomeScenes() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
+                                         "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let scene = app.buttons["Choose scene"]
+        guard app.buttons["Open task"].waitForExistence(timeout: 10) else { return XCTFail("Missing home task") }
+        keepScreenshot("profile-harbor")
+        for (choice, name) in [("Red Canyon", "canyon"), ("Northern Lights", "lights"),
+                               ("Bamboo Grove", "grove"), ("Midnight City", "city"),
+                               ("Coral Bay", "coast"), ("Tuscany", "hills"), ("None", "plain")] {
+            scene.tap()
+            let option = app.buttons[choice]
+            guard option.waitForExistence(timeout: 4) else { return XCTFail("Missing scene \(choice)") }
+            if name == "canyon" { keepScreenshot("profile-scenes") }
+            option.tap()
+            XCTAssertTrue(option.waitForNonExistence(timeout: 4))
+            XCTAssertEqual(scene.value as? String, choice)
+            keepScreenshot("profile-" + name)
+        }
+        app.buttons["Open task"].tap()
+        let back = app.buttons["Back"]
+        guard back.waitForExistence(timeout: 5) else { return XCTFail("Missing task") }
+        keepScreenshot("profile-activity")
+        back.tap()
+        app.buttons["All tasks"].firstMatch.tap()
+        guard app.buttons["Task options"].waitForExistence(timeout: 5) else { return XCTFail("Missing task list") }
+        keepScreenshot("profile-tasks")
+        app.buttons["Home"].firstMatch.tap()
+        XCTAssertEqual(scene.value as? String, "None")
+    }
+
+    func testHomeChat() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "geometryChat", "-KessikPreviewHome",
+                                         "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let message = app.buttons["Message Kessik"]
+        guard message.waitForExistence(timeout: 12) else { return XCTFail("Missing home") }
+        keepScreenshot("profile-light")
+        message.tap()
+        let field = app.textFields.firstMatch
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("No chat field") }
+        app.typeText("An unsent draft")
+        XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
+        keepScreenshot("profile-compose")
+    }
+
     func testChatAppearance() throws {
         let app = XCUIApplication.kessik(["-KessikFixture", "geometryChat", "-KessikPreviewQuestion", "-KessikSampleCapabilities"])
         app.launch()
@@ -118,20 +166,34 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Remove the README greeting")
     }
 
+    func testCompletedTaskStaysReadyUntilReviewed() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "jobsList"])
+        app.launch()
+        defer { app.terminate() }
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sample job number 2:")).firstMatch
+        guard result.waitForExistence(timeout: 10) else { return XCTFail("Missing completed task") }
+        result.tap()
+        let mark = app.buttons["Mark done"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Open the terminal"].exists)
+        keepScreenshot("profile-review")
+        app.buttons["Back"].tap()
+        guard result.waitForExistence(timeout: 5) else { return XCTFail("Opening counted as review") }
+        result.tap()
+        XCTAssertTrue(mark.waitForExistence(timeout: 5))
+    }
+
     func testArchiveNavigation() {
         let app = XCUIApplication.kessik(["-KessikFixture", "jobsList"])
         app.launch()
         defer { app.terminate() }
-        let jobs = app.navigationBars["Jobs"]
-        guard jobs.waitForExistence(timeout: 12) else { return XCTFail("Missing Jobs") }
-        app.scrollPageDown()
-        let archive = app.buttons["Archived jobs"]
-        if app.alerts.firstMatch.exists {
-            print("ARCHIVE_ALERT", app.alerts.firstMatch.debugDescription.prefix(400))
-        }
-        guard archive.isHittable else { return XCTFail("Cannot tap the archive") }
+        let jobs = app.buttons["Task options"]
+        guard jobs.waitForExistence(timeout: 12) else { return XCTFail("Missing tasks") }
+        jobs.tap()
+        let archive = app.buttons["Archived tasks"]
+        guard archive.waitForExistence(timeout: 5) else { return XCTFail("Cannot tap the archive") }
         archive.tap()
-        let page = app.navigationBars["Archived jobs"]
+        let page = app.navigationBars["Archived tasks"]
         XCTAssertTrue(page.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["Start a test job"].exists)
         page.buttons.element(boundBy: 0).tap()
@@ -142,6 +204,9 @@ final class PreviewTests: XCTestCase {
         let app = XCUIApplication.kessik(["-KessikFixture", "jobsList"])
         app.launch()
         defer { app.terminate() }
+        let options = app.buttons["Task options"]
+        guard options.waitForExistence(timeout: 12) else { return XCTFail("Missing tasks") }
+        options.tap()
         let preview = app.buttons["Preview job recovery"]
         guard preview.waitForExistence(timeout: 12) else { return XCTFail("Missing preview") }
         preview.tap()
@@ -165,8 +230,8 @@ final class PreviewTests: XCTestCase {
             } else {
                 XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 12))
                 XCTAssertFalse(app.staticTexts["No shadow drafts yet."].exists)
-                XCTAssertFalse(app.staticTexts["No jobs yet."].exists)
-                XCTAssertFalse(app.staticTexts["No archived jobs."].exists)
+                XCTAssertFalse(app.staticTexts["No tasks yet. Add one below, or ask for work in the chat."].exists)
+                XCTAssertFalse(app.staticTexts["No archived tasks."].exists)
             }
             XCTAssertFalse(app.staticTexts["drafts to review"].exists)
             keepScreenshot(scenario)

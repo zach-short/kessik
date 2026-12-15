@@ -62,9 +62,9 @@ enum UITestFixtures {
 
     private static var jobs: [UITestFixture] {
         [
-            fixture("jobsList", tab: .work) { TaskSampleData(jobs: manyJobs(4)) },
-            fixture("jobsMany", tab: .work) { TaskSampleData(jobs: manyJobs(30)) },
-            fixture("jobsSelect", tab: .work) { TaskSampleData(jobs: manyJobs(30), selectsJobs: true) },
+            fixture("jobsList", tab: .tasks) { TaskSampleData(jobs: manyJobs(4)) },
+            fixture("jobsMany", tab: .tasks) { TaskSampleData(jobs: manyJobs(30)) },
+            fixture("jobsSelect", tab: .tasks) { TaskSampleData(jobs: manyJobs(30), selectsJobs: true) },
         ]
     }
 

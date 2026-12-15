@@ -9,16 +9,16 @@ final class ListReadTests: XCTestCase {
 
         var title: String {
             switch self {
-            case .jobs: "Jobs"
-            case .archive: "Archived jobs"
+            case .jobs: "Tasks"
+            case .archive: "Archived tasks"
             case .drafts: "Shadow drafts"
             }
         }
 
         var emptyText: String {
             switch self {
-            case .jobs: "No jobs yet."
-            case .archive: "No archived jobs."
+            case .jobs: "No tasks yet."
+            case .archive: "No archived tasks."
             case .drafts: "No shadow drafts yet."
             }
         }
@@ -69,8 +69,7 @@ final class ListReadTests: XCTestCase {
         case .filled: filled
         }
         let reached = expected.waitForExistence(timeout: 15)
-        // The Jobs list also has an Archived jobs link. Only the bar identifies that page.
-        let onPage = app.navigationBars[page.title].exists
+        let onPage = page == .jobs ? app.buttons["Task options"].exists : app.navigationBars[page.title].exists
         let hasFailure = failure.exists
         let hasEmpty = empty.exists
         let hasRow = filled.exists
@@ -116,12 +115,12 @@ import XCTest
 @MainActor
 final class ListRefreshTests: XCTestCase {
     func testJobsRefreshFailure() throws {
-        try capture("jobsRefreshFailure", title: "Jobs", row: "Fixture starting job", empty: "No jobs yet.")
+        try capture("jobsRefreshFailure", title: "Tasks", row: "Fixture starting job", empty: "No tasks yet.")
     }
 
     func testArchiveRefreshFailure() throws {
-        try capture("archiveRefreshFailure", title: "Archived jobs", row: "Fixture archived failure",
-                    empty: "No archived jobs.")
+        try capture("archiveRefreshFailure", title: "Archived tasks", row: "Fixture archived failure",
+                    empty: "No archived tasks.")
     }
 
     func testDraftsRefreshFailure() throws {
@@ -160,7 +159,7 @@ final class ListRefreshTests: XCTestCase {
                 && app.staticTexts["drafts to review"].exists
         }
 
-        let bar = app.navigationBars[title]
+        let bar = title == "Tasks" ? app.buttons["Task options"] : app.navigationBars[title]
         let item = label(row)
         let errorElement = label("Synthetic refresh read failure.")
         let held1 = try held(1)

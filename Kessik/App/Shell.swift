@@ -20,7 +20,7 @@ import SwiftUI
 ///   setup card until an agent passes the capability check.
 enum ShellTab: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
-    case chat, tasks, work
+    case chat, tasks
     #else
     case chat, sessions, remote
     #endif
@@ -32,7 +32,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         case .chat: "Chat"
         #if KESSIK_HOME
         case .tasks: "Tasks"
-        case .work: "Work"
         #else
         case .sessions: "Sessions"
         case .remote: "Remote"
@@ -45,7 +44,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         case .chat: "bubble.left.and.text.bubble.right"
         #if KESSIK_HOME
         case .tasks: "checklist"
-        case .work: "square.stack"
         #else
         case .sessions: "terminal"
         case .remote: "av.remote"
@@ -88,8 +86,7 @@ enum ShellTab: String, CaseIterable, Identifiable {
     var pushesPages: Bool {
         switch self {
         #if KESSIK_HOME
-        case .chat, .work: true
-        case .tasks: false
+        case .chat, .tasks: true
         #else
         case .chat, .sessions, .remote: false
         #endif
@@ -117,7 +114,7 @@ enum ShellTab: String, CaseIterable, Identifiable {
 
 /// The places in the drawer that are not tabs. Item 63 adds the Channels section above them.
 /// Kessik Home (item 110): the places the old Assistant page held are here, and Send digest is an
-/// action. Jobs is the Work tab, so it is not a place.
+/// action. Tasks has its own tab.
 enum ShellPlace: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
     case remote, drafts, aboutMe, health, sessions, digest
@@ -195,8 +192,7 @@ enum ShellPlace: String, CaseIterable, Identifiable {
 /// The Kessik Home routes are not compiled into the public edition.
 enum ShellRoute: Equatable {
     #if KESSIK_HOME
-    case jobsList
-    case tasksNotice
+    case tasksList
     case sessionsSheet
     case macMenu
     case capabilities
@@ -204,10 +200,7 @@ enum ShellRoute: Equatable {
     case connectionDetail
 
     #if KESSIK_HOME
-    /// The Work tab: today's jobs list, until item 67 brings the Work page.
-    static let work = ShellRoute.jobsList
-    /// The Tasks tab: one sentence about what arrives, until item 66 brings the task list.
-    static let tasks = ShellRoute.tasksNotice
+    static let tasks = ShellRoute.tasksList
     /// The round Sessions button: today's Sessions screen as a sheet, until item 62.
     static let sessionsButton = ShellRoute.sessionsSheet
     /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
@@ -227,7 +220,7 @@ enum ShellRoute: Equatable {
         #if KESSIK_HOME
         case .sessionsSheet: .sessions
         case .capabilities: .capabilities
-        case .jobsList, .tasksNotice, .macMenu: nil
+        case .tasksList, .macMenu: nil
         #endif
         }
     }
@@ -337,9 +330,6 @@ extension ShellTab {
                           symbol: symbol, path: "Chat", target: .tab(.chat)))
         case .tasks:
             .entry(.place("tasks", "Tasks", "The task list", symbol: symbol, path: "Tasks", target: .tab(.tasks)))
-        case .work:
-            .entry(.place("work", "Jobs", "The Work tab: every coding job, running, waiting and done",
-                          symbol: symbol, path: "Work", target: .tab(.work)))
         #else
         case .chat:
             .entry(.place("chat", "Chat", "The agent chat", symbol: symbol, path: "Chat", target: .tab(.chat)))
@@ -572,7 +562,7 @@ struct Shell: View {
     /// Per tab, whether its page shows a pushed page, as the page reports it.
     @State private var pushed: [ShellTab: Bool] = [:]
     #if KESSIK_HOME
-    /// The Work tab's stack path, owned by the shell so a push is read from the path (a cover
+    /// The Tasks tab's stack path, owned by the shell so a push is read from the path (a cover
     /// over the page cannot fake one).
     @State private var workPath = NavigationPath()
     #endif
@@ -597,6 +587,15 @@ struct Shell: View {
     @State private var profiles = ChatProfiles()
     /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
+    @State private var showsHome = TideFocus.startsAtHome
+    @State private var focusTask: TaskItem?
+    @State private var taskReadFailed = false
+    @State private var focusAccount: AssistantListAccount?
+    @State private var noteDraft = ""
+    private var account: AssistantListAccount { AssistantListAccount(store.activeMac, assistantUser) }
+    private var atHome: Bool {
+        showsHome && tab == .chat && assistantEnabled && chats.state.path.isEmpty && outbox.pending == nil
+    }
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var assistantUser = "agent"
     @Environment(\.scenePhase) private var scenePhase
@@ -677,6 +676,31 @@ struct Shell: View {
 
     var body: some View {
         pages
+            #if KESSIK_HOME
+            .accessibilityHidden(atHome)
+            .allowsHitTesting(!atHome)
+            .overlay {
+                if atHome {
+                    TideHome(item: focusAccount == account ? focusTask : nil, taskReadFailed: taskReadFailed,
+                             menu: { drawerOpen = true },
+                             profile: { present(.capabilities) },
+                             openChat: { focus in
+                                 showsHome = false
+                                 if focus {
+                                     if usesSystemTabBar { typing = true } else { typingFocus = true }
+                                 }
+                             }, tasks: { repo in
+                                 workPath = NavigationPath()
+                                 chats.tasksGroup = TasksGroupRequest(repo: repo)
+                                 tab = .tasks
+                             }, settings: { present(.settings) })
+                        .id(account)
+                }
+            }
+            .onChange(of: outbox.pending) { _, pending in
+                if pending != nil { showsHome = false }
+            }
+            #endif
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
                          anchor: .trailing)
             .background(Theme.background.ignoresSafeArea())
@@ -687,7 +711,7 @@ struct Shell: View {
                            places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
                            assistantOn: assistantEnabled, edgeSwipe: isRootPage,
                            onPlace: { open(ShellDestination.of($0)) },
-                           onShowChat: { open(.tab(.chat)) },
+                           onShowChat: { showsHome = false; open(.tab(.chat)) },
                            onAccount: { present(.settings) })
                 #else
                 Drawer(isOpen: $drawerOpen, places: places, edgeSwipe: isRootPage, progress: $drawerProgress) {
@@ -711,7 +735,10 @@ struct Shell: View {
             .environment(profiles)
             .environment(\.channelAccent, profiles.profile().accent)
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
-            .task(id: "\(connection.status)|\(tab.rawValue)|\(scenePhase)") { await loadTaskBadge() }
+            .onChange(of: account) { _, _ in noteDraft = "" }
+            .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
+                                enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
+                                review: chats.reviewRevision)) { await loadTaskBadge() }
             #endif
             .sensoryFeedback(.selection, trigger: tab)
             .onChange(of: tab) { _, now in opened.insert(now) }
@@ -753,6 +780,10 @@ struct Shell: View {
         case .tab(let item):
             sheet = nil
             drawerOpen = false
+            #if KESSIK_HOME
+            if item == .chat { showsHome = false }
+            if item == .tasks { workPath = NavigationPath() }
+            #endif
             tab = item
         case .sheet(let item):
             present(item)
@@ -818,16 +849,19 @@ struct Shell: View {
             reopen(.guides)
         #if KESSIK_HOME
         case .chatPage(let route):
+            if route == .jobs { open(.tab(.tasks)); return }
+            showsHome = false
             sheet = nil
             tab = .chat
             chats.state.path = [route]
         case .newChat:
+            showsHome = false
             sheet = nil
             chats.state.newChat(mac: store.activeMac?.id)
             tab = .chat
         case .archivedJobs:
             sheet = nil
-            tab = .work
+            tab = .tasks
             workPath = NavigationPath([ArchivedJobsRoute()])
         case .job:
             // The chat opens a job's activity itself; it holds the sheet.
@@ -844,7 +878,6 @@ struct Shell: View {
         #if KESSIK_HOME
         case .chat: assistantGate { AssistantView() }
         case .tasks: assistantGate { route(ShellRoute.tasks) }
-        case .work: assistantGate { route(ShellRoute.work) }
         #else
         case .chat: AgentChatView()
         case .sessions: SessionsView()
@@ -863,15 +896,11 @@ struct Shell: View {
     @ViewBuilder
     private func route(_ route: ShellRoute) -> some View {
         switch route {
-        case .jobsList:
-            // The shell owns this stack, so its root reports a push: the root leaves on a push and
-            // comes back on the way back.
+        case .tasksList:
             NavigationStack(path: $workPath) {
                 JobsView()
                     .shellPagePushed(!workPath.isEmpty)
             }
-        case .tasksNotice:
-            TasksView()
         case .macMenu:
             ShellMacsMenu(onOpenShell: { shellHost = link.host },
                           onConnectOther: { present(.quickConnect) },
@@ -886,7 +915,7 @@ struct Shell: View {
     #endif
 
     #if KESSIK_HOME
-    /// The Settings switch still turns the assistant on or off. While it is off, the three tabs
+    /// The Settings switch still turns the assistant on or off. While it is off, both tabs
     /// say so and link to the switch.
     @ViewBuilder
     private func assistantGate<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -919,20 +948,49 @@ struct Shell: View {
     }
 
     #if KESSIK_HOME
-    /// Reads the jobs list for the badge, only while the Mac answers, so the badge never starts a
-    /// login. A failure keeps the last count.
+    private struct BadgeRead: Equatable {
+        let account: AssistantListAccount
+        let tab: ShellTab
+        let phase: ScenePhase
+        let enabled: Bool
+        let home: Bool
+        let connected: Bool
+        let review: Int
+    }
+
     private func loadTaskBadge() async {
-        guard assistantEnabled else { tasksWaiting = 0; return }
+        let source = account
+        if source != focusAccount || !assistantEnabled {
+            tasksWaiting = 0
+            focusTask = nil
+            taskReadFailed = false
+            focusAccount = source
+        }
+        guard assistantEnabled else { return }
         #if DEBUG
         if TaskSamples.any {
-            tasksWaiting = ShellTaskBadge.waiting(TaskSamples.on ? TaskSamples.jobs : [])
+            let jobs = TaskSamples.on ? TaskSamples.jobs : []
+            tasksWaiting = ShellTaskBadge.waiting(jobs)
+            focusTask = TideFocus.pick(jobs, mac: nil)
             return
         }
         #endif
-        guard scenePhase == .active, connection.status == .connected, let mac = store.activeMac,
-              let jobs = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
-        else { return }
-        tasksWaiting = ShellTaskBadge.waiting(jobs)
+        guard scenePhase == .active, let mac = store.activeMac else { return }
+        guard assistant.state == .connected else {
+            focusTask = nil
+            return
+        }
+        do {
+            let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
+            guard !Task.isCancelled, account == source else { return }
+            tasksWaiting = ShellTaskBadge.waiting(jobs)
+            focusTask = TideFocus.pick(jobs, mac: mac.id)
+            taskReadFailed = false
+        } catch {
+            guard !Task.isCancelled, account == source else { return }
+            focusTask = nil
+            taskReadFailed = true
+        }
     }
     #endif
 
@@ -960,8 +1018,23 @@ struct Shell: View {
                         #if KESSIK_HOME
                         if ShellChrome.macsButton { route(ShellRoute.macsButton) }
                         #endif
+                        #if KESSIK_HOME
+                        if assistantEnabled {
+                            FloatingButton(systemImage: "house", accessibilityLabel: "Home", inCapsule: true) {
+                                typing = false
+                                typingFocus = false
+                                chats.state.path = []
+                                showsHome = true
+                                tab = .chat
+                            }
+                        } else {
+                            FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
+                                           inCapsule: true) { present(.settings) }
+                        }
+                        #else
                         FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
                                        inCapsule: true) { present(.settings) }
+                        #endif
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
@@ -1028,13 +1101,15 @@ struct Shell: View {
     private func composerBox(inAccessory: Bool, atRest: Bool = false) -> some View {
         let focus: Binding<Bool>? = usesSystemTabBar
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
-            : nil
+            : $typingFocus
         #if KESSIK_HOME
+        let text = tab == .tasks ? $noteDraft : $outbox.draft
         let prompt = tab == .tasks ? "Add a task" : "Message"
         #else
         let prompt = "Message"
+        let text = $outbox.draft
         #endif
-        return PillComposer(text: $outbox.draft, prompt: prompt, isFocused: focus, inAccessory: inAccessory) { text in
+        return PillComposer(text: text, prompt: prompt, isFocused: focus, inAccessory: inAccessory) { text in
             let next = ShellTab.tabAfterSend(from: tab)
             #if KESSIK_HOME
             if next == .tasks {

@@ -14,8 +14,18 @@ struct JobActivityTarget: Identifiable, Equatable {
     /// What the job was asked to do. Empty draws nothing.
     var task: String
     var activity: AgentActivity
+    var reviewed = false
 
-    /// A job from the Work tab. The session shows only while the job can have one.
+    init?(item: TaskItem) {
+        guard let job = item.jobID else { return nil }
+        id = job
+        title = item.repo ?? "Task"
+        task = item.request
+        activity = item.activity
+        reviewed = item.look.state == .done
+    }
+
+    /// A job from the Tasks tab. The session shows only while the job can have one.
     init(job: Assistant.Job) {
         id = job.id
         title = job.repo
@@ -66,6 +76,7 @@ struct JobActivityTarget: Identifiable, Equatable {
 /// terminal link is the way to answer it.
 struct JobActivitySheet: View {
     var target: JobActivityTarget
+    var embedded = false
     var onOpenTerminal: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -163,7 +174,7 @@ struct JobActivitySheet: View {
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if pane != nil, outcome == nil {
-                    Text("The job's screen does not allow a reply from here. Open the terminal to answer.")
+                    Text("Open the terminal to answer this question.")
                         .font(.appCaption)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,7 +197,7 @@ struct JobActivitySheet: View {
     private var replyField: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField("Reply to the job", text: $draft)
+                TextField("Reply to the task", text: $draft)
                     .font(.appBody)
                     .focused($fieldFocused)
                     .submitLabel(.send)
@@ -208,7 +219,7 @@ struct JobActivitySheet: View {
                     }
                 }
                 .disabled(sending || problem != nil || draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityLabel("Send the reply to the job")
+                .accessibilityLabel("Send the reply to the task")
             }
             if let problem {
                 Text(problem.message)
@@ -252,18 +263,24 @@ struct JobActivitySheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Text(target.title)
-                    .font(.appTitle3)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if !embedded {
+                    Text(target.title)
+                        .font(.appTitle3)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 if !target.task.isEmpty {
                     Text(target.task)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
+                        .font(embedded ? .system(.title2, design: .serif) : .appSubheadline)
+                        .foregroundStyle(embedded ? Theme.textPrimary : Theme.textSecondary)
+                        .textSelection(.enabled)
+                        .padding(.bottom, embedded ? Theme.Space.l : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                AgentActivityView(activity: activity, form: .full, onOpenTerminal: onOpenTerminal)
+                AgentActivityView(activity: activity, form: .full,
+                                  stateWord: embedded && activity.status == "finished" && !target.reviewed
+                                      ? "Ready for review" : nil, onOpenTerminal: onOpenTerminal)
                 answerSection
             }
             .padding(.horizontal, Theme.Space.l)

@@ -22,7 +22,7 @@ final class EditionTests: XCTestCase {
     func testEachEditionHasItsOwnTabs() {
         let all = ShellTab.allCases.map(\.rawValue)
         switch expected {
-        case .home: XCTAssertEqual(all, ["chat", "tasks", "work"])
+        case .home: XCTAssertEqual(all, ["chat", "tasks"])
         case .kessik: XCTAssertEqual(all, ["chat", "sessions", "remote"])
         }
         // The public edition opens on Sessions, so a fresh install looks as it did before.
@@ -74,7 +74,7 @@ final class EditionTests: XCTestCase {
     func testTheAssistantIsAbsentFromThePublicEnums() {
         let isHome = expected == .home
         XCTAssertEqual(AppTab.allCases.map(\.rawValue).contains("assistant"), isHome)
-        XCTAssertEqual(ShellTab.allCases.map(\.rawValue).contains("work"), isHome)
+        XCTAssertFalse(ShellTab.allCases.map(\.rawValue).contains("work"))
         XCTAssertEqual(ShellTab.allCases.map(\.rawValue).contains("tasks"), isHome)
         let places = ShellPlace.allCases.map(\.rawValue)
         for name in ["drafts", "aboutMe", "health"] {
@@ -164,14 +164,12 @@ final class EditionTests: XCTestCase {
         #if KESSIK_HOME
         XCTAssertEqual(ShellRoute.statusButton, .capabilities)
         XCTAssertEqual(ShellRoute.statusButton.opens, .capabilities)
-        XCTAssertEqual(ShellRoute.work, .jobsList)
-        XCTAssertEqual(ShellRoute.tasks, .tasksNotice)
+        XCTAssertEqual(ShellRoute.tasks, .tasksList)
         XCTAssertEqual(ShellRoute.sessionsButton, .sessionsSheet)
         XCTAssertEqual(ShellRoute.sessionsButton.opens, .sessions)
         XCTAssertEqual(ShellRoute.macsButton, .sessionsSheet)
         // The Mac menu and the tab pages draw in place and open no sheet.
         XCTAssertEqual(ShellRoute.macsButton.opens, .sessions)
-        XCTAssertNil(ShellRoute.work.opens)
         XCTAssertNil(ShellRoute.tasks.opens)
         #else
         XCTAssertEqual(ShellRoute.statusButton, .connectionDetail)
@@ -266,8 +264,7 @@ final class EditionTests: XCTestCase {
     func testOnlyTabsThatPushNeedAPushReport() {
         #if KESSIK_HOME
         XCTAssertTrue(ShellTab.chat.pushesPages)
-        XCTAssertTrue(ShellTab.work.pushesPages)
-        XCTAssertFalse(ShellTab.tasks.pushesPages)
+        XCTAssertTrue(ShellTab.tasks.pushesPages)
         #else
         for tab in ShellTab.allCases { XCTAssertFalse(tab.pushesPages, tab.rawValue) }
         XCTAssertFalse(ShellChrome.sessionsButton)

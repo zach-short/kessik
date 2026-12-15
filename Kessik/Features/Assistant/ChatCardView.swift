@@ -14,7 +14,7 @@ enum ChatCardKind: String, CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .jobs: "Active jobs"
+        case .jobs: "Active tasks"
         case .drafts: "Drafts"
         case .facts: "About me"
         case .health: "Health digest"
@@ -22,7 +22,7 @@ enum ChatCardKind: String, CaseIterable, Equatable {
     }
 
     /// The starter chip text. Item 187 gives each of these a fixed reply that names this card.
-    var starter: String { title }
+    var starter: String { self == .jobs ? "Active jobs" : title }
 
     var icon: String {
         switch self {
@@ -45,7 +45,7 @@ enum ChatCardKind: String, CaseIterable, Equatable {
 
     var emptyText: String {
         switch self {
-        case .jobs: "No jobs are running now."
+        case .jobs: "No tasks are running now."
         case .drafts: "No shadow drafts yet."
         case .facts: "No facts yet. Tell the assistant something to remember."
         case .health: "No health report yet."
@@ -490,6 +490,7 @@ struct ChatCardActionBar: View {
 /// and a See all row that opens the full page. It has no approve, send or delete control; approvals
 /// stay on the signed card flow.
 struct ChatCardView: View {
+    @Environment(\.openAgentTarget) private var openTarget
     var kind: ChatCardKind
     var feed: ChatCardFeed
     var fetch: ChatCardFeed.Fetch
@@ -538,6 +539,9 @@ struct ChatCardView: View {
     @ViewBuilder
     private var seeAll: some View {
         switch kind.seeAll {
+        case .page(.jobs):
+            Button { openTarget(.tab(.tasks)) } label: { seeAllLabel }
+                .buttonStyle(.rowPress(in: Rectangle()))
         case .page(let route):
             NavigationLink(value: route) { seeAllLabel }
                 .buttonStyle(.rowPress(in: Rectangle()))

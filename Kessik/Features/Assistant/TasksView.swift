@@ -1,14 +1,7 @@
 import SwiftUI
 
-/// The Tasks tab (item 126, design 4.6): a calm list of the jobs past approval and the owner's own
-/// task notes, grouped by repo. Today and All, a filter by group and a search of the titles. A row
-/// has the state ring, the title, the time of the last change, and a second line with the state
-/// word, a middle dot and the newest line. A tap opens the task's thread.
-///
-/// A note is the owner's own: the add field makes one (no work starts), its ring finishes it, and a
-/// swipe deletes it, each with an inline Undo. Nothing here starts, approves, pushes or answers a
-/// job, and no job text is sent to any verb.
-struct TasksView: View {
+/// The active list. Its parent owns reads, the archive, and live activity.
+struct TasksView<Options: View>: View {
     @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -16,9 +9,15 @@ struct TasksView: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @State private var jobs: [Assistant.Job] = []
-    @State private var notes: [Assistant.Task] = []
-    @State private var loaded = false
+    let jobs: [Assistant.Job]
+    @Binding var notes: [Assistant.Task]
+    let loaded: Bool
+    let reading: Bool
+    let failure: String?
+    let reload: () async -> Void
+    let select: (Int) -> Void
+    let archive: (Int) -> Void
+    let options: Options
     @State private var error: String?
     @State private var scope = TaskScope.today
     /// The group filter: nil is every group, "" is "Your tasks", else a repo.
@@ -44,7 +43,7 @@ struct TasksView: View {
         var failed = false
     }
 
-    static let undoSeconds = 8
+    static var undoSeconds: Int { 8 }
 
     /// Bumped when a seen record changes, so the list reads it again (item 137).
     @State private var seenTick = 0
@@ -53,6 +52,7 @@ struct TasksView: View {
 
     private var items: [TaskItem] {
         _ = seenTick
+        _ = chats.reviewRevision
         let mac = store.activeMac?.id
         return jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac) } + notes.map(TaskItem.init(note:))
     }
@@ -79,14 +79,19 @@ struct TasksView: View {
             controls.plainRow()
             if searching { searchField.plainRow() }
             if let error { Notice.failure(error).plainRow() }
-            content
+            if !loaded || reading || failure != nil {
+                ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure) {
+                    Task { await reload() }
+                }.plainRow()
+            }
+            if loaded { content }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await load() }
-        .task { await load() }
+        .refreshable { await reload() }
+        .onChange(of: loaded, initial: true) { _, ready in if ready { applySampleState() } }
         .onChange(of: outbox.taskDraft) { _, text in
             guard let text else { return }
             outbox.taskDraft = nil
@@ -96,7 +101,9 @@ struct TasksView: View {
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
             guard let request else { return }
             groupFilter = request.repo
-            if request.repo != nil { scope = .all }
+            scope = .all
+            query = ""
+            collapsed = []
             chats.tasksGroup = nil
         }
         .onChange(of: thread) { seenTick += 1 }
@@ -110,7 +117,7 @@ struct TasksView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
             Text("Tasks")
-                .font(.appLargeTitle.weight(.bold))
+                .font(.system(.largeTitle, design: .serif))
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -129,6 +136,7 @@ struct TasksView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(searching ? "Close search" : "Search tasks")
+            options
         }
     }
 
@@ -214,17 +222,17 @@ struct TasksView: View {
 
     @ViewBuilder
     private var content: some View {
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
+        let sample = TaskSamples.any || ListReadFixture.active != nil
+        #elseif DEBUG
         let sample = TaskSamples.any
         #else
         let sample = false
         #endif
-        if !loaded {
-            SkeletonRows(count: 4).plainRow()
-        } else if store.activeMac == nil && !sample {
+        if store.activeMac == nil && !sample && jobs.isEmpty && notes.isEmpty {
             CalmState(.offline("Add your Mac in Settings to see your tasks.", nil)).plainRow()
         } else if shown.isEmpty && adding.isEmpty {
-            CalmState(.empty(emptyLine, nil)).plainRow()
+            if failure == nil { CalmState(.empty(emptyLine, nil)).plainRow() }
         } else {
             ForEach(TaskGroup.make(shown)) { group in
                 section(group)
@@ -322,7 +330,18 @@ struct TasksView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .contextMenu {
+                if let job = item.jobID {
+                    Button("Select tasks", systemImage: "checkmark.circle") { select(job) }
+                    Button("Archive", systemImage: "archivebox", role: .destructive) { archive(job) }
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: item.isNote) {
+                if let job = item.jobID {
+                    Button(role: .destructive) { archive(job) } label: {
+                        Label("Archive", systemImage: "archivebox")
+                    }
+                }
                 if let note = item.noteID {
                     Button(role: .destructive) { delete(note) } label: {
                         Label("Delete", systemImage: "trash")
@@ -404,7 +423,9 @@ struct TasksView: View {
     /// The state word in its color, a middle dot and the newest line.
     private func secondLine(_ item: TaskItem) -> Text? {
         let word = item.look.word.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
-        let detail = item.detail.map { Text(verbatim: $0).foregroundStyle(Theme.textSecondary) }
+        // The standard start, wait and stop events repeat the state word.
+        let repeatsState = ["needs", "started", "stop"].contains(item.lastEvent ?? "")
+        let detail = (repeatsState ? nil : item.detail).map { Text(verbatim: $0).foregroundStyle(Theme.textSecondary) }
         switch (word, detail) {
         case let (word?, detail?): return word + Text(verbatim: " \u{00B7} ").foregroundStyle(Theme.textTertiary) + detail
         case let (word?, nil): return word
@@ -465,11 +486,9 @@ struct TasksView: View {
 
     // MARK: Requests
 
-    private func load() async {
+    private func applySampleState() {
         #if DEBUG
         if TaskSamples.any {
-            jobs = TaskSamples.on ? TaskSamples.jobs : []
-            notes = TaskSamples.on ? TaskSamples.notes : []
             if TaskSamples.allScope { scope = .all }
             for job in jobs where TaskSamples.keepsSeen && TaskSamples.seenJobs.contains(job.id) {
                 TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)
@@ -479,51 +498,18 @@ struct TasksView: View {
                 collapsed = Set(TaskGroup.make(items).filter { !$0.done }.map(\.id))
                 doneOpen = true
             }
-            loaded = true
             if TaskSamples.openThread, thread == nil, let item = jobs.compactMap(TaskItem.init(job:)).first(where: { $0.look.state == .needsInput }) {
                 thread = TaskThreadTarget(item: item, newCount: 2)
             }
             return
         }
         #endif
-        guard let mac = store.activeMac else {
-            loaded = true
-            return
-        }
-        // One after the other, over the one login. Jobs that came stay when the notes fail.
-        do {
-            let list = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
-            jobs = list
-            TaskSeenStore.observe(list, mac: mac.id)
-            await archiveDone(mac)
-            notes = try await assistant.call(AssistantReply.Tasks.self, to: mac, user: user, "tasks",
-                                             payload: ["filter": "all"]).tasks
-            error = nil
-        } catch {
-            self.error = describe(error, mac)
-        }
-        loaded = true
     }
 
-    /// The swipe on a Ready for review line: the job counts as seen, so it is Done and leaves
-    /// Today, with no thread opened.
+    /// A swipe can also mark a reviewed task as done.
     private func markDone(_ job: Int, updatedAt: String?) {
         TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: updatedAt)
         withAnimation(Theme.Motion.standard) { seenTick += 1 }
-    }
-
-    /// Archives on the mini, with the existing `job-archive` verb, each Done job the owner saw 7
-    /// days ago or more. A failure stays quiet: the next load tries again.
-    private func archiveDone(_ mac: Host) async {
-        let due = TaskSeenStore.archiveDue(items, mac: mac.id)
-        guard !due.isEmpty else { return }
-        do {
-            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
-            jobs.removeAll { due.contains($0.id) }
-            TaskSeenStore.forget(mac: mac.id, jobs: due)
-        } catch {
-            return
-        }
     }
 
     private func add(_ text: String) {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Claude jobs the assistant handed off: working, waiting for you, done. Tap one to attach to its tmux session.
+/// One account-scoped coordinator for Tasks, its archive and session controls.
 struct JobsView: View {
     @Environment(AppStore.self) private var store
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -17,6 +17,7 @@ private struct JobsPage: View {
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var notes: [Assistant.Task] = []
     @State private var jobs: [Assistant.Job] = []
     @State private var loaded = false
     @State private var reading = false
@@ -48,43 +49,55 @@ private struct JobsPage: View {
 
     private var selecting: Bool { editMode.isEditing }
 
-    private var active: [Assistant.Job] { jobs.filter { ["approved", "started", "waiting"].contains($0.status) } }
-    private var past: [Assistant.Job] { jobs.filter { !["approved", "started", "waiting"].contains($0.status) } }
+    private var taskOptions: some View {
+        Menu {
+            NavigationLink(value: ArchivedJobsRoute()) {
+                Label("Archived tasks", systemImage: "archivebox")
+            }
+            #if DEBUG
+            Button("Preview job recovery", systemImage: "arrow.clockwise.icloud") { showingRecovery = true }
+            #endif
+            Button("Start a test job", systemImage: "play.circle") { startingTest = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 44, height: 44)
+                .background(Theme.surfaceRaised, in: Circle())
+        }
+        .accessibilityLabel("Task options")
+        .buttonStyle(.plain)
+    }
 
-    var body: some View {
+    @ViewBuilder
+    private var list: some View {
+        if archivedList || selecting {
+            archiveList
+        } else {
+            TasksView(jobs: jobs, notes: $notes, loaded: loaded, reading: reading, failure: failure,
+                      reload: load, select: startSelecting, archive: { id in
+                          Task { await setArchived([id], true) }
+                      }, options: taskOptions)
+                .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var archiveList: some View {
         // Selection is on only while selecting. A selectable list also drives navigation from
-        // its rows, and with the Archived jobs value link in it one tap pushed twice, so the
+        // its rows, and with the archive link in it one tap pushed twice, so the
         // page could not go back.
         List(selection: selecting ? $selection : nil) {
             if let error { Notice.failure(error).plainRow() }
             if !loaded || reading || failure != nil {
-                ListReadStatus(name: archivedList ? "archived jobs" : "jobs", loaded: loaded,
+                ListReadStatus(name: archivedList ? "archived tasks" : "tasks", loaded: loaded,
                                reading: reading, failure: failure) {
                     Task { await load() }
                 }.plainRow()
             }
-            if loaded, jobs.isEmpty {
-                AssistantListEmpty(symbol: archivedList ? "archivebox" : "briefcase",
-                                   title: archivedList ? "No archived jobs." : "No jobs yet.",
-                                   message: archivedList ? "Jobs you archive appear here. You can restore them to Jobs."
-                                   : "Ask the assistant for code work, then approve the job card.")
+            if loaded, jobs.isEmpty, failure == nil {
+                AssistantListEmpty(symbol: "archivebox", title: "No archived tasks.",
+                                   message: "Tasks you archive appear here. You can restore them to Tasks.")
                     .plainRow()
-            }
-            if archivedList {
-                if !jobs.isEmpty { section(nil, jobs) }  // The page title names the list.
-            } else {
-                if !active.isEmpty { section("Now", active) }
-                if !past.isEmpty { section("Earlier", past) }
-                if !selecting {
-                    // A value link, so a stack with a path (the shell's Work tab) records the push.
-                    NavigationLink(value: ArchivedJobsRoute()) {
-                        Label("Archived jobs", systemImage: "archivebox")
-                            .font(.appSubheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
+            } else if !jobs.isEmpty {
+                section(nil, jobs)
             }
         }
         .listStyle(.plain)
@@ -92,9 +105,14 @@ private struct JobsPage: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.editMode, $editMode)
+        .refreshable { await load() }
+    }
+
+    var body: some View {
+        list
         .modifier(ArchivedJobsDestination(enabled: !archivedList))
-        .navigationTitle(selecting ? (selection.isEmpty ? "Select jobs" : "\(selection.count) selected")
-                         : (archivedList ? "Archived jobs" : "Jobs"))
+        .navigationTitle(selecting ? (selection.isEmpty ? "Select tasks" : "\(selection.count) selected")
+                         : (archivedList ? "Archived tasks" : "Tasks"))
         .toolbar {
             // Select mode starts from a job's long-press menu (owner, 2026-12-11); Done ends it. The
             // item exists only in select mode: an empty item still took a row above the title.
@@ -103,16 +121,6 @@ private struct JobsPage: View {
                     Button("Done") {
                         withAnimation { editMode = .inactive; selection = [] }
                     }
-                }
-            }
-            if !selecting, !archivedList {
-                #if DEBUG
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Preview job recovery", systemImage: "arrow.clockwise.icloud") { showingRecovery = true }
-                }
-                #endif
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Start a test job", systemImage: "play.circle") { startingTest = true }
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
@@ -133,7 +141,6 @@ private struct JobsPage: View {
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         // The chat box and the shell's tab bar step aside, so Select all and Archive are free.
         .preference(key: ShellBottomBarsHidden.self, value: selecting)
-        .refreshable { await load() }
         .task { await load() }
         #if DEBUG
         .sheet(isPresented: $showingRecovery) { RecoveryPreview() }
@@ -151,6 +158,14 @@ private struct JobsPage: View {
         }
         .fullScreenCover(item: $launch, onDismiss: { Task { await load() } }) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+        }
+        .overlay(alignment: .top) {
+            if !archivedList, !selecting, let error {
+                Button { self.error = nil } label: { Notice.failure(error) }
+                    .accessibilityHint("Dismiss")
+                    .padding()
+                    .background(Theme.background)
+            }
         }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -356,11 +371,27 @@ private struct JobsPage: View {
         }
     }
 
+    /// Archives on the mini, with the existing `job-archive` verb, each Done job the owner saw 7
+    /// days ago or more. A failure stays quiet: the next load tries again.
+    private func archiveDone(_ mac: Host) async {
+        let items = jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac.id) }
+        let due = TaskSeenStore.archiveDue(items, mac: mac.id)
+        guard !due.isEmpty else { return }
+        do {
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
+            jobs.removeAll { due.contains($0.id) }
+            TaskSeenStore.forget(mac: mac.id, jobs: due)
+        } catch {
+            return
+        }
+    }
+
     private func load() async {
         #if DEBUG
         // Simulator screenshots, where no Mac answers (`-KessikSampleTasks`).
-        if TaskSamples.on, !archivedList {
-            jobs = TaskSamples.jobs
+        if TaskSamples.any, !archivedList {
+            jobs = TaskSamples.on ? TaskSamples.jobs : []
+            notes = TaskSamples.on ? TaskSamples.notes : []
             loaded = true
             if TaskSamples.fixture?.selectsJobs == true, let first = jobs.first { startSelecting(with: first.id) }
             return
@@ -371,6 +402,7 @@ private struct JobsPage: View {
             source = account
             loaded = false
             jobs = []
+            notes = []
             selection = []; editMode = .inactive; activity = nil; undoIDs = []; toast = nil
             error = nil
         } else if reading {
@@ -389,8 +421,25 @@ private struct JobsPage: View {
         do {
             let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, archivedList ? "archived-jobs" : "jobs").jobs
             guard request == token, account == AssistantListAccount(readHost, user) else { return }
+            var personal = notes
+            var notesFailure: String?
+            if !archivedList, store.activeMac != nil {
+                do {
+                    personal = try await assistant.call(AssistantReply.Tasks.self, to: mac, user: user, "tasks",
+                                                        payload: ["filter": "all"]).tasks
+                } catch {
+                    notesFailure = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+                }
+            }
+            guard request == token, account == AssistantListAccount(readHost, user), !Task.isCancelled else { return }
             jobs = result
+            notes = personal
             loaded = true
+            failure = notesFailure
+            if !archivedList, store.activeMac != nil {
+                TaskSeenStore.observe(result, mac: mac.id)
+                await archiveDone(mac)
+            }
             selection.formIntersection(result.map(\.id))
         } catch {
             guard request == token, account == AssistantListAccount(readHost, user) else { return }

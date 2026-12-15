@@ -281,10 +281,38 @@ final class AgentMarkTests: XCTestCase {
         // The same hash as RepoLook: 31 * sum of scalars, masked to 16 bits.
         let name = "abc"
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        XCTAssertEqual(AgentMarkStyle.forRepo(name), AgentMarkStyle.allCases[sum % 5])
+        let original: [AgentMarkStyle] = [.prompt, .orb, .pulse, .orbit, .pixel]
+        XCTAssertEqual(AgentMarkStyle.forRepo(name), original[sum % original.count])
         let picked = Set((0..<40).map { AgentMarkStyle.forRepo("repo-\($0)") })
-        XCTAssertEqual(picked.count, AgentMarkStyle.allCases.count)
+        XCTAssertEqual(picked, Set(original))
     }
+
+    #if KESSIK_HOME
+    func testNewMarksKeepTheirColorAndMoveOnlyWhenEnabled() throws {
+        let suite = "AgentMarkTests.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let choices: [(AgentMarkStyle, ChatTone)] = [(.tern, .sky), (.sprig, .moss), (.bloom, .plum)]
+        let profiles = ChatProfiles(defaults: defaults)
+        var images = Set<Data>()
+        for (style, tone) in choices {
+            profiles.select(style, repo: style.id)
+            let fresh = ChatProfiles(defaults: defaults)
+            XCTAssertEqual(fresh.profile(style.id), ChatProfile(style: style, tone: tone))
+
+            func frame(at time: Double, moving: Bool) throws -> Data {
+                let frame = AgentMarkFrame(style: style, mood: .working,
+                                           vector: AgentPoseVector(.working, color: .white, in: EnvironmentValues()),
+                                           level: 0, size: 28, time: time, sinceChange: 10, animated: moving, badge: false)
+                return try XCTUnwrap(ImageRenderer(content: frame).uiImage?.pngData())
+            }
+            XCTAssertNotEqual(try frame(at: 0, moving: true), try frame(at: 0.23, moving: true), style.name)
+            let still = try frame(at: 0, moving: false)
+            XCTAssertEqual(still, try frame(at: 0.23, moving: false), style.name)
+            XCTAssertTrue(images.insert(still).inserted, style.name)
+        }
+    }
+    #endif
 
     // MARK: Render
 
@@ -369,7 +397,7 @@ final class AgentMarkTests: XCTestCase {
                 }
             }
             .padding(16)
-            .frame(width: 520, alignment: .leading)
+            .frame(minWidth: 520, alignment: .leading)
             .background(Theme.background)
         }
     }

@@ -53,7 +53,7 @@ final class ListReadFixture {
         active = ListReadFixture(command: command, replies: replies)
         active?.scenario = name
         if replies.count > 1 { active?.listen() }
-        return UITestFixture(name: name, tab: prefix == "drafts" ? .chat : .work, open: open)
+        return UITestFixture(name: name, tab: prefix == "drafts" ? .chat : .tasks, open: open)
     }
 
     // The UI test holds each read until it captures the page. A random per-launch

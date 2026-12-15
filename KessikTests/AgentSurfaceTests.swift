@@ -98,7 +98,7 @@ final class AgentSurfaceTests: XCTestCase {
     }
 
     func testTargets() {
-        XCTAssertEqual(AgentRouter.resolve(id: "work", remote: false), .tab(.work))
+        XCTAssertEqual(AgentRouter.resolve(id: "work", remote: false), .tab(.tasks))
         XCTAssertEqual(AgentRouter.resolve(id: "drafts", remote: false), .place(.drafts))
         XCTAssertEqual(AgentRouter.resolve(id: "guides", remote: false), .sheet(.guides))
         XCTAssertEqual(AgentRouter.resolve(id: "guide.ssh-key", remote: false), .guide("ssh-key"))

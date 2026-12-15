@@ -188,12 +188,12 @@ enum AgentInnerPlace: String, CaseIterable {
             .entry(.place("chat.new", "New chat", "Starts a new empty chat",
                           symbol: "square.and.pencil", path: "Menu > New chat", target: .newChat))
         case .archivedJobs:
-            .entry(.place("jobs.archived", "Archived jobs", "Jobs you archived. Restore them from here",
-                          symbol: "archivebox", path: "Work > Archived jobs", target: .archivedJobs))
+            .entry(.place("jobs.archived", "Archived tasks", "Restore archived tasks",
+                          symbol: "archivebox", path: "Tasks > Archived tasks", target: .archivedJobs))
         case .jobTerminal:
             .entry(AgentSurfaceEntry(id: "job.terminal", kind: .place, title: "A job's terminal",
                                      summary: "Opens one job's activity, with the link to its terminal. It never types",
-                                     safety: .open, symbol: "apple.terminal", path: "Work > Job > Terminal",
+                                     safety: .open, symbol: "apple.terminal", path: "Tasks > Activity > Terminal",
                                      params: ["job": .entity("job")], target: nil))
         }
     }

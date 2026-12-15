@@ -5,12 +5,12 @@ import XCTest
 @MainActor
 final class ListAccountTests: XCTestCase {
     func testJobsAccount() throws {
-        try capture("jobsAccount", title: "Jobs", original: "Fixture starting job",
+        try capture("jobsAccount", title: "Tasks", original: "Fixture starting job",
                     replacement: "Fixture waiting job")
     }
 
     func testArchiveAccount() throws {
-        try capture("archiveAccount", title: "Archived jobs", original: "Fixture archived failure",
+        try capture("archiveAccount", title: "Archived tasks", original: "Fixture archived failure",
                     replacement: "Fixture archived replacement")
     }
 
@@ -49,7 +49,7 @@ final class ListAccountTests: XCTestCase {
             return matches.firstMatch
         }
 
-        let bar = app.navigationBars[title]
+        let bar = title == "Tasks" ? app.buttons["Task options"] : app.navigationBars[title]
         let item = label(original)
         let other = label(replacement)
         let errorElement = label("Synthetic initial read failure.")

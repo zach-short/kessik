@@ -67,7 +67,6 @@ final class CapabilitiesTests: XCTestCase {
         XCTAssertEqual(ShellTaskBadge.waiting([]), 0)
         XCTAssertEqual(ShellTaskBadge.count(for: .tasks, waiting: 3), 3)
         XCTAssertEqual(ShellTaskBadge.count(for: .chat, waiting: 3), 0)
-        XCTAssertEqual(ShellTaskBadge.count(for: .work, waiting: 3), 0)
     }
 
     func testTheCentreButtonNamesTheAgentAndKeepsTheConnectionState() {
@@ -94,6 +93,20 @@ final class ChatProfileTests: XCTestCase {
         fresh.select(.orb)
         XCTAssertEqual(fresh.profile(), ChatProfile(style: .orb, tone: .teal))
         XCTAssertEqual(fresh.profile("other").style, AgentMarkStyle.forRepo("other"))
+    }
+
+    func testHomeScenePersistsIndependentlyOfTheAvatar() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("old scene", forKey: TideScene.key)
+        XCTAssertEqual(ChatProfiles(defaults: defaults).scene, .harbor)
+        for choice in TideScene.allCases {
+            let profiles = ChatProfiles(defaults: defaults)
+            profiles.scene = choice
+            profiles.select(.tern)
+            XCTAssertEqual(ChatProfiles(defaults: defaults).scene, choice)
+        }
     }
 
     func testReadabilityOfAllNineColors() {

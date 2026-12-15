@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The small animated face of the agent (polish audit 7). One view draws five original marks in
+/// The small animated face of the agent (polish audit 7). One view draws original marks in
 /// nine states. A state sets a target pose; a pose change animates with a spring, and the loops of
 /// a state (breath, blink, look, busy, hops, droop, shake) come from a 30 Hz timeline. All shapes
 /// are drawn here with `Canvas` and `Path`; there are no image assets.

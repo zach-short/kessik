@@ -173,6 +173,7 @@ final class ChatList {
     /// A project the drawer asked the Tasks tab to show. `TasksView` sets its group filter from it
     /// once, then clears it.
     var tasksGroup: TasksGroupRequest?
+    var reviewRevision = 0
     /// Per Mac, the id of Everything, the primary thread, as `convs` last named it (item 127). No
     /// entry for a mini older than home-server item 218.
     private(set) var primaryIDs: [UUID: Int] = [:]
