@@ -160,6 +160,47 @@ final class TideSceneTests: XCTestCase {
         }
     }
 
+    func testHarborSailStaysInFrontOfBank() throws {
+        // At the left end of the drift the bank crosses the middle of the mainsail.
+        for time in [10.0, 11.0, 12.0] {
+            let view = TideFrame(scene: .harbor, light: TideLight(hour: 22), time: time)
+                .frame(width: 400, height: 345)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.cgImage)
+            let strip = try XCTUnwrap(image.cropping(to: CGRect(x: 199*3, y: 251*3, width: 12*3, height: 14*3)))
+            let gray = try XCTUnwrap(CGContext(data: nil, width: strip.width, height: strip.height,
+                                              bitsPerComponent: 8, bytesPerRow: strip.width,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            gray.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: strip.height))
+            let pixels = try XCTUnwrap(gray.data).assumingMemoryBound(to: UInt8.self)
+            for row in 0..<strip.height {
+                let line = UnsafeBufferPointer(start: pixels + row*strip.width, count: strip.width)
+                XCTAssertTrue(line.contains { $0 > 195 }, "Missing sail at time \(time), row \(row)")
+            }
+        }
+    }
+
+    func testFlocksClearBothEdgesBeforeChangingSize() {
+        var sizes = [Int]()
+        for pass in 0..<4 {
+            let time = Double(pass)*26
+            let current = TideFlight(time: time)
+            sizes.append(current.count)
+            XCTAssertGreaterThan(current.lead, 100)
+            XCTAssertLessThan(current.lead, 300)
+            XCTAssertGreaterThan(TideFlight(time: time+1).lead, current.lead)
+            let departing = TideFlight(time: time+17.99)
+            // Allow 25 points per row and 10 for wing span and drift.
+            let tail = departing.lead - Double(departing.count/2)*25 - 10
+            XCTAssertGreaterThan(tail, 400)
+            let arriving = TideFlight(time: time+18)
+            XCTAssertLessThan(arriving.lead+10, 0)
+            XCTAssertNotEqual(arriving.count, departing.count)
+        }
+        XCTAssertEqual(Set(sizes).count, 4)
+    }
+
     func testManualWeatherFramesAndNoScene() throws {
         func frame(_ scene: TideScene, _ weather: SceneWeather, _ time: Double) throws -> Data {
             let view = TideFrame(scene: scene, light: TideLight(hour: 10), time: time, weather: weather)
