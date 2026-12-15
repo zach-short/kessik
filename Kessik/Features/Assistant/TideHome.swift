@@ -201,40 +201,23 @@ struct TideHome: View {
         let current = profiles.profile()
         let busy = chats.state.shown.convID.map { chats.writing.contains($0) } ?? false
         let mood = AgentMood.resolve(AgentSignals(link: .init(connection.status), working: busy))
+        let tint: Color = plain ? .primary : .white
         return HStack {
-            headerButton("line.3.horizontal", "Open the menu", plain, menu)
+            FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
+                           tint: tint, action: menu)
             Spacer()
-            Button(action: profile) {
-                HStack(spacing: 7) {
-                    AgentMark(style: current.style, state: mood, size: 28,
-                              colorOverride: plain ? current.accent : .white)
-                    Text("Kessik").font(.headline)
-                    Image(systemName: "chevron.down").font(.caption2.bold())
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            FloatingButton(accessibilityLabel: "Kessik, profile and capabilities",
+                           tint: tint, action: profile) {
+                AgentMark(style: current.style, state: mood, size: 28,
+                          colorOverride: plain ? current.accent : .white)
             }
-            .accessibilityLabel("Kessik, profile and capabilities")
             Spacer()
-            headerButton("photo.on.rectangle", "Choose scene", plain) { choosingScene = true }
+            FloatingButton(systemImage: "photo.on.rectangle", accessibilityLabel: "Choose scene",
+                           tint: tint) { choosingScene = true }
                 .accessibilityValue(scene.rawValue)
         }
-        .foregroundStyle(plain ? Color.primary : .white)
-        .buttonStyle(.plain)
         .padding(.horizontal, 18)
         .frame(height: 54)
-    }
-
-    private func headerButton(_ symbol: String, _ label: String, _ plain: Bool,
-                              _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .frame(width: 44, height: 44)
-                .background(plain ? Color.secondary.opacity(0.1) : .white.opacity(0.14), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(plain ? 0 : 0.15)))
-        }
-        .accessibilityLabel(Text(label))
     }
 
     @ViewBuilder private var focus: some View {
