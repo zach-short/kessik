@@ -39,7 +39,7 @@ class Edit:
         return " ".join(filter(None, (self.verb, self.old, self.new)))
 
 
-def table_edit(request, document):
+def table_rows(document):
     rows = [line.split("\t") for line in document.splitlines()]
     require(len(rows) > 1 and 1 < len(rows[0]) <= 26)
     width = len(rows[0])
@@ -47,6 +47,35 @@ def table_edit(request, document):
     headers = [v.lower() for v in rows[0]]
     keys = [r[0].lower() for r in rows[1:]]
     require(len(set(headers)) == width and len(set(keys)) == len(keys))
+    return rows, headers, keys
+
+
+def field_index(headers, field):
+    name = field.lower()
+    return unique(i for i, h in enumerate(headers) if i and name in (h, h + "s"))
+
+
+def exchange_fields(request, document):
+    # Resolve both sides and any preservation clause against the same table.
+    swap = re.fullmatch(
+        rf"(?:swap|exchange) (?:the )?{WORD} (?:of|between|for) {WORD} and {WORD}"
+        rf"(?:[.,] (?:leave|keep) (?:the )?{WORD} (?:alone|unchanged|intact))?", request, FLAGS)
+    if not swap:
+        return None
+    rows, headers, keys = table_rows(document)
+    field, left, right, protected = swap.groups()
+    c = field_index(headers, field)
+    if protected:
+        require(field_index(headers, protected) != c)
+    a, b = [unique(i for i, k in enumerate(keys, 1) if k == key.lower()) for key in (left, right)]
+    require(a != b and rows[a][c] != rows[b][c])
+    return [Edit(i * len(headers) + c + 1, "replace", rows[i][c], rows[j][c], f"{chr(65+c)}{i+1}")
+            for i, j in [(a, b), (b, a)]]
+
+
+def table_edit(request, document):
+    rows, headers, keys = table_rows(document)
+    width = len(headers)
     literal = re.fullmatch(rf"replace {WORD} with {WORD}", request, FLAGS)
     if literal:
         old, new = literal.groups()
@@ -72,6 +101,25 @@ def table_edit(request, document):
     return Edit(r * width + c + 1, "replace", rows[r][c], new, f"{chr(65+c)}{r+1}")
 
 
+ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split()
+
+
+def ordinal_edit(request, document):
+    action = re.fullmatch(
+        rf"(bold|italicize|replace) (?:only )?(?:the )?{WORD} (?:occurrence|instance|mention) of {WORD}"
+        rf"(?: with {WORD})?", request, FLAGS)
+    if not action:
+        return None
+    verb, sequence, old, new = action.groups()
+    verb, sequence = verb.lower(), sequence.lower()
+    require((verb == "replace") == bool(new) and old != new)
+    indices = [i for i, word in enumerate(re.findall(WORD, document), 1) if word == old]
+    require(indices and (sequence in ORDINALS or sequence == "last"))
+    offset = ORDINALS.index(sequence) if sequence != "last" else -1
+    require(offset < len(indices))
+    return Edit(indices[offset], "italic" if verb == "italicize" else verb, old, new or "")
+
+
 def text_action(app, request, document, select):
     if app == "Chrome":
         request = re.sub(r"^in the bookmark title, ", "", request, flags=FLAGS)
@@ -79,11 +127,25 @@ def text_action(app, request, document, select):
         if about:
             titles = document.splitlines()
             require(all(re.fullmatch(WORD, item) for item in titles))
-            title = select("Which original bookmark title is about " + about[1] + "?", document)
+            title = select(f"Which of {', '.join(titles)} is most closely related to {about[1]}?", document)
             require(title in titles)
             return "replace", title, about[2]
     elif app in ("TextEdit", "Pages"):
         request = re.sub(r" in the (?:handout|document|letter|memo)$", "", request, flags=FLAGS)
+        role = re.fullmatch(rf"(?:make|format) the name of the {WORD} (?:in )?(bold|italic)", request, FLAGS)
+        if role:
+            lines = [line for line in document.splitlines() if re.match(r"^[A-Z][a-z]+ [a-z]+ .+", line)]
+            require(lines)
+            name = select(f"Who is the {role[1]}? Answer with the person's name.", "\n".join(lines))
+            unique(line for line in lines if line.split()[0] == name)
+            return role[2].lower(), name, ""
+        attribute = re.fullmatch(rf"(?:change|switch|set|update) the {WORD} {WORD} to {WORD}", request, FLAGS)
+        if attribute:
+            subject, field, new = attribute.groups()
+            line = unique(s for s in document.splitlines() if subject.lower() in re.findall(WORD, s.lower()))
+            value = select(f"What is the current {field} of the {subject}?", line)
+            require(value in re.findall(WORD, line) and value.lower() not in (subject.lower(), field.lower()))
+            return "replace", value, new
         style = re.fullmatch(rf"use (bold|italics?) for {WORD}", request, FLAGS)
         give = re.fullmatch(rf"give {WORD} (bold|italic) type", request, FLAGS)
         if style or give:
@@ -129,12 +191,18 @@ def plan(app, goal, document, select):
     request = " ".join(goal.split())
     request = re.sub(r"(?:[.]? (?:and |then )?save(?: the [a-z]+)?)?[.]?$", "", request, flags=FLAGS)
     require(not re.search(r"\b(?:not|never|except|unless|ignore|instead|if|without|or|skip)\b", request, FLAGS))
+    if app == "Numbers":
+        swap = exchange_fields(request, document)
+        if swap:
+            return swap
     parts = re.split(r"(?:[.] |,? (?:and then|then|and) )", request, flags=FLAGS)
     require(1 <= len(parts) <= 4)
     edits = []
     for part in parts:
         if app == "Numbers":
             edit = table_edit(part, document)
+        elif app in ("TextEdit", "Pages") and (positional := ordinal_edit(part, document)):
+            edit = positional
         else:
             verb, old, new = text_action(app, part, document, select)
             require(re.fullmatch(WORD, old) and new != old)
