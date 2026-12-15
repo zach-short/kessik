@@ -185,6 +185,7 @@ private struct JobsPage: View {
                 .padding(.vertical, undoIDs.isEmpty ? Theme.Space.m : 0)
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.bottom, Theme.Space.l)
+                .padding(.bottom, archivedList || selecting ? 0 : BottomBarMetrics.height + Theme.Space.s)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
