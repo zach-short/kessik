@@ -26,6 +26,8 @@ struct ChatView: View {
     @State private var error: String?
     @State private var editing: Assistant.Card?
     @State private var boardRequest: BoardRequest?
+    @State private var boardAdvice: BoardAdvice?
+    @State private var boardProject: String?
     @Environment(\.scenePhase) private var scenePhase
     @State private var busyCard: Int?
     @State private var checkingUsage: Int?
@@ -156,6 +158,9 @@ struct ChatView: View {
                         }
                     }
                     outstandingTasks
+                    if let boardAdvice {
+                        BoardSuggestions(advice: boardAdvice) { boardRequest = $0 }
+                    }
                     if updatesPaused, taskWatch != nil {
                         Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
                     }
@@ -216,6 +221,7 @@ struct ChatView: View {
             }
             .onChange(of: thinking) { if atEnd { scrollDown(proxy) } }
             .onChange(of: taskMatches) { if taskLookup != nil { scrollDown(proxy) } }
+            .onChange(of: boardAdvice?.id) { if boardAdvice != nil { scrollDown(proxy) } }
             .onChange(of: closeChoices) { scrollDown(proxy) }
             .onChange(of: closeNotice) { scrollDown(proxy) }
             .onChange(of: chats.reviewRevision) {
@@ -284,13 +290,13 @@ struct ChatView: View {
             Task { await load() }
         }
         .sheet(item: $boardRequest) { request in
-            ProjectBoardSheet(request: request) { repo, draft in
+            ProjectBoardSheet(request: request, project: $boardProject, prepare: prepareRow) { repo, draft in
                 guard target.instance == chats.state.shown.instance, !readOnly, !closing else { return }
                 boardRequest = nil
                 outbox.prepareProjectDraft(draft, project: repo)
             }
         }
-        .onChange(of: questionAccount) { boardRequest = nil }
+        .onChange(of: questionAccount) { boardRequest = nil; boardAdvice = nil; boardProject = nil }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
                 editing = nil
@@ -489,7 +495,10 @@ struct ChatView: View {
         if let card = message.card {
             HandoffCardView(card: card, busy: busyCard == card.id,
                             onApprove: { Task { await approve(card, edits: nil) } },
-                            onEdit: { editing = card },
+                            onEdit: {
+                                if let request = card.boardRequest { boardRequest = request }
+                                else { editing = card }
+                            },
                             onReject: { Task { await reject(card) } },
                             onOpen: { openActivity(card) })
             // A tap on the card opens the job's activity. The buttons inside keep their own taps.
@@ -584,10 +593,39 @@ struct ChatView: View {
         closeNotice = nil
         closeChoices = []
         taskLookup = nil
+        if pending.fromComposer, let row = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject) {
+            boardRequest = row
+            return
+        }
+        boardAdvice = nil
+        if pending.fromComposer, BoardAdvice.requested(body) {
+            let project = ProjectInspection.resolve(body, names: chats.repos) ?? (BoardAdvice.followUp(body) ? boardProject : nil)
+            let explicit = body.range(of: #"\b(board|rows?|passoff)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            if let project, let mac = store.activeMac {
+                let source = questionAccount
+                thinking = true
+                error = nil
+                await loadJobs()
+                let board = try? await BoardRequest(project: project).read(mac: mac, link: link, jobs: jobs)
+                thinking = false
+                guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
+                      target.instance == chats.state.shown.instance else { return }
+                if let board, !board.rows.isEmpty {
+                    boardProject = project
+                    boardAdvice = BoardAdvice(project: project, question: body, board: board, jobs: jobs)
+                    return
+                }
+            }
+            if explicit {
+                boardRequest = BoardRequest(project: project ?? "")
+                return
+            }
+        }
         if (pending.fromComposer || body == "Show board rows"), let request = BoardRequest.parse(body, names: chats.repos) {
             boardRequest = request
             return
         }
+        boardProject = nil
         if let lookup = ChatTaskLookup(body) {
             await prepareTasks(lookup)
             return
@@ -908,7 +946,20 @@ struct ChatView: View {
         }
     }
 
-    private func send(_ body: String, id: UUID, fromComposer: Bool) async {
+    private func prepareRow(_ project: String, _ row: BoardRequest.Row) {
+        guard let inspection = row.inspection(project: project), !thinking, !readOnly, !closing,
+              busyCard == nil, outbox.pending == nil, target.instance == chats.state.shown.instance,
+              target.mac == store.activeMac?.id else { return }
+        boardRequest = nil
+        boardAdvice = nil
+        let account = questionAccount
+        Task {
+            guard account == questionAccount, !thinking, target.instance == chats.state.shown.instance else { return }
+            await send("Start row \(row.id) in \(project)", id: UUID(), fromComposer: false, board: inspection)
+        }
+    }
+
+    private func send(_ body: String, id: UUID, fromComposer: Bool, board: [String: Any]? = nil) async {
         guard let mac = store.activeMac else {
             outbox.restore(body, notice: ChatOutbox.noMacNotice)
             return
@@ -930,7 +981,9 @@ struct ChatView: View {
             let direct = fromComposer && root && project.map { ReadmeTest.requested(body, project: $0) } == true
             var plannedPath: String?
             var payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
-            if let snapshot = await ProjectInspection.inspect(body, history: messages, known: chats.repos, on: mac, link: link) {
+            if let board {
+                payload["project"] = board
+            } else if let snapshot = await ProjectInspection.inspect(body, history: messages, known: chats.repos, on: mac, link: link) {
                 payload["project"] = snapshot
                 if direct, let project, snapshot["name"] as? String == project, let home = assistant.macHome {
                     let paths = JobStart.knownRepos(home: home).filter { ($0 as NSString).lastPathComponent == project }
@@ -1110,6 +1163,16 @@ struct ChatView: View {
             checkingUsage = card.id
             _ = try await WeeklyUsage.refresh(on: mac, link: link)
             checkingUsage = nil
+            var approval = edits
+            if card.writer == "board-row" {
+                let active = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: owner, "jobs").jobs
+                guard edits == nil, let request = card.boardRequest,
+                      let board = try? await request.read(mac: mac, link: link, expectedPath: card.path, jobs: active),
+                      let checked = board.rows.first?.approval(card) else {
+                    throw JobStart.Rejected(reason: "the row changed or is unavailable. Dismiss the card and read the row again")
+                }
+                approval = checked
+            }
             guard !Task.isCancelled, scenePhase == .active, !closing, !readOnly,
                   account == questionAccount, target.instance == chats.state.shown.instance,
                   convID == originalChat, messages.last?.id == last,
@@ -1117,7 +1180,7 @@ struct ChatView: View {
                   test?.rules.permitsTest(card.path) != false else {
                 throw JobStart.Rejected(reason: "the request changed during the usage check. Review it again")
             }
-            let job = try await assistant.call(AssistantReply.Approved.self, to: mac, user: owner, "card-approve", [card.id], payload: edits).job
+            let job = try await assistant.call(AssistantReply.Approved.self, to: mac, user: owner, "card-approve", [card.id], payload: approval).job
             let ok: Bool
             var note = ""
             do {
