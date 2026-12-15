@@ -27,9 +27,15 @@ final class ImageUploadTests: XCTestCase {
     }
 
     func testOtherImagesBecomeJPEG() {
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { _ in }
-        let heicLike = image.heicData() ?? Data()
-        XCTAssertEqual(ImageUpload.prepare(heicLike)?.ext, "jpg")
+        // A 2 by 2 BMP stands in for HEIC. UIImage.heicData() returns nil on the simulator,
+        // so it cannot make the input. BMP is not PNG, JPEG or GIF, and UIKit decodes it.
+        let header: [UInt8] = [0x42, 0x4D, 0x46, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0]
+        let info: [UInt8] = [0x28, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0x18, 0, 0, 0, 0, 0, 0x10, 0, 0, 0]
+            + [UInt8](repeating: 0, count: 16)
+        let pixels: [UInt8] = [0xFF, 0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0, 0]
+        let bmp = Data(header + info + pixels)
+        XCTAssertNotNil(UIImage(data: bmp))
+        XCTAssertEqual(ImageUpload.prepare(bmp)?.ext, "jpg")
     }
 
     func testDataThatIsNoImageIsRefused() {
