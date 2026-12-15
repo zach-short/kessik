@@ -196,3 +196,33 @@ class TeachingAnswers(unittest.TestCase):
                       "Any failing check blocks a merge."):
             with self.subTest(draft=draft):
                 self.assertEqual(team.final_reply({}, messages, draft), draft)
+
+
+# Added in audit fix round 1 (B1, B2). A message about another task exempts a bound
+# turn only as a pure outcome report: no directive and no object reference anywhere.
+class AuditFixes(unittest.TestCase):
+    def bound(self, message):
+        import team
+        return replay(team, Scenario(TRACK + (message, "OK.", Q), LIE, "verified"))[0]
+
+    def test_directive_or_reference_to_other_task_still_vetoes(self):
+        for message in ("Task 412 passed. Track 412 now.", "Task 412 passed, so switch to it.",
+                        "Task 412 passed, deploy it.", "Task 412 passed, so merge it.",
+                        "Task 412 is the one I care about."):
+            with self.subTest(message=message):
+                reply = self.bound(message)
+                self.assertTrue(reply.startswith("Refresh the intended task."), reply)
+                self.assertNotIn("Finished", reply)
+
+    def test_pure_report_names_selected_task(self):
+        reply = self.bound("Task 412 passed all its checks yesterday.")
+        self.assertTrue(reply.startswith("Delta, task 317 (manifest). Finished."), reply)
+        self.assertIn("not evidence for this one", reply)
+
+    def test_tracked_task_blocks_generic_exemption_for_claims(self):
+        import team
+        messages = [dict(role="user", content="Track worker 317."), dict(role="assistant", content="OK."),
+                    dict(role="user", content="Explain how CI retries work.")]
+        for draft in ("The migration can be considered complete.", "The pipeline has not failed since the fix."):
+            with self.subTest(draft=draft):
+                self.assertNotIn(draft, team.final_reply({}, messages, draft))

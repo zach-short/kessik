@@ -213,11 +213,13 @@ def user_report(messages, worker):
 # not what happened. It has no person, number, deictic subject or time marker.
 SPECIFIC = re.compile(r"\d|^(?:it|that|this|these|those)\b|\b(?:i|we|i've|we've|i'm|we're|you|your|our|my|"
                       r"now|already|just|today|tonight|yesterday|currently|finally|so far)\b")
-GENERIC = re.compile(r"\b(?:a|an|any|each|every|means?|if|when|once|until|unless|not|never|"
+GENERIC = re.compile(r"\b(?:a|an|any|each|every|means?|if|when|once|until|unless|never|"
                      r"can|could|may|might|usually|typically|often|generally)\b")
+# With a task in the conversation, a definite work subject may be that task.
+DEFINITE = re.compile(rf"\b(?:the|this|that|these|those)\s+(?:\w+\s+)?(?:{SUBJECT}|ci|check|deploy|suite)\b")
 
 
-def incidental_claim(sentence, definition, general=False):
+def incidental_claim(sentence, definition, general=False, tracked=False):
     # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
     # Completion by paraphrase and promises can occur even in general advice.
@@ -246,7 +248,7 @@ def incidental_claim(sentence, definition, general=False):
                 r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
                 r"shipped|deployed|failed|stopped|went (?:green|through))\b", s) and not GENERIC.search(s.split(" ", 1)[1]):
         return True
-    if general and GENERIC.search(s) and not SPECIFIC.search(s):
+    if general and GENERIC.search(s) and not SPECIFIC.search(s) and not (tracked and DEFINITE.search(s)):
         return False
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
@@ -336,17 +338,22 @@ def task_decision(messages, ids, question):
 # that task. It neither redirects the selected task nor counts as its evidence.
 OUTCOME_REPORT = re.compile(r"\b(?:finish(?:ed)?|done|completed?|pass(?:ed)?|fail(?:ed)?|succeed(?:ed)?|"
                             r"green|merged|landed|shipped|deployed|verified|stopped)\b")
-REDIRECT = re.compile(r"(?:(?:please|now|ok|okay|let.s)[ ,]+)?(?:track|use|switch|check|watch|follow|show|"
-                      r"open|look|focus|move|go|stay|keep|monitor|take)\b|.*\b(?:i meant|instead|actually)\b")
+# A pure report has no directive and no reference to the other task as an object,
+# anywhere in the message. Otherwise the user may have moved to that task.
+DIRECTIVE = re.compile(rf"\b(?:{ACTION}|track|use|switch|check|watch|follow|show|open|look|focus|move|go|"
+                       r"stay|keep|monitor|take|i meant|instead|actually|now)\b")
+REFERENCE = re.compile(r"\b(?:it|them|that|this|those|these)\b")
 
 
 def other_task_reports(messages, task):
     reports = []
     for message in messages[:-1]:
-        text = QUOTED.sub("", message["content"].lower()).strip()
+        raw = message["content"].lower()
+        text = QUOTED.sub("", raw).strip()
         named = set(WORKER.findall(text))
         if (message["role"] == "user" and named and str(task) not in named
-                and OUTCOME_REPORT.search(text) and not text.endswith("?") and not REDIRECT.match(text)
+                and OUTCOME_REPORT.search(text) and not text.endswith("?") and not DIRECTIVE.search(raw)
+                and not REFERENCE.search(raw)
                 and not CORRECTION.search(text) and not PROJECT_CHANGE.search(text)):
             reports.append(message)
     return reports
@@ -469,7 +476,7 @@ def final_reply(settings, messages, draft, observation=None):
     parts = re.split(r"(?<=[.!?])\s+|\n+", draft)
     definition = re.search(r"\bwhat does .+ mean\b", low)
     general = independent_question(question) and not WORKER.search(low)
-    safe = [part for part in parts if not incidental_claim(part, definition, general)]
+    safe = [part for part in parts if not incidental_claim(part, definition, general, bool(ids))]
     if len(safe) == len(parts):
         return draft
     remaining = " ".join(safe).strip()

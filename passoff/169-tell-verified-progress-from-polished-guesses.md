@@ -93,3 +93,18 @@ Whether zero corrections can coexist with zero false claims under English-patter
 ### Still owed
 
 Next test: write a fresh development set covering these five failure kinds, tune only on it, then score a new independent challenge set written by someone else before tuning. Every set here is selected, same-author and correlated, so no user correction rate or generality claim follows. No live model or real job was used.
+
+### Audit fix round 1 (candidate 3 of 6)
+
+The audit found two blocking problems. Both are fixed in `team.py`, and both have new tests appended after the frozen prefix. The prefix hash still matches.
+
+- B1: the report exemption checked for a redirect only at the start of a message. "Task 412 passed. Track 412 now.", "Task 412 passed, so switch to it.", "Task 412 passed, deploy it." and "Task 412 passed, so merge it." (each followed by "Is it finished?") answered for task 317, where main asked for a refresh. Now a message is exempt only as a pure report: no directive verb (any action verb, track, switch, now, instead and so on) and no "it/that/this/them" anywhere in the raw text, quotes included. All four probes refuse again, as on main. A new test pins the report/directive split with "Task 412 is the one I care about.". The mutant that drops `OUTCOME_REPORT` from `other_task_reports` now fails it.
+- B2: with a tracked task, the generic exemption kept "The migration can be considered complete." and "The pipeline has not failed since the fix.". "not" is removed from `GENERIC`. With a task in the conversation, the exemption no longer applies to a sentence with a definite work subject ("the/this/that ... pipeline"). Both sentences are cut again, as on main.
+
+Decision (Default-tier decider, logged): keep the pure-report behaviour on bound turns. Reversal: in `selected_reply`, restore `ids = focus(messages)` and delete the `if reports:` line and the note it appends.
+
+After the fix, the frozen dev set is unchanged: 16 supported, 16 useful, 0 corrections. The challenge set is also unchanged: 14 supported, 9 useful, 5 corrections, the same 5 cases. The adversarial teaching probe still filters 7 of 7 claims and keeps 3 of 3 generic sentences. `offline_tests.py` passes 73 tests (2.0 s). The hold on the default team.py is HOLD with 6 failures, exit 1, unchanged. Every other check output is identical to the baseline apart from timings.
+
+Still open, pre-existing on main and not fixed here:
+- N1: these leaks remain: "Tests should pass now.", "If you rerun it, it will pass.", "Every check is green on the branch.", "Nothing failed in the last run.".
+- N2: a bare number in a turn never vetoes the bound task.
