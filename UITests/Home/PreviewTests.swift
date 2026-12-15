@@ -164,6 +164,96 @@ final class PreviewTests: XCTestCase {
         XCTAssertFalse(option.exists)
     }
 
+    func testProjectSearchOpensAnEditableQuestion() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        let search = app.buttons["Search projects"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        keepScreenshot("profile-projectmenu")
+        search.tap()
+        let field = app.textFields["Find a project"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        app.typeText("kess")
+        XCTAssertFalse(app.buttons["Ask about sandbox"].exists)
+        let ask = app.buttons["Ask about kessik"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 3))
+        ask.tap()
+        let draft = app.descendants(matching: .any).matching(
+            NSPredicate(format: "value == 'What should we work on next in kessik?'")).firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
+        keepScreenshot("profile-projectdraft")
+    }
+
+    func testArchivedHomeShowsCurrentProjectEvidence() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
+                                          "-KessikPreviewNext", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Check the mobile checkout flow'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        let next = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Restore the draft'")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 4))
+        XCTAssertLessThan(first.frame.minY, next.frame.minY)
+        XCTAssertTrue(first.label.contains("Pinned"))
+        XCTAssertFalse(app.staticTexts["Pick up where you left off"].exists)
+        XCTAssertFalse(app.buttons["Open task"].exists)
+        keepScreenshot("profile-suggestions")
+        first.tap()
+        let draft = app.descendants(matching: .any).matching(
+            NSPredicate(format: "value CONTAINS 'In sample-site'")).firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+    }
+
+    func testTaskApprovalSettings() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        let approvals = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Task approvals'")).firstMatch
+        guard approvals.waitForExistence(timeout: 5) else {
+            keepScreenshot("profile-noapprovals")
+            return XCTFail("Missing task approval settings")
+        }
+        approvals.tap()
+        let option = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Allow README tests'")).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        keepScreenshot("profile-rules")
+        let project = app.buttons["task-rules-project-kessik"].firstMatch
+        guard project.waitForExistence(timeout: 4) else { return XCTFail("Missing project override") }
+        if !project.isHittable { app.swipeUp() }
+        project.tap()
+        let inherited = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Use default'")).firstMatch
+        XCTAssertTrue(inherited.waitForExistence(timeout: 4))
+        keepScreenshot("profile-ruleoverride")
+    }
+
+    func testWaitingQuestionFromChat() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewQuestions"])
+        app.launch()
+        defer { app.terminate() }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message'")).firstMatch
+        guard field.waitForExistence(timeout: 10) else { return XCTFail("Missing chat field") }
+        field.tap()
+        app.typeText("What needs my input?")
+        app.buttons["Send"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Which task do you want to review?"].waitForExistence(timeout: 5))
+        let question = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Which changes should I include?'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.tap()
+        XCTAssertTrue(app.buttons["Review setup"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+        keepScreenshot("profile-fromchat")
+    }
+
     func testDrawerKeepsHomeStill() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
         app.launch()
@@ -186,7 +276,9 @@ final class PreviewTests: XCTestCase {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-appearance", "dark"])
         app.launch()
         defer { app.terminate() }
-        let title = app.staticTexts["Tasks"].firstMatch
+        let title = app.staticTexts["tasks-page-title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertEqual(title.label, "Tasks")
         let control = app.buttons["Task options"].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 8))
         let before = title.frame

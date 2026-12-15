@@ -574,3 +574,27 @@ enum JobReply {
     done('text-left late');
     """#
 }
+
+
+/// Display only. A worker report never authorizes another action or proves a test.
+enum WorkerUpdate {
+    static func reports(_ capture: String) -> [String] {
+        var notes = [String]()
+        for row in JobReply.lines(of: capture).plain.suffix(120) {
+            let line = row.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("⏺ ") else { continue }
+            let text = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            guard ["Progress:", "Result:", "Blocked:"].contains(where: text.hasPrefix),
+                  notes.last != text else { continue }
+            notes.append(JobFollow.capped(text))
+        }
+        return Array(notes.suffix(3))
+    }
+
+    static func headline(_ capture: String, lastEvent: String?) -> String? {
+        if lastEvent == "stop", let message = JobReply.lastMessage(JobReply.classify(capture), max: 230) {
+            return message
+        }
+        return reports(capture).last
+    }
+}

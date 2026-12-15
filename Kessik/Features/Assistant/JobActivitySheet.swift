@@ -15,6 +15,7 @@ struct JobActivityTarget: Identifiable, Equatable {
     var task: String
     var activity: AgentActivity
     var reviewed = false
+    var verified = false
     var preview: TaskQuestion?
 
     init?(item: TaskItem) {
@@ -24,6 +25,7 @@ struct JobActivityTarget: Identifiable, Equatable {
         task = item.request
         activity = item.activity
         reviewed = item.look.state == .done
+        verified = item.verified
         preview = item.question
     }
 
@@ -91,6 +93,8 @@ struct JobActivitySheet: View {
     @State private var ask: JobAsk?
     @State private var pane: JobReply.Screen?
     @State private var paneVersion: String?
+    @State private var reports: [String] = []
+    @State private var openedFor: AssistantListAccount?
     @State private var currentQuestion: TaskQuestion?
     @State private var checked = false
     private var question: TaskQuestion? { checked ? currentQuestion : target.preview }
@@ -205,7 +209,7 @@ struct JobActivitySheet: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if let question, !question.permission {
                     decision(question)
-                } else if let pane, let message = JobReply.lastMessage(pane) {
+                } else if let pane, let message = JobReply.lastMessage(pane), !reports.contains(message) {
                     Text(message)
                         .font(.appSubheadline)
                         .foregroundStyle(Theme.textPrimary)
@@ -216,6 +220,15 @@ struct JobActivitySheet: View {
                     Button("Open Reader", action: onRead).buttonStyle(.bordered)
                 }
                 if replyOpen || sending {
+                    if draft.isEmpty, question == nil, !sending {
+                        Button("Ask for a progress update", systemImage: "text.bubble") {
+                            draft = "What did you finish, what did you verify, and what is left on this task?"
+                            fieldFocused = true
+                        }
+                        .font(.appSubheadline.weight(.medium))
+                        .frame(minHeight: 44)
+                        .accessibilityHint("Fills the message. You decide when to send.")
+                    }
                     replyField
                 } else if versionWaits {
                     Text(Self.versionLine(paneVersion))
@@ -246,7 +259,7 @@ struct JobActivitySheet: View {
     private var replyField: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField("Reply to the task", text: $draft)
+                TextField(question == nil ? "Ask this worker" : "Reply to the task", text: $draft)
                     .font(.appBody)
                     .focused($fieldFocused)
                     .submitLabel(.send)
@@ -285,12 +298,17 @@ struct JobActivitySheet: View {
         sending = true
         outcome = nil
         defer { sending = false }
-        guard let mac = store.activeMac, link.host.id == mac.id else { outcome = .notSent; return }
+        guard let mac = store.activeMac, link.host.id == mac.id, link.host.sameLogin(as: mac),
+              link.host.jump == mac.jump, openedFor == AssistantListAccount(mac, user) else {
+            outcome = .notSent
+            return
+        }
         let initial = question
         let source = AssistantListAccount(mac, user)
         do {
             let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
             guard let job = jobs.first(where: { $0.id == target.id }),
+                  job.repo == target.title, job.task == target.task, job.archivedAt == nil,
                   job.session == "job-\(target.id)", target.activity.session == job.session,
                   JobLook(status: job.status).stage == .waiting, JobReply.mayRun(lastEvent: job.lastEvent) else {
                 outcome = .notSent
@@ -302,6 +320,7 @@ struct JobActivitySheet: View {
         }
         do {
             guard source == AssistantListAccount(store.activeMac, user), link.host.id == mac.id,
+                  link.host.sameLogin(as: mac), link.host.jump == mac.jump,
                   replyOpen, initial == question else { outcome = .notSent; return }
             outcome = JobReply.outcome(of: try await link.run(JobReply.command(session: "job-\(target.id)", text: text)))
         } catch {
@@ -325,7 +344,16 @@ struct JobActivitySheet: View {
                         .truncationMode(.middle)
                 }
                 if question != nil { answerSection }
-                if !target.task.isEmpty {
+                if target.verified {
+                    Label("Verified one new line in README.md", systemImage: "checkmark.circle.fill")
+                        .font(.appHeadline).foregroundStyle(Theme.online)
+                } else if !reports.isEmpty && question == nil {
+                    Text("Worker updates").font(.appHeadline)
+                    ForEach(reports.indices, id: \.self) { index in
+                        Text(verbatim: reports[index]).font(.appBody).textSelection(.enabled)
+                    }
+                }
+                if !target.task.isEmpty && !target.verified {
                     Text(verbatim: target.task)
                         .font(embedded && question == nil ? .appTitle3 : .appSubheadline)
                         .foregroundStyle(embedded && question == nil ? Theme.textPrimary : Theme.textSecondary)
@@ -335,10 +363,18 @@ struct JobActivitySheet: View {
                 }
                 if question?.setup != true {
                     AgentActivityView(activity: activity, form: .full,
-                                  stateWord: embedded && activity.status == "finished" && !target.reviewed
+                                  stateWord: target.verified && target.reviewed ? "Test passed" :
+                                      embedded && activity.status == "finished" && !target.reviewed
                                       ? "Ready for review" : nil, onOpenTerminal: onOpenTerminal)
                 }
                 if question == nil { answerSection }
+                if activity.status == "started", embedded {
+                    Text("The worker is busy. You can draft a question now and send it when the worker pauses.")
+                        .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                    TextField("Ask this worker", text: $draft, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(1...4)
+                }
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.top, Theme.Space.xl)
@@ -351,7 +387,17 @@ struct JobActivitySheet: View {
         .presentationBackground(Theme.background)
         .presentationCornerRadius(Theme.Radius.sheet)
         // The sheet owns the loop of its job while it is up; the card of the job pauses its own.
-        .onAppear { JobFollowers.shared.sheetOpened(target.id) }
+        .onAppear {
+            openedFor = AssistantListAccount(store.activeMac, user)
+            JobFollowers.shared.sheetOpened(target.id)
+        }
+        .onChange(of: AssistantListAccount(store.activeMac, user)) {
+            reports = []
+            pane = nil
+            currentQuestion = nil
+            ask = nil
+            draft = ""
+        }
         .onDisappear { JobFollowers.shared.sheetClosed(target.id) }
         .task(id: followKey) {
             guard followKey.runs else { return }
@@ -367,11 +413,13 @@ struct JobActivitySheet: View {
 
     /// One read of the card, and of the pane while the job has a session. Reads only.
     private func follow() async -> JobFollow.Outcome {
-        guard let mac = store.activeMac else { return .failed }
+        guard let mac = store.activeMac, openedFor == AssistantListAccount(mac, user) else { return .failed }
         let before = activity.status
         do {
             let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [target.id]).card
-            if let fresh, fresh.id == target.id { read = fresh }
+            guard let fresh, fresh.id == target.id, fresh.repo == target.title, fresh.task == target.task,
+                  openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
+            read = fresh
         } catch {
             return JobFollow.outcome(of: error)
         }
@@ -389,9 +437,12 @@ struct JobActivitySheet: View {
         do {
             // One read with the colours: the plain lines feed the menu reader, the styled ones
             // the reply classifier. The first line is the version of Claude Code in the pane.
-            guard link.host.id == mac.id, store.activeMac?.id == mac.id else { return .failed }
+            guard session == "job-\(target.id)", link.host.id == mac.id, link.host.sameLogin(as: mac),
+                  link.host.jump == mac.jump, store.activeMac?.id == mac.id else { return .failed }
             let paneRead = JobReply.paneRead(try await link.run(Tmux.styledPaneCommand(session: session)))
-            guard !Task.isCancelled, store.activeMac?.id == mac.id else { return .failed }
+            guard !Task.isCancelled, openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
+            let updates = WorkerUpdate.reports(paneRead.capture)
+            if !updates.isEmpty { reports = updates }
             currentQuestion = status == "waiting" ? TaskQuestion.read(paneRead.capture) : nil
             ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
             pane = JobReply.classify(paneRead.capture)

@@ -161,6 +161,7 @@ final class ChatList {
     /// nil until a sync was tried. false when the Sessions login was not open, so the repo list
     /// did not go to the assistant.
     var reposSent: Bool?
+    private(set) var finishedFirstRepoRead = false
     var toast: String?
     /// Chats deleted by the last delete, kept so the toast can undo it.
     var undoIDs: [Int] = []
@@ -170,6 +171,18 @@ final class ChatList {
     var confirmDigest = false
     /// The repo names the last repo sync read from the Mac, sorted. The drawer's projects.
     var repos: [String] = []
+    private(set) var repoAccount: AssistantListAccount?
+
+    func selectProjects(for account: AssistantListAccount) {
+        guard account != repoAccount else { return }
+        repoAccount = account
+        repos = []
+        reposSent = nil
+        finishedFirstRepoRead = false
+        health = nil
+        convs = []
+        error = nil
+    }
     /// A project the drawer asked the Tasks tab to show. `TasksView` sets its group filter from it
     /// once, then clears it.
     var tasksGroup: TasksGroupRequest?
@@ -288,6 +301,8 @@ final class ChatList {
         }
     }
 
+    static let readyStatus = "Mini online · local model ready"
+
     func statusText(_ assistant: AssistantLink, hasMac: Bool) -> String {
         if !hasMac { return "Add your Mac in Settings" }
         switch assistant.state {
@@ -295,7 +310,7 @@ final class ChatList {
         case .connecting: return "Connecting…"
         default:
             guard let health else { return "Your assistant" }
-            return health.primaryModel ? "Mini online · local model ready" : "Mini online · model is loading"
+            return health.primaryModel ? Self.readyStatus : "Mini online · model is loading"
         }
     }
 
@@ -303,6 +318,8 @@ final class ChatList {
 
     /// Reads the chats and the health. The first load opens the newest chat.
     func refresh(mac: Host?, assistant: AssistantLink, link: MacLink, user: String) async {
+        let source = AssistantListAccount(mac, user)
+        selectProjects(for: source)
         guard let mac else {
             convs = []
             return
@@ -310,17 +327,22 @@ final class ChatList {
         loading = true
         defer { loading = false }
         await syncRepos(mac: mac, assistant: assistant, link: link, user: user)
+        guard source == repoAccount, !Task.isCancelled else { return }
         await syncSurface(mac: mac, assistant: assistant, user: user,
                           remote: UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled))
         do {
             let list = try await assistant.call(AssistantReply.ConvList.self, to: mac, user: user, "convs")
+            guard source == repoAccount, !Task.isCancelled else { return }
             convs = list.convs
             primaryIDs[mac.id] = list.primary
-            health = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
+            let status = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
+            guard source == repoAccount, !Task.isCancelled else { return }
+            health = status
             error = nil
             state.openNewest(convs, primary: list.primary, mac: mac.id)
             noteLoaded(mac: mac.id)
         } catch {
+            guard source == repoAccount, !Task.isCancelled else { return }
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
     }
@@ -329,16 +351,21 @@ final class ChatList {
     /// reads the admin home itself. When the Mac needs a typed password, `reposSent` becomes false
     /// and the drawer says so.
     func syncRepos(mac: Host, assistant: AssistantLink, link: MacLink, user: String) async {
-        guard (try? await link.ensureConnected()) != nil else {
+        let source = AssistantListAccount(mac, user)
+        guard source == repoAccount else { return }
+        defer { if source == repoAccount { finishedFirstRepoRead = true } }
+        guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
+              (try? await link.ensureConnected()) != nil else {
             reposSent = false
             return
         }
         guard let output = try? await link.run(JobStart.reposCommand),
+              source == repoAccount, link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
               let parsed = JobStart.parseRepos(output) else { return }
         assistant.macHome = parsed.home
         repos = Self.repoNames(parsed.repos)
         if (try? await assistant.call(AssistantReply.Repos.self, to: mac, user: user, "repos-set",
-                                      payload: ["repos": parsed.repos])) != nil {
+                                      payload: ["repos": parsed.repos])) != nil, source == repoAccount {
             reposSent = true
         }
     }
@@ -478,40 +505,10 @@ enum DrawerTint {
     }
 }
 
-/// One piece of the drawer's tree line: down the leading edge (to the middle for the last row)
-/// and across to the row at its middle.
-struct TreeBranch: Shape {
-    var last: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.minX, y: last ? rect.midY : rect.maxY))
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return path
-    }
-}
-
-/// A colored icon in a small rounded tinted square, as every drawer row shows its icon.
-struct DrawerIcon: View {
-    static let size: CGFloat = 30
-
-    var symbol: String
-    var tint: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.appSubheadline.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(tint)
-            .frame(width: Self.size, height: Self.size)
-            .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
 struct ChannelMenu: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @Environment(ChatList.self) private var chats
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     let repo: String?
     var openChat: (() -> Void)? = nil
     let showTasks: () -> Void
@@ -524,23 +521,29 @@ struct ChannelMenu: ViewModifier {
                     Button("Open chat", systemImage: "bubble.left", action: openChat)
                 }
                 Button(repo == nil ? "Show all tasks" : "Show project tasks", systemImage: "checklist", action: showTasks)
+                if let repo, let mac = store.activeMac {
+                    let rules = TaskRules(mac: mac, user: user)
+                    let pinned = rules.pins.contains(repo)
+                    Button(pinned ? "Unpin from Home" : "Pin on Home", systemImage: pinned ? "pin.slash" : "pin") {
+                        rules.togglePin(repo)
+                        chats.reviewRevision += 1
+                    }
+                }
                 Button("Edit appearance", systemImage: "paintpalette") { editing = true }
             }
             .sheet(isPresented: $editing) { ChatAppearance(repo: repo) }
     }
 }
 
-/// The Kessik Home drawer (item 130): a small header with the agent mark, the name and the status
-/// line; the Everything row, which shows the one primary chat; the places, each with its colored
-/// icon, the less used ones under More with Earlier chats and Recently deleted; and one round
-/// Settings button at the bottom. There is no list of chats, no search and no pen. It moves as
-/// `Drawer` does and uses its measures.
+/// The primary routes stay above the project list. The drawer slides over a stationary page.
 struct ChatDrawer: View {
     @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatList.self) private var chats
+    @Environment(ChatOutbox.self) private var outbox
+    @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openAgentTarget) private var openTarget
@@ -552,6 +555,10 @@ struct ChatDrawer: View {
     var assistantOn: Bool
     /// False on a pushed page, where the left edge belongs to the swipe to go back.
     var edgeSwipe: Bool
+    var atHome: Bool
+    var tab: ShellTab
+    var waitingCount: Int
+    var onHome: () -> Void
     var onPlace: (ShellPlace) -> Void
     /// Shows the Chat tab, after the drawer changed what it holds.
     var onShowChat: () -> Void
@@ -559,6 +566,11 @@ struct ChatDrawer: View {
 
     @State private var live: CGFloat?
     @State private var moreOpen = false
+    @State private var searching = false
+    @State private var filter = ""
+    @State private var showAll = false
+    @State private var appearance = false
+    @FocusState private var searchFocus: Bool
     @State private var earlierOpen = false
     @AccessibilityFocusState private var titleFocused: Bool
 
@@ -578,6 +590,8 @@ struct ChatDrawer: View {
         GeometryReader { proxy in
             let width = Measure.width(in: proxy.size.width)
             let visible = shown > 0
+            let hasScene = !searching && profiles.scene != .plain
+            let top = hasScene ? proxy.safeAreaInsets.top : 0
             ZStack(alignment: .leading) {
                 Theme.scrim.ignoresSafeArea().opacity(shown).allowsHitTesting(false)
                 if isOpen {
@@ -590,6 +604,9 @@ struct ChatDrawer: View {
                     .ignoresSafeArea()
                 }
                 panel
+                    // Keep the scrolling region below the clock while the art fills the inset.
+                    .padding(.top, hasScene ? 46 - top : 0)
+                    .padding(.bottom, top)
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
                     .background {
@@ -597,7 +614,18 @@ struct ChatDrawer: View {
                                                            topTrailingRadius: Theme.Radius.sheet,
                                                            style: .continuous)
                         shape.fill(Theme.background)
-                            .overlay(shape.fill(Theme.surface))
+                            .overlay(alignment: .top) {
+                                if shown > 0, hasScene {
+                                    TideArtwork(scene: profiles.scene, weather: weather)
+                                        .overlay(Theme.background.opacity(0.22))
+                                        .mask(LinearGradient(stops: [
+                                            .init(color: .black, location: 0.42),
+                                            .init(color: .clear, location: 1)
+                                        ], startPoint: .top, endPoint: .bottom))
+                                        .frame(height: 110)
+                                }
+                            }
+                            .clipShape(shape)
                             .shadow(color: .black.opacity(0.35 * shown), radius: 24, x: 8)
                             .ignoresSafeArea()
                     }
@@ -620,7 +648,13 @@ struct ChatDrawer: View {
             }
             .animation(settle, value: isOpen)
             .onChange(of: isOpen) { _, now in
-                guard now else { return }
+                guard now else {
+                    filter = ""
+                    searching = false
+                    showAll = false
+                    moreOpen = false
+                    return
+                }
                 if assistantOn { Task { await refresh() } }
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
@@ -634,6 +668,7 @@ struct ChatDrawer: View {
         } message: {
             Text("It goes to Telegram with counts only.")
         }
+        .sheet(isPresented: $appearance) { ChatAppearance(repo: nil) }
         .fullScreenCover(isPresented: $earlierOpen) {
             EarlierChatsView { conv in
                 earlierOpen = false
@@ -671,28 +706,20 @@ struct ChatDrawer: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            header
-                .padding(.horizontal, Theme.Space.l)
-                .padding(.top, Theme.Space.s)
-                .padding(.bottom, Theme.Space.m)
-            Rectangle()
-                .fill(Theme.stroke)
-                .frame(height: 1)
-                .padding(.horizontal, Theme.Space.l)
-                .accessibilityHidden(true)
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    if assistantOn {
-                        VStack(alignment: .leading, spacing: 0) {
-                            everythingRow
-                            projectRows
-                        }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !searching {
+                        header
+                        if assistantOn { navigation }
                     }
-                    placeGroup
+                    if assistantOn { projectRows }
+                    if !searching { placeGroup }
                 }
-                .padding(Theme.Space.l)
+                .padding(.horizontal, Theme.Space.m)
+                .padding(.bottom, Theme.Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { if assistantOn { await refresh() } }
             .overlay(alignment: .bottom) {
                 if let toast = chats.toast {
@@ -703,33 +730,36 @@ struct ChatDrawer: View {
                     .padding(.bottom, Theme.Space.s)
                 }
             }
+            Divider().padding(.horizontal, Theme.Space.l)
             bottomBar
-                .padding(.horizontal, Theme.Space.l)
+                .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
         }
     }
 
     // MARK: Header
 
-    /// The agent mark in its accent circle, the name, and the status line with its colored dot.
+    private var accent: Color { profiles.profile().accent }
+
     private var header: some View {
         stack {
-            let profile = profiles.profile()
-            AgentMark(style: profile.style, state: .idle, size: 26, colorOverride: profile.accent, isActive: false)
-                .frame(width: 40, height: 40)
-                .background(profile.accent.opacity(0.14), in: Circle())
+            AgentMark(style: profiles.profile().style, state: .idle, size: 30, colorOverride: accent, isActive: false)
+                .frame(width: 48, height: 48)
+                .background(Theme.background, in: Circle())
+                .overlay(Circle().stroke(accent.opacity(0.25)))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.appHeadline)
+                    .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)
                 if assistantOn { statusLine }
             }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
+        .padding(.horizontal, Theme.Space.s)
+        .padding(.bottom, Theme.Space.l)
+        .padding(.top, profiles.scene == .plain ? 16 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -751,55 +781,48 @@ struct ChatDrawer: View {
                         .opacity(waiting ? 1 : 0)
                 }
                 .accessibilityHidden(true)
-            Text(verbatim: chats.error ?? chats.statusText(assistant, hasMac: store.activeMac != nil))
-                .font(.appFootnote)
-                .foregroundStyle(failed ? Theme.warning : Theme.textSecondary)
-                .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
+            ZStack(alignment: .leading) {
+                // Measure the ready state before the first connection completes.
+                Text(verbatim: ChatList.readyStatus).hidden().accessibilityHidden(true)
+                Text(verbatim: chats.error ?? chats.statusText(assistant, hasMac: store.activeMac != nil))
+            }
+            .font(.appFootnote)
+            .foregroundStyle(failed ? Theme.warning : Theme.textSecondary)
+            .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
         }
         .accessibilityElement(children: .combine)
-        if chats.reposSent == false, !failed {
-            Button {
+    }
+
+    private var navigation: some View {
+        VStack(spacing: 2) {
+            route("Home", icon: "house", selected: atHome) {
                 close()
-                onPlace(.sessions)
-            } label: {
-                Label("Repo list not sent. Log in on Sessions.", systemImage: "folder.badge.questionmark")
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(minHeight: 44, alignment: .leading)
+                onHome()
             }
-            .buttonStyle(.plain)
+            route("Chat", icon: "bubble.left", selected: tab == .chat && !atHome, action: openEverything)
+                .accessibilityLabel("Everything")
+                .accessibilityInputLabels(["Chat", "Everything"])
+                .modifier(ChannelMenu(repo: nil, openChat: openEverything) { showTasks(nil) })
+            route("Tasks", icon: "checklist", selected: tab == .tasks, count: waitingCount) { showTasks(nil) }
         }
     }
 
-    // MARK: Everything
-
-    /// The primary thread, drawn as the selected row: raised, with the stacked layers in the accent.
-    private var everythingRow: some View {
-        Button(action: openEverything) {
-            stack {
-                DrawerIcon(symbol: "square.stack.3d.up.fill", tint: profiles.profile().accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Everything")
-                        .font(.appBody.weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Your one chat")
-                        .font(.appFootnote)
-                        .foregroundStyle(Theme.textSecondary)
+    private func route(_ name: String, icon: String, selected: Bool, count: Int = 0,
+                       action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            row(icon: icon, tint: selected ? accent : Theme.textSecondary, label: name) {
+                if count > 0 {
+                    Text("\(count)").font(.appFootnote.weight(.semibold))
+                        .padding(.horizontal, 8).frame(minHeight: 24)
+                        .background(accent.opacity(0.16), in: Capsule())
+                        .accessibilityLabel("\(count) need input")
                 }
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             }
-            .padding(.horizontal, Theme.Space.m)
-            .padding(.vertical, Theme.Space.s)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(Theme.surfaceRaised, in: rowShape)
-            .contentShape(rowShape)
+            .fontWeight(selected ? .semibold : .regular)
+            .background(selected ? accent.opacity(0.12) : .clear, in: rowShape)
         }
         .buttonStyle(.rowPress(in: rowShape))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Everything")
-        .accessibilityValue("Your one chat")
-        .accessibilityAddTraits(.isButton)
-        .modifier(ChannelMenu(repo: nil, openChat: openEverything) { showTasks(nil) })
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func openEverything() {
@@ -811,54 +834,112 @@ struct ChatDrawer: View {
 
     // MARK: Projects
 
-    /// One row per repo the Mac has, joined to Everything by a thin tree line, each with its
-    /// agent icon and color. A tap shows the Tasks tab filtered to that repo. After eight,
-    /// "All projects" shows the Tasks tab with every project.
+    private var projects: [String] {
+        #if DEBUG
+        if TaskSamples.on { return Set(TaskSamples.jobs.map(\.repo)).sorted() }
+        #endif
+        return chats.repos
+    }
+
+    private func heading(_ name: String) -> some View {
+        Text(name)
+            .font(.appFootnote.weight(.semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.leading, Theme.Space.m)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder
     private var projectRows: some View {
-        let projects = ChatList.drawerProjects(chats.repos)
-        if !projects.shown.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(projects.shown.enumerated()), id: \.element) { index, repo in
-                    branch(last: !projects.more && index == projects.shown.count - 1) {
-                        showTasks(repo)
-                    } label: {
+        let names = projects
+        if names.isEmpty && store.activeMac != nil && !chats.finishedFirstRepoRead {
+            // Reserve the first page so Tools does not briefly occupy the project rows.
+            Divider().padding(.top, Theme.Space.m).padding(.horizontal, Theme.Space.m)
+            heading("Projects")
+            VStack(spacing: 0) {
+                ForEach(0...ChatList.drawerProjectLimit, id: \.self) { _ in
+                    row(icon: "folder", tint: Theme.textSecondary, label: "Project") { EmptyView() }
+                }
+            }
+            .redacted(reason: .placeholder)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading projects")
+        } else if !names.isEmpty || searching {
+            Divider().padding(.top, Theme.Space.m).padding(.horizontal, Theme.Space.m)
+            HStack(spacing: 0) {
+                if searching {
+                    TextField("Find a project", text: $filter)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($searchFocus)
+                        .padding(.leading, Theme.Space.m)
+                        .onAppear { searchFocus = true }
+                } else {
+                    heading("Projects")
+                }
+                Button {
+                    filter = ""
+                    searching.toggle()
+                } label: {
+                    Image(systemName: searching ? "xmark.circle.fill" : "magnifyingglass")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityLabel(searching ? "End project search" : "Search projects")
+            }
+            let projects = ChatList.drawerProjects(names)
+            let results = searching || showAll ? names : projects.shown
+            let matches = results.filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
+            if matches.isEmpty {
+                Text("No matching projects").foregroundStyle(Theme.textSecondary).padding()
+            }
+            ForEach(matches, id: \.self) { repo in
+                HStack(spacing: 0) {
+                    Button { showTasks(repo) } label: {
                         let profile = profiles.profile(repo)
                         row(label: repo, icon: AgentMark(style: profile.style, state: .idle, size: 22,
                                                          colorOverride: profile.accent, isActive: false)
-                            .frame(width: DrawerIcon.size)
+                            .frame(width: 24)
                             .accessibilityHidden(true)) { EmptyView() }
                     }
+                    .buttonStyle(.rowPress(in: rowShape))
                     .accessibilityLabel(repo)
                     .accessibilityHint("Shows the tasks of this project.")
                     .modifier(ChannelMenu(repo: repo) { showTasks(repo) })
-                }
-                if projects.more {
-                    branch(last: true) {
-                        showTasks(nil)
+                    Button {
+                        outbox.prepareProjectQuestion(repo)
+                        openEverything()
                     } label: {
-                        row(icon: "square.grid.2x2", tint: Theme.textSecondary, label: "All projects") { EmptyView() }
+                        Image(systemName: "bubble.left.and.text.bubble.right")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .accessibilityLabel("All projects")
-                    .accessibilityHint("Shows the tasks of every project.")
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityLabel("Ask about \(repo)")
+                    .accessibilityHint("Opens an editable question in Chat.")
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Projects")
-        }
-    }
-
-    /// A project row hung on the tree line under the Everything icon.
-    private func branch<Label: View>(last: Bool, action: @escaping () -> Void,
-                                     @ViewBuilder label: () -> Label) -> some View {
-        HStack(spacing: 0) {
-            TreeBranch(last: last)
-                .stroke(Theme.textQuaternary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .frame(width: Theme.Space.m)
-                .padding(.leading, Theme.Space.m + DrawerIcon.size / 2)
-                .accessibilityHidden(true)
-            Button(action: action, label: label)
+            if projects.more && !searching {
+                Button {
+                    showAll.toggle()
+                } label: {
+                    row(icon: showAll ? "chevron.up" : "chevron.down", tint: Theme.textSecondary,
+                        label: showAll ? "Show fewer" : "All projects (\(names.count))") { EmptyView() }
+                }
                 .buttonStyle(.rowPress(in: rowShape))
+            }
+        }
+        if chats.reposSent == false, chats.error == nil {
+            Button {
+                close()
+                onPlace(.sessions)
+            } label: {
+                Label("Repo list not sent. Log in on Sessions.", systemImage: "folder.badge.questionmark")
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -873,6 +954,8 @@ struct ChatDrawer: View {
     /// The places: the often used ones, then More with the rest, Earlier chats and Recently deleted.
     private var placeGroup: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Divider().padding(.top, Theme.Space.m).padding(.horizontal, Theme.Space.m)
+            heading("Tools")
             ForEach(primaryPlaces) { place in placeRow(place) }
             if hasMore {
                 Button {
@@ -934,7 +1017,11 @@ struct ChatDrawer: View {
 
     private func row<Trailing: View>(icon: String, tint: Color, label: String,
                                      @ViewBuilder trailing: () -> Trailing) -> some View {
-        let image = DrawerIcon(symbol: icon, tint: tint)
+        let image = Image(systemName: icon)
+            .font(.body.weight(.medium))
+            .foregroundStyle(tint)
+            .frame(width: 24)
+            .accessibilityHidden(true)
         return row(label: label, icon: image, trailing: trailing)
     }
 
@@ -966,14 +1053,24 @@ struct ChatDrawer: View {
 
     // MARK: Bottom
 
-    /// One round button at the bottom left, which opens Settings. Nothing else.
     private var bottomBar: some View {
-        HStack {
-            FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings") {
+        HStack(spacing: 0) {
+            Button {
                 close()
                 onAccount()
+            } label: {
+                row(icon: "gearshape", tint: Theme.textSecondary, label: "Settings") { EmptyView() }
             }
-            Spacer()
+            .buttonStyle(.rowPress(in: rowShape))
+            if assistantOn {
+                Button { appearance = true } label: {
+                    Image(systemName: "paintpalette")
+                        .frame(width: 44, height: 44)
+                        .background(Theme.surface, in: Circle())
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityLabel("Chat appearance")
+            }
         }
     }
 }

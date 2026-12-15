@@ -585,6 +585,7 @@ struct Shell: View {
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @State private var showsHome = TideFocus.startsAtHome
     @State private var focusTask: TaskItem?
+    @State private var suggestions: [HomeSuggestion] = []
     @State private var taskReadFailed = false
     @State private var focusAccount: AssistantListAccount?
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, assistantUser) }
@@ -678,6 +679,7 @@ struct Shell: View {
             .overlay {
                 if atHome {
                     TideHome(item: focusAccount == account ? focusTask : nil, taskReadFailed: taskReadFailed,
+                             suggestions: focusAccount == account ? suggestions : [],
                              menu: { drawerOpen = true },
                              profile: { present(.capabilities) },
                              openChat: { focus in
@@ -711,6 +713,7 @@ struct Shell: View {
                 ChatDrawer(isOpen: $drawerOpen, title: "Kessik",
                            places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
                            assistantOn: assistantEnabled, edgeSwipe: isRootPage,
+                           atHome: atHome, tab: tab, waitingCount: tasksWaiting, onHome: showHome,
                            onPlace: { open(ShellDestination.of($0)) },
                            onShowChat: { showsHome = false; open(.tab(.chat)) },
                            onAccount: { present(.settings) })
@@ -744,7 +747,10 @@ struct Shell: View {
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
             .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
                                 enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
-                                review: chats.reviewRevision)) { await loadTaskBadge() }
+                                review: chats.reviewRevision, projects: atHome ? chats.repos : [],
+                                linked: link.state == .connected)) {
+                    await loadTaskBadge()
+                }
             #endif
             .sensoryFeedback(.selection, trigger: tab)
             .onChange(of: tab) { _, now in opened.insert(now) }
@@ -780,6 +786,16 @@ struct Shell: View {
     }
 
     // MARK: Routing
+
+    #if KESSIK_HOME
+    private func showHome() {
+        typing = false
+        typingFocus = false
+        chats.state.path = []
+        showsHome = true
+        tab = .chat
+    }
+    #endif
 
     private func open(_ destination: ShellDestination) {
         switch destination {
@@ -969,10 +985,14 @@ struct Shell: View {
         let home: Bool
         let connected: Bool
         let review: Int
+        let projects: [String]
+        let linked: Bool
     }
 
     private func loadTaskBadge() async {
         let source = account
+        suggestions = []
+        if atHome { focusTask = nil }
         if source != focusAccount || !assistantEnabled {
             tasksWaiting = 0
             focusTask = nil
@@ -984,7 +1004,26 @@ struct Shell: View {
         if TaskSamples.any {
             let jobs = TaskSamples.on ? TaskSamples.jobs : []
             tasksWaiting = ShellTaskBadge.waiting(jobs)
+            #if targetEnvironment(simulator)
+            if UITestMode.isOn, SampleFlag.on("-KessikPreviewNext") {
+                var old = jobs.first
+                old?.archivedAt = "archived"
+                let current = [old].compactMap { $0 }
+                focusTask = TideFocus.pick(current, mac: nil)
+                let boards = [
+                    ProjectInspection.OpenItem(repo: "sample-app", title: "Restore the draft after a restart",
+                                               source: "Open in TODO.md", modified: 2),
+                    ProjectInspection.OpenItem(repo: "sample-site", title: "Check the mobile checkout flow",
+                                               source: "Open in PASSOFF.md", modified: 1)
+                ]
+                suggestions = HomeSuggestion.ranked(jobs: current, notes: [], projects: boards.map(\.repo),
+                                                    pinned: ["sample-site"], boards: boards, excluding: nil)
+                return
+            }
+            #endif
             focusTask = TideFocus.pick(jobs, mac: nil)
+            suggestions = HomeSuggestion.ranked(jobs: jobs, notes: TaskSamples.notes, projects: [],
+                                                pinned: [], boards: [], excluding: focusTask?.repo)
             return
         }
         #endif
@@ -994,11 +1033,59 @@ struct Shell: View {
             return
         }
         do {
-            let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
-            guard !Task.isCancelled, account == source else { return }
-            tasksWaiting = ShellTaskBadge.waiting(jobs)
-            focusTask = TideFocus.pick(jobs, mac: mac.id)
-            taskReadFailed = false
+            let rules = TaskRules(mac: mac, user: assistantUser)
+            var notes = [Assistant.Task]()
+            var boards = [ProjectInspection.OpenItem]()
+            var projects = [String]()
+            for attempt in 0...60 {
+                let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
+                guard !Task.isCancelled, account == source else { return }
+                var pending = false
+                for job in jobs {
+                    guard let check = rules.check(job), check.verifiedVersion != job.updatedAt else { continue }
+                    if job.status == "started" || job.status == "approved" { pending = true }
+                    guard TaskRules.canVerify(job), link.host.id == mac.id, link.host.sameLogin(as: mac),
+                          link.host.jump == mac.jump, link.state == .connected,
+                          let actual = await ReadmeTest.digest(job.path, link: link),
+                          !Task.isCancelled, account == source else { continue }
+                    if rules.verify(job, actual: actual) { chats.reviewRevision += 1 }
+                }
+                guard !Task.isCancelled, account == source else { return }
+                tasksWaiting = ShellTaskBadge.waiting(jobs)
+                var picked = TideFocus.pick(jobs, mac: mac.id, rules: rules)
+                if atHome, let item = picked, !item.verified, let id = item.jobID,
+                   let session = item.session, session == "job-\(id)",
+                   link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
+                   link.state == .connected,
+                   let output = try? await link.run(Tmux.styledPaneCommand(session: session)),
+                   !Task.isCancelled, account == source {
+                    let capture = JobReply.paneRead(output).capture
+                    if let question = TaskQuestion.read(capture) {
+                        picked?.question = question
+                        picked?.look = TaskLook(state: .needsInput)
+                    } else {
+                        picked?.workerUpdate = WorkerUpdate.headline(capture, lastEvent: item.lastEvent)
+                    }
+                }
+                guard !Task.isCancelled, account == source else { return }
+                focusTask = picked
+                taskReadFailed = false
+                if atHome, attempt == 0 {
+                    notes = (try? await assistant.call(AssistantReply.Tasks.self, to: mac, user: assistantUser,
+                                                          "tasks", payload: ["filter": "all"]).tasks) ?? []
+                    let pins = rules.pins
+                    projects = chats.repoAccount == source ? chats.repos.sorted { pins.contains($0) && !pins.contains($1) } : []
+                    boards = await ProjectInspection.openItems(names: projects, mac: mac, link: link)
+                    guard !Task.isCancelled, account == source else { return }
+                }
+                if atHome {
+                    suggestions = HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: projects,
+                                                        pinned: rules.pins, boards: boards, excluding: picked?.repo)
+                }
+                let following = atHome && focusTask?.look.state == .working
+                guard attempt < 60, pending || following else { return }
+                try await Task.sleep(for: .seconds(pending ? 5 : 30))
+            }
         } catch {
             guard !Task.isCancelled, account == source else { return }
             focusTask = nil
@@ -1044,11 +1131,7 @@ struct Shell: View {
                         if assistantEnabled {
                             FloatingButton(systemImage: "house", accessibilityLabel: "Home",
                                            tint: navigationTint, inCapsule: true) {
-                                typing = false
-                                typingFocus = false
-                                chats.state.path = []
-                                showsHome = true
-                                tab = .chat
+                                showHome()
                             }
                         } else {
                             FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
@@ -1065,6 +1148,7 @@ struct Shell: View {
                 #if KESSIK_HOME
                 if tab == .tasks {
                     Text("Tasks").font(.appHeadline).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("tasks-page-title")
                 } else {
                     connectionButton(tone)
                 }
@@ -1137,7 +1221,7 @@ struct Shell: View {
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : $typingFocus
         return PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory) { text in
-            outbox.submit(text)
+            outbox.submit(text, fromComposer: true)
         }
     }
 

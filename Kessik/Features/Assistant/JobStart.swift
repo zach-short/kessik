@@ -22,8 +22,8 @@ enum JobStart {
     /// user hooks, rules text, plugins and connectors; item 121 brings the needed hooks back. `--` ends the options,
     /// so the task can never be read as a flag such as a second `--settings`. `--append-system-prompt` tells the job
     /// what its sandbox allows (item 134), so it does not spend its turns on a build that cannot run.
-    static func claudeArguments(for job: Assistant.JobSpec, home: String) throws -> [String] {
-        try jobOptions(for: job, home: home) + ["--", job.task]
+    static func claudeArguments(for job: Assistant.JobSpec, home: String, testDigest: String? = nil) throws -> [String] {
+        try jobOptions(for: job, home: home, testDigest: testDigest) + ["--", job.task]
     }
 
     /// The options every job session runs with, on a start and on a restore (item 142): the one builder, so a restored
@@ -32,9 +32,10 @@ enum JobStart {
     /// `--strict-mcp-config` with no `--mcp-config` loads no MCP server (item 142 proof): `--setting-sources` does not
     /// stop the owner's claude.ai connectors (mail, drive, calendar), which a job then reached past its closed network
     /// with 352 more tools. With the flag a job has the 11 built-in tools.
-    static func jobOptions(for job: Assistant.JobSpec, home: String) throws -> [String] {
+    static func jobOptions(for job: Assistant.JobSpec, home: String, testDigest: String? = nil) throws -> [String] {
         try check(job, home: home)
-        return ["--model", job.model, "--settings", try settings(for: job, home: home), "--permission-mode", "auto",
+        let tools = testDigest == nil ? [] : ["--tools", "Read,Edit"]
+        return tools + ["--model", job.model, "--settings", try settings(for: job, home: home, testDigest: testDigest), "--permission-mode", "auto",
                 "--setting-sources", "project,local", "--strict-mcp-config", "--append-system-prompt", instructions]
     }
 
@@ -67,7 +68,10 @@ enum JobStart {
         + "Keep build output in the repo: xcodebuild -derivedDataPath .build/DerivedData. Keep package caches in "
         + "$TMPDIR: npm --cache \"$TMPDIR/npm\", PIP_CACHE_DIR=\"$TMPDIR/pip\". pip needs "
         + "--use-deprecated=legacy-certs here. Do not run simulator tests; the owner runs them. If the sandbox "
-        + "refuses a build or a command, say so in your reply and do not look for a way around it."
+        + "refuses a build or a command, say so in your reply and do not look for a way around it. "
+        + "For long work, give brief updates after meaningful milestones. Start each with Progress: and state "
+        + "what changed, which checks passed and what is next. Start the final line with Result: or Blocked: "
+        + "and state the evidence or what you need. Keep private data out of updates."
 
     /// A first prompt that starts with `-` could be read as a flag, `/` runs a slash command and `!` runs
     /// bash. The assistant refuses these too; this is the check on the side that runs the command.
@@ -199,7 +203,7 @@ enum JobStart {
     /// `Notification` with `permission_prompt` reports that the job waits for a permission answer. A tool that ran
     /// reports working again (`PostToolUse`, no matcher, item 122): after the answer the tool runs, so the card goes
     /// back to working. Without it a job stayed waiting until its next prompt.
-    static func settings(for job: Assistant.JobSpec, home: String) throws -> String {
+    static func settings(for job: Assistant.JobSpec, home: String, testDigest: String? = nil) throws -> String {
         let jobID = job.id
         func group(_ kind: String, matcher: String? = nil) -> [[String: Any]] {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(hook) \(jobID) \(kind)"]]]
@@ -213,6 +217,11 @@ enum JobStart {
             "SessionEnd": group("end"),
             "PostToolUse": group("working"),
         ]
+        if let testDigest {
+            let command = "/usr/bin/python3 -I -S -c " + Tmux.quote(ReadmeTest.blockOnFailure)
+                + " " + Tmux.quote(job.path) + " " + Tmux.quote(testDigest)
+            hooks["PreToolUse"] = [["matcher": ".*", "hooks": [["type": "command", "command": command, "timeout": 5]]]]
+        }
         for owner in ownerHooks {
             var entry: [String: Any] = ["hooks": [["type": "command", "command": owner.command, "timeout": owner.timeout]]]
             if let matcher = owner.matcher { entry["matcher"] = matcher }
@@ -265,5 +274,188 @@ enum JobStart {
     static func knownRepos(home: String) -> Set<String> {
         repoListsLock.lock(); defer { repoListsLock.unlock() }
         return repoLists[home] ?? []
+    }
+}
+
+
+/// Rules apply to explicit requests from this phone. No timer, model reply or
+/// restored chat can authorize a start. The mini resolves the configured model.
+struct TaskRules {
+    enum Start: String, CaseIterable { case inherit, ask, tests }
+    enum Review: String, CaseIterable { case inherit, always, exceptions }
+    let defaults: UserDefaults
+    let scope: String
+
+    init(mac: Host, user: String, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let parts = [mac.id.uuidString, mac.address, mac.jump?.address ?? "", user]
+        scope = "taskRules." + parts.map { Data($0.utf8).base64EncodedString() }.joined(separator: ".")
+    }
+
+    var pins: Set<String> { Set(defaults.stringArray(forKey: scope + ".pins") ?? []) }
+
+    func togglePin(_ repo: String) {
+        var current = pins
+        if !current.insert(repo).inserted { current.remove(repo) }
+        defaults.set(current.sorted(), forKey: scope + ".pins")
+    }
+
+    func key(_ path: String?) -> String {
+        scope + "." + (path.map { Data($0.utf8).base64EncodedString() } ?? "global")
+    }
+
+    func start(_ path: String?) -> Start {
+        let raw = defaults.string(forKey: key(path) + ".start") ?? ""
+        return Start(rawValue: raw) ?? (path == nil ? .ask : .inherit)
+    }
+
+    func permitsTest(_ path: String) -> Bool {
+        (start(path) == .inherit ? start(nil) : start(path)) == .tests
+    }
+
+    func review(_ path: String?) -> Review {
+        let raw = defaults.string(forKey: key(path) + ".review") ?? ""
+        return Review(rawValue: raw) ?? (path == nil ? .exceptions : .inherit)
+    }
+
+    func requiresReview(_ path: String, verified: Bool) -> Bool {
+        !verified || (review(path) == .inherit ? review(nil) : review(path)) != .exceptions
+    }
+}
+
+enum ReadmeTest {
+    static let kind = "readme-test"
+
+    static func requested(_ body: String, project: String) -> Bool {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let name = project.lowercased().split { !$0.isLetter && !$0.isNumber }
+            .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[ ._-]+")
+        guard !name.isEmpty else { return false }
+        let pattern = #"^(?:please )?run (?:a |the )?(?:test task|readme test) (?:in|on|for) (?:the )?"# + name + #"(?: repo)?[.!]?$"#
+        return text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    static func line(_ message: Int) -> String { "<!-- Task check \(message) -->" }
+    static func task(_ message: Int) -> String {
+        "Append exactly one line to README.md and change nothing else. The line is: " + line(message)
+    }
+
+    static func matches(_ card: Assistant.Card, message: Int, path: String) -> Bool {
+        card.writer == kind && card.messageId == message && message > 0 && card.id > 0 &&
+        card.path == path && card.repo == (path as NSString).lastPathComponent &&
+        card.status == "proposed" && card.archivedAt == nil && card.warnings.isEmpty &&
+        card.tier == "Light" && card.task == task(message)
+    }
+
+    static func matches(_ job: Assistant.JobSpec, card: Assistant.Card) -> Bool {
+        job.id == card.id && job.repo == card.repo && job.path == card.path && job.task == card.task &&
+        job.tier == card.tier && job.session == "job-\(card.id)" && JobStart.models.contains(job.model)
+    }
+
+    /// Compare the expected bytes with the actual file. No file text returns
+    /// from this command. Refuse links, unusual files and duplicate test lines.
+    private static let readFile = #"""
+import os, sys, hashlib, stat
+root = os.path.expanduser("~")
+path, argument = sys.argv[1:]
+parts = path.removeprefix(root + "/").split("/")
+assert path.startswith(root + "/") and all(p not in ("", ".", "..") for p in parts)
+assert (parts[0] == "Developer" and len(parts) in (2, 3)) or (parts[0] == "Projects" and len(parts) == 2)
+flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+folder = os.open(root, flags)
+for part in parts:
+    folder = os.open(part, flags, dir_fd=folder)
+fd = os.open("README.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+s = os.fstat(fd)
+assert stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and 0 < s.st_size <= 262144
+data = os.read(fd, s.st_size + 1)
+assert len(data) == s.st_size and b"\0" not in data
+"""#
+
+    static let probe = readFile + "\n" + #"""
+marker = argument
+if marker:
+    assert data.endswith(b"\n") and marker.encode() not in data
+    data += marker.encode() + b"\n"
+print(hashlib.sha256(data).hexdigest())
+"""#
+
+    /// The checked recipe grants only a read or the one edit that produces
+    /// the precomputed README. A second edit and every other tool are denied.
+    private static let editCheck = readFile + "\n" + #"""
+expected = argument
+import json
+event = json.load(sys.stdin)
+tool = event["tool_name"]
+args = event["tool_input"]
+assert args["file_path"] in ("README.md", path + "/README.md")
+if tool == "Read":
+    sys.exit(0)
+assert tool == "Edit" and not args.get("replace_all")
+old, new = args["old_string"].encode(), args["new_string"].encode()
+assert old and data.count(old) == 1 and hashlib.sha256(data.replace(old, new, 1)).hexdigest() == expected
+"""#
+
+    static let blockOnFailure = "try:\n" + editCheck.split(separator: "\n").map { "    " + $0 }
+        .joined(separator: "\n") + "\nexcept Exception:\n    raise SystemExit(2)"
+
+    @MainActor static func digest(_ path: String, append: String = "", link: MacLink) async -> String? {
+        let command = "/usr/bin/python3 -I -S -c " + Tmux.quote(probe) + " " + Tmux.quote(path) + " " + Tmux.quote(append)
+        guard let value = try? await link.run(command).trimmingCharacters(in: .whitespacesAndNewlines),
+              value.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { return nil }
+        return value
+    }
+}
+
+
+extension TaskRules {
+    struct Check: Codable {
+        let message: Int
+        let expected: String
+        var verifiedVersion: String?
+    }
+
+    private func checkKey(_ id: Int, _ path: String) -> String { key(path) + ".test.\(id)" }
+
+    func track(job: Int, path: String, message: Int?, digest: String) {
+        guard let message else { return }
+        let check = Check(message: message, expected: digest)
+        defaults.set(try? JSONEncoder().encode(check), forKey: checkKey(job, path))
+    }
+
+    func check(_ job: Assistant.Job) -> Check? {
+        guard job.archivedAt == nil, job.session == "job-\(job.id)", job.tier == "Light",
+              job.repo == (job.path as NSString).lastPathComponent,
+              let data = defaults.data(forKey: checkKey(job.id, job.path)),
+              let check = try? JSONDecoder().decode(Check.self, from: data),
+              job.task == ReadmeTest.task(check.message) else { return nil }
+        return check
+    }
+
+    static func canVerify(_ job: Assistant.Job) -> Bool {
+        job.status == "finished" || (job.status == "waiting" && job.lastEvent == "stop")
+    }
+
+    @discardableResult
+    func verify(_ job: Assistant.Job, actual: String) -> Bool {
+        guard var check = check(job), Self.canVerify(job), check.expected == actual else { return false }
+        check.verifiedVersion = job.updatedAt
+        defaults.set(try? JSONEncoder().encode(check), forKey: checkKey(job.id, job.path))
+        return true
+    }
+
+    func reporting(_ item: TaskItem, job: Assistant.Job) -> TaskItem {
+        guard item.jobID == job.id, item.request == job.task, let check = check(job) else { return item }
+        var copy = item
+        copy.title = "README test"
+        if Self.canVerify(job), check.verifiedVersion == job.updatedAt {
+            copy.verified = true
+            if !requiresReview(job.path, verified: true) {
+                copy.look = TaskLook(state: .done)
+            } else if copy.look.state != .done {
+                copy.look = TaskLook(state: .ready)
+            }
+        }
+        return copy
     }
 }

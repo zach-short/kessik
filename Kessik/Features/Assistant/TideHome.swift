@@ -1,13 +1,87 @@
 import SwiftUI
 
+/// Home uses current records only. A chat transcript is never evidence of open work.
+struct HomeSuggestion: Identifiable, Equatable {
+    enum Destination: Equatable { case tasks, question, board }
+    var repo: String
+    var title: String
+    var reason: String
+    var destination: Destination
+    var id: String { repo }
+
+    static func ranked(jobs: [Assistant.Job], notes: [Assistant.Task], projects: [String],
+                       pinned: Set<String>, boards: [ProjectInspection.OpenItem], excluding: String?,
+                       now: Date = .now) -> [Self] {
+        struct Candidate {
+            let row: HomeSuggestion
+            let priority: Int
+            let date: Date
+        }
+        var options = [Candidate]()
+        func offer(_ repo: String, _ title: String, _ reason: String, _ priority: Int, _ date: Date,
+                   _ destination: Destination = .tasks) {
+            guard !repo.isEmpty, repo != excluding else { return }
+            let star = pinned.contains(repo)
+            let row = Self(repo: repo, title: title, reason: star ? "Pinned · " + reason : reason, destination: destination)
+            options.append(Candidate(row: row, priority: priority - (star ? 1 : 0), date: date))
+        }
+        for job in jobs where job.archivedAt == nil {
+            guard let item = TaskItem(job: job) else { continue }
+            let date = item.date ?? .distantPast
+            switch item.look.state {
+            case .needsInput: offer(job.repo, item.title, "Waiting for an answer", 0, date)
+            case .working: offer(job.repo, item.title, "In progress", 4, date)
+            case .failed where now.timeIntervalSince(date) < 86400:
+                offer(job.repo, item.title, "Stopped in the last day", 4, date)
+            default: break
+            }
+        }
+        for note in notes where !note.done {
+            guard let repo = note.repo else { continue }
+            let due = note.due.flatMap(TaskItem.day)
+            let today = Calendar.current.startOfDay(for: now)
+            let dated = due.map { $0 <= today } == true
+            let reason = dated ? (due == today ? "Due today" : "Overdue") : "Open project note"
+            offer(repo, note.title, reason, dated ? 2 : 6, TaskItem.parse(note.createdAt) ?? .distantPast)
+        }
+        for board in boards where projects.contains(board.repo) {
+            offer(board.repo, board.title, board.source, 6, Date(timeIntervalSince1970: board.modified), .board)
+        }
+        for repo in projects where pinned.contains(repo) {
+            offer(repo, "Find the next task", "Your priority", 7, .distantPast, .question)
+        }
+        var seen = Set<String>()
+        let sorted = options.sorted { a, b in
+            if a.priority != b.priority { return a.priority < b.priority }
+            if a.date != b.date { return a.date > b.date }
+            return a.row.repo < b.row.repo
+        }
+        return Array(sorted.compactMap { seen.insert($0.row.repo).inserted ? $0.row : nil }.prefix(3))
+    }
+}
+
 /// The phone already reads these tasks for the tab badge. No second login or home feed.
 enum TideFocus {
-    static func pick(_ jobs: [Assistant.Job], mac: UUID?) -> TaskItem? {
+    static func pick(_ jobs: [Assistant.Job], mac: UUID?, rules: TaskRules? = nil, now: Date = .now) -> TaskItem? {
         jobs.filter { $0.archivedAt == nil }
-            .compactMap { TaskItem(job: $0)?.seen(mac: mac) }
-            .filter { $0.look.state != .done }
+            .compactMap { job -> TaskItem? in
+                guard let item = TaskItem(job: job) else { return nil }
+                return (rules?.reporting(item, job: job) ?? item).seen(mac: mac)
+            }
+            .filter { item in
+                switch item.look.state {
+                case .done: return item.verified && item.seenUpdate == nil && now.timeIntervalSince(item.date ?? .distantPast) < 86400
+                case .yourTurn, .failed: return now.timeIntervalSince(item.date ?? .distantPast) < 86400
+                default: return true
+                }
+            }
             .min { a, b in
                 if a.look.rank != b.look.rank { return a.look.rank < b.look.rank }
+                if let rules {
+                    let pinned = rules.pins
+                    let first = pinned.contains(a.repo ?? "")
+                    if first != pinned.contains(b.repo ?? "") { return first }
+                }
                 return (a.date ?? .distantPast) > (b.date ?? .distantPast)
             }
     }
@@ -38,6 +112,7 @@ struct TideHome: View {
     @State private var activity: TaskThreadTarget?
     let item: TaskItem?
     let taskReadFailed: Bool
+    let suggestions: [HomeSuggestion]
     let menu: () -> Void
     let profile: () -> Void
     let openChat: (Bool) -> Void
@@ -53,35 +128,37 @@ struct TideHome: View {
         return store.activeMac != nil
     }
 
-    private var chatPreview: String? {
-        guard let id = chats.state.shown.convID, chats.state.shown.mac == store.activeMac?.id,
-              let text = chats.convs.first(where: { $0.id == id })?.last?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
-        return text
-    }
-
     private var headline: String {
-        if let item { return item.title }
+        if let item {
+            if item.verified { return "README test passed" }
+            return item.title
+        }
         if !connectedAccount { return "Connect your Mac" }
-        if chats.error != nil { return "Your Mac did not answer" }
-        return chatPreview == nil ? "What is on your mind?" : "Pick up where you left off"
+        if chats.error != nil && suggestions.isEmpty { return "Your Mac did not answer" }
+        return suggestions.isEmpty ? "What is on your mind?" : "Up next"
     }
 
     private var summary: String {
         if let item {
+            if item.verified {
+                return item.look.state == .done ? "Verified one new line in README.md. No review needed." :
+                    "Verified one new line in README.md. Your settings require review."
+            }
+            if let question = item.question { return question.title }
+            if let report = item.workerUpdate { return report }
             switch item.look.state {
             case .needsInput: return "Kessik needs your answer before work can continue."
             case .working: return "Work is in progress. You can keep chatting while this task runs."
             case .ready: return "The result is ready for you to review."
             case .failed: return "This task stopped. Open the activity to see what happened."
-            case .yourTurn: return "Kessik finished its turn. You can review the activity or reply."
+            case .yourTurn: return "The worker is idle. No result has been verified."
             default: return item.detail ?? ""
             }
         }
         if !connectedAccount { return "Choose a Mac in Settings to start a conversation and see your tasks." }
         if chats.error != nil { return "Check the connection in Settings. Your chat and tasks stay on your Mac." }
         if taskReadFailed { return "Open Tasks to try loading your latest work again." }
-        return chatPreview ?? "Start a conversation or choose a project from the menu."
+        return "Start a conversation or pin a project from the menu."
     }
 
     var body: some View {
@@ -116,6 +193,7 @@ struct TideHome: View {
                         VStack(alignment: .leading, spacing: 14) {
                             if compact { greeting.padding(.bottom, 6) }
                             focus
+                            if !suggestions.isEmpty { projectIdeas }
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 22)
@@ -234,24 +312,95 @@ struct TideHome: View {
             .accessibilityHint("Show tasks for this project")
             .modifier(ChannelMenu(repo: repo) { tasks(repo) })
         }
+        if let item, let reason = focusReason(item) {
+            Text(verbatim: reason)
+                .font(.appFootnote.weight(.medium))
+                .foregroundStyle(Theme.textSecondary)
+        }
         Text(verbatim: headline)
             .font(.system(.title, design: .serif))
             .tracking(-0.55)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-        Text(verbatim: summary)
-            .font(.body)
-            .foregroundStyle(Theme.textSecondary)
-            .lineSpacing(3)
-            .lineLimit(4)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 22) { actions }
-            VStack(alignment: .leading, spacing: 6) { actions }
+        if item?.workerUpdate != nil {
+            Label("Latest from the worker", systemImage: "text.bubble")
+                .font(.appFootnote.weight(.medium))
+                .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.top, 10)
+        if item != nil || suggestions.isEmpty {
+            Text(verbatim: summary)
+                .font(.body)
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(3)
+                .lineLimit(4)
+        }
+        if item != nil || suggestions.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 22) { actions }
+                VStack(alignment: .leading, spacing: 6) { actions }
+            }
+            .padding(.top, 10)
+        }
     }
 
-    private var needsSettings: Bool { item == nil && (!connectedAccount || chats.error != nil) }
+    private func focusReason(_ item: TaskItem) -> String? {
+        let label: String
+        switch item.look.state {
+        case .needsInput: label = "Waiting for an answer"
+        case .working: label = "In progress"
+        case .failed: label = "Stopped recently"
+        case .yourTurn: label = "Recent worker reply"
+        case .ready: label = "Review requested"
+        default: return nil
+        }
+        return item.date.map { label + " · " + TaskLook.age($0, now: .now) } ?? label
+    }
+
+    private var projectIdeas: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if item != nil {
+                Text("Other projects").font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            }
+            ForEach(suggestions) { suggestion in
+                Divider()
+                Button {
+                    if suggestion.destination == .tasks {
+                        tasks(suggestion.repo)
+                    } else {
+                        outbox.prepareProjectQuestion(suggestion.repo,
+                            topic: suggestion.destination == .board ? suggestion.title : nil)
+                        openChat(false)
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        let profile = profiles.profile(suggestion.repo)
+                        AgentMark(style: profile.style, state: .idle, size: 24,
+                                  colorOverride: profile.accent, isActive: false)
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: suggestion.repo).font(.appFootnote.weight(.semibold))
+                                .foregroundStyle(profile.accent)
+                            Text(verbatim: suggestion.title).font(.appBody.weight(.medium)).lineLimit(2)
+                            Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: suggestion.destination == .tasks ? "chevron.right" : "bubble.left")
+                            .font(.appSubheadline).foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, 13).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(suggestion.destination == .tasks ? "Show project tasks" : "Draft a question in Chat")
+                .modifier(ChannelMenu(repo: suggestion.repo) { tasks(suggestion.repo) })
+            }
+            if item == nil { allTasks }
+        }
+    }
+
+    private var needsSettings: Bool { item == nil && suggestions.isEmpty && (!connectedAccount || chats.error != nil) }
 
     @ViewBuilder private var actions: some View {
         Button {
@@ -262,7 +411,8 @@ struct TideHome: View {
             } else { openChat(false) }
         } label: {
             HStack(spacing: 9) {
-                Text(item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
+                Text(item?.look.state == .yourTurn && item?.question == nil ? "Ask worker" :
+                    item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
                 Image(systemName: "arrow.right")
             }
             .font(.subheadline.weight(.semibold))
@@ -272,6 +422,10 @@ struct TideHome: View {
             .background(Color.primary, in: Capsule())
         }
         .buttonStyle(.plain)
+        allTasks
+    }
+
+    private var allTasks: some View {
         Button { tasks(nil) } label: {
             Label("All tasks", systemImage: "checklist")
                 .font(.subheadline.weight(.semibold))

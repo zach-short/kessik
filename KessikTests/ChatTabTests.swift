@@ -297,6 +297,11 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertEqual(ProjectInspection.resolve("Change something in the sample app repo readme", names: names), "sample-app")
         XCTAssertNil(ProjectInspection.resolve("Update demo and sample-app", names: names))
         XCTAssertNil(ProjectInspection.resolve("Fix samples", names: names))
+        XCTAssertEqual(ProjectInspection.project("go ahead", previous: ["Use demo instead", "sample-app"], names: names), "demo")
+        XCTAssertNil(ProjectInspection.project("show choices for demo and sample-app", previous: ["demo"], names: names))
+        XCTAssertNil(ProjectInspection.project("go ahead", previous: ["demo and sample-app", "demo"], names: names))
+        XCTAssertNil(ProjectInspection.project("go ahead", previous: ["What is on my calendar?", "demo"], names: names))
+        XCTAssertEqual(ProjectInspection.project("go ahead", previous: ["You pick", "demo"], names: names), "demo")
     }
 
     func testChoicesStayWithTheAssistantInACleanTopic() throws {

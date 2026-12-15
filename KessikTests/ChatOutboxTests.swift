@@ -7,6 +7,21 @@ final class ChatOutboxTests: XCTestCase {
     private let macA = UUID()
     private let macB = UUID()
 
+    func testPreparingAProjectQuestionNeverSendsOrReplacesADraft() {
+        let box = ChatOutbox()
+        box.prepareProjectQuestion("sample-app")
+        XCTAssertEqual(box.draft, "What should we work on next in sample-app?")
+        XCTAssertNil(box.pending)
+        box.prepareProjectQuestion("another-app")
+        XCTAssertEqual(box.draft, "What should we work on next in sample-app?")
+        XCTAssertNotNil(box.notice)
+        box.draft = ""
+        box.submit("Already sent")
+        box.prepareProjectQuestion("another-app")
+        XCTAssertTrue(box.draft.isEmpty)
+        XCTAssertEqual(box.pending?.text, "Already sent")
+    }
+
     func testASendWithNoChatOpenStartsANewChatThatTakesIt() {
         let outbox = ChatOutbox()
         outbox.submit("Hello")

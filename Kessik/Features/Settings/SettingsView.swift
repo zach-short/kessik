@@ -117,6 +117,14 @@ struct SettingsView: View {
                     link(.macs, value: store.activeMac?.name ?? "None")
                     link(.appearance, value: appearance.label)
                     link(.tabs)
+                    #if KESSIK_HOME
+                    if assistantEnabled {
+                        NavigationLink { TaskRuleSettings() } label: {
+                            CalmLinkLabel("Task approvals", icon: "checklist.checked")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    #endif
                     link(.security)
                     link(.about, value: Bundle.main.shortVersion)
                 }
@@ -470,3 +478,130 @@ extension TabSetup {
                              path: "Settings > Tabs > \(title)", target: .settings([.tabs], setup: self)))
     }
 }
+
+
+#if KESSIK_HOME
+/// Settings for the active login only. The same display name on another Mac
+/// or a checkout moved to a new folder does not inherit a project override.
+struct TaskRuleSettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(MacLink.self) private var link
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var paths: [String] = []
+    @State private var reading = false
+    @State private var unavailable = false
+    private var host: Host? {
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestMode.isOn && TaskSamples.on {
+            var sample = Host(name: "Preview", hostname: "example.invalid", username: "preview")
+            sample.id = UUID(uuidString: "EDFB8368-246F-48F7-BDC9-419964152110")!
+            return sample
+        }
+        #endif
+        return store.activeMac
+    }
+    private var account: AssistantListAccount { AssistantListAccount(host, user) }
+
+    var body: some View {
+        Form {
+            if let mac = host {
+                let rules = TaskRules(mac: mac, user: user)
+                TaskRuleFields(rules: rules, path: nil)
+                Section("Project overrides") {
+                    if reading { ProgressView() }
+                    if unavailable {
+                        Button("Try loading projects again") { Task { await load(mac) } }
+                    } else if paths.isEmpty && !reading {
+                        Text("No projects found on this Mac.").foregroundStyle(.secondary)
+                    }
+                    ForEach(paths, id: \.self) { path in
+                        let name = (path as NSString).lastPathComponent
+                        NavigationLink(name) {
+                            Form { TaskRuleFields(rules: rules, path: path) }
+                                .scrollContentBackground(.hidden)
+                                .background(Theme.background)
+                                .navigationTitle(name)
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
+                        .accessibilityIdentifier("task-rules-project-" + name)
+                    }
+                }
+            } else {
+                Text("Choose a Mac to set task approvals.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Task approvals")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: account) {
+            paths = []
+            if let mac = host { await load(mac) }
+        }
+    }
+
+    private func load(_ mac: Host) async {
+        #if DEBUG && targetEnvironment(simulator)
+        if UITestMode.isOn {
+            paths = Set(TaskSamples.jobs.map(\.path)).sorted()
+            return
+        }
+        #endif
+        let source = account
+        reading = true
+        unavailable = false
+        defer { if account == source { reading = false } }
+        guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
+              (try? await link.ensureConnected()) != nil,
+              let listing = try? await link.run(JobStart.reposCommand), !Task.isCancelled,
+              account == source, link.host.id == mac.id, link.host.sameLogin(as: mac),
+              let result = JobStart.parseRepos(listing) else {
+            if account == source { unavailable = true }
+            return
+        }
+        paths = result.repos.compactMap { $0["path"] }.sorted {
+            ($0 as NSString).lastPathComponent.localizedStandardCompare(($1 as NSString).lastPathComponent) == .orderedAscending
+        }
+    }
+}
+
+private struct TaskRuleFields: View {
+    let rules: TaskRules
+    let path: String?
+    @AppStorage private var start: TaskRules.Start
+    @AppStorage private var review: TaskRules.Review
+
+    init(rules: TaskRules, path: String?) {
+        self.rules = rules
+        self.path = path
+        _start = AppStorage(wrappedValue: rules.start(path), rules.key(path) + ".start")
+        _review = AppStorage(wrappedValue: rules.review(path), rules.key(path) + ".review")
+    }
+
+    var body: some View {
+        Section {
+            Picker("Before starting", selection: $start) {
+                if path != nil { Text("Use default").tag(TaskRules.Start.inherit) }
+                Text("Always ask").tag(TaskRules.Start.ask)
+                Text("Allow README tests").tag(TaskRules.Start.tests)
+            }
+            .pickerStyle(.inline)
+        } header: {
+            Text(path == nil ? "Default for this Mac" : "This project")
+        } footer: {
+            let name = path.map { ($0 as NSString).lastPathComponent } ?? "[project]"
+            Text("Send \"Run a test task in \(name)\" to add one line to README.md. Use this only for trusted projects. Other changes require approval.")
+        }
+        Section {
+            Picker("When work ends", selection: $review) {
+                if path != nil { Text("Use default").tag(TaskRules.Review.inherit) }
+                Text("Review every result").tag(TaskRules.Review.always)
+                Text("Skip verified tests").tag(TaskRules.Review.exceptions)
+            }
+            .pickerStyle(.inline)
+        } footer: {
+            Text("Only an exact match can skip review. Questions and failures still appear.")
+        }
+    }
+}
+#endif

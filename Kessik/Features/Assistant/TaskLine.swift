@@ -151,6 +151,8 @@ struct TaskItem: Identifiable, Equatable {
     var updatedAt: String?
     /// The job's tmux session, only while the job can have one.
     var session: String?
+    var workerUpdate: String?
+    var verified = false
     var question: TaskQuestion?
     /// A note's due day, such as 2026-12-31.
     var due: String?
@@ -161,7 +163,7 @@ struct TaskItem: Identifiable, Equatable {
     var id: Kind { kind }
 
     /// True for a job that ended: it finished, or it failed.
-    var ended: Bool { !isNote && (status == "finished" || status == "failed") }
+    var ended: Bool { !isNote && (verified || status == "finished" || status == "failed") }
 
     /// A local acknowledgement covers only the version of the result that was reviewed.
     func seen(_ update: String?) -> TaskItem {
@@ -256,6 +258,7 @@ struct TaskItem: Identifiable, Equatable {
             guard look.state == .note, let due, let day = Self.day(due) else { return nil }
             return "Due " + day.formatted(.dateTime.month(.abbreviated).day())
         }
+        if verified { return "Verified one new line in README.md." }
         return question?.title ?? TaskLook.eventLine(lastEvent)
     }
 
@@ -468,7 +471,7 @@ enum TaskSeenStore {
         var times = seenTimes(defaults)
         var started = false
         var due: [Int] = []
-        for item in items where item.look.state == .done {
+        for item in items where item.look.state == .done && item.status != "waiting" {
             guard let job = item.jobID else { continue }
             let key = recordKey(mac: mac, job: job)
             guard let seen = times[key].flatMap(TaskItem.parse) else {
@@ -665,12 +668,16 @@ struct TaskLine: View {
 
     /// A middle dot and the state word, only for a task that needs the owner or could not finish.
     private var state: Text? {
+        if item.verified {
+            return Text(look.state == .done ? "Verified" : "Review").foregroundStyle(Theme.online)
+        }
         guard look.showsInChat, let word = look.word else { return nil }
         return Text(verbatim: "\u{00B7} ").foregroundStyle(Theme.textTertiary)
             + Text(verbatim: word).fontWeight(.medium).foregroundStyle(look.color)
     }
 
     private var accessibilityText: String {
+        if item.verified { return item.title + (look.state == .done ? ", verified" : ", ready for review") }
         guard look.showsInChat, let word = look.word else { return "Task: \(item.title)" }
         return "Task: \(item.title). \(word)"
     }
@@ -991,5 +998,44 @@ struct ChatTaskClose: Identifiable, Equatable {
     func matches(_ card: Assistant.Card?) -> Bool {
         guard let card, proposed, card.status == "proposed" else { return false }
         return self == Self(card)
+    }
+}
+
+
+/// Resolve a read against the task cards the owner can see. Never look up an
+/// unrelated job by position in the Mac's list, even if the original job ended.
+enum ChatTaskLookup: Equatable {
+    case current, waiting
+
+    init?(_ text: String) {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        let request = words.replacingOccurrences(of: #"^(?:(?:can|could|would) you )?(?:please )?"#,
+                                                with: "", options: .regularExpression)
+        switch request {
+        case "what is waiting for me", "what s waiting for me", "what needs my input",
+             "which tasks need my input", "show waiting tasks", "what needs my attention":
+            self = .waiting
+        default:
+            let pattern = #"^(?:(?:open|show|show me) (?:this|that|the last|the latest) (?:task|job)|(?:show|show me|check) (?:its|this task s|that task s) (?:status|progress)|(?:what is|what s) (?:it|this task|that task) waiting for|why (?:did it stop|is it stuck|is this task stuck))$"#
+            guard request.range(of: pattern, options: .regularExpression) != nil else { return nil }
+            self = .current
+        }
+    }
+
+    func items(messages: [Assistant.Message], jobs: [Assistant.Job], waiting: [TaskItem]) -> [TaskItem] {
+        if self == .waiting {
+            return waiting.filter { item in
+                jobs.contains { $0.id == item.jobID && $0.archivedAt == nil }
+            }
+        }
+        let turn = messages.reversed().prefix { !$0.isUser && $0.topicId == messages.last?.topicId }
+        var seen = Set<Int>()
+        return turn.compactMap(\.card).compactMap { card in
+            guard seen.insert(card.id).inserted,
+                  let job = jobs.first(where: { $0.id == card.id }),
+                  job.archivedAt == nil, job.repo == card.repo, job.path == card.path,
+                  job.task == card.task, let item = TaskItem(job: job) else { return nil }
+            return waiting.first(where: { $0.jobID == job.id }) ?? item
+        }.reversed()
     }
 }

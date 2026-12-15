@@ -11,6 +11,105 @@ final class TaskUITests: XCTestCase {
                       model: "opus", task: task, status: status, lastEvent: event, updatedAt: updatedAt, archivedAt: nil)
     }
 
+    func testOnlyWorkerReportsAppearInProgress() throws {
+        let pane = """
+        ❯ Result: fake prompt
+        ⏺ Progress: Added a test.
+        Build output
+        ⏺ Progress: Added a test.
+        ⏺ Bash(git status)
+        ⏺ Progress: Checked both paths.
+        ⏺ Blocked: Waiting for an answer.
+        """
+        XCTAssertEqual(WorkerUpdate.reports(pane), ["Progress: Added a test.", "Progress: Checked both paths.",
+                                                     "Blocked: Waiting for an answer."])
+        XCTAssertNil(WorkerUpdate.headline("No worker report", lastEvent: "working"))
+        let raw = #"{"ok":true,"card":{"id":5,"repo":"sample","path":"/work/sample","tier":"Light","task":"Check one line","warnings":[],"status":"proposed","writer":"readme-test","message_id":18}}"#
+        let card = try XCTUnwrap(AssistantLink.decode(JobFollow.CardReply.self, from: raw).card)
+        XCTAssertEqual(card.messageId, 18)
+        XCTAssertEqual(card.writer, ReadmeTest.kind)
+    }
+
+    func testRulesInheritAcrossProjectsButNeverAcrossAccounts() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mac = Host(name: "Computer", hostname: "localhost", username: "owner")
+        let rules = TaskRules(mac: mac, user: "agent", defaults: defaults)
+        let path = "/work/project"
+        XCTAssertFalse(rules.permitsTest(path))
+        defaults.set("tests", forKey: rules.key(nil) + ".start")
+        XCTAssertTrue(rules.permitsTest(path))
+        XCTAssertFalse(TaskRules(mac: mac, user: "other", defaults: defaults).permitsTest(path))
+        defaults.set("ask", forKey: rules.key(path) + ".start")
+        XCTAssertFalse(rules.permitsTest(path))
+        XCTAssertTrue(rules.permitsTest("/work/other"))
+        XCTAssertTrue(rules.requiresReview(path, verified: false))
+        XCTAssertFalse(rules.requiresReview(path, verified: true))
+        defaults.set("always", forKey: rules.key(path) + ".review")
+        XCTAssertTrue(rules.requiresReview(path, verified: true))
+    }
+
+    func testTestGrantCannotAuthorizeAnotherTaskOrClaimAnIdleWorkerPassed() throws {
+        XCTAssertTrue(ReadmeTest.requested("Run a test task in sample app", project: "sample-app"))
+        XCTAssertFalse(ReadmeTest.requested("Run a test task in sample app and deploy", project: "sample-app"))
+        XCTAssertFalse(ReadmeTest.requested("Do not run a test task in sample app", project: "sample-app"))
+        var card = card("proposed")
+        card.task = ReadmeTest.task(18)
+        card.messageId = 18
+        card.writer = ReadmeTest.kind
+        card.tier = "Light"
+        XCTAssertTrue(ReadmeTest.matches(card, message: 18, path: card.path))
+        XCTAssertFalse(ReadmeTest.matches(card, message: 19, path: card.path))
+        XCTAssertFalse(ReadmeTest.matches(card, message: 18, path: "/other/demo-app"))
+        card.warnings = ["Requires review"]
+        XCTAssertFalse(ReadmeTest.matches(card, message: 18, path: card.path))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mac = Host(name: "Example", hostname: "localhost", username: "owner")
+        let rules = TaskRules(mac: mac, user: "agent", defaults: defaults)
+        var test = job("waiting", task: card.task, event: "stop")
+        test.tier = "Light"
+        rules.track(job: test.id, path: test.path, message: 18, digest: "expected")
+        let item = try XCTUnwrap(TaskItem(job: test))
+        XCTAssertFalse(rules.verify(test, actual: "different"))
+        XCTAssertFalse(rules.reporting(item, job: test).verified)
+        test.lastEvent = "needs"
+        XCTAssertFalse(rules.verify(test, actual: "expected"))
+        test.lastEvent = "stop"
+        XCTAssertTrue(rules.verify(test, actual: "expected"))
+        XCTAssertEqual(rules.reporting(item, job: test).look.state, .done)
+        defaults.set("always", forKey: rules.key(test.path) + ".review")
+        XCTAssertEqual(rules.reporting(item, job: test).look.state, .ready)
+        test.updatedAt = "later"
+        XCTAssertFalse(rules.reporting(item, job: test).verified)
+    }
+
+    func testTaskLookupUsesTheLastTurnAndCurrentJobIdentity() throws {
+        let lookup = try XCTUnwrap(ChatTaskLookup("What is it waiting for?"))
+        XCTAssertEqual(ChatTaskLookup("Could you show me its progress?"), lookup)
+        XCTAssertEqual(ChatTaskLookup("What needs my input?"), .waiting)
+        XCTAssertNil(ChatTaskLookup("Do not open this job"))
+        XCTAssertNil(ChatTaskLookup("Show this task and stop it"))
+        let first = message(1, card: card("started"))
+        let second = message(2, card: card("started", id: 8))
+        let jobs = [job("waiting", id: 8), job("started"), job("started", id: 90)]
+        let group = [first, second, message(3)]
+        XCTAssertEqual(lookup.items(messages: group, jobs: jobs, waiting: []).compactMap(\.jobID), [7, 8])
+        XCTAssertTrue(lookup.items(messages: group + [message(4, role: "user")], jobs: jobs, waiting: []).isEmpty)
+        var other = message(3)
+        other.topicId = 100
+        XCTAssertTrue(lookup.items(messages: [first, other], jobs: jobs, waiting: []).isEmpty)
+        var changed = jobs
+        changed[0].path = "/other"
+        changed[1].archivedAt = changed[1].updatedAt
+        XCTAssertTrue(lookup.items(messages: group, jobs: changed, waiting: []).isEmpty)
+        let waiting = try XCTUnwrap(TaskItem(job: jobs[0]))
+        XCTAssertEqual(ChatTaskLookup.waiting.items(messages: [], jobs: jobs, waiting: [waiting]), [waiting])
+        XCTAssertTrue(ChatTaskLookup.waiting.items(messages: [], jobs: [], waiting: [waiting]).isEmpty)
+    }
+
     func testChatCloseIsExplicitAndLimitedToTheCurrentThread() throws {
         XCTAssertTrue(ChatTaskClose.requested("Close this task it\u{2019}s no longer relevant"))
         XCTAssertTrue(ChatTaskClose.requested("Can you cancel that job?"))
@@ -37,6 +136,28 @@ final class TaskUITests: XCTestCase {
         archived.archivedAt = "yesterday"
         XCTAssertNil(TaskItem(card: archived))
         XCTAssertNotNil(TaskItem(card: archived, job: job("waiting")))
+    }
+
+    func testHomeRanksLiveEvidenceInsteadOfTheLastChatLine() throws {
+        let now = try XCTUnwrap(TaskItem.parse("2026-12-11T12:00:00Z"))
+        var archived = job("waiting", repo: "old-test")
+        archived.archivedAt = archived.updatedAt
+        let idle = job("waiting", id: 8, repo: "yesterday", event: "stop")
+        XCTAssertNil(TideFocus.pick([archived, idle], mac: nil, now: now))
+        let jobs = [archived, idle, job("waiting", id: 9, repo: "waiting"),
+                    job("started", id: 10, repo: "current"), job("started", id: 11, repo: "working")]
+        let notes = [note(1, due: "2026-12-10", repo: "due"), note(2, done: true, repo: "closed")]
+        let boards = [ProjectInspection.OpenItem(repo: "board", title: "Test search", source: "Open in TODO.md", modified: 1)]
+        let ranked = HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: ["board"], pinned: ["working"],
+                                           boards: boards, excluding: "current", now: now)
+        XCTAssertEqual(ranked.map(\.repo), ["waiting", "due", "working"])
+        XCTAssertEqual(ranked[1].reason, "Overdue")
+        let rest = HomeSuggestion.ranked(jobs: [archived], notes: [], projects: ["board", "tools"],
+                                         pinned: ["tools"], boards: boards, excluding: nil, now: now)
+        XCTAssertEqual(Set(rest.map(\.repo)), ["board", "tools"])
+        XCTAssertTrue(rest.contains { $0.title == "Test search" && $0.destination == .board })
+        XCTAssertTrue(HomeSuggestion.ranked(jobs: [archived], notes: [], projects: [], pinned: [],
+                                             boards: boards, excluding: nil).isEmpty)
     }
 
     func testHomeOnlyRecommendsCurrentWorkAndPrefersAnAnswer() {

@@ -47,6 +47,26 @@ shortcut. Chat offers the tasks from the most recent request when the owner asks
 Only a tap on a specific action can decline, archive or stop work. Read the current state again
 before making that change.
 
+### 2026-12-15 Home suggestions and approval rules
+
+Home shows one live task and up to three other projects. Never turn old chat text into
+a suggestion. Check for a waiting question, a due note, work in progress, a recent failure
+or an open project item. Show the reason. A pin breaks ties and keeps an otherwise empty
+project available. A board item opens a draft. It cannot start work. Read known projects
+in groups of 60 and take the first eligible entry in TODO.md or PASSOFF.md per project.
+
+Settings > Task approvals has defaults per Mac and login, with overrides per project
+path. Starts require approval by default. The only optional shortcut is an explicit
+README test in the main chat. It requires the matching server recipe, the original
+request and a check of the file. Keep the question visible if evidence is missing.
+Only a verified result can skip review. A worker that stops can still need input.
+
+Home can show the latest worker update. A progress question stays in the editor until
+the worker can receive it and the owner sends it. The terminal view cannot supply a
+reliable overnight history. The next step is a record on the Mac for each task, with
+the project, worker, changes, checks and open questions. Use it to recover after a
+restart and to request independent review under the project rules.
+
 ## Code map
 
 - `Kessik/`: the app (App, Components, Features, Models, SSH, Theme).

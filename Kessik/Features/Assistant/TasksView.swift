@@ -66,7 +66,12 @@ struct TasksView<Options: View>: View {
         _ = seenTick
         _ = chats.reviewRevision
         let mac = store.activeMac?.id
-        return jobs.compactMap(TaskItem.init(job:)).map { waiting.applying($0.seen(mac: mac), account: account) }
+        let rules = store.activeMac.map { TaskRules(mac: $0, user: user) }
+        return jobs.compactMap { job -> TaskItem? in
+            guard let item = TaskItem(job: job) else { return nil }
+            let result = rules?.reporting(item, job: job) ?? item
+            return waiting.applying(result.seen(mac: mac), account: account)
+        }
             + notes.map(TaskItem.init(note:))
     }
 

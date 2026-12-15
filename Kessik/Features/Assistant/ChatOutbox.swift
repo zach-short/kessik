@@ -16,6 +16,7 @@ struct PendingSend: Equatable {
     var text: String
     /// The chat screen that may take it. Nil until the Assistant page has chosen one.
     var target: UUID?
+    var fromComposer = false
 }
 
 /// The hand-off between the shell's chat box and a chat (Kessik Home). The shell owns the box and
@@ -50,15 +51,32 @@ final class ChatOutbox {
     /// True while a page pushed from Chat has its own text field, so the box steps aside.
     var boxHidden = false
 
+    /// The project is visible in the question. Opening the drawer never sends a
+    /// message or silently adds a different project to an unfinished request.
+    func prepareProjectQuestion(_ repo: String, topic: String? = nil) {
+        guard pending == nil, draft.isEmpty else {
+            notice = pending == nil ? "Finish your draft before asking about \(repo)." : Self.waitNotice
+            noticeID = UUID()
+            return
+        }
+        notice = nil
+        if let topic {
+            let title = String(reflecting: topic)
+            draft = "In \(repo), is the board item titled \(title) still relevant? Explain only. Do not run the task."
+        } else {
+            draft = "What should we work on next in \(repo)?"
+        }
+    }
+
     /// The box sends a message.
     /// It never replaces a send that waits: the new text goes back into the box.
-    func submit(_ text: String) {
+    func submit(_ text: String, fromComposer: Bool = false) {
         if pending != nil {
             restore(text, notice: Self.waitNotice)
             return
         }
         notice = nil
-        pending = PendingSend(text: text)
+        pending = PendingSend(text: text, fromComposer: fromComposer)
     }
 
     enum Decision: Equatable {

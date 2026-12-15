@@ -26,6 +26,7 @@ struct ChatView: View {
     @State private var thinking = false
     @State private var error: String?
     @State private var editing: Assistant.Card?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var busyCard: Int?
     @State private var launch: SessionLaunch?
     /// The job whose activity sheet is open. A tap on a job card opens this, never the terminal.
@@ -40,6 +41,10 @@ struct ChatView: View {
     @State private var jobs: [Assistant.Job] = []
     @State private var waiting = WaitingQuestions()
     @State private var questionRead = 0
+    @State private var taskLookup: ChatTaskLookup?
+    private var taskMatches: [TaskItem] {
+        taskLookup?.items(messages: messages, jobs: jobs, waiting: root ? needsInput : []) ?? []
+    }
     @State private var closeChoices: [ChatTaskClose] = []
     @State private var closeAccount: AssistantListAccount?
     @State private var closeNotice: String?
@@ -144,10 +149,16 @@ struct ChatView: View {
                     }
                     // A job that waits for the owner gets one line at the end of the chat. It is
                     // drawn from the jobs list, not stored.
-                    if root {
+                    if taskLookup == .waiting, !taskMatches.isEmpty {
+                        Bubble(text: "Which task do you want to review?", mine: false)
+                    }
+                    if root && taskLookup != .current {
                         ForEach(needsInput) { item in
                             NeedsInputLine(item: item) { openThread(item) }
                         }
+                    }
+                    if taskLookup == .current, !taskMatches.isEmpty {
+                        TaskLineList(items: taskMatches, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
                     }
                     if !closeChoices.isEmpty { closePicker }
                     if let closeNotice { Bubble(text: closeNotice, mine: false) }
@@ -189,11 +200,19 @@ struct ChatView: View {
                 if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
             }
             // Only a new last message scrolls down; an older page above keeps the place.
-            .onChange(of: messages.last?.id) { scrollDown(proxy) }
+            .onChange(of: messages.last?.id) {
+                taskLookup = nil
+                scrollDown(proxy)
+            }
             .onChange(of: thinking) { scrollDown(proxy) }
+            .onChange(of: taskMatches) { scrollDown(proxy) }
             .onChange(of: closeChoices) { scrollDown(proxy) }
             .onChange(of: closeNotice) { scrollDown(proxy) }
+            .onChange(of: chats.reviewRevision) {
+                if !Self.sampleMode { Task { await loadJobs() } }
+            }
             .onChange(of: questionAccount) {
+                taskLookup = nil
                 closeChoices = []
                 closeNotice = nil
             }
@@ -356,7 +375,7 @@ struct ChatView: View {
     /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
     /// turn is not one of them.
     private var needsInput: [TaskItem] {
-        jobs.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
+        jobs.filter { $0.archivedAt == nil }.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
             .filter { $0.look.state == .needsInput }
     }
 
@@ -370,7 +389,10 @@ struct ChatView: View {
         case .tasks(let list):
             let items = list.compactMap { message -> TaskItem? in
                 guard let card = message.card else { return nil }
-                return TaskItem(card: card, job: jobs.first { $0.id == card.id })
+                let job = jobs.first { $0.id == card.id }
+                guard let item = TaskItem(card: card, job: job) else { return nil }
+                guard let job, let mac = store.activeMac, mac.id == target.mac else { return item }
+                return TaskRules(mac: mac, user: user).reporting(item, job: job).seen(mac: mac.id)
             }
             if !items.isEmpty {
                 TaskLineList(items: items, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
@@ -466,6 +488,7 @@ struct ChatView: View {
     /// Sends what the shell's chat box aimed at this screen. While a reply is coming, the text
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
+        let fromComposer = outbox.pending?.fromComposer == true
         guard let body = outbox.take(for: target.instance) else { return }
         // An earlier chat never tries a send; the text goes back into the box.
         if readOnly {
@@ -483,11 +506,16 @@ struct ChatView: View {
         guard !processingClose, busyCard == nil else { outbox.bounce(body); return }
         closeNotice = nil
         closeChoices = []
-        if ChatTaskClose.requested(body) {
-            await prepareClose()
+        taskLookup = nil
+        if let lookup = ChatTaskLookup(body) {
+            await prepareTasks(lookup)
             return
         }
-        await send(body)
+        if ChatTaskClose.requested(body) {
+            await prepareTasks(nil)
+            return
+        }
+        await send(body, fromComposer: fromComposer)
     }
 
     private var closePicker: some View {
@@ -511,8 +539,9 @@ struct ChatView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    private func prepareClose() async {
+    private func prepareTasks(_ lookup: ChatTaskLookup?) async {
         let account = questionAccount
+        let last = messages.last?.id
         processingClose = true
         defer { processingClose = false }
         error = nil
@@ -523,12 +552,35 @@ struct ChatView: View {
             }
             do {
                 let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs")
-                guard account == questionAccount, !Task.isCancelled else { return }
+                guard account == questionAccount, !Task.isCancelled,
+                      chats.state.shown.instance == target.instance else { return }
+                guard last == messages.last?.id else {
+                    closeNotice = "The conversation changed. Please ask again."
+                    return
+                }
                 jobs = result.jobs
             } catch {
                 self.error = describe(error, mac)
                 return
             }
+        }
+        if let lookup {
+            if lookup == .waiting, waiting.key != questionKey {
+                let key = questionKey
+                let result = await WaitingQuestions.read(key, link: link)
+                guard key == questionKey, last == messages.last?.id, !Task.isCancelled else { return }
+                waiting = result
+            }
+            let items = lookup.items(messages: messages, jobs: jobs, waiting: root ? needsInput : [])
+            if items.count == 1, let item = items.first {
+                openThread(item)
+            } else if items.isEmpty {
+                closeNotice = lookup == .waiting ? "No tasks show a request for input." :
+                    "I could not match this reply to a current task. Open Tasks to choose one."
+            } else {
+                taskLookup = lookup
+            }
+            return
         }
         closeAccount = account
         closeChoices = ChatTaskClose.choices(messages: messages, jobs: jobs)
@@ -720,7 +772,7 @@ struct ChatView: View {
         }
     }
 
-    private func send(_ body: String) async {
+    private func send(_ body: String, fromComposer: Bool) async {
         guard let mac = store.activeMac else {
             outbox.restore(body, notice: ChatOutbox.noMacNotice)
             return
@@ -730,9 +782,17 @@ struct ChatView: View {
         do {
             // Everything by its id, or null, which the mini routes to Everything. Never an earlier chat.
             let account = user
+            let rules = TaskRules(mac: mac, user: account)
+            let project = ProjectInspection.resolve(body, names: chats.repos)
+            let direct = fromComposer && root && project.map { ReadmeTest.requested(body, project: $0) } == true
+            var plannedPath: String?
             var payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
             if let snapshot = await ProjectInspection.inspect(body, history: messages, known: chats.repos, on: mac, link: link) {
                 payload["project"] = snapshot
+                if direct, let project, snapshot["name"] as? String == project, let home = assistant.macHome {
+                    let paths = JobStart.knownRepos(home: home).filter { ($0 as NSString).lastPathComponent == project }
+                    if paths.count == 1, let path = paths.first, rules.permitsTest(path) { plannedPath = path }
+                }
             }
             guard !Task.isCancelled, !closing, store.activeMac?.id == mac.id, store.activeMac?.sameLogin(as: mac) == true,
                   store.activeMac?.jump == mac.jump,
@@ -750,6 +810,9 @@ struct ChatView: View {
             chats.setWriting(sent.conv, true)
             chats.noteSeen(conv: sent.conv, mac: target.mac)
             await poll(mac: mac, conv: sent.conv)
+            if let plannedPath, !sent.queuedBehind, error == nil, user == account {
+                await runRequestedTest(sent, body: body, path: plannedPath, mac: mac, rules: rules)
+            }
         } catch {
             thinking = false
             // The fixed refusals of an earlier chat or a channel show as they are; the draft stays.
@@ -841,8 +904,10 @@ struct ChatView: View {
 
     /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.
     private func loadJobs() async {
-        guard let mac = store.activeMac,
-              let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs else { return }
+        let source = questionAccount
+        guard let mac = store.activeMac, target.mac == mac.id,
+              let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
+              !Task.isCancelled, questionAccount == source else { return }
         jobs = list
         TaskSeenStore.observe(list, mac: mac.id)
     }
@@ -853,10 +918,39 @@ struct ChatView: View {
         messages = ChatPaging.replaceNewest(r.messages, in: messages)
     }
 
+    /// Only a send from the composer can use its own grant. Never replay it
+    /// from a history load, a suggested reply, a different login or a later turn.
+    private func runRequestedTest(_ sent: AssistantReply.SentSurface, body: String, path: String,
+                                  mac: Host, rules: TaskRules) async {
+        let turn = messages.drop(while: { $0.id < sent.message })
+        let cards = turn.compactMap(\.card)
+        guard cards.count == 1, let card = cards.first,
+              turn.first?.id == sent.message, turn.first?.isUser == true, turn.first?.text == body,
+              !turn.dropFirst().contains(where: \.isUser), turn.first?.tainted == false,
+              ReadmeTest.matches(card, message: sent.message, path: path) else { return }
+        let last = messages.last?.id
+        func current() -> Bool {
+            guard let active = store.activeMac else { return false }
+            return !Task.isCancelled && scenePhase == .active && !closing && !thinking && !readOnly &&
+                target.instance == chats.state.shown.instance && convID == sent.conv && last == messages.last?.id &&
+                rules.scope == TaskRules(mac: active, user: user).scope && rules.permitsTest(path) &&
+                link.host.id == mac.id && link.host.sameLogin(as: mac) && link.host.jump == mac.jump
+        }
+        guard busyCard == nil, current() else { return }
+        busyCard = card.id
+        defer { busyCard = nil }
+        guard let expected = await ReadmeTest.digest(path, append: ReadmeTest.line(sent.message), link: link),
+              current() else { return }
+        await approve(card, edits: ["recipe": ReadmeTest.kind, "message": sent.message, "path": path],
+                      test: (rules, expected))
+    }
+
     /// Approve, then start the job in tmux over the admin login. The assistant's user sends only fields;
     /// `JobStart` checks them and builds the command here.
-    private func approve(_ card: Assistant.Card, edits: [String: Any]?) async {
+    private func approve(_ card: Assistant.Card, edits: [String: Any]?,
+                         test: (rules: TaskRules, expected: String)? = nil) async {
         guard let mac = store.activeMac else { return }
+        let owner = user
         busyCard = card.id
         defer { busyCard = nil }
         do {
@@ -864,15 +958,38 @@ struct ChatView: View {
             let ok: Bool
             var note = ""
             do {
-                try await start(job)
+                if let test {
+                    guard let active = store.activeMac, !Task.isCancelled, scenePhase == .active,
+                          test.rules.scope == TaskRules(mac: active, user: user).scope,
+                          test.rules.permitsTest(card.path), ReadmeTest.matches(job, card: card) else {
+                        throw JobStart.Rejected(reason: "the approved test changed")
+                    }
+                }
+                // A manual approval of the unchanged test still gets a verified result.
+                var expected = test?.expected
+                if edits == nil, let message = card.messageId,
+                   ReadmeTest.matches(card, message: message, path: job.path), ReadmeTest.matches(job, card: card) {
+                    guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
+                          let digest = await ReadmeTest.digest(job.path, append: ReadmeTest.line(message), link: link),
+                          user == owner else {
+                        throw JobStart.Rejected(reason: "could not verify the starting README")
+                    }
+                    expected = digest
+                }
+                try await start(job, on: mac, testDigest: expected)
+                if let expected {
+                    TaskRules(mac: mac, user: owner).track(job: job.id, path: job.path,
+                                                           message: card.messageId, digest: expected)
+                }
                 ok = true
             } catch {
                 ok = false
                 note = describe(error, mac)
                 self.error = note
             }
-            _ = try? await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "card-started", [card.id],
+            _ = try? await assistant.call(AssistantReply.Empty.self, to: mac, user: owner, "card-started", [card.id],
                                           payload: ["ok": ok, "note": note])
+            chats.reviewRevision += 1
             await reload(card: card.id)
             await loadJobs()
         } catch {
@@ -880,12 +997,16 @@ struct ChatView: View {
         }
     }
 
-    private func start(_ job: Assistant.JobSpec) async throws {
+    private func start(_ job: Assistant.JobSpec, on mac: Host, testDigest: String?) async throws {
         _ = try await link.ensureConnected()
         if assistant.macHome == nil, let output = try? await link.run(JobStart.reposCommand) {
             assistant.macHome = JobStart.parseRepos(output)?.home
         }
-        let arguments = try JobStart.claudeArguments(for: job, home: assistant.macHome ?? "")
+        guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
+              store.activeMac?.id == mac.id, !Task.isCancelled else {
+            throw JobStart.Rejected(reason: "the active Mac changed")
+        }
+        let arguments = try JobStart.claudeArguments(for: job, home: assistant.macHome ?? "", testDigest: testDigest)
         let output = try await link.run(Tmux.startDetachedCommand(name: job.session, path: job.path, claudeArguments: arguments))
         switch Tmux.parseStart(output) {
         case .started, .alreadyRunning: break
