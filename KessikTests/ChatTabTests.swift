@@ -16,6 +16,25 @@ final class ChatDrawerTests: XCTestCase {
         [conv(1, "Old", "2026-12-01T10:00:00Z"), conv(2, "New", "2026-12-09T10:00:00Z")]
     }
 
+    func testDrawerShowsProgressOnlyWhileWaitingForFirstStatus() {
+        let chats = ChatList()
+        XCTAssertFalse(chats.waitingForStatus)
+        chats.loading = true
+        XCTAssertTrue(chats.waitingForStatus)
+
+        chats.health = Assistant.Health(primaryModel: true, routerModel: true, load: [], diskFreeGb: 120,
+                                        loopMode: "shadow", jobsRunning: 0)
+        chats.loading = false
+        chats.loading = true
+        XCTAssertFalse(chats.waitingForStatus)
+        chats.health?.primaryModel = false
+        XCTAssertFalse(chats.waitingForStatus)
+
+        chats.health = nil
+        chats.error = "Unavailable"
+        XCTAssertFalse(chats.waitingForStatus)
+    }
+
     func testEverythingShowsTheNewestChatAndClosesPushedPages() {
         var state = ChatTabState(mac: macA)
         state.open(conv: 1, mac: macA)

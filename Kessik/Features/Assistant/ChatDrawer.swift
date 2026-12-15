@@ -277,6 +277,9 @@ final class ChatList {
 
     // MARK: Status
 
+    /// A background refresh keeps the last result visible until the Mini answers.
+    var waitingForStatus: Bool { loading && health == nil && error == nil }
+
     func statusColor(_ assistant: AssistantLink) -> Color {
         switch assistant.state {
         case .connected: health.map { $0.primaryModel ? Theme.online : Theme.warning } ?? Theme.online
@@ -714,16 +717,25 @@ struct ChatDrawer: View {
     @ViewBuilder
     private var statusLine: some View {
         let failed = chats.error != nil
+        let waiting = chats.waitingForStatus
         HStack(spacing: Theme.Space.s) {
             Circle()
                 .fill(failed ? Theme.warning : chats.statusColor(assistant))
                 .frame(width: 8, height: 8)
+                .opacity(waiting ? 0 : 1)
+                // Keep both views in the panel before its slide starts.
+                .overlay {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(Theme.textSecondary)
+                        .fixedSize()
+                        .opacity(waiting ? 1 : 0)
+                }
                 .accessibilityHidden(true)
             Text(verbatim: chats.error ?? chats.statusText(assistant, hasMac: store.activeMac != nil))
                 .font(.appFootnote)
                 .foregroundStyle(failed ? Theme.warning : Theme.textSecondary)
                 .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
-            if chats.loading { ProgressView().controlSize(.mini).tint(Theme.textSecondary) }
         }
         .accessibilityElement(children: .combine)
         if chats.reposSent == false, !failed {
