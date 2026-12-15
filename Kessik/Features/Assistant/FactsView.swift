@@ -129,8 +129,8 @@ struct FactsView: View {
     @State private var sharing = FactSharing()
     @State private var confirmShare: Assistant.Fact?
     @State private var showKey = false
-    /// Item 132: About me asks for Face ID each time it opens, with a fresh context and not the app's.
-    @State private var gate = PageGate(reason: "Open About me")
+    /// The optional page check uses a separate authentication context.
+    @State private var gate = PageGate(reason: "Open About me", required: AppLock.aboutMeEnabled())
 
     struct FactDraft: Identifiable {
         var id: Int?
@@ -150,7 +150,7 @@ struct FactsView: View {
         return "\(count) Only the model on your Mac reads them, unless you share one with Claude."
     }
 
-    /// No fact is read or shown until Face ID passes. A failed or canceled check shows a locked state
+    /// With the page lock on, no fact is read or shown until Face ID passes. A failed or canceled check shows a locked state
     /// with a retry. Each new open asks again.
     var body: some View {
         Group {
@@ -315,7 +315,7 @@ struct FactsView: View {
     }
 
     private func load() async {
-        // No fact is read before the Face ID check of this open passed.
+        // A locked page must pass its own check before reading any fact.
         guard gate.showsContent else { return }
         #if DEBUG
         // Synthetic facts for simulator screenshots, where no Mac answers. Debug builds only.
@@ -332,7 +332,10 @@ struct FactsView: View {
             return
         }
         #endif
-        guard let mac = store.activeMac else { return }
+        guard let mac = store.activeMac else {
+            error = "Choose a Mac in Settings to see your facts."
+            return
+        }
         sharing.describe = { BridgeLink.message(for: $0, host: mac) }
         do {
             facts = try await assistant.call(AssistantReply.Facts.self, to: mac, user: user, "facts").facts

@@ -3,8 +3,7 @@ import CryptoKit
 import LocalAuthentication
 
 extension SettingsKey {
-    /// The "Lock Kessik with Face ID" switch (item 132; before it, "Require Face ID to log in"). On by
-    /// default. On: the app unlock stands in for the check at each login. Off: no check at login.
+    /// Optional app lock. Keys keep their own authentication requirements.
     static let requireFaceID = "requireFaceID"
 }
 

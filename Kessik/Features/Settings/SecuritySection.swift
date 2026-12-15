@@ -4,7 +4,8 @@ import SwiftUI
 /// app lock switch stays here (item 132). Turning the lock on or off asks for Face ID first, so the
 /// check works before the app depends on it, and so someone else holding the phone cannot turn it off.
 struct SecuritySection: View {
-    @AppStorage(SettingsKey.requireFaceID) private var lockOn = true
+    @State private var lockOn = AppLock.isEnabled()
+    @State private var pageOn = AppLock.aboutMeEnabled()
     @State private var checking = false
     @State private var status: String?
     @State private var keySummary = SecuritySection.currentKeySummary()
@@ -30,22 +31,26 @@ struct SecuritySection: View {
             .buttonStyle(.plain)
             .onAppear { passwordCount = SavedPassword.count }
             CalmRow {
-                Toggle("Lock Kessik with Face ID", isOn: Binding(get: { lockOn }, set: change))
+                Toggle("Lock Kessik with Face ID", isOn: Binding(get: { lockOn }, set: { change($0) }))
                     .disabled(checking)
+            }
+            if Edition.current.hasAssistant {
+                CalmRow {
+                    Toggle("Lock About me with Face ID", isOn: Binding(get: { pageOn }, set: { change($0, page: true) }))
+                        .disabled(checking)
+                }
             }
         }
         // A Face ID problem shows here, in place of the note.
-        CalmFootnote(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant))
+        CalmFootnote(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant, pageOn: pageOn))
     }
 
     /// The note under the switch. About me and approvals are in Kessik Home only.
-    static func note(lockOn: Bool, home: Bool) -> String {
-        if lockOn {
-            return "Kessik asks for Face ID when it opens and after five minutes away"
-                + (home ? ", and each time About me opens. Logins and approvals then ask nothing more." : ". Logins then ask nothing more.")
-        }
-        return home ? "Each login with the Secure Enclave key, and each approval, asks for Face ID."
-            : "Each login with the Secure Enclave key asks for Face ID."
+    static func note(lockOn: Bool, home: Bool, pageOn: Bool = false) -> String {
+        let app = lockOn ? "Kessik locks at launch and after five minutes away."
+            : "Kessik opens without a check. Keys and approvals can still require Face ID."
+        guard home else { return lockOn ? app : "Secure Enclave keys can still require Face ID." }
+        return app + (pageOn ? " About me asks every time you open it." : " About me opens without a separate check.")
     }
 
     /// The type of the key in use, or "None" when there is no key yet.
@@ -55,18 +60,27 @@ struct SecuritySection: View {
         return kind == .ed25519 ? DeviceKey.label : kind.label
     }
 
-    private func change(_ on: Bool) {
+    private func change(_ on: Bool, page: Bool = false) {
+        guard !checking else { return }
         checking = true
         status = nil
         Task {
             defer { checking = false }
             do {
+                if page {
+                    try await authenticator.authenticate(reason: on ? "Lock About me with Face ID" : "Stop locking About me")
+                    UserDefaults.standard.set(on, forKey: SettingsKey.aboutMeFaceID)
+                    pageOn = on
+                    return
+                }
                 if on {
                     // The prompt that turns the lock on is also its unlock, so the next login asks nothing.
                     try await lock.turnOn(reason: "Lock Kessik with Face ID")
+                    UserDefaults.standard.set(true, forKey: SettingsKey.requireFaceID)
                     lockOn = true
                 } else {
                     try await authenticator.authenticate(reason: "Stop locking Kessik with Face ID")
+                    UserDefaults.standard.set(false, forKey: SettingsKey.requireFaceID)
                     lockOn = false
                     lock.turnedOff()
                 }

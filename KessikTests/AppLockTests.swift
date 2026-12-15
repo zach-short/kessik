@@ -521,20 +521,31 @@ final class AppLockTests: XCTestCase {
 
     // MARK: The switch
 
-    func testMigrationTurnsTheLockOnOnce() throws {
+    func testLocksDefaultToOffAndCanBeSetIndependently() throws {
         let name = "AppLockTests.migration"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defaults.removePersistentDomain(forName: name)
         defer { defaults.removePersistentDomain(forName: name) }
-        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "on by default")
-        defaults.set(false, forKey: SettingsKey.requireFaceID)
         XCTAssertFalse(AppLock.isEnabled(defaults, domain: name))
-        AppLock.migrate(defaults)
+        XCTAssertFalse(AppLock.aboutMeEnabled(defaults, domain: name))
+        defaults.set(true, forKey: SettingsKey.requireFaceID)
         XCTAssertTrue(AppLock.isEnabled(defaults, domain: name))
-        // The owner turns it off after the migration; later launches keep it off.
+        XCTAssertFalse(AppLock.aboutMeEnabled(defaults, domain: name))
+        defaults.set(true, forKey: SettingsKey.aboutMeFaceID)
         defaults.set(false, forKey: SettingsKey.requireFaceID)
-        AppLock.migrate(defaults)
         XCTAssertFalse(AppLock.isEnabled(defaults, domain: name))
+        XCTAssertTrue(AppLock.aboutMeEnabled(defaults, domain: name))
+    }
+
+    func testAboutMeWithoutPageLockNeverPrompts() async {
+        let auth = FakeAuthenticator()
+        let page = PageGate(reason: "Open About me", required: false, authenticator: auth)
+        XCTAssertTrue(page.showsContent)
+        await page.check()
+        page.close()
+        await page.appLockChanged(locked: false)
+        XCTAssertTrue(page.showsContent)
+        XCTAssertEqual(auth.calls, 0)
     }
 
     func testALaunchArgumentCannotTurnTheLockOff() throws {
@@ -549,10 +560,13 @@ final class AppLockTests: XCTestCase {
         }
         var arguments = launch
         arguments[SettingsKey.requireFaceID] = false
+        arguments[SettingsKey.aboutMeFaceID] = false
         defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
         defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         XCTAssertEqual(defaults.object(forKey: SettingsKey.requireFaceID) as? Bool, false, "a plain read sees the argument")
-        XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "nothing saved: on")
+        XCTAssertFalse(AppLock.isEnabled(defaults, domain: name))
+        defaults.set(true, forKey: SettingsKey.aboutMeFaceID)
+        XCTAssertTrue(AppLock.aboutMeEnabled(defaults, domain: name))
         defaults.set(true, forKey: SettingsKey.requireFaceID)
         XCTAssertTrue(AppLock.isEnabled(defaults, domain: name), "saved on wins over the argument")
     }

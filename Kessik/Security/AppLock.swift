@@ -2,8 +2,7 @@ import SwiftUI
 import LocalAuthentication
 
 extension SettingsKey {
-    /// Set once item 132 turned the app lock on for an install where the old Face ID switch was off.
-    static let appLockMigrated = "appLockMigrated"
+    static let aboutMeFaceID = "aboutMeFaceID"
 }
 
 /// Proves that the person holding the phone owns it and gives the context that the proof made.
@@ -35,13 +34,13 @@ struct DeviceOwnerUnlocker: AppUnlocker {
 /// The app lock (item 132). The app locks on a cold launch, and when it comes back after more than
 /// five minutes in the background. One unlock gives one `LAContext`, held in memory only and dropped
 /// at each lock. The SSH login gate, the Secure Enclave login key and the approval key use that
-/// context and show no prompt of their own while it is valid. About me asks again, with its own
+/// context and show no prompt of their own while it is valid. When enabled, About me asks again with its own
 /// fresh context, each time it opens. With the lock off in Settings, nothing here runs and each
 /// key asks for itself, as before.
 @MainActor
 @Observable
 final class AppLock {
-    /// Made after the settings are restored and migrated (see `KessikApp.init`). A new install waits
+    /// Made after the settings are restored (see `KessikApp.init`). A new install waits
     /// for the first-run flow before it asks.
     static let shared = AppLock(setupDone: saved(SettingsKey.onboardingDone, .standard,
                                                  domain: Bundle.main.bundleIdentifier) as? Bool ?? false,
@@ -130,11 +129,16 @@ final class AppLock {
     /// The context of the last unlock, or nil while locked, with the lock off, or after a lock.
     nonisolated var context: LAContext? { store.value }
 
-    /// The Settings switch. On by default, also before the migration has run.
+    /// Both switches default to off. Keep saved choices on update.
     nonisolated static func isEnabled() -> Bool { isEnabled(.standard, domain: Bundle.main.bundleIdentifier) }
 
     nonisolated static func isEnabled(_ defaults: UserDefaults, domain: String?) -> Bool {
-        saved(SettingsKey.requireFaceID, defaults, domain: domain) as? Bool ?? true
+        saved(SettingsKey.requireFaceID, defaults, domain: domain) as? Bool ?? false
+    }
+
+    nonisolated static func aboutMeEnabled(_ defaults: UserDefaults = .standard,
+                                           domain: String? = Bundle.main.bundleIdentifier) -> Bool {
+        saved(SettingsKey.aboutMeFaceID, defaults, domain: domain) as? Bool ?? false
     }
 
     /// The value of `key` as the app saved it, or nil. Every decision of the lock reads through here:
@@ -143,14 +147,6 @@ final class AppLock {
     nonisolated static func saved(_ key: String, _ defaults: UserDefaults, domain: String?) -> Any? {
         guard let domain else { return nil }
         return defaults.persistentDomain(forName: domain)?[key]
-    }
-
-    /// Turns the lock on once for an install made before item 132, where the old "Require Face ID to
-    /// log in" switch was off. Later launches skip it, so the owner can turn the lock off for good.
-    nonisolated static func migrate(_ defaults: UserDefaults = .standard) {
-        guard !defaults.bool(forKey: SettingsKey.appLockMigrated) else { return }
-        defaults.set(true, forKey: SettingsKey.requireFaceID)
-        defaults.set(true, forKey: SettingsKey.appLockMigrated)
     }
 
     /// Follows the scene. Background notes the time; active locks after more than `awayLimit` away,
@@ -352,7 +348,11 @@ final class PageGate {
     @ObservationIgnored private let authenticator: Authenticator
     @ObservationIgnored private let reason: String
 
-    init(reason: String, authenticator: Authenticator = DeviceOwnerAuthenticator()) {
+    private let required: Bool
+
+    init(reason: String, required: Bool = true, authenticator: Authenticator = DeviceOwnerAuthenticator()) {
+        self.required = required
+        state = required ? .checking : .open
         self.reason = reason
         self.authenticator = authenticator
     }
@@ -371,7 +371,7 @@ final class PageGate {
 
     /// The page closed: the next open asks again.
     func close() {
-        state = .checking
+        state = required ? .checking : .open
     }
 
     /// The one decision of the page: its content shows, and is read, only after a check passed.

@@ -4,9 +4,6 @@ import Foundation
 /// The named states of Kessik Home (docs/design/ui-verification-2026-12-11.md section 3.3). All
 /// made up. Each stands on the sample flags, so no screen asks a Mac for anything, and its times
 /// are fixed, so two launches draw the same screen.
-///
-/// `-KessikSampleFacts` has no state here: About me asks for Face ID before it reads anything,
-/// and the test mode does not pass that check.
 enum UITestFixtures {
     static var all: [UITestFixture] {
         // Keep this line long, so scripts/check-public.sh finds this file in a Release build.

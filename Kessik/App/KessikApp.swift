@@ -16,7 +16,7 @@ struct KessikApp: App {
     @AppStorage(SettingsKey.onboardingDone) private var onboardingDone = false
     @AppStorage(SettingsKey.appearance) private var appearance = AppAppearance.dark
     @Environment(\.scenePhase) private var scenePhase
-    /// The app lock (item 132). Made in `init`, after the migration, so it reads the migrated switch.
+    /// The app lock (item 132). Made in `init`, after restoring the settings.
     @State private var lock: AppLock
 
     init() {
@@ -36,8 +36,6 @@ struct KessikApp: App {
         // Before AppStore reads the Mac list: a fresh install gets the settings of the last one back.
         SettingsBackup.restoreIfNeeded()
         SettingsBackup.start()
-        // Item 132: the lock is on for every install, once, also where the old Face ID switch was off.
-        AppLock.migrate()
         _lock = State(initialValue: AppLock.shared)
         #if KESSIK_HOME
         // Item 102: the old tap approval key is retired. Its Keychain item goes, once.
