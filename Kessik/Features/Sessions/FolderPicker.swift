@@ -28,11 +28,9 @@ struct FolderPicker: View {
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(Theme.warning)
-                    } else if projects == nil {
-                        ProgressView().frame(maxWidth: .infinity)
                     } else if filtered.isEmpty {
-                        Text(query.isEmpty ? "No folders in ~/Developer or ~/Projects." : "No match.")
-                            .foregroundStyle(Theme.textSecondary)
+                        ListPlaceholder(loading: projects == nil, name: "folders", empty: emptyState)
+                            .listRowBackground(Color.clear)
                     }
                     ForEach(filtered, id: \.self) { path in
                         Button { onPick(path) } label: { row(path) }
@@ -86,6 +84,15 @@ struct FolderPicker: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private var emptyState: ListPlaceholder.Message {
+        if typedPath == nil && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return .init(symbol: "magnifyingglass", title: "No matching folders",
+                         detail: "Try another name or type a full path.")
+        }
+        return .init(symbol: "folder", title: "No folders in ~/Developer or ~/Projects.",
+                     detail: "Type a path that starts with ~ or / to open another folder.")
     }
 
     private var filtered: [String] {

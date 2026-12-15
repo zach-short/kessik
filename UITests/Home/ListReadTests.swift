@@ -96,13 +96,10 @@ final class ListReadTests: XCTestCase {
         XCTAssertTrue(reached, "Missing content for \(scenario)")
         XCTAssertEqual(hasFailure, read == .failure, scenario)
         XCTAssertEqual(hasRow, read == .filled, scenario)
-        // Score empty copy, the zero count and Retry independently on failed reads.
-        if read != .failure {
-            XCTAssertEqual(hasEmpty, read == .empty, scenario)
-            if page == .drafts {
-                XCTAssertEqual(zero, read == .empty, scenario)
-                XCTAssertEqual(one, read == .filled, scenario)
-            }
+        XCTAssertEqual(hasEmpty, read == .empty, scenario)
+        if page == .drafts {
+            XCTAssertFalse(zero, scenario)
+            XCTAssertEqual(one, read == .filled, scenario)
         }
     }
 }
@@ -114,20 +111,28 @@ import XCTest
 
 @MainActor
 final class ListRefreshTests: XCTestCase {
-    func testEmptyTaskRefresh() throws {
+    func testEmptyTaskRefresh() {
+        checkEmptyRefresh("jobsEmptyRefresh", name: "tasks", title: "No tasks yet")
+    }
+
+    func testEmptyDraftRefresh() {
+        checkEmptyRefresh("draftsEmptyRefresh", name: "drafts", title: "No shadow drafts yet")
+    }
+
+    private func checkEmptyRefresh(_ scenario: String, name: String, title: String) {
         let signal = UUID().uuidString
-        let app = XCUIApplication.kessik(["-KessikListRead", "jobsEmptyRefresh"])
+        let app = XCUIApplication.kessik(["-KessikListRead", scenario])
         app.launchEnvironment["KessikListSignal"] = signal
         app.launch()
         defer { app.terminate() }
 
-        let loading = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Loading tasks'")).firstMatch
-        let empty = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'No tasks yet'")).firstMatch
+        let loading = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Loading " + name)).firstMatch
+        let empty = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         for step in 1...3 {
             let pending = step != 2
             XCTAssertTrue((pending ? loading : empty).waitForExistence(timeout: 10))
             XCTAssertFalse((pending ? empty : loading).exists)
-            keepScreenshot("tasks-\(step)")
+            keepScreenshot(scenario + "-\(step)")
             XCTAssertEqual(notify_post("com.example.kessik.\(signal).\(step)"), 0)
         }
         XCTAssertTrue(empty.waitForExistence(timeout: 10))

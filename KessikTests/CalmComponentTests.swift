@@ -95,7 +95,13 @@ final class CalmComponentTests: XCTestCase {
 
     private func gallery() -> [(String, AnyView)] {
         let retry = CalmAction("Try again") {}
+        let empty = ListPlaceholder.Message(symbol: "folder", title: "No matching folders",
+                                            detail: "Try another name or type a full path.")
         return [
+            ("list-loading", AnyView(ListPlaceholder(loading: true, name: "folders", empty: empty)
+                .padding(.horizontal, Theme.Space.l))),
+            ("list-empty", AnyView(ListPlaceholder(loading: false, name: "folders", empty: empty)
+                .padding(.horizontal, Theme.Space.l))),
             ("page-header", AnyView(VStack(alignment: .leading, spacing: Theme.Space.l) {
                 PageHeader(title: "Jobs", state: .ready("2 jobs run now. 5 are done."))
                 PageHeader(title: "Sessions", state: .ready("3 sessions on Mac. 1 waits for you.")) {

@@ -49,25 +49,3 @@ struct ListReadStatus: View {
         }
     }
 }
-
-struct AssistantListEmpty: View {
-    let symbol: String
-    let title: String
-    let message: String
-
-    var body: some View {
-        VStack(spacing: Theme.Space.s) {
-            Image(systemName: symbol)
-                .font(.largeTitle)
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
-            Text(title).font(.appHeadline).foregroundStyle(Theme.textPrimary)
-            Text(message).font(.appSubheadline).foregroundStyle(Theme.textSecondary)
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(Theme.Space.l)
-        .frame(maxWidth: .infinity)
-        .card()
-    }
-}

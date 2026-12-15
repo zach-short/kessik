@@ -92,9 +92,9 @@ private struct JobsPage: View {
                     Task { await load() }
                 }.plainRow()
             } else if jobs.isEmpty {
-                TaskListPlaceholder(loading: !loaded || reading, accent: Theme.accent,
-                                    empty: .init(symbol: "archivebox", title: "No archived tasks.",
-                                                 detail: "Tasks you archive appear here. You can restore them to Tasks."))
+                ListPlaceholder(loading: !loaded || reading, name: "archived tasks",
+                                empty: .init(symbol: "archivebox", title: "No archived tasks.",
+                                             detail: "Tasks you archive appear here. You can restore them to Tasks."))
                     .plainRow()
             }
             if !jobs.isEmpty {

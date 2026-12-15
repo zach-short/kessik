@@ -8,7 +8,7 @@ struct DeletedChatsView: View {
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var convs: [Assistant.Conversation] = []
-    @State private var loaded = false
+    @State private var loading = true
     @State private var error: String?
     @State private var editMode: EditMode = .inactive
     @State private var selection = Set<Int>()
@@ -19,12 +19,19 @@ struct DeletedChatsView: View {
     var body: some View {
         List(selection: $selection) {
             Section {
-                Text(verbatim: error ?? (loaded && convs.isEmpty
-                     ? "No deleted chats."
-                     : "Deleted chats stay here for 30 days, then the Mac removes them."))
-                    .font(.appFootnote)
-                    .foregroundStyle(error == nil ? Theme.textSecondary : Theme.warning)
-                    .plainRow()
+                if let error {
+                    Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning).plainRow()
+                } else if convs.isEmpty {
+                    ListPlaceholder(loading: loading, name: "deleted chats",
+                                    empty: .init(symbol: "trash", title: "No deleted chats.",
+                                                 detail: "You can restore a deleted chat here for 30 days."))
+                        .plainRow()
+                } else {
+                    Text("Deleted chats stay here for 30 days, then the Mac removes them.")
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .plainRow()
+                }
             }
             Section {
                 ForEach(convs) { conv in
@@ -95,14 +102,18 @@ struct DeletedChatsView: View {
     }
 
     private func load() async {
-        guard let mac = store.activeMac else { return }
+        loading = true
+        defer { loading = false }
+        guard let mac = store.activeMac else {
+            error = "Select a Mac in Settings to connect."
+            return
+        }
         do {
             convs = try await assistant.call(AssistantReply.Convs.self, to: mac, user: user, "deleted-convs").convs
             error = nil
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
-        loaded = true
     }
 
     private func restore(_ ids: [Int]) async { await act("restore-conv", ids) }
@@ -111,6 +122,7 @@ struct DeletedChatsView: View {
     /// Takes the rows out at once, then tells the Mac, then reloads, so a failure shows the truth.
     private func act(_ verb: String, _ ids: [Int]) async {
         guard let mac = store.activeMac, !ids.isEmpty else { return }
+        loading = true
         withAnimation { convs.removeAll { ids.contains($0.id) } }
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, verb, ids)

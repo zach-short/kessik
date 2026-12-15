@@ -246,7 +246,8 @@ struct SessionsView: View {
                 }
             }
             .sheet(isPresented: $showArchived) {
-                ArchivedSessionsView(link: link, archived: Binding(get: { model.archived }, set: { model.archived = $0 })) { session in
+                ArchivedSessionsView(link: link, loading: model.loadingArchive,
+                                     archived: Binding(get: { model.archived }, set: { model.archived = $0 })) { session in
                     Task { await restore(session) }
                 }
             }
@@ -637,6 +638,7 @@ private struct ArchiveFailure: LocalizedError {
 /// because Claude Code keeps the conversation itself, and `claude --resume` can still open it.
 struct ArchivedSessionsView: View {
     var link: MacLink
+    let loading: Bool
     @Binding var archived: [ArchivedSession]
     var onRestore: (ArchivedSession) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -644,6 +646,12 @@ struct ArchivedSessionsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if archived.isEmpty {
+                    ListPlaceholder(loading: loading, name: "archived sessions",
+                                    empty: .init(symbol: "archivebox", title: "No archived sessions.",
+                                                 detail: "Archive a session to keep it here for later."))
+                        .listRowBackground(Color.clear)
+                }
                 group("Started by you", archived.filter { !$0.fromAssistant })
                 group("From the assistant", archived.filter(\.fromAssistant))
             }
@@ -652,13 +660,6 @@ struct ArchivedSessionsView: View {
             .background(Theme.background)
             .navigationTitle("Archived sessions")
             .navigationBarTitleDisplayMode(.inline)
-            .overlay {
-                if archived.isEmpty {
-                    Text("No archived sessions.")
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
         }
         .presentationDragIndicator(.visible)
     }

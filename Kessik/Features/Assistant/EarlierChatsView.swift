@@ -20,7 +20,8 @@ struct EarlierChatsView: View {
     @State private var query = ""
     /// The earlier chats as `earlier-convs` gave them. Nil until they came, or from an old mini.
     @State private var earlier: [Assistant.Conversation]?
-    @State private var reading = false
+    @State private var reading = true
+    @State private var failure: String?
 
     private var rows: [Assistant.Conversation] { ChatList.recents(earlier ?? chats.convs, query: query) }
 
@@ -28,10 +29,12 @@ struct EarlierChatsView: View {
         NavigationStack {
             List {
                 if rows.isEmpty {
-                    Text(emptyText)
-                        .font(.appFootnote)
-                        .foregroundStyle(Theme.textSecondary)
-                        .plainRow()
+                    if let failure {
+                        Text(verbatim: failure).font(.appFootnote).foregroundStyle(Theme.warning).plainRow()
+                    } else {
+                        ListPlaceholder(loading: reading || (earlier == nil && chats.loading), name: "earlier chats",
+                                        empty: emptyState).plainRow()
+                    }
                 } else {
                     ForEach(rows) { conv in chatRow(conv) }
                 }
@@ -67,21 +70,28 @@ struct EarlierChatsView: View {
     /// Reads the earlier chats. A refusal (a mini older than home-server item 218) keeps the
     /// drawer's chats; any other failure keeps what is shown.
     private func readEarlier() async {
-        guard let mac = store.activeMac else { return }
         reading = true
+        failure = nil
         defer { reading = false }
+        guard let mac = store.activeMac else {
+            failure = "Add your Mac in Settings to see your chats."
+            return
+        }
         do {
             earlier = try await assistant.call(AssistantReply.ConvList.self, to: mac, user: user, "earlier-convs").convs
         } catch is AssistantLink.Refused {
             earlier = nil
-        } catch {}
+        } catch {
+            failure = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+        }
     }
 
-    private var emptyText: String {
-        if store.activeMac == nil { return "Add your Mac in Settings to see your chats." }
-        if chats.loading || (reading && earlier == nil) { return "Loading…" }
-        if !query.isEmpty { return "No chat has that title." }
-        return "No earlier chats."
+    private var emptyState: ListPlaceholder.Message {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .init(symbol: "magnifyingglass", title: "No matching chats", detail: "Try another word from the chat title.")
+        }
+        return .init(symbol: "bubble.left.and.bubble.right", title: "No earlier chats.",
+                     detail: "Your earlier conversations will appear here.")
     }
 
     private func chatRow(_ conv: Assistant.Conversation) -> some View {

@@ -42,9 +42,15 @@ private struct DraftsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                ListReadStatus(name: "drafts", loaded: loaded, reading: reading, failure: failure,
-                               saved: !pendingReviews.isEmpty) {
-                    Task { await load() }
+                if failure != nil || (reading && !drafts.isEmpty) {
+                    ListReadStatus(name: "drafts", loaded: loaded, reading: reading, failure: failure,
+                                   saved: !pendingReviews.isEmpty) {
+                        Task { await load() }
+                    }
+                } else if drafts.isEmpty {
+                    ListPlaceholder(loading: !loaded || reading, name: "drafts",
+                                    empty: .init(symbol: "envelope", title: "No shadow drafts yet.",
+                                                 detail: "When an email needs a reply, the assistant saves a draft here."))
                 }
                 if let error { Notice.failure(error) }
                 if let learned {
@@ -60,10 +66,6 @@ private struct DraftsPage: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.vertical, Theme.Space.xs)
-                }
-                if loaded, drafts.isEmpty {
-                    AssistantListEmpty(symbol: "envelope", title: "No shadow drafts yet.",
-                                       message: "When an email needs a reply, the assistant saves a draft here.")
                 }
                 if !drafts.isEmpty {
                     VStack(spacing: 0) {
@@ -178,16 +180,18 @@ struct SenderNotesView: View {
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var notes: [Assistant.SenderNote] = []
-    @State private var loaded = false
+    @State private var loading = true
     @State private var error: String?
 
     var body: some View {
         List {
-            if let error { Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning) }
-            if loaded, notes.isEmpty, error == nil {
-                Text("Nothing yet. Write a note when you review a draft, such as \"This is my dad. Start with Hey Dad.\"")
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
+            if let error {
+                Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning)
+            } else if notes.isEmpty {
+                ListPlaceholder(loading: loading, name: "sender notes",
+                                empty: .init(symbol: "note.text", title: "No sender notes yet",
+                                             detail: "Write a note when you review a draft to guide future replies."))
+                    .plainRow()
             }
             ForEach(notes) { note in
                 VStack(alignment: .leading, spacing: 2) {
@@ -212,18 +216,23 @@ struct SenderNotesView: View {
     }
 
     private func load() async {
-        guard let mac = store.activeMac else { return }
+        loading = true
+        defer { loading = false }
+        guard let mac = store.activeMac else {
+            error = "Select a Mac in Settings to connect."
+            return
+        }
         do {
             notes = try await assistant.call(AssistantReply.SenderNotes.self, to: mac, user: user, "sender-notes").notes
             error = nil
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
         }
-        loaded = true
     }
 
     private func delete(_ note: Assistant.SenderNote) async {
         guard let mac = store.activeMac else { return }
+        loading = true
         withAnimation { notes.removeAll { $0.id == note.id } }
         _ = try? await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "sender-note-del", [note.id])
         await load()
@@ -235,13 +244,21 @@ struct MailAccountsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    @State private var loading = true
     @State private var accounts: [Assistant.MailAccount] = []
     @State private var names: [String: String] = [:]
     @State private var error: String?
 
     var body: some View {
         Form {
-            if let error { Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning) }
+            if let error {
+                Text(verbatim: error).font(.appFootnote).foregroundStyle(Theme.warning)
+            } else if accounts.isEmpty {
+                ListPlaceholder(loading: loading, name: "mail accounts",
+                                empty: .init(symbol: "tray.2", title: "No mail accounts",
+                                             detail: "When your Mac lists an account, you can give it a name here."))
+                    .plainRow()
+            }
             ForEach(accounts) { account in
                 Section {
                     TextField("Name, such as Work", text: Binding(
@@ -267,7 +284,12 @@ struct MailAccountsView: View {
     }
 
     private func load() async {
-        guard let mac = store.activeMac else { return }
+        loading = true
+        defer { loading = false }
+        guard let mac = store.activeMac else {
+            error = "Select a Mac in Settings to connect."
+            return
+        }
         do {
             accounts = try await assistant.call(AssistantReply.Accounts.self, to: mac, user: user, "accounts").accounts
             error = nil

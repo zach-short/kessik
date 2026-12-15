@@ -267,8 +267,8 @@ struct TasksView<Options: View>: View {
                 Task { await reload() }
             }.plainRow()
         } else if !hasRows {
-            TaskListPlaceholder(loading: !loaded || reading, accent: profiles.profile().accent,
-                                empty: emptyState).plainRow()
+            ListPlaceholder(loading: !loaded || reading, name: "tasks", accent: profiles.profile().accent,
+                            empty: emptyState).plainRow()
         }
         if hasRows {
             ForEach(TaskGroup.make(visible)) { group in
@@ -284,7 +284,7 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    private var emptyState: TaskListPlaceholder.Message {
+    private var emptyState: ListPlaceholder.Message {
         if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .init(symbol: "magnifyingglass", title: "No matches", detail: "Try another word or change the task filter.")
         }
@@ -684,77 +684,5 @@ private extension View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 44 + Theme.Space.m + Theme.Space.xs }
-    }
-}
-
-/// A single row for both phases so a refresh cannot leave an empty message below the placeholders.
-struct TaskListPlaceholder: View {
-    struct Message {
-        let symbol: String
-        let title: String
-        let detail: String
-    }
-
-    let loading: Bool
-    let accent: Color
-    let empty: Message
-
-    var body: some View {
-        if loading {
-            TaskSkeleton()
-        } else {
-            VStack(spacing: Theme.Space.s) {
-                Image(systemName: empty.symbol)
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(accent)
-                    .frame(width: 72, height: 72)
-                    .background(accent.opacity(0.11), in: Circle())
-                    .padding(.bottom, Theme.Space.s)
-                    .accessibilityHidden(true)
-                Text(empty.title)
-                    .font(.appTitle3.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(empty.detail)
-                    .font(.appSubheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: 270)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 3 * Theme.Space.xl)
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
-private struct TaskSkeleton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    var body: some View {
-        VStack(spacing: Theme.Space.xl) {
-            ForEach([0.82, 0.60, 0.72], id: \.self) { width in
-                HStack(alignment: .top, spacing: Theme.Space.xl) {
-                    Circle().stroke(lineWidth: 2).frame(width: 18, height: 18)
-                    GeometryReader { space in
-                        VStack(alignment: .leading, spacing: Theme.Space.s) {
-                            Capsule().frame(width: space.size.width * width, height: 13)
-                            Capsule().frame(width: space.size.width * 0.36, height: 9).opacity(0.65)
-                        }
-                    }
-                    .frame(height: 30)
-                }
-            }
-        }
-        .padding(.vertical, Theme.Space.xl)
-        .foregroundStyle(Theme.textPrimary.opacity(0.14))
-        .opacity(dim && !reduceMotion ? 0.5 : 1)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1).repeatForever()) { dim = true }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading tasks")
     }
 }

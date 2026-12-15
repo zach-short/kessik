@@ -124,6 +124,7 @@ struct FactsView: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @State private var facts: [Assistant.Fact] = []
     @State private var loaded = false
+    @State private var reading = false
     @State private var error: String?
     @State private var editing: FactDraft?
     @State private var sharing = FactSharing()
@@ -185,11 +186,14 @@ struct FactsView: View {
                             .font(.appFootnote)
                             .foregroundStyle(Theme.warning)
                     }
-                } else if loaded {
+                } else if facts.isEmpty {
+                    ListPlaceholder(loading: !loaded || reading, name: "facts",
+                                    empty: .init(symbol: "person.crop.circle", title: "No facts yet",
+                                                 detail: "Tap the plus button or tell the assistant what to remember."))
+                        .plainRow()
+                } else {
                     Section {
-                        Text(verbatim: facts.isEmpty
-                             ? "No facts yet. Tell the assistant something to remember, or add one here."
-                             : sentence)
+                        Text(verbatim: sentence)
                             .font(.appFootnote)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -317,6 +321,8 @@ struct FactsView: View {
     private func load() async {
         // A locked page must pass its own check before reading any fact.
         guard gate.showsContent else { return }
+        reading = true
+        defer { reading = false }
         #if DEBUG
         // Synthetic facts for simulator screenshots, where no Mac answers. Debug builds only.
         if SampleFlag.on("-KessikSampleFacts") {

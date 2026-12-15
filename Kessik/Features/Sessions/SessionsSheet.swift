@@ -203,6 +203,8 @@ final class SessionsModel {
     var loggedOut: Set<UUID> = []
     /// The archive of the active Mac.
     var archived: [ArchivedSession] = []
+    private var archiveReads = 0
+    var loadingArchive: Bool { !loaded || refreshing || archiveReads > 0 }
     var tmuxMissing = false
     var refreshing = false
     var loaded = false
@@ -402,6 +404,8 @@ final class SessionsModel {
     func reloadArchive(link: MacLink) async {
         let id = link.host.id
         guard link.state == .connected else { return }
+        archiveReads += 1
+        defer { archiveReads -= 1 }
         let list = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
         guard link.host.id == id else { return }
         archived = list
