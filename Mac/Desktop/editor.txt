@@ -1,0 +1,13 @@
+docutils==0.23.1
+markdown==3.11.4
+markups==4.1.1
+pillow==13.0.0
+pygments==2.21.0
+pyqt6==6.12.1
+pyqt6-qt6==6.12.1
+pyqt6-sip==13.13.1
+pyqt6-webengine==6.140.1
+pyqt6-webengine-qt6==6.140.0
+python-markdown-math==0.10
+pyyaml==6.0.5
+retext==8.1.0

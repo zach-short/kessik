@@ -38,6 +38,10 @@ python3 -B Mac/Checks/click_report.py build/model.json build/rule.json
 
 The timed executable uses a 384-point test window. The preview uses three 320-point boards. Scores can differ with window size, display, network and model load. The report rejects incomplete runs and misses.
 
+## Kessik Reach
+
+The [local desktop study](Desktop/README.md) measures how well three models can edit a document and annotate an image on the mini. It also tests a small adapter for planning actions. The study runs separately from the preview and uses only synthetic files.
+
 ## Check the preview
 
 Run `bash Mac/check.sh --capture-own-window` in a logged-in Mac session. It disables network access for the test process. It uses a private test clipboard and captures only a window it creates. Omit the flag to skip the live window and keyboard checks. The test writes sample images to `build/`.
