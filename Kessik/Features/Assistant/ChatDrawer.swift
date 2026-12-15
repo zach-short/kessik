@@ -812,7 +812,7 @@ struct ChatDrawer: View {
     // MARK: Projects
 
     /// One row per repo the Mac has, joined to Everything by a thin tree line, each with its
-    /// `RepoLook` icon and color. A tap shows the Tasks tab filtered to that repo. After eight,
+    /// agent icon and color. A tap shows the Tasks tab filtered to that repo. After eight,
     /// "All projects" shows the Tasks tab with every project.
     @ViewBuilder
     private var projectRows: some View {
@@ -820,11 +820,14 @@ struct ChatDrawer: View {
         if !projects.shown.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(projects.shown.enumerated()), id: \.element) { index, repo in
-                    let look = RepoLook(repo: repo)
                     branch(last: !projects.more && index == projects.shown.count - 1) {
                         showTasks(repo)
                     } label: {
-                        row(icon: look.symbol, tint: profiles.profile(repo).accent, label: repo) { EmptyView() }
+                        let profile = profiles.profile(repo)
+                        row(label: repo, icon: AgentMark(style: profile.style, state: .idle, size: 22,
+                                                         colorOverride: profile.accent, isActive: false)
+                            .frame(width: DrawerIcon.size)
+                            .accessibilityHidden(true)) { EmptyView() }
                     }
                     .accessibilityLabel(repo)
                     .accessibilityHint("Shows the tasks of this project.")
@@ -931,8 +934,14 @@ struct ChatDrawer: View {
 
     private func row<Trailing: View>(icon: String, tint: Color, label: String,
                                      @ViewBuilder trailing: () -> Trailing) -> some View {
+        let image = DrawerIcon(symbol: icon, tint: tint)
+        return row(label: label, icon: image, trailing: trailing)
+    }
+
+    private func row<Icon: View, Trailing: View>(label: String, icon: Icon,
+                                                @ViewBuilder trailing: () -> Trailing) -> some View {
         stack {
-            DrawerIcon(symbol: icon, tint: tint)
+            icon
             Text(label)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
