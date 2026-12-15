@@ -115,6 +115,22 @@ final class ChatReceiptTests: XCTestCase {
         .init(conv: conv, turn: 24, message: 16, queuedBehind: false, requestId: id, recovered: recovered)
     }
 
+    private var done: Assistant.Turn { .init(id: 24, convId: 8, status: "done") }
+
+    func testOnlyTheCompletedSendCanStartTheRequestedTest() {
+        var sent = answer("test", recovered: false)
+        XCTAssertTrue(sent.permitsImmediateTest(after: done))
+        XCTAssertFalse(sent.permitsImmediateTest(after: nil))
+        for status in ["queued", "running", "error", "unknown"] {
+            XCTAssertFalse(sent.permitsImmediateTest(after: .init(id: 24, convId: 8, status: status)))
+        }
+        XCTAssertFalse(sent.permitsImmediateTest(after: .init(id: 24, convId: 8, status: "done", error: "Interrupted")))
+        XCTAssertFalse(sent.permitsImmediateTest(after: .init(id: 25, convId: 8, status: "done")))
+        XCTAssertFalse(sent.permitsImmediateTest(after: .init(id: 24, convId: 9, status: "done")))
+        sent.queuedBehind = true
+        XCTAssertFalse(sent.permitsImmediateTest(after: done))
+    }
+
     func testLostAcknowledgementReadsOnlyTheReceiptAndNeverGrantsAStart() async throws {
         let box = ChatOutbox()
         let id = UUID()
@@ -132,7 +148,7 @@ final class ChatReceiptTests: XCTestCase {
         }
         XCTAssertEqual(calls, ["send", "send-receipt"])
         XCTAssertEqual(sent.turn, 24)
-        XCTAssertFalse(sent.permitsImmediateTest)
+        XCTAssertFalse(sent.permitsImmediateTest(after: done))
     }
 
     func testManualRetryKeepsItsIDOnlyForTheSameRequestAndLogin() async throws {
@@ -153,7 +169,8 @@ final class ChatReceiptTests: XCTestCase {
                 XCTAssertEqual(data["request_id"] as? String, key)
                 return self.answer(key, recovered: false, conv: chat)
             }
-            XCTAssertEqual(sent.permitsImmediateTest, !retry)
+            let completion = Assistant.Turn(id: 24, convId: chat, status: "done")
+            XCTAssertEqual(sent.permitsImmediateTest(after: completion), !retry)
         }
     }
 
@@ -170,7 +187,7 @@ final class ChatReceiptTests: XCTestCase {
             XCTAssertEqual(data["request_id"] as? String, id.uuidString.lowercased())
             return self.answer(id.uuidString.lowercased(), recovered: true)
         }
-        XCTAssertFalse(sent.permitsImmediateTest)
+        XCTAssertFalse(sent.permitsImmediateTest(after: done))
     }
 
     func testRejectsWrongReceiptAndDoesNotReconnectAfterLoginChanges() async throws {

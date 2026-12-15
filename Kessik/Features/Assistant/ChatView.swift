@@ -798,10 +798,10 @@ struct ChatView: View {
             if r.turn?.isRunning == true {
                 thinking = true
                 if pollInline {
-                    await poll(mac: mac, conv: convID)
+                    _ = await poll(mac: mac, conv: convID)
                 } else {
                     pollTask?.cancel()
-                    pollTask = Task { await poll(mac: mac, conv: convID) }
+                    pollTask = Task { _ = await poll(mac: mac, conv: convID) }
                 }
             }
         } catch {
@@ -858,8 +858,8 @@ struct ChatView: View {
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)
             chats.noteSeen(conv: sent.conv, mac: target.mac)
-            await poll(mac: mac, conv: sent.conv)
-            if let plannedPath, sent.permitsImmediateTest, error == nil, current() {
+            let result = await poll(mac: mac, conv: sent.conv)
+            if let plannedPath, sent.permitsImmediateTest(after: result), error == nil, current() {
                 await runRequestedTest(sent, body: body, path: plannedPath, mac: mac, rules: rules)
             }
         } catch {
@@ -934,7 +934,7 @@ struct ChatView: View {
     }
 
     /// Asks for new messages every 1.5 seconds until the turn ends, for up to 10 minutes.
-    private func poll(mac: Host, conv: Int) async {
+    private func poll(mac: Host, conv: Int) async -> Assistant.Turn? {
         defer { thinking = false }
         let start = Date.now
         var misses = 0
@@ -943,13 +943,14 @@ struct ChatView: View {
                 let r = try await assistant.call(AssistantReply.Conv.self, to: mac, user: user, "conv", [conv, messages.last?.id ?? 0])
                 messages.append(contentsOf: r.messages.filter { m in !messages.contains { $0.id == m.id } })
                 misses = 0
-                if r.turn?.isRunning != true { return }
+                if r.turn?.isRunning != true { return r.turn }
             } catch {
                 misses += 1
-                if misses >= 3 { self.error = describe(error, mac); return }
+                if misses >= 3 { self.error = describe(error, mac); return nil }
             }
             try? await Task.sleep(for: .seconds(1.5))
         }
+        return nil
     }
 
     /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.

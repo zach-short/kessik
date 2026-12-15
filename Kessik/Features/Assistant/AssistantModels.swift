@@ -739,7 +739,10 @@ extension AssistantReply {
         var requestId: String?
         var recovered: Bool?
 
-        var permitsImmediateTest: Bool { !queuedBehind && recovered != true }
+        func permitsImmediateTest(after result: Assistant.Turn?) -> Bool {
+            guard let result, !queuedBehind, recovered != true else { return false }
+            return result.convId == conv && result.id == turn && result.status == "done" && result.error == nil
+        }
     }
 }
 
