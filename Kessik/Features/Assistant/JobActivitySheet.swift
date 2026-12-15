@@ -83,6 +83,7 @@ struct JobActivityTarget: Identifiable, Equatable {
 struct JobActivitySheet: View {
     var target: JobActivityTarget
     var embedded = false
+    var fromDiscussion = false
     var onRead: (() -> Void)? = nil
     var onOpenTerminal: () -> Void
 
@@ -352,7 +353,7 @@ struct JobActivitySheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                if let openedFor, openedFor == AssistantListAccount(store.activeMac, user) {
+                if !fromDiscussion, let openedFor, openedFor == AssistantListAccount(store.activeMac, user) {
                     Button {
                         if discussion?.matches(target, account: openedFor) != true {
                             discussion = TaskDiscussion(account: openedFor, target: target)
