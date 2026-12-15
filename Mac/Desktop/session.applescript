@@ -1,0 +1,137 @@
+-- Compile with the read-only state handlers from apple.applescript.
+-- The caller makes a private directory and a new synthetic document.
+on run argv
+    set {appName, fileName, exchangePath} to argv
+    if fileName does not start with (exchangePath & "/Reach-") then error "Unexpected test path"
+    set destination to POSIX file fileName
+    with timeout of 25 seconds
+        if appName = "TextEdit" then
+            tell application id "com.apple.TextEdit"
+                set doc to open destination
+                try
+                    set originalState to my textState(doc)
+                    set {changes, predicted} to my decide(exchangePath, originalState)
+                    my checkState(originalState, my textState(doc))
+                    repeat with changeItem in changes
+                        set {loc, newValue, fontName} to contents of changeItem
+                        if fontName = "" then
+                            set word loc of text of doc to newValue
+                        else
+                            set font of word loc of text of doc to fontName
+                        end if
+                    end repeat
+                    my checkState(predicted, my textState(doc))
+                    if changes is not {} then save doc
+                    close doc saving no
+                    set doc to open destination
+                    set finalState to my textState(doc)
+                on error why number codeNumber
+                    try
+                        close doc saving no
+                    end try
+                    error why number codeNumber
+                end try
+                close doc saving no
+                return finalState
+            end tell
+        else if appName = "Pages" then
+            tell application id "com.apple.Pages"
+                set doc to open destination
+                try
+                    set originalState to my pageState(doc)
+                    set {changes, predicted} to my decide(exchangePath, originalState)
+                    my checkState(originalState, my pageState(doc))
+                    repeat with changeItem in changes
+                        set {loc, newValue, fontName} to contents of changeItem
+                        if fontName = "" then
+                            set word loc of body text of doc to newValue
+                        else
+                            set font of word loc of body text of doc to fontName
+                        end if
+                    end repeat
+                    my checkState(predicted, my pageState(doc))
+                    if changes is not {} then save doc
+                    close doc saving no
+                    set doc to open destination
+                    set finalState to my pageState(doc)
+                on error why number codeNumber
+                    try
+                        close doc saving no
+                    end try
+                    error why number codeNumber
+                end try
+                close doc saving no
+                return finalState
+            end tell
+        else if appName = "Numbers" then
+            tell application id "com.apple.Numbers"
+                set doc to open destination
+                try
+                    set grid to table 1 of sheet 1 of doc
+                    set originalState to my sheetState(grid)
+                    set {changes, predicted} to my decide(exchangePath, originalState)
+                    my checkState(originalState, my sheetState(grid))
+                    repeat with changeItem in changes
+                        set {loc, newValue, fontName} to contents of changeItem
+                        if loc < 5 or loc > 9 or loc mod 3 = 1 or fontName is not "" then error "Protected cell"
+                        set value of cell (my cellLabelForIndex(loc)) of grid to newValue
+                    end repeat
+                    my checkState(predicted, my sheetState(grid))
+                    if changes is not {} then save doc
+                    close doc saving no
+                    set doc to open destination
+                    set finalState to my sheetState(table 1 of sheet 1 of doc)
+                on error why number codeNumber
+                    try
+                        close doc saving no
+                    end try
+                    error why number codeNumber
+                end try
+                close doc saving no
+                return finalState
+            end tell
+        end if
+    end timeout
+    error "Unexpected app"
+end run
+
+on checkState(leftState, rightState)
+    considering case, white space, punctuation and diacriticals
+        if leftState is not rightState then error "Unexpected document state"
+    end considering
+end checkState
+
+on splitItems(s, delimiter)
+    set previous to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to delimiter
+    set pieces to text items of s
+    set AppleScript's text item delimiters to previous
+    return pieces
+end splitItems
+
+on decide(exchangePath, originalState)
+    set f to open for access (POSIX file (exchangePath & "/observed.txt")) with write permission
+    try
+        write (originalState & linefeed & "READY") to f as «class utf8»
+    on error why number codeNumber
+        close access f
+        error why number codeNumber
+    end try
+    close access f
+    set commandsFile to POSIX file (exchangePath & "/commands.txt")
+    repeat 500 times
+        set payload to read commandsFile as «class utf8»
+        if payload is not "waiting" then exit repeat
+        delay 0.01
+    end repeat
+    if payload is "waiting" then error "No decision received"
+    if payload is "stop" then return {{}, originalState}
+    set parts to my splitItems(payload, "##PLAN##")
+    if (count parts) is not 2 then error "Invalid edit"
+    set changes to {}
+    repeat with stepText in my splitItems(item 1 of parts, ";")
+        set {positionText, newValue, fontName} to my splitItems(contents of stepText, "|")
+        set end of changes to {positionText as integer, newValue, fontName}
+    end repeat
+    return {changes, item 2 of parts}
+end decide

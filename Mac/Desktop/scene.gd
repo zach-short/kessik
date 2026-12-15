@@ -23,18 +23,19 @@ func _initialize() -> void:
             node.name = args[root_node.get_child_count() + 1]
             root_node.add_child(node)
             node.owner = root_node
-    elif args.size() == 3 and args[0] == "rename":
+    elif args.size() >= 3 and args.size() % 2 == 1 and args[0] == "rename":
         var scene := ResourceLoader.load(SCENE, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
         root_node = scene.instantiate()
-        var found := false
-        for node in root_node.get_children():
-            if node.name == args[1]:
-                node.name = args[2]
-                found = true
-        if not found:
-            root_node.free()
-            quit(2)
-            return
+        for index in range(1, args.size(), 2):
+            var found := false
+            for node in root_node.get_children():
+                if node.name == args[index]:
+                    node.name = args[index + 1]
+                    found = true
+            if not found:
+                root_node.free()
+                quit(2)
+                return
     else:
         quit(3)
         return

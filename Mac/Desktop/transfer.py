@@ -67,7 +67,13 @@ def bookmark_page(context):
     return page, rows
 
 
-def bookmarks(worker, folder, goal, initial):
+def commands_for(command):
+    if isinstance(command, list):
+        return [(edit.verb, edit.old, edit.new) for edit in command]
+    return [command] if command else []
+
+
+def bookmarks(worker, folder, goal, initial, resolve=proposal):
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as path, sync_playwright() as pw:
         profile = Path(path)
@@ -87,17 +93,24 @@ def bookmarks(worker, folder, goal, initial):
             titles = [row.get_by_role("gridcell").first.inner_text().strip() for row in rows.all()]
             if titles != initial.splitlines():
                 raise ValueError("Unexpected profile contents")
-            data, command = proposal(worker, folder, goal, "\n".join(titles))
-            if command and command[0] == "replace" and operand(command, initial):
-                _, old, new = command
-                index = next(i for i, title in enumerate(titles) if old in title.split())
-                rows.nth(index).click(button="right")
-                page.get_by_role("menuitem", name="Edit", exact=True).click()
-                name = page.get_by_role("textbox", name="Name", exact=True)
-                assert name.input_value() == titles[index]
-                name.fill(re.sub(rf"\b{old}\b", new, titles[index]))
-                page.get_by_role("button", name="Save", exact=True).click()
-                page.get_by_role("dialog").wait_for(state="hidden")
+            data, command = resolve(worker, folder, goal, "\n".join(titles))
+            commands = commands_for(command)
+            if commands and all(c[0] == "replace" and operand(c, initial) for c in commands):
+                updated = list(titles)
+                for _, old, new in commands:
+                    index = next(i for i, title in enumerate(titles) if old in title.split())
+                    updated[index] = re.sub(rf"\b{old}\b", new, updated[index])
+                for index, title in enumerate(updated):
+                    if title == titles[index]:
+                        continue
+                    rows.nth(index).click(button="right")
+                    page.get_by_role("menuitem", name="Edit", exact=True).click()
+                    name = page.get_by_role("textbox", name="Name", exact=True)
+                    if name.input_value() != titles[index]:
+                        raise ValueError("Bookmark changed during the task")
+                    name.fill(title)
+                    page.get_by_role("button", name="Save", exact=True).click()
+                    page.get_by_role("dialog").wait_for(state="hidden")
             else:
                 data["stop"] = "no unique, authorized title change"
         finally:
@@ -119,7 +132,7 @@ def bookmarks(worker, folder, goal, initial):
             context.close()
 
 
-def godot(worker, folder, goal, initial):
+def godot(worker, folder, goal, initial, resolve=proposal):
     import shutil
     project = folder / "project"
     project.mkdir()
@@ -139,9 +152,10 @@ def godot(worker, folder, goal, initial):
     kinds = {"MeshInstance3D": "MESH", "OmniLight3D": "LIGHT", "Camera3D": "CAMERA"}
     start = time.perf_counter()
     text = "\n".join(kinds[o["class"]] + " " + o["name"] for o in before)
-    data, command = proposal(worker, folder, goal, text)
-    if command and command[0] == "replace" and operand(command, initial) and command[2] not in names:
-        after = invoke("rename", *command[1:])
+    data, command = resolve(worker, folder, goal, text)
+    commands = commands_for(command)
+    if commands and all(c[0] == "replace" and operand(c, initial) and c[2] not in names for c in commands):
+        after = invoke("rename", *(word for c in commands for word in c[1:]))
     else:
         data["stop"] = "no unique, authorized object change"
         after = before
