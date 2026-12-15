@@ -2,6 +2,25 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testFullScreenLandscape() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        app.launch()
+        defer { app.terminate() }
+        let expand = app.buttons["Show landscape full screen"]
+        guard expand.waitForExistence(timeout: 10) else { return XCTFail("Missing landscape") }
+        let scene = app.buttons["Choose scene"].value as? String
+        expand.tap()
+        let close = app.buttons["Close full-screen landscape"]
+        guard close.waitForExistence(timeout: 4) else { return XCTFail("Missing full-screen landscape") }
+        XCTAssertEqual(close.value as? String, scene)
+        XCTAssertEqual(close.frame, app.frame)
+        keepScreenshot("landscape-expanded")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Open task"].isHittable)
+        XCTAssertEqual(app.buttons["Choose scene"].value as? String, scene)
+    }
+
     /// Compare only the water and sky on the iPhone 17. The clock and avatar also move.
     func testLiveLandscapeMotion() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled || ProcessInfo.processInfo.isLowPowerModeEnabled)

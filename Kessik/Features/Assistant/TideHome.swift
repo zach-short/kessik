@@ -31,6 +31,7 @@ struct TideHome: View {
     @Environment(ChatOutbox.self) private var outbox
     @Environment(ConnectionState.self) private var connection
     @Environment(AppStore.self) private var store
+    @State private var expanded = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
     let item: TaskItem?
@@ -94,7 +95,16 @@ struct TideHome: View {
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.52), radius: 7)
                         .padding(.top, 14)
+                        .frame(maxWidth: .infinity)
                         .frame(height: hero-54, alignment: .top)
+                        .overlay {
+                            Button { expanded = true } label: {
+                                Color.clear.contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Show landscape full screen")
+                            .accessibilityValue(scene.rawValue)
+                        }
                 }
                 VStack(spacing: 0) {
                     ScrollView {
@@ -113,7 +123,7 @@ struct TideHome: View {
             }
             .background(alignment: .top) {
                 if !compact {
-                    TideArtwork(scene: scene, animate: !choosingScene && activity == nil)
+                    artwork(animate: !expanded && !choosingScene && activity == nil)
                         .frame(height: top + hero + 32)
                         .overlay(alignment: .top) {
                             if scheme == .light {
@@ -134,6 +144,43 @@ struct TideHome: View {
             SceneChooser(scene: $profiles.scene)
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
+        .fullScreenCover(isPresented: $expanded) {
+            Button { expanded = false } label: {
+                GeometryReader { proxy in
+                    let size = proxy.size
+                    let scale = max(size.width / 400, size.height / 345)
+                    artwork(animate: true)
+                        .frame(width: 400 * scale, height: 345 * scale)
+                        .offset(x: (size.width - 400 * scale) * sceneAnchor,
+                                y: (size.height - 345 * scale) * 0.7)
+                }
+                .clipped()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close full-screen landscape")
+            .accessibilityValue(scene.rawValue)
+            .accessibilityAction(.escape) { expanded = false }
+            .ignoresSafeArea()
+            .statusBarHidden()
+            .persistentSystemOverlays(.hidden)
+        }
+    }
+
+    private func artwork(animate: Bool) -> some View {
+        TideArtwork(scene: scene, animate: animate)
+    }
+
+    // Position the portrait crop around the main features of each 400 by 345 scene.
+    private var sceneAnchor: CGFloat {
+        switch scene {
+        case .harbor: 0.75
+        case .lights, .coast: 0.9
+        case .grove: 0.2
+        case .skyline: 0.12
+        case .hills: 0.35
+        case .mesa, .plain: 0.5
+        }
     }
 
     private var greeting: some View {
