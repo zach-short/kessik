@@ -17,6 +17,8 @@ final class FindSession: ObservableObject {
     @Published var query = "" {
         didSet { if oldValue != query { search() } }
     }
+    @Published private(set) var asking = false
+    private var mini: MiniLink?
     private var generation = UUID()
     private var observer: WindowChoice?
     private var work: Task<Void, Never>?
@@ -112,7 +114,61 @@ final class FindSession: ObservableObject {
         search()
     }
 
+    var miniLines: [WindowLine] {
+        var length = 0
+        return lines.filter { line in
+            guard line.text.unicodeScalars.count <= 160,
+                  length + line.text.unicodeScalars.count <= 4800 else { return false }
+            length += line.text.unicodeScalars.count
+            return true
+        }.prefix(80).map { $0 }
+    }
+
+    var canAsk: Bool {
+        phase == .ready && !asking && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && query.unicodeScalars.count <= 400 && !miniLines.isEmpty
+    }
+
+    func askMini() {
+        guard canAsk else { return }
+        let labels = miniLines
+        let payload: [String: Any] = ["kind": "point", "question": query, "lines": labels.map(\.text)]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), data.count <= 64000 else {
+            feedback = "Too much text for the mini."
+            return
+        }
+        let client = MiniLink()
+        mini = client
+        asking = true
+        feedback = ""
+        Task { [weak self] in
+            let result = try? await client.ask(data)
+            client.stop()
+            guard let self, self.mini === client else { return }
+            self.mini = nil
+            self.asking = false
+            guard let result else {
+                self.feedback = "Mini unavailable. Local search still works."
+                return
+            }
+            guard labels.indices.contains(result.index) else {
+                self.feedback = "The mini found no clear match."
+                return
+            }
+            self.hits = [labels[result.index]]
+            self.selection = 0
+            self.feedback = "Mini suggestion"
+        }
+    }
+
+    func stopMini() {
+        mini?.stop()
+        mini = nil
+        asking = false
+    }
+
     private func search() {
+        stopMini()
         hits = WindowSearch.matches(query, in: lines)
         selection = 0
         feedback = ""

@@ -17,6 +17,7 @@ struct OpenWindowSearch: View {
 
 struct FindWindow: View {
     @StateObject private var session: FindSession
+    @State private var reviewing = false
     @FocusState private var editing: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -82,10 +83,25 @@ struct FindWindow: View {
                     }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            if session.phase == .ready {
+                HStack {
+                    if session.asking {
+                        ProgressView().controlSize(.small)
+                        Text("Asking the mini")
+                        Spacer()
+                        Button("Stop") { session.stopMini() }
+                    } else {
+                        Text(session.feedback.isEmpty ? "Need help finding a control?" : session.feedback)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Ask mini") { reviewing = true }.disabled(!session.canAsk)
+                    }
+                }.padding(.horizontal, 18).frame(height: 42)
+            }
             Divider()
             HStack(spacing: 12) {
                 switch session.phase {
-                case .empty: Label("On this Mac only. Uses no chat allowance.", systemImage: "lock")
+                case .empty: Label("Search stays on this Mac. Ask mini sends text only after review.", systemImage: "lock")
                 case .choosing: Text("Choose one window in the Mac picker.")
                 case .reading, .capturing:
                     ProgressView().controlSize(.small)
@@ -94,7 +110,6 @@ struct FindWindow: View {
                     if let line = session.current {
                         Text(line.text).fontWeight(.medium).lineLimit(2).help(line.text)
                         Spacer()
-                        Text(session.feedback).foregroundStyle(.secondary)
                         Button("Copy line") { session.copyLine() }.keyboardShortcut("c", modifiers: [.command, .shift])
                             .buttonStyle(.borderedProminent)
                     } else {
@@ -112,6 +127,26 @@ struct FindWindow: View {
         }
         .frame(minWidth: 620, minHeight: 430)
         .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(isPresented: $reviewing) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Ask your Mac mini").font(.title2.bold())
+                Text("Qwen will suggest one line. Only the question and text below go to your mini over SSH. Check for private details before sending.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(session.query).fontWeight(.medium).lineLimit(4)
+                ScrollView {
+                    Text(session.miniLines.map(\.text).joined(separator: "\n"))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack {
+                    Button("Cancel") { reviewing = false }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Send to mini") {
+                        reviewing = false
+                        session.askMini()
+                    }.disabled(!session.canAsk).buttonStyle(.borderedProminent)
+                }
+            }.padding(22).frame(width: 530, height: 440)
+        }
         .onAppear { editing = true }
         .onChange(of: session.phase) { _, phase in
             if phase == .reading || phase == .empty { editing = true }

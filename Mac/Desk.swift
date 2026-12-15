@@ -10,8 +10,12 @@ struct KessikPreview: App {
         Window("Find in a window", id: "window-search") { FindWindow() }
             .defaultSize(width: 920, height: 720)
             .defaultLaunchBehavior(.suppressed)
+        Window("Kessik click test", id: "clicks") { ClickWindow() }
+            .windowResizability(.contentSize)
+            .defaultLaunchBehavior(.suppressed)
         MenuBarExtra("Kessik", systemImage: "viewfinder") {
             OpenWindowSearch()
+            OpenClickTest()
             Divider()
             Button("Quit Kessik") { NSApp.terminate(nil) }
         }
@@ -51,7 +55,7 @@ struct Desk: View {
                     Text(newTask ? "New task" : item.project).fontWeight(.medium)
                     Spacer()
                     OpenWindowSearch()
-                    Label("Offline preview", systemImage: "circle.dashed").font(.callout).foregroundStyle(.secondary)
+                    OpenClickTest()
                 }.padding(.horizontal, 26).frame(height: 60)
                 Divider()
                 ScrollView {
@@ -63,7 +67,7 @@ struct Desk: View {
                 }
                 Divider()
                 HStack {
-                    Text("Sample workspace  ·  No messages or code leave this Mac.")
+                    Text("Sample workspace. Tasks stay in this window.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }.padding(20)

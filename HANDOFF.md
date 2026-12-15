@@ -79,7 +79,9 @@ in Home debug builds only.
 ### 2026-12-15 Mac window search
 
 The Mac preview reads one window snapshot on request. Search and copy run on the
-Mac without chat calls. Search cannot operate the source window. See
+Mac without chat calls. Ask mini can send the reviewed text over SSH for a
+suggested line. The 60-second test directs clicks only to its own grid.
+Search cannot operate the source window. See
 [Mac checks and benchmark](Mac/README.md) for the network restriction in tests
 and the timing boundaries. The task workspace still uses sample data.
 

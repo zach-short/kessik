@@ -14,6 +14,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library Mac/WindowSearch.swift Mac/FindSession.swift Mac/FindWindow.swift Mac/RunPlan.swift Mac/Desk.swift Kessik/Features/Assistant/TideScene.swift -o "$app/Contents/MacOS/KessikMac"
+swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library Mac/MiniLink.swift Mac/ClickTest.swift Mac/ClickWindow.swift Mac/WindowSearch.swift Mac/FindSession.swift Mac/FindWindow.swift Mac/RunPlan.swift Mac/Desk.swift Kessik/Features/Assistant/TideScene.swift -o "$app/Contents/MacOS/KessikMac"
 codesign --force --sign - "$app"
 codesign --verify "$app"

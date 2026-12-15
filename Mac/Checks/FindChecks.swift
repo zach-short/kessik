@@ -24,6 +24,13 @@ enum FindChecks {
     }
 
     static func run() async throws {
+        let clicks = ClickWindow()
+        let hosting = NSHostingView(rootView: clicks)
+        hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
+        hosting.layoutSubtreeIfNeeded()
+        let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)!
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/clicks.png"))
         let image = FindWindow.sampleImage()!
         try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/find-source.png"))
         let session = FindSession()
@@ -34,6 +41,8 @@ enum FindChecks {
         precondition(session.phase == .ready && session.current?.text.lowercased().contains("pause task") == true)
         session.query = "where is kessik?"
         precondition(session.hits.count >= 2)
+        precondition(session.canAsk && !session.asking)
+        precondition(session.miniLines.count <= 80 && session.miniLines.map(\.text).joined().unicodeScalars.count <= 4800)
         let last = session.hits.count - 1
         session.move(-1)
         precondition(session.selection == last)
