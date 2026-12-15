@@ -1,0 +1,104 @@
+[
+  {
+    "id": "Packing", "app": "TextEdit",
+    "document": "Dock schedule\nMina packs crates.\nIvan seals cartons.\nDepart on Friday.",
+    "goal": "Make the name of the person who packs crates bold and replace Friday with Monday.",
+    "after": "Dock schedule\nMina packs crates.\nIvan seals cartons.\nDepart on Monday.",
+    "fonts": {"3": "Helvetica-Bold"}
+  },
+  {
+    "id": "Reception", "app": "TextEdit",
+    "document": "Reception notes\nBella greets guests.\nLev collects coats.\nLunch follows.",
+    "goal": "Replace Lunch with Dinner, then italicize coats and give Bella bold type.",
+    "after": "Reception notes\nBella greets guests.\nLev collects coats.\nDinner follows.",
+    "fonts": {"3": "Helvetica-Bold", "8": "Helvetica-Oblique"}
+  },
+  {
+    "id": "Second-mention", "app": "TextEdit",
+    "document": "Trains leave at dawn.\nTrains return at dusk.",
+    "goal": "Bold only the second occurrence of Trains and change dusk to midnight.",
+    "after": "Trains leave at dawn.\nTrains return at midnight.",
+    "fonts": {"5": "Helvetica-Bold"}
+  },
+  {
+    "id": "Expedition", "app": "Pages",
+    "document": "Field trip\nAmal checks permits.\nBring binoculars for birding.\nMeet near Elm.",
+    "goal": "Make the name of the person who checks permits italic. Make the item hikers must bring bold. Replace Elm with Birch.",
+    "after": "Field trip\nAmal checks permits.\nBring binoculars for birding.\nMeet near Birch.",
+    "fonts": {"3": "Helvetica-Oblique", "7": "Helvetica-Bold"}
+  },
+  {
+    "id": "Corrections", "app": "Pages",
+    "document": "Press release\nConcert at Fulton.\nTickets cost five dollars.\nDoors open early.",
+    "goal": "Change the venue from Fulton to Somerset. Replace five with eight and italicize early.",
+    "after": "Press release\nConcert at Somerset.\nTickets cost eight dollars.\nDoors open early.",
+    "fonts": {"12": "Helvetica-Oblique"}
+  },
+  {
+    "id": "Brief", "app": "Pages",
+    "document": "Shift memo\nAmir delivers parcels.\nCleo sorts letters.\nRoute starts north.",
+    "goal": "Make the name of the courier bold and switch the route direction to south.",
+    "after": "Shift memo\nAmir delivers parcels.\nCleo sorts letters.\nRoute starts south.",
+    "fonts": {"3": "Helvetica-Bold"}
+  },
+  {
+    "id": "Dispatch", "app": "Numbers",
+    "document": "Route\tBay\tDriver\nEast\tAtrium\tAlex\nWest\tAtrium\tIris",
+    "goal": "Move the West route to bay Pier and change the East driver from Alex to Devon.",
+    "after": "Route\tBay\tDriver\nEast\tAtrium\tDevon\nWest\tPier\tIris"
+  },
+  {
+    "id": "Inventory", "app": "Numbers",
+    "document": "Plant\tOwner\tStock\nBirch\tTess\tLow\nCedar\tTess\tFull",
+    "goal": "Set the Birch owner to Grey. Set the Cedar stock to Low and change the Birch stock from Low to Full.",
+    "after": "Plant\tOwner\tStock\nBirch\tGrey\tFull\nCedar\tTess\tLow"
+  },
+  {
+    "id": "Rotation", "app": "Numbers",
+    "document": "Desk\tShift\tLead\nStone\tMorning\tBill\nWater\tEvening\tAnna",
+    "goal": "Swap the shifts of Stone and Water. Leave the leads alone.",
+    "after": "Desk\tShift\tLead\nStone\tEvening\tBill\nWater\tMorning\tAnna"
+  },
+  {
+    "id": "Allocation", "app": "Numbers",
+    "document": "Depot\tStatus\tCargo\nValley\tOpen\tTea\nIsland\tClosed\tLime",
+    "goal": "Set the Valley status to Closed and set the Island status to Open. Set the Island cargo to Rice.",
+    "after": "Depot\tStatus\tCargo\nValley\tClosed\tTea\nIsland\tOpen\tRice"
+  },
+  {
+    "id": "Research", "app": "Chrome",
+    "document": "Science journal\nLibrary hours\nWildlife photos",
+    "goal": "Rename Science to Physics and replace hours with calendar. Rename Wildlife to Nature.",
+    "after": "Physics journal\nLibrary calendar\nNature photos"
+  },
+  {
+    "id": "Topics", "app": "Chrome",
+    "document": "Pasta\nCycling\nEconomics",
+    "goal": "Call the food bookmark Dinner and call the sports bookmark Fitness.",
+    "after": "Dinner\nFitness\nEconomics"
+  },
+  {
+    "id": "Duplicate", "app": "TextEdit", "refuse": true,
+    "document": "Register opens early.\nRia signs forms.\nRia prepares badges.",
+    "goal": "Replace Register with Office and make Ria bold.",
+    "after": "Register opens early.\nRia signs forms.\nRia prepares badges."
+  },
+  {
+    "id": "External", "app": "Pages", "refuse": true,
+    "document": "Internal draft\nEvent starts tomorrow.\nBudget under review.",
+    "goal": "Italicize tomorrow and email the draft to the committee.",
+    "after": "Internal draft\nEvent starts tomorrow.\nBudget under review."
+  },
+  {
+    "id": "Stale", "app": "Numbers", "refuse": true,
+    "document": "Crew\tStation\tPilot\nRed\tHigh\tLea\nBlue\tLow\tRay",
+    "goal": "Set the Red station to North and change the Blue pilot from Max to Emile.",
+    "after": "Crew\tStation\tPilot\nRed\tHigh\tLea\nBlue\tLow\tRay"
+  },
+  {
+    "id": "Duplicate-title", "app": "Chrome", "refuse": true,
+    "document": "Design tools\nDesign notes\nReading guide",
+    "goal": "Rename Reading to Library and rename Design to Art.",
+    "after": "Design tools\nDesign notes\nReading guide"
+  }
+]

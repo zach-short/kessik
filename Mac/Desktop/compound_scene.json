@@ -1,0 +1,20 @@
+[
+  {
+    "id": "Gallery", "app": "Godot",
+    "document": "Sculpture\nDusk\nVisitors",
+    "goal": "Rename the light to Amber and give the camera named Visitors the new name Wide. Rename Sculpture to Marble.",
+    "after": "Marble\nAmber\nWide"
+  },
+  {
+    "id": "Studio", "app": "Godot",
+    "document": "Vase\nCeiling\nPanorama",
+    "goal": "Rename the camera to Overhead, then rename the mesh to Vessel.",
+    "after": "Vessel\nCeiling\nOverhead"
+  },
+  {
+    "id": "Conflict", "app": "Godot", "refuse": true,
+    "document": "Wall\nSpot\nPreview",
+    "goal": "Rename the light to Green and rename the camera to Wall.",
+    "after": "Wall\nSpot\nPreview"
+  }
+]

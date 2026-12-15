@@ -2,7 +2,7 @@
 
 Reach is an experiment in giving a local model a goal and letting it operate desktop software. This folder runs on the Mac mini. The Mac preview does not load the adapter or control other apps.
 
-See the [new Mac app results](TRANSFER.md) for the follow-up test of Reach on 20 new tasks.
+See the [desktop benchmark](PRECISION.md) for the Numbers fix, the two 20/20 runs and the results of 14 new tasks. The [first Mac app test](TRANSFER.md) describes the original 14/20 result.
 
 ## First results from December 15, 2026
 

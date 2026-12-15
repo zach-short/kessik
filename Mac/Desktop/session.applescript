@@ -3,11 +3,12 @@
 on run argv
     set {appName, fileName, exchangePath} to argv
     if fileName does not start with (exchangePath & "/Reach-") then error "Unexpected test path"
-    set destination to POSIX file fileName
+    set leafName to item -1 of (my splitItems(fileName, "/"))
+    set stem to item 1 of (my splitItems(leafName, "."))
     with timeout of 25 seconds
         if appName = "TextEdit" then
             tell application id "com.apple.TextEdit"
-                set doc to open destination
+                set doc to my findTextEdit(fileName, leafName, stem)
                 try
                     set originalState to my textState(doc)
                     set {changes, predicted} to my decide(exchangePath, originalState)
@@ -23,7 +24,8 @@ on run argv
                     my checkState(predicted, my textState(doc))
                     if changes is not {} then save doc
                     close doc saving no
-                    set doc to open destination
+                    if exists (first document whose name is leafName or name is stem) then error "Document still open"
+                    set doc to my findTextEdit(fileName, leafName, stem)
                     set finalState to my textState(doc)
                 on error why number codeNumber
                     try
@@ -36,7 +38,7 @@ on run argv
             end tell
         else if appName = "Pages" then
             tell application id "com.apple.Pages"
-                set doc to open destination
+                set doc to my findPages(fileName, leafName, stem)
                 try
                     set originalState to my pageState(doc)
                     set {changes, predicted} to my decide(exchangePath, originalState)
@@ -52,7 +54,8 @@ on run argv
                     my checkState(predicted, my pageState(doc))
                     if changes is not {} then save doc
                     close doc saving no
-                    set doc to open destination
+                    if exists (first document whose name is leafName or name is stem) then error "Document still open"
+                    set doc to my findPages(fileName, leafName, stem)
                     set finalState to my pageState(doc)
                 on error why number codeNumber
                     try
@@ -65,7 +68,7 @@ on run argv
             end tell
         else if appName = "Numbers" then
             tell application id "com.apple.Numbers"
-                set doc to open destination
+                set doc to my findNumbers(fileName, leafName, stem)
                 try
                     set grid to table 1 of sheet 1 of doc
                     set originalState to my sheetState(grid)
@@ -79,7 +82,8 @@ on run argv
                     my checkState(predicted, my sheetState(grid))
                     if changes is not {} then save doc
                     close doc saving no
-                    set doc to open destination
+                    if exists (first document whose name is leafName or name is stem) then error "Document still open"
+                    set doc to my findNumbers(fileName, leafName, stem)
                     set finalState to my sheetState(table 1 of sheet 1 of doc)
                 on error why number codeNumber
                     try
@@ -135,3 +139,54 @@ on decide(exchangePath, originalState)
     end repeat
     return {changes, item 2 of parts}
 end decide
+
+on findTextEdit(fileName, leafName, stem)
+    do shell script "/usr/bin/open -g -b com.apple.TextEdit " & quoted form of fileName
+    tell application id "com.apple.TextEdit"
+        repeat 150 times
+            set matches to (get documents whose name is leafName or name is stem)
+            if (count matches) > 1 then error "Ambiguous document"
+            if (count matches) = 1 then
+                set candidate to item 1 of matches
+                my checkState(fileName, path of candidate)
+                return candidate
+            end if
+            delay 0.01
+        end repeat
+    end tell
+    error "No matching document"
+end findTextEdit
+
+on findPages(fileName, leafName, stem)
+    do shell script "/usr/bin/open -g -b com.apple.Pages " & quoted form of fileName
+    tell application id "com.apple.Pages"
+        repeat 150 times
+            set matches to (get documents whose name is leafName or name is stem)
+            if (count matches) > 1 then error "Ambiguous document"
+            if (count matches) = 1 then
+                set candidate to item 1 of matches
+                my checkState(fileName, POSIX path of (file of candidate as alias))
+                return candidate
+            end if
+            delay 0.01
+        end repeat
+    end tell
+    error "No matching document"
+end findPages
+
+on findNumbers(fileName, leafName, stem)
+    do shell script "/usr/bin/open -g -b com.apple.Numbers " & quoted form of fileName
+    tell application id "com.apple.Numbers"
+        repeat 150 times
+            set matches to (get documents whose name is leafName or name is stem)
+            if (count matches) > 1 then error "Ambiguous document"
+            if (count matches) = 1 then
+                set candidate to item 1 of matches
+                my checkState(fileName, POSIX path of (file of candidate as alias))
+                return candidate
+            end if
+            delay 0.01
+        end repeat
+    end tell
+    error "No matching document"
+end findNumbers
