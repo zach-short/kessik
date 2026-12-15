@@ -336,10 +336,10 @@ struct TideHome<Header: View, Footer: View>: View {
                     Text(verbatim: profiles.name(repo)).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.down").font(.caption2.bold())
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.medium))
                 .frame(minHeight: 44)
             }
-            .tint(profiles.profile(repo).accent)
+            .tint(QuietStyle.accent(profiles.profile(repo).accent))
             .accessibilityHint("Show tasks for this project")
             .modifier(ChannelMenu(repo: repo) { tasks(repo) })
         }
@@ -349,8 +349,7 @@ struct TideHome<Header: View, Footer: View>: View {
                 .foregroundStyle(Theme.textSecondary)
         }
         Text(verbatim: headline)
-            .font(.system(.title, design: .serif))
-            .tracking(-0.55)
+            .font(.appTitle)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
         if item?.workerUpdate != nil {
@@ -360,7 +359,7 @@ struct TideHome<Header: View, Footer: View>: View {
         }
         if item != nil || suggestions.isEmpty {
             Text(verbatim: summary)
-                .font(.body)
+                .font(.appBody)
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
                 .lineLimit(4)
@@ -414,7 +413,7 @@ struct TideHome<Header: View, Footer: View>: View {
                                 Text(verbatim: profiles.name(suggestion.repo)).font(.appFootnote.weight(.semibold))
                                     .foregroundStyle(profile.accent)
                             }
-                            Text(verbatim: suggestion.title).font(.appBody.weight(.medium)).lineLimit(2)
+                            Text(verbatim: suggestion.title).font(.appTaskTitle).lineLimit(2)
                             Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
@@ -450,7 +449,7 @@ struct TideHome<Header: View, Footer: View>: View {
                     item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
                 Image(systemName: "arrow.right")
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.appSubheadline.weight(.medium))
             .padding(.horizontal, 20)
             .frame(minHeight: 48)
             .foregroundStyle(paper)
@@ -463,10 +462,10 @@ struct TideHome<Header: View, Footer: View>: View {
     private var allTasks: some View {
         Button { tasks(nil) } label: {
             Label { Text("All tasks") } icon: { DestinationIcon(destination: .tasks) }
-                .font(.subheadline.weight(.semibold))
+                .font(.appSubheadline.weight(.medium))
                 .frame(minHeight: 44)
         }
-        .tint(accent)
+        .tint(QuietStyle.accent(accent))
     }
 
     private var dock: some View {
@@ -482,8 +481,8 @@ struct TideHome<Header: View, Footer: View>: View {
             .accessibilityLabel("Add attachment")
             Button { openChat(true) } label: {
                 Text(outbox.draft.isEmpty ? "Message \(profiles.name(nil))" : outbox.draft)
-                    .font(outbox.draft.isEmpty ? AppFont.font(.body) : .appBody)
-                    .foregroundStyle(outbox.draft.isEmpty ? Color.secondary : .primary)
+                    .font(.appBody)
+                    .foregroundStyle(outbox.draft.isEmpty ? Theme.textSecondary : Theme.textPrimary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -522,7 +521,7 @@ struct SceneChooser: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Weather").font(.headline)
+                Text("Weather").font(.appHeadline)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
                                          count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                     ForEach(SceneWeather.allCases, id: \.self) { choice in
@@ -531,7 +530,7 @@ struct SceneChooser: View {
                         } label: {
                             VStack(spacing: 6) {
                                 Image(systemName: choice.symbol).font(.body)
-                                Text(choice.rawValue).font(.footnote.weight(.medium))
+                                Text(choice.rawValue).font(.appFootnote.weight(.medium))
                             }
                             .frame(maxWidth: .infinity, minHeight: 62)
                             .background(weather == choice ? accent.opacity(0.18) : Color.secondary.opacity(0.08),

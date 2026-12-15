@@ -370,7 +370,7 @@ struct TasksView<Options: View>: View {
         return HStack(spacing: Theme.Space.s) {
             Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
                 .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
+                .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { QuietStyle.accent(profiles.profile($0).accent) } ?? Theme.textSecondary)
                 .accessibilityHidden(true)
             Text(verbatim: groupName(group))
                 .font(.appFootnote.weight(.semibold))
@@ -463,7 +463,7 @@ struct TasksView<Options: View>: View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                 Text(verbatim: item.request.count > item.title.count ? item.title + "…" : item.title)
-                    .font(.appBody.weight(.medium))
+                    .font(.appTaskTitle)
                     .foregroundStyle(item.look.state == .noteDone ? Theme.textTertiary : Theme.textPrimary)
                     .strikethrough(item.look.state == .noteDone, color: Theme.textTertiary)
                     .lineLimit(typeSize.isAccessibilitySize ? 5 : (compact ? 1 : 2))

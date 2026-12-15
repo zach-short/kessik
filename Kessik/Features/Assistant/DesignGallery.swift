@@ -76,7 +76,7 @@ struct DesignGallery: View {
                 CalmRow { Text("Page title").font(.appTitle) }
                 CalmRow { Text("Section heading").font(.appHeadline) }
                 CalmRow { Text("Message text").font(.appBody) }
-                CalmRow { Text("Task title").font(.appSubheadline.weight(.medium)) }
+                CalmRow { Text("Task title").font(.appTaskTitle) }
                 CalmRow { Text("Project and time").font(.appFootnote).foregroundStyle(Theme.textSecondary) }
                 CalmRow { Text("README.md").font(Theme.mono) }
             }

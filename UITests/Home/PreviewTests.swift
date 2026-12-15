@@ -734,7 +734,7 @@ final class PreviewTests: XCTestCase {
         app.buttons["Close appearance"].tap()
         XCTAssertEqual(edit.value as? String, "Orb, teal")
         keepScreenshot("profile-agent")
-        edit.swipeDown()
+        app.buttons["Back"].firstMatch.tap()
         let option = app.buttons["Reply: Add a README usage example"].firstMatch
         guard option.waitForExistence(timeout: 5) else { return XCTFail("Chat did not return") }
         keepScreenshot("profile-chat")

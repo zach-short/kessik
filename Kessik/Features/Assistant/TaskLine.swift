@@ -683,7 +683,7 @@ struct TaskLine: View {
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Text(verbatim: item.question?.title ?? item.title)
-                        .font(.appSubheadline.weight(.medium))
+                        .font(.appTaskTitle)
                         .foregroundStyle(look.state == .needsInput ? tone : Theme.textPrimary)
                     if item.question == nil, let update = item.workerUpdate {
                         Text(verbatim: update)

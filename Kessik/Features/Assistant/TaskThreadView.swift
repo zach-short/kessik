@@ -54,7 +54,7 @@ struct TaskThreadView: View {
                     dismiss()
                 } label: {
                     Label("Mark done", systemImage: "checkmark")
-                        .font(.headline)
+                        .font(.appSubheadline.weight(.medium))
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(Theme.background)
                         .background(Theme.textPrimary, in: Capsule())

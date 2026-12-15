@@ -264,6 +264,7 @@ extension Font {
     static var appTitle2: Font { AppFont.font(.title2).weight(.bold) }
     static var appTitle3: Font { AppFont.font(.title3).weight(.semibold) }
     static var appHeadline: Font { AppFont.font(.headline).weight(.semibold) }
+    static var appTaskTitle: Font { appSubheadline.weight(.medium) }
     static var appSubheadline: Font { .subheadline }
     static var appBody: Font { .body }
     static var appCallout: Font { .callout }

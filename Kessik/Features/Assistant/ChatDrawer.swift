@@ -761,7 +761,7 @@ struct ChatDrawer: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.title2.weight(.semibold))
+                    .font(.appTitle2)
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($titleFocused)

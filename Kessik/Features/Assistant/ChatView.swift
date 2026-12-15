@@ -600,13 +600,13 @@ struct ChatView: View {
     }
 
     private var closePicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text(closeChoices.count == 1 ? "Close this task?" : "Which task should I close?")
-                .font(.headline)
+                .font(.appHeadline)
             ForEach(closeChoices) { choice in
                 Divider()
-                Text("\(choice.repo) · #\(choice.id)").font(.caption.weight(.semibold))
-                Text(choice.task).lineLimit(3)
+                Text("\(choice.repo) · #\(choice.id)").font(.appFootnote.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                Text(choice.task).font(.appBody).lineLimit(3)
                 Button(choice.action, role: .destructive) {
                     Task { await closeTask(choice) }
                 }
@@ -616,8 +616,8 @@ struct ChatView: View {
             Button("Cancel") { closeChoices = [] }
         }
         .disabled(processingClose)
-        .padding()
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(Theme.Space.l)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
     private func prepareTasks(_ lookup: ChatTaskLookup?) async {
