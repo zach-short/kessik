@@ -207,7 +207,7 @@ struct TideHome<Header: View, Footer: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    dock
+                    .safeAreaInset(edge: .bottom, spacing: 0) { dock }
                     footer()
                 }
                 .background(paper, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
@@ -501,9 +501,7 @@ struct TideHome<Header: View, Footer: View>: View {
         .buttonStyle(.plain)
         .padding(BottomBarMetrics.inset)
         .frame(minHeight: BottomBarMetrics.height)
-        .background(scheme == .dark ? .white.opacity(0.065) : Color.white, in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.09)))
-        .shadow(color: .black.opacity(0.05), radius: 12, y: 4)
+        .floatingSurface(in: Capsule())
         .padding(.horizontal, BottomBarMetrics.side)
         .padding(.top, 10)
         .padding(.bottom, Theme.Space.xs)
