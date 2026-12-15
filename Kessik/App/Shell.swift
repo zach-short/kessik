@@ -14,7 +14,7 @@ import SwiftUI
 
 /// The tabs of the pill bar, per edition.
 ///
-/// - Kessik Home: Chat, Tasks and Work (answer 1).
+/// - Kessik Home: Chat and Tasks share a switch in the header or an optional tab bar.
 /// - Kessik: Chat, Sessions and Remote (the owner's call of item 60). Remote shows only while
 ///   Settings turns it on. Chat is the agent chat of item 75 (AgentChatView), which shows a
 ///   setup card until an agent passes the capability check.
@@ -619,9 +619,10 @@ struct Shell: View {
     private var showsComposer: Bool { assistantEnabled && tab.showsComposer && !outbox.boxHidden }
     #endif
 
-    private var quietChat: Bool {
+    /// Keep both roots in the same navigation mode. The public app always uses tabs.
+    private var headerNavigation: Bool {
         #if KESSIK_HOME
-        assistantEnabled && tab == .chat && !chatTabs
+        assistantEnabled && !chatTabs
         #else
         false
         #endif
@@ -633,13 +634,24 @@ struct Shell: View {
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            SystemTabShell(tabs: tabs, selection: $tab, onChatReselected: returnToLatestChat, onSessions: sessionsCorner, composerOnly: quietChat) { item in
+            SystemTabShell(tabs: tabs, selection: $tab, onChatReselected: returnToLatestChat, onSessions: sessionsCorner, composerOnly: headerNavigation) { item in
                 scrollingPage(item)
             } topBar: {
                 topBar
             } composer: { down in
                 #if KESSIK_HOME
                 if showsComposer { tabComposer(drop: down) }
+                else { pinnedTaskSessions }
+                #endif
+            } tabStrip: { selection in
+                #if KESSIK_HOME
+                if assistantEnabled {
+                    rootNavigation(compact: false, selection: selection)
+                } else {
+                    PillTabBar(tabs: pillTabs, selection: selection, bottomGap: Theme.Space.xs, fills: true)
+                }
+                #else
+                PillTabBar(tabs: pillTabs, selection: selection, bottomGap: Theme.Space.xs, fills: true)
                 #endif
             } badge: { item in
                 badgeCount(item)
@@ -690,18 +702,14 @@ struct Shell: View {
                 if atHome {
                     TideHome(item: focusAccount == account ? focusTask : nil, taskReadFailed: taskReadFailed,
                              suggestions: focusAccount == account ? suggestions : [],
-                             menu: { drawerOpen = true },
-                             profile: { present(.capabilities) },
+                             header: { topBar },
+                             footer: { if !headerNavigation { homeBottomBar } },
                              openChat: { focus in
                                  showsHome = false
                                  if focus {
                                      if usesSystemTabBar { typing = true } else { typingFocus = true }
                                  }
-                             }, tasks: { repo in
-                                 workPath = NavigationPath()
-                                 chats.tasksGroup = TasksGroupRequest(repo: repo)
-                                 tab = .tasks
-                             }, settings: { present(.settings) })
+                             }, tasks: showHomeTasks, settings: { present(.settings) })
                         .id(account)
                         .transition(.opacity)
                 }
@@ -770,7 +778,13 @@ struct Shell: View {
                 }
             #endif
             .sensoryFeedback(.selection, trigger: tab)
-            .onChange(of: tab) { _, now in opened.insert(now) }
+            .onChange(of: tab) { _, now in
+                opened.insert(now)
+                #if KESSIK_HOME
+                // Home covers Chat. Leaving Home for Tasks must also uncover Chat for a tab tap.
+                if now == .tasks { showsHome = false }
+                #endif
+            }
             .onChange(of: remoteEnabled) { _, _ in
                 if let fixed = PillTabBar<ShellTab, EmptyView>.resolve(tab, in: pillTabs), fixed != tab { tab = ShellTab.start }
             }
@@ -789,8 +803,16 @@ struct Shell: View {
         VStack(spacing: Theme.Space.xs) {
             #if KESSIK_HOME
             if showsComposer { sharedComposer }
+            else { pinnedTaskSessions }
             #endif
-            if !keyboardShown && !quietChat { bottomBar.transition(.opacity) }
+            if !keyboardShown && !headerNavigation {
+                #if KESSIK_HOME
+                if assistantEnabled { homeBottomBar.transition(.opacity) }
+                else { bottomBar.transition(.opacity) }
+                #else
+                bottomBar.transition(.opacity)
+                #endif
+            }
         }
     }
 
@@ -812,6 +834,12 @@ struct Shell: View {
     // MARK: Routing
 
     #if KESSIK_HOME
+    private func showHomeTasks(_ repo: String?) {
+        workPath = NavigationPath()
+        chats.tasksGroup = TasksGroupRequest(repo: repo)
+        tab = .tasks
+    }
+
     private func showHome() {
         typing = false
         typingFocus = false
@@ -1130,83 +1158,16 @@ struct Shell: View {
 
     private var navigationTint: Color {
         #if KESSIK_HOME
-        profiles.profile().accent
+        assistantEnabled ? Theme.textPrimary : profiles.profile().accent
         #else
         Theme.textPrimary
         #endif
     }
 
-    @ViewBuilder private var topBar: some View {
-        #if KESSIK_HOME
-        if quietChat {
-            quietHeader
-        } else {
-            standardHeader
-        }
-        #else
-        standardHeader
-        #endif
-    }
-
-    #if KESSIK_HOME
-    private var quietHeader: some View {
-        let name = profiles.name(nil)
-        let tone = ShellStatusTone(connection.status)
-        return HStack(spacing: Theme.Space.s) {
-            Button { drawerOpen = true } label: {
-                Image(systemName: "sidebar.left")
-                    .frame(width: QuietStyle.target, height: QuietStyle.target)
-                    .contentShape(Rectangle())
-            }
-            .overlay(alignment: .topTrailing) { if unreadChannels { UnreadDot() } }
-            .accessibilityLabel("Open the menu")
-            .accessibilityValue(unreadChannels ? "Unread messages" : "")
-            Spacer(minLength: 0)
-            Button { perform(ShellRoute.statusButton) } label: {
-                HStack(spacing: Theme.Space.s) {
-                    StatusMark(tint: tone.color)
-                    Text(verbatim: name)
-                        .font(QuietStyle.identity)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .frame(minHeight: QuietStyle.target)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("\(name), \(ShellStatusTone.spoken(connection.status))")
-            .accessibilityHint("Open the assistant profile")
-            Spacer(minLength: 0)
-            Button {
-                typingFocus = false
-                typing = false
-                open(.tab(.tasks))
-            } label: {
-                Image(systemName: "checklist")
-                    .frame(width: QuietStyle.target, height: QuietStyle.target)
-                    .contentShape(Rectangle())
-            }
-            .overlay(alignment: .topTrailing) {
-                if tasksWaiting > 0 {
-                    Circle().fill(QuietStyle.accent(navigationTint)).frame(width: 8, height: 8)
-                        .padding(5).allowsHitTesting(false)
-                }
-            }
-            .accessibilityLabel("Tasks")
-            .accessibilityValue(tasksWaiting > 0 ? "\(tasksWaiting) need input" : "")
-        }
-        .font(.system(.title3))
-        .foregroundStyle(Theme.textPrimary)
-        .buttonStyle(.press)
-        .padding(.horizontal, Theme.Space.m)
-        .padding(.vertical, Theme.Space.xs)
-        .background(Theme.background)
-    }
-    #endif
-
-    private var standardHeader: some View {
+    private var topBar: some View {
         let tone = ShellStatusTone(connection.status)
         return ShellGlassGroup {
-            // VoiceOver reads the bar from the left: the menu, Connection, Macs, Settings.
+            // Leave the page visible between the glass controls.
             ZStack {
                 HStack {
                     FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
@@ -1219,31 +1180,29 @@ struct Shell: View {
                     .accessibilityValue(unreadChannels ? "Unread messages" : "")
                     .accessibilitySortPriority(3)
                     Spacer(minLength: Theme.Space.s)
+                    #if KESSIK_HOME
+                    if headerNavigation {
+                        rootNavigation(compact: true, selection: $tab)
+                    } else if !assistantEnabled {
+                        FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
+                                       tint: navigationTint) { present(.settings) }
+                    } else {
+                        Color.clear.frame(width: FloatingButtonMetrics.diameter, height: 1)
+                    }
+                    #else
                     FloatingCapsule {
-                        #if KESSIK_HOME
-                        if ShellChrome.macsButton { route(ShellRoute.macsButton) }
-                        #endif
-                        #if KESSIK_HOME
-                        if assistantEnabled {
-                            FloatingButton(systemImage: "house", accessibilityLabel: "Home",
-                                           tint: navigationTint, inCapsule: true) {
-                                showHome()
-                            }
-                        } else {
-                            FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
-                                           tint: navigationTint, inCapsule: true) { present(.settings) }
-                        }
-                        #else
                         FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
                                        inCapsule: true) { present(.settings) }
-                        #endif
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
+                    #endif
                 }
                 #if KESSIK_HOME
                 if tab == .tasks {
                     Text("Tasks").font(.appHeadline).accessibilityAddTraits(.isHeader)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: 64)
                         .accessibilityIdentifier("tasks-page-title")
                 } else {
                     connectionButton(tone)
@@ -1258,8 +1217,47 @@ struct Shell: View {
         .padding(.vertical, Theme.Space.xs)
     }
 
+    #if KESSIK_HOME
+    private func rootNavigation(compact: Bool, selection: Binding<ShellTab>) -> some View {
+        let current: HomeDestination = atHome ? .home : (tab == .chat ? .chat : .tasks)
+        return HomeNavigation(current: current, waiting: tasksWaiting, compact: compact) { next in
+            if next == current {
+                if next == .chat { returnToLatestChat() }
+                return
+            }
+            typingFocus = false
+            typing = false
+            switch next {
+            case .home: showHome()
+            case .chat:
+                showsHome = false
+                if tab != .chat { selection.wrappedValue = .chat }
+            case .tasks:
+                if atHome { showHomeTasks(nil) }
+                else { selection.wrappedValue = .tasks }
+            }
+        }
+    }
+
+    private var homeBottomBar: some View {
+        HStack(spacing: 0) {
+            rootNavigation(compact: false, selection: $tab)
+            if let sessionsCorner {
+                SessionsCornerButton(action: sessionsCorner)
+                    .padding(.trailing, BottomBarMetrics.side)
+                    .padding(.bottom, Theme.Space.xs)
+            }
+        }
+    }
+    #endif
+
     private func connectionButton(_ tone: ShellStatusTone) -> some View {
-        FloatingButton(accessibilityLabel: ShellStatusTone.centreLabel(connection.status)) {
+        #if KESSIK_HOME
+        let label = "\(profiles.name(nil)), \(ShellStatusTone.spoken(connection.status))"
+        #else
+        let label = ShellStatusTone.centreLabel(connection.status)
+        #endif
+        return FloatingButton(accessibilityLabel: label) {
             perform(ShellRoute.statusButton)
         } label: {
             StatusMark(tint: tone.color)
@@ -1268,6 +1266,16 @@ struct Shell: View {
     }
 
     #if KESSIK_HOME
+    /// With tabs hidden, the optional Sessions shortcut stays in the same corner on Tasks.
+    @ViewBuilder private var pinnedTaskSessions: some View {
+        if headerNavigation, tab == .tasks, let sessionsCorner {
+            SessionsCornerButton(action: sessionsCorner)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.bottom, Theme.Space.xs)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
     /// Only Chat owns a message field. Personal notes use a separate editor.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
@@ -1318,11 +1326,11 @@ struct Shell: View {
             : $typingFocus
         return HStack(alignment: .bottom, spacing: Theme.Space.s) {
             PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory,
-                         quiet: true, onJump: quietChat && outbox.showsJump && chats.state.path.isEmpty
+                         quiet: true, onJump: headerNavigation && outbox.showsJump && chats.state.path.isEmpty
                             ? returnToLatestChat : nil) { text in
                 outbox.submit(text, fromComposer: true)
             }
-            if quietChat, let sessionsCorner, !typingFocus {
+            if headerNavigation, let sessionsCorner, !typingFocus {
                 SessionsCornerButton(action: sessionsCorner)
             }
         }

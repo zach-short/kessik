@@ -71,8 +71,10 @@ restart and to request independent review under the project rules.
 
 Read the [component rules](docs/design/design-system.md) before changing a screen.
 Quiet is the chosen conversation design. Keep native editing, system permissions
-and task authorization intact. Settings > Tabs restores the optional tab bar.
-Settings > Design gallery uses sample data in Home debug builds only.
+and task authorization intact. Home, Chat and Tasks use the same three buttons.
+Settings > Tabs moves them to the bottom. Settings > Landscape and the full-screen
+Edit button use the same scene editor. Settings > Design gallery uses sample data
+in Home debug builds only.
 
 ## Code map
 

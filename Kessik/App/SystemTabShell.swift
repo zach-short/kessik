@@ -20,7 +20,7 @@ import SwiftUI
 // remove that glass, so the box is a bottom inset of each tab.
 
 @available(iOS 26.0, *)
-struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
+struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>: View {
     @Environment(\.channelAccent) private var channelAccent
     var tabs: [ShellTab]
     @Binding var selection: ShellTab
@@ -36,6 +36,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     /// The chat box at the bottom of the selected page. Empty in the public edition, whose Chat
     /// page draws its own box.
     @ViewBuilder var composer: (CGFloat) -> Composer
+    @ViewBuilder var tabStrip: (Binding<ShellTab>) -> TabStrip
     /// A count that needs the owner, per tab, shown as the tab's badge. Zero shows none.
     var badge: (ShellTab) -> Int = { _ in 0 }
 
@@ -175,7 +176,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                     .padding(.leading, down == 0 ? 0 : side)
                     .zIndex(1)
                 if !keyboardUp {
-                    PillTabBar(tabs: pillTabs, selection: buttonSelection, bottomGap: Theme.Space.xs, fills: true)
+                    tabStrip(buttonSelection)
                         .background(TabHostReader(host: tabHost))
                         .opacity(bar.minimized ? 0 : 1)
                         .offset(y: bar.minimized ? Theme.Space.l : 0)
@@ -200,13 +201,6 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
         }
     }
 
-    private var pillTabs: [PillTab<ShellTab>] {
-        tabs.map { item in
-            let count = badge(item)
-            return PillTab(item, label: item.title, systemImage: item.symbol, badge: count > 0 ? .count(count) : nil)
-        }
-    }
-
     /// The current tab as one round button, the size of a bar.
     private var minimizedTab: some View {
         let count = badge(selection)
@@ -214,7 +208,13 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
             expand()
             if selection == .chat { onChatReselected() }
         } label: {
-            Image(systemName: selection.symbol)
+            Group {
+                #if KESSIK_HOME
+                DestinationIcon(destination: selection == .chat ? .chat : .tasks)
+                #else
+                Image(systemName: selection.symbol)
+                #endif
+            }
                 .symbolVariant(.fill)
                 .symbolRenderingMode(.hierarchical)
                 .imageScale(.large)

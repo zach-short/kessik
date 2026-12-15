@@ -796,11 +796,11 @@ struct ChatDrawer: View {
 
     private var navigation: some View {
         VStack(spacing: 2) {
-            route("Home", icon: "house", selected: atHome) {
+            route(.home, selected: atHome) {
                 close()
                 onHome()
             }
-            route("Chat", icon: "bubble.left", selected: tab == .chat && !atHome) {
+            route(.chat, selected: tab == .chat && !atHome) {
                 if tab == .chat && !atHome && chats.state.path.isEmpty {
                     close()
                     outbox.jumpRevision += 1
@@ -808,17 +808,20 @@ struct ChatDrawer: View {
                     openEverything()
                 }
             }
-                .accessibilityLabel("Everything")
+                .accessibilityLabel("Chat")
+                .accessibilityIdentifier("Everything")
                 .accessibilityInputLabels(["Chat", "Everything"])
                 .modifier(ChannelMenu(repo: nil, openChat: openEverything) { showTasks(nil) })
-            route("Tasks", icon: "checklist", selected: tab == .tasks, count: waitingCount) { showTasks(nil) }
+            route(.tasks, selected: tab == .tasks, count: waitingCount) { showTasks(nil) }
         }
     }
 
-    private func route(_ name: String, icon: String, selected: Bool, count: Int = 0,
+    private func route(_ destination: HomeDestination, selected: Bool, count: Int = 0,
                        action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            row(icon: icon, tint: selected ? accent : Theme.textSecondary, label: name) {
+            let icon = DestinationIcon(destination: destination)
+                .foregroundStyle(selected ? accent : Theme.textSecondary)
+            row(label: destination.rawValue, icon: icon) {
                 if count > 0 {
                     Text("\(count)").font(.appFootnote.weight(.semibold))
                         .padding(.horizontal, 8).frame(minHeight: 24)
@@ -921,7 +924,7 @@ struct ChatDrawer: View {
                         outbox.prepareProjectQuestion(repo)
                         openEverything()
                     } label: {
-                        Image(systemName: "bubble.left.and.text.bubble.right")
+                        DestinationIcon(destination: .chat)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .foregroundStyle(Theme.textSecondary)

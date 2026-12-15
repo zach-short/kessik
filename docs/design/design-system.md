@@ -1,8 +1,8 @@
 # Kessik design system
 
-Quiet is the default for the main conversation in Kessik Home. The first implementation
-covers Chat, task links, task messages and the composer. The other pages below have a
-reuse plan. Migrate them when their interaction changes. Keep the public terminal app
+Quiet is the default for the main conversation in Kessik Home. Home, Chat and Tasks
+share their navigation. The conversation components cover task links, task messages
+and the composer. Migrate other pages when their interaction changes. Keep the public terminal app
 independent of the Home assistant.
 
 ## Who draws each control
@@ -38,7 +38,7 @@ the source of values. The following measurements are in points at default text s
 | Role | Standard |
 | --- | --- |
 | Reading | System body 17. Use selectable text for answers. Use the chosen mono face for paths and code. |
-| Identity | Serif title 22 in Quiet. Use the chosen name and mark. Use Outfit for ordinary page headings. |
+| Identity | Use the selected mark in Chat. Give VoiceOver the name and connection state. Use serif type for the Home greeting and Outfit for ordinary page headings. |
 | Action and context | System subheadline 15 medium for the action. Footnote 13 for project, state and time. Keep essential information visible at larger sizes. |
 | Page rhythm | Theme.Space gives 4, 8, 12, 16 and 24. Use 16 at a normal page edge. The transcript uses 20, with 18 before a reply and 26 between turns. |
 | Messages | The owner's neutral bubble has 15 horizontal and 11 vertical padding, radius 20 and a 6 point trailing corner. Keep the answer unboxed. Relax the indent for accessibility sizes. |
@@ -47,11 +47,27 @@ the source of values. The following measurements are in points at default text s
 | Depth | Use dividers between task rows. Give a decision one surface. Keep glass off transcript rows. Preserve contrast with Reduce Transparency. |
 | Motion | Use Theme.Motion for feedback, transitions and fades. Keep message geometry stable when the drawer opens. Use a fade or no motion with Reduce Motion. |
 
+## Navigation
+
+Use [HomeNavigation](../../Kessik/Components/HomeNavigation.swift) in Home, Chat and
+Tasks. Keep Home first, Chat second and Tasks third. Keep all three controls in
+place and mark the current page. The same symbols identify these pages in the
+sidebar. Keep the menu button at the upper left. Detail pages use Back.
+
+The default places the three controls on glass at the upper right. Settings > Tabs >
+Move navigation to the bottom moves the group on all three pages. Keep the same
+order for both choices. Keep the draft through a page change. A second tap on
+Chat returns to the latest message. The version at the bottom can collapse when
+reading history and moves away while the keyboard is up.
+
+Keep scene controls with the landscape. Tap the scene for a full view. Clear display
+hides the buttons. A tap brings them back. Edit and Settings > Landscape open the
+same editor. Keep Add landscape available when the owner chooses None.
+
 ## Conversation behavior
 
-Keep the conversation as the primary reading surface. In Quiet the menu opens Home,
-projects and tools. The center opens the profile. Tasks stays one tap away. The
-composer stays above the keyboard. Settings > Tabs can restore the tab bar.
+Keep the conversation as the primary reading surface. The center mark opens the
+profile. The composer stays above the keyboard.
 
 | Situation | Visible evidence and next action |
 | --- | --- |
@@ -72,7 +88,7 @@ are separate operations.
 ## Check a change
 
 1. Open Settings > Design gallery in a Home debug build. It uses local examples.
-   Check both appearances, a different profile color and larger text. Switch the
+   Check the type and spacing samples, both appearances, a different profile color and larger text. Switch the
    page state and try recovery. No sample action may start a job or change a saved setting.
 2. Check the real screen with a long title, a multiline draft and a failed read.
    Use VoiceOver, Reduce Motion and the largest text size the control supports.

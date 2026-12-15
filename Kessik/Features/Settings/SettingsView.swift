@@ -118,6 +118,12 @@ struct SettingsView: View {
                 CalmCard {
                     link(.macs, value: store.activeMac?.name ?? "None")
                     link(.appearance, value: appearance.label)
+                    #if KESSIK_HOME
+                    NavigationLink { SceneChooser() } label: {
+                        CalmLinkLabel("Landscape", icon: "photo")
+                    }
+                    .buttonStyle(.plain)
+                    #endif
                     link(.tabs)
                     #if KESSIK_HOME
                     if assistantEnabled {
@@ -241,8 +247,8 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             // The Assistant is Kessik Home only; the public edition does not compile it.
             #if KESSIK_HOME
-            CalmRow { Toggle("Show the tab bar in Chat", isOn: $chatTabs) }
-            CalmRow { Toggle("Pin Sessions to the bottom bar", isOn: $pinSessions) }
+            CalmRow { Toggle("Move navigation to the bottom", isOn: $chatTabs) }
+            CalmRow { Toggle("Pin Sessions at the bottom", isOn: $pinSessions) }
             NavigationLink {
                 TabSettings(title: "Assistant") {
                     AssistantSection()

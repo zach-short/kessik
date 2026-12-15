@@ -11,6 +11,7 @@ struct DesignGallery: View {
     @State private var sampleReply: String?
     @State private var selected: TaskItem?
     @State private var load = Load.error
+    @State private var destination = HomeDestination.chat
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var size
 
@@ -31,13 +32,12 @@ struct DesignGallery: View {
             CalmFootnote("Preview only. Messages, task actions and settings stay on this page.")
             controls
             VStack(alignment: .leading, spacing: QuietStyle.replyGap) {
-                HStack(spacing: Theme.Space.s) {
-                    AgentMark(style: profiles.profile().style, state: .idle, size: 26,
-                              colorOverride: tone.color, isActive: false)
-                        .accessibilityHidden(true)
-                    Text("Kessik").font(QuietStyle.identity)
-                }
-                .accessibilityAddTraits(.isHeader)
+                AgentMark(style: profiles.profile().style, state: .idle, size: 28,
+                          colorOverride: tone.color, isActive: false)
+                    .frame(width: QuietStyle.target, height: QuietStyle.target)
+                    .floatingSurface(in: Circle())
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 Bubble(text: "What did you finish overnight?", mine: true)
                 Bubble(text: "The sidebar stays in place. I am checking the chat box at larger text sizes.", mine: false)
                 TaskLineList(items: examples) { item in
@@ -58,11 +58,50 @@ struct DesignGallery: View {
                 }
             }
             pageSample.dynamicTypeSize(large ? .accessibility2 : size)
+            foundations.dynamicTypeSize(large ? .accessibility2 : size)
         }
         .environment(\.colorScheme, colors)
         .environment(\.channelAccent, tone.color)
         .tint(QuietStyle.accent(tone.color))
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var foundations: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Text("Navigation").font(.appHeadline).accessibilityAddTraits(.isHeader)
+            HomeNavigation(current: destination, waiting: 1, compact: true) { destination = $0 }
+            HomeNavigation(current: destination, waiting: 1, compact: false) { destination = $0 }
+            Text("Type").font(.appHeadline).accessibilityAddTraits(.isHeader)
+            CalmCard {
+                CalmRow { Text("Page title").font(.appTitle) }
+                CalmRow { Text("Section heading").font(.appHeadline) }
+                CalmRow { Text("Message text").font(.appBody) }
+                CalmRow { Text("Task title").font(.appSubheadline.weight(.medium)) }
+                CalmRow { Text("Project and time").font(.appFootnote).foregroundStyle(Theme.textSecondary) }
+                CalmRow { Text("README.md").font(Theme.mono) }
+            }
+            Text("Spacing in points").font(.appHeadline).accessibilityAddTraits(.isHeader)
+            CalmCard {
+                spacing("Extra small", Theme.Space.xs)
+                spacing("Small", Theme.Space.s)
+                spacing("Medium", Theme.Space.m)
+                spacing("Large", Theme.Space.l)
+                spacing("Extra large", Theme.Space.xl)
+            }
+        }
+    }
+
+    private func spacing(_ label: String, _ points: CGFloat) -> some View {
+        CalmRow {
+            HStack(spacing: Theme.Space.m) {
+                Text(label).font(.appBody)
+                Spacer()
+                Capsule().fill(QuietStyle.accent(tone.color))
+                    .frame(width: points, height: Theme.Space.xs)
+                Text(String(Int(points))).font(.appBody.monospacedDigit())
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var controls: some View {

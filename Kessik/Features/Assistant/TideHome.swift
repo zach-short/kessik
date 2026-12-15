@@ -94,7 +94,7 @@ enum TideFocus {
     }
 }
 
-struct TideHome: View {
+struct TideHome<Header: View, Footer: View>: View {
     private var scene: TideScene { profiles.displayScene }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -103,18 +103,18 @@ struct TideHome: View {
     @Environment(ChatProfiles.self) private var profiles
     @Environment(ChatList.self) private var chats
     @Environment(ChatOutbox.self) private var outbox
-    @Environment(ConnectionState.self) private var connection
     @Environment(AppStore.self) private var store
     @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
     @AppStorage("home.animateScene") private var animateScene = true
     @State private var expanded = false
+    @State private var controlsHidden = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
     let item: TaskItem?
     let taskReadFailed: Bool
     let suggestions: [HomeSuggestion]
-    let menu: () -> Void
-    let profile: () -> Void
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let footer: () -> Footer
     let openChat: (Bool) -> Void
     let tasks: (String?) -> Void
     let settings: () -> Void
@@ -167,8 +167,8 @@ struct TideHome: View {
             let hero = compact ? CGFloat(0) : min(312, max(190, proxy.size.height * 0.36))
             let top = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
-                header
-                    .offset(y: expanded && !reduceMotion ? -top - 54 : 0)
+                header()
+                    .offset(y: expanded && !reduceMotion ? -top - FloatingButtonMetrics.maxDiameter - Theme.Space.s : 0)
                     .opacity(expanded ? 0 : 1)
                 if !compact {
                     greeting
@@ -176,13 +176,14 @@ struct TideHome: View {
                         .shadow(color: .black.opacity(0.52), radius: 7)
                         .padding(.top, 14)
                         .frame(maxWidth: .infinity)
-                        .frame(height: hero-54, alignment: .top)
+                        .frame(height: hero - FloatingButtonMetrics.diameter - Theme.Space.s, alignment: .top)
                         .overlay {
                             Button(action: toggleLandscape) {
                                 Color.clear.contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Show landscape full screen")
+                            .accessibilityHint("View or edit the landscape")
                             .accessibilityValue(scene.rawValue)
                         }
                         .opacity(expanded ? 0 : 1)
@@ -190,7 +191,14 @@ struct TideHome: View {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            if compact { greeting.padding(.bottom, 6) }
+                            if compact {
+                                greeting
+                                Button { choosingScene = true } label: {
+                                    Label(scene == .plain ? "Add landscape" : "Edit landscape",
+                                          systemImage: "photo").frame(minHeight: 44)
+                                }
+                                .accessibilityValue(scene.rawValue)
+                            }
                             focus
                             if !suggestions.isEmpty { projectIdeas }
                         }
@@ -200,6 +208,7 @@ struct TideHome: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     dock
+                    footer()
                 }
                 .background(paper, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32))
                 .offset(y: expanded && !reduceMotion ? proxy.size.height + proxy.safeAreaInsets.bottom - hero : 0)
@@ -215,24 +224,32 @@ struct TideHome: View {
             }
             .overlay {
                 if expanded {
-                    Button(action: toggleLandscape) {
+                    ZStack(alignment: .bottom) {
                         Color.clear.contentShape(Rectangle())
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                if controlsHidden { controlsHidden = false }
+                                else { toggleLandscape() }
+                            }
+                            .accessibilityElement()
+                            .accessibilityLabel("Show landscape controls")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { controlsHidden = false }
+                            .accessibilityHidden(!controlsHidden)
+                        if !controlsHidden { landscapeControls }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close full-screen landscape")
-                    .accessibilityValue(scene.rawValue)
                     .accessibilityAction(.escape, toggleLandscape)
-                    .ignoresSafeArea()
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: scene)
         }
         .background(paper.ignoresSafeArea())
         .sheet(isPresented: $choosingScene) {
-            SceneChooser(scene: Binding(get: { profiles.displayScene }, set: { choice in
-                profiles.rotateDaily = false
-                profiles.scene = choice
-            }), weather: $weather, animate: $animateScene)
+            NavigationStack { SceneChooser(showDone: true) }
+                .presentationDetents([.large])
+        }
+        .onChange(of: scene) { _, choice in
+            if choice == .plain && expanded { toggleLandscape() }
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
         .statusBarHidden(expanded)
@@ -241,6 +258,7 @@ struct TideHome: View {
 
     private func toggleLandscape() {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .timingCurve(0.32, 0, 0.16, 1, duration: 0.62)) {
+            controlsHidden = false
             expanded.toggle()
         }
     }
@@ -282,27 +300,32 @@ struct TideHome: View {
         }
     }
 
-    private var header: some View {
-        let current = profiles.profile()
-        let busy = chats.state.shown.convID.map { chats.writing.contains($0) } ?? false
-        let mood = AgentMood.resolve(AgentSignals(link: .init(connection.status), working: busy))
-        return HStack {
-            FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
-                           tint: accent, action: menu)
-            Spacer()
-            FloatingButton(accessibilityLabel: "\(profiles.name(nil)), profile and capabilities",
-                           tint: accent, action: profile) {
-                AgentMark(style: current.style, state: mood, size: 28,
-                          colorOverride: accent)
-                    .personalMark(profiles, repo: nil)
-            }
-            Spacer()
-            FloatingButton(systemImage: "photo.on.rectangle", accessibilityLabel: "Choose scene",
-                           tint: accent) { choosingScene = true }
+    private var landscapeControls: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Theme.Space.m))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        return layout {
+            FloatingButton(systemImage: "xmark", accessibilityLabel: "Close full-screen landscape",
+                           action: toggleLandscape)
                 .accessibilityValue(scene.rawValue)
+            Button { controlsHidden = true } label: {
+                Text("Clear display").padding(.horizontal, Theme.Space.l).frame(minHeight: FloatingButtonMetrics.diameter)
+                    .contentShape(Capsule())
+            }
+            .accessibilityHint("Tap the landscape to show the controls again")
+            .floatingSurface(in: Capsule())
+            Button { choosingScene = true } label: {
+                Label("Edit", systemImage: "pencil").padding(.horizontal, Theme.Space.l).frame(minHeight: FloatingButtonMetrics.diameter)
+                    .contentShape(Capsule())
+            }
+            .accessibilityLabel("Edit landscape")
+            .floatingSurface(in: Capsule())
         }
-        .padding(.horizontal, 18)
-        .frame(height: 54)
+        .font(.appSubheadline.weight(.semibold))
+        .foregroundStyle(Theme.textPrimary)
+        .buttonStyle(.plain)
+        .padding(.bottom, Theme.Space.xl)
+        .padding(.horizontal, Theme.Space.m)
     }
 
     @ViewBuilder private var focus: some View {
@@ -395,8 +418,11 @@ struct TideHome: View {
                             Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
-                        Image(systemName: suggestion.destination == .tasks ? "chevron.right" : "bubble.left")
-                            .font(.appSubheadline).foregroundStyle(.secondary)
+                        if suggestion.destination == .tasks {
+                            Image(systemName: "chevron.right").font(.appSubheadline).foregroundStyle(.secondary)
+                        } else {
+                            DestinationIcon(destination: .chat).foregroundStyle(.secondary)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     .padding(.vertical, 13).contentShape(Rectangle())
@@ -436,7 +462,7 @@ struct TideHome: View {
 
     private var allTasks: some View {
         Button { tasks(nil) } label: {
-            Label("All tasks", systemImage: "checklist")
+            Label { Text("All tasks") } icon: { DestinationIcon(destination: .tasks) }
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
         }
@@ -465,7 +491,7 @@ struct TideHome: View {
             }
             .accessibilityLabel("Message \(profiles.name(nil))")
             Button { openChat(false) } label: {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
+                DestinationIcon(destination: .chat)
                     .foregroundStyle(accent)
                     .frame(width: 44, height: 44)
                     .background(accent.opacity(0.12), in: Circle())
@@ -484,100 +510,101 @@ struct TideHome: View {
     }
 }
 
-private struct SceneChooser: View {
+struct SceneChooser: View {
+    var showDone = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.channelAccent) private var accent
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(ChatProfiles.self) private var profiles
-    @Binding var scene: TideScene
-    @Binding var weather: SceneWeather
-    @Binding var animate: Bool
+    private var scene: TideScene { profiles.displayScene }
+    @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
+    @AppStorage("home.animateScene") private var animate = true
     @AppStorage("home.startPage") private var startPage = "Home"
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Weather").font(.headline)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
-                                             count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
-                        ForEach(SceneWeather.allCases, id: \.self) { choice in
-                            Button {
-                                weather = choice
-                            } label: {
-                                VStack(spacing: 6) {
-                                    Image(systemName: choice.symbol).font(.body)
-                                    Text(choice.rawValue).font(.footnote.weight(.medium))
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 62)
-                                .background(weather == choice ? accent.opacity(0.18) : Color.secondary.opacity(0.08),
-                                            in: RoundedRectangle(cornerRadius: 15))
-                                .overlay(RoundedRectangle(cornerRadius: 15)
-                                    .strokeBorder(weather == choice ? accent : Color.clear, lineWidth: 1.5))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(choice.rawValue)
-                            .accessibilityAddTraits(weather == choice ? .isSelected : [])
-                        }
-                    }
-                }
-                .padding(.horizontal, 20).padding(.top, 12)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16),
-                                         count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 20) {
-                    ForEach([TideScene.harbor, .plain] + TideScene.allCases.filter { $0 != .plain && $0 != .harbor }, id: \.self) { choice in
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Weather").font(.headline)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                         count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
+                    ForEach(SceneWeather.allCases, id: \.self) { choice in
                         Button {
-                            scene = choice
-                            dismiss()
+                            weather = choice
                         } label: {
-                            ZStack(alignment: .topTrailing) {
-                                Color.secondary.opacity(0.08)
-                                if choice == .plain {
-                                    Image(systemName: "circle.slash").font(.title2).foregroundStyle(.secondary)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                } else {
-                                    TideArtwork(scene: choice, animate: choice == scene && animate, weather: weather)
-                                }
-                                if choice == scene {
-                                    Image(systemName: "checkmark.circle.fill").font(.title3)
-                                        .symbolRenderingMode(.palette).foregroundStyle(.white, accent)
-                                        .shadow(radius: 3).padding(9)
-                                }
+                            VStack(spacing: 6) {
+                                Image(systemName: choice.symbol).font(.body)
+                                Text(choice.rawValue).font(.footnote.weight(.medium))
                             }
-                            .aspectRatio(1.55, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
-                                scene == choice ? accent : Color.clear, lineWidth: 3))
-                            .contentShape(Rectangle())
+                            .frame(maxWidth: .infinity, minHeight: 62)
+                            .background(weather == choice ? accent.opacity(0.18) : Color.secondary.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: 15))
+                            .overlay(RoundedRectangle(cornerRadius: 15)
+                                .strokeBorder(weather == choice ? accent : Color.clear, lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(choice.rawValue)
-                        .accessibilityAddTraits(choice == scene ? .isSelected : [])
+                        .accessibilityAddTraits(weather == choice ? .isSelected : [])
                     }
                 }
-                .padding(20)
-                VStack(spacing: 14) {
-                    Toggle("Change scene daily", isOn: Bindable(profiles).rotateDaily)
-                    Toggle("Animate landscapes", isOn: $animate)
-                    HStack {
-                        Text("Open to")
-                        Spacer()
-                        Picker("Open to", selection: $startPage) {
-                            Text("Home").tag("Home")
-                            Text("Chat").tag("Chat")
-                        }
-                        .pickerStyle(.segmented).frame(maxWidth: 195)
-                    }
-                }
-                .padding(.horizontal, 20).padding(.bottom, 18)
             }
-            .navigationTitle("Home appearance")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .padding(.horizontal, 20).padding(.top, 12)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16),
+                                     count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 20) {
+                ForEach([TideScene.harbor, .plain] + TideScene.allCases.filter { $0 != .plain && $0 != .harbor }, id: \.self) { choice in
+                    Button {
+                        profiles.rotateDaily = false
+                        profiles.scene = choice
+                        dismiss()
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Color.secondary.opacity(0.08)
+                            if choice == .plain {
+                                Image(systemName: "circle.slash").font(.title2).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                TideArtwork(scene: choice, animate: choice == scene && animate, weather: weather)
+                            }
+                            if choice == scene {
+                                Image(systemName: "checkmark.circle.fill").font(.title3)
+                                    .symbolRenderingMode(.palette).foregroundStyle(.white, accent)
+                                    .shadow(radius: 3).padding(9)
+                            }
+                        }
+                        .aspectRatio(1.55, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
+                            scene == choice ? accent : Color.clear, lineWidth: 3))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(choice.rawValue)
+                    .accessibilityAddTraits(choice == scene ? .isSelected : [])
+                }
+            }
+            .padding(20)
+            VStack(spacing: 14) {
+                Toggle("Change scene daily", isOn: Bindable(profiles).rotateDaily)
+                Toggle("Animate landscapes", isOn: $animate)
+                HStack {
+                    Text("Open to")
+                    Spacer()
+                    Picker("Open to", selection: $startPage) {
+                        Text("Home").tag("Home")
+                        Text("Chat").tag("Chat")
+                    }
+                    .pickerStyle(.segmented).frame(maxWidth: 195)
+                }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 18)
+        }
+        .navigationTitle("Home appearance")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showDone {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
         }
-        .presentationDetents([.large])
     }
 }

@@ -2,6 +2,62 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testQuietHeaderNavigation() { checkNavigation(tabs: false) }
+    func testOptionalBottomNavigation() { checkNavigation(tabs: true) }
+
+    private func checkNavigation(tabs: Bool) {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
+                                         "-appearance", "dark", "-chat.showTabBar", tabs ? "YES" : "NO"])
+        app.launch()
+        defer { app.terminate() }
+        let home = app.buttons["Home"].firstMatch
+        let chat = app.buttons["Chat"].firstMatch
+        let tasks = app.buttons["Tasks"].firstMatch
+        let send = app.buttons["Send"].firstMatch
+        let hero = app.buttons["Show landscape full screen"]
+        guard hero.waitForExistence(timeout: 10) else { return XCTFail("Missing Home") }
+        let menu = app.buttons["Open the menu"].firstMatch
+        let controls = [menu, home, chat, tasks]
+        let centers = controls.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        func checkPositions(_ current: XCUIElement) {
+            for (index, control) in controls.enumerated() {
+                XCTAssertTrue(control.isHittable)
+                XCTAssertEqual(control.frame.midX, centers[index].x, accuracy: 1)
+                XCTAssertEqual(control.frame.midY, centers[index].y, accuracy: 1)
+                XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            }
+            XCTAssertTrue(current.isSelected)
+        }
+        XCTAssertLessThan(home.frame.midX, chat.frame.midX)
+        XCTAssertLessThan(chat.frame.midX, tasks.frame.midX)
+        XCTAssertEqual(tasks.frame.midY > app.frame.midY, tabs)
+        checkPositions(home)
+        keepScreenshot(tabs ? "profile-tabs-home" : "profile-nav-home")
+        tasks.tap()
+        guard app.buttons["Task options"].firstMatch.waitForExistence(timeout: 5) else { return XCTFail("Missing Tasks") }
+        checkPositions(tasks)
+        keepScreenshot(tabs ? "profile-tabs-tasks" : "profile-nav-tasks")
+        chat.tap()
+        guard send.waitForExistence(timeout: 5) else { return XCTFail("Chat opened Home") }
+        checkPositions(chat)
+        keepScreenshot(tabs ? "profile-tabs-chat" : "profile-nav-chat")
+        if !tabs {
+            app.textFields.firstMatch.tap()
+            app.typeText("Save this draft")
+            XCTAssertTrue(send.isEnabled)
+        }
+        home.tap()
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        chat.tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        if !tabs { XCTAssertTrue(send.isEnabled) }
+        tasks.tap()
+        XCTAssertTrue(app.buttons["Task options"].firstMatch.waitForExistence(timeout: 5))
+        home.tap()
+        XCTAssertTrue(hero.waitForExistence(timeout: 4))
+    }
+
     func testQuietConversationAndGallery() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-appearance", "light", "-chat.showTabBar", "NO"])
         app.launch()
@@ -12,7 +68,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertTrue(tasks.isHittable)
         XCTAssertLessThan(tasks.frame.midY, app.frame.height * 0.25)
         XCTAssertGreaterThan(send.frame.midY, app.frame.height * 0.86)
-        XCTAssertFalse(app.buttons["Chat"].exists)
+        XCTAssertTrue(app.buttons["Chat"].firstMatch.isSelected)
         keepScreenshot("profile-quiet")
         app.buttons["Open the menu"].firstMatch.tap()
         app.buttons["Settings"].firstMatch.tap()
@@ -30,15 +86,42 @@ final class PreviewTests: XCTestCase {
         XCTAssertTrue(retry.isHittable)
         retry.tap()
         XCTAssertTrue(app.staticTexts["Tasks are up to date."].firstMatch.waitForExistence(timeout: 4))
+        let spacing = app.staticTexts["Spacing in points"].firstMatch
+        for _ in 0..<5 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertTrue(spacing.isHittable)
+        keepScreenshot("profile-gallery-spacing")
+    }
+
+    private func openLandscapeEditor(_ app: XCUIApplication) {
+        let expand = app.buttons["Show landscape full screen"]
+        guard expand.waitForExistence(timeout: 10) else { return XCTFail("Missing landscape") }
+        expand.tap()
+        app.buttons["Edit landscape"].tap()
+    }
+
+    func testLandscapeFromSettings() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        guard menu.waitForExistence(timeout: 10) else { return XCTFail("Missing menu") }
+        menu.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["Landscape"].firstMatch.tap()
+        let plain = app.buttons["None"].firstMatch
+        XCTAssertTrue(plain.waitForExistence(timeout: 5))
+        keepScreenshot("profile-nav-settings")
+        plain.tap()
+        XCTAssertTrue(plain.waitForNonExistence(timeout: 5))
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add landscape"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testDailySceneReturnsToManualSelection() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "light"])
         app.launch()
         defer { app.terminate() }
-        let scenes = app.buttons["Choose scene"]
-        XCTAssertTrue(scenes.waitForExistence(timeout: 10))
-        scenes.tap()
+        openLandscapeEditor(app)
         let daily = app.switches["Change scene daily"].firstMatch
         XCTAssertTrue(daily.waitForExistence(timeout: 4))
         if !daily.isHittable { app.swipeUp() }
@@ -48,8 +131,10 @@ final class PreviewTests: XCTestCase {
         if !plain.isHittable { app.swipeDown() }
         plain.tap()
         XCTAssertTrue(plain.waitForNonExistence(timeout: 4))
-        XCTAssertEqual(scenes.value as? String, "None")
-        scenes.tap()
+        let add = app.buttons["Add landscape"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(add.value as? String, "None")
+        add.tap()
         XCTAssertTrue(daily.waitForExistence(timeout: 4))
         XCTAssertEqual(daily.value as? String, "0")
     }
@@ -125,17 +210,24 @@ final class PreviewTests: XCTestCase {
         defer { app.terminate() }
         let expand = app.buttons["Show landscape full screen"]
         guard expand.waitForExistence(timeout: 10) else { return XCTFail("Missing landscape") }
-        let scene = app.buttons["Choose scene"].value as? String
+        let scene = expand.value as? String
         expand.tap()
         let close = app.buttons["Close full-screen landscape"]
         guard close.waitForExistence(timeout: 4) else { return XCTFail("Missing full-screen landscape") }
         XCTAssertEqual(close.value as? String, scene)
-        XCTAssertEqual(close.frame, app.frame)
-        keepScreenshot("landscape-expanded")
+        let edit = app.buttons["Edit landscape"]
+        XCTAssertTrue(edit.isHittable)
+        keepScreenshot("profile-landscape-controls")
+        app.buttons["Clear display"].tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(edit.exists)
+        keepScreenshot("profile-landscape-clear")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.buttons["Open task"].isHittable)
-        XCTAssertEqual(app.buttons["Choose scene"].value as? String, scene)
+        XCTAssertEqual(expand.value as? String, scene)
     }
 
     /// Compare only the water and sky on the iPhone 17. The clock and avatar also move.
@@ -161,21 +253,21 @@ final class PreviewTests: XCTestCase {
         }
 
         try check(CGRect(x: 144, y: 261, width: 156, height: 39), name: "Harbor water")
-        app.buttons["Choose scene"].tap()
+        openLandscapeEditor(app)
         app.buttons["Northern Lights"].tap()
-        let scene = app.buttons["Choose scene"]
+        app.buttons["Close full-screen landscape"].tap()
+        let scene = app.buttons["Show landscape full screen"]
         XCTAssertTrue(scene.waitForExistence(timeout: 5))
         XCTAssertEqual(scene.value as? String, "Northern Lights")
         try check(CGRect(x: 72, y: 62, width: 52, height: 62), name: "Aurora")
         keepScreenshot("profile-aurora")
-        scene.tap()
+        openLandscapeEditor(app)
         let preview = app.buttons["Northern Lights"]
         XCTAssertTrue(preview.waitForExistence(timeout: 4))
         let tile = preview.frame
         try check(CGRect(x: tile.minX+12, y: tile.minY+8, width: 68, height: 42), name: "Selected aurora")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(preview.waitForNonExistence(timeout: 4))
-        app.buttons["Show landscape full screen"].tap()
         XCTAssertTrue(app.buttons["Close full-screen landscape"].waitForExistence(timeout: 4))
         try check(CGRect(x: 72, y: 135, width: 142, height: 200), name: "Full-screen aurora")
         keepScreenshot("expanded-aurora")
@@ -337,7 +429,7 @@ final class PreviewTests: XCTestCase {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
         app.launch()
         defer { app.terminate() }
-        let scene = app.buttons["Choose scene"].firstMatch
+        let scene = app.buttons["Show landscape full screen"].firstMatch
         XCTAssertTrue(scene.waitForExistence(timeout: 8))
         let initial = scene.frame
         app.buttons["Open the menu"].firstMatch.tap()
@@ -510,10 +602,8 @@ final class PreviewTests: XCTestCase {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
         app.launch()
         defer { app.terminate() }
-        let scene = app.buttons["Choose scene"]
-        XCTAssertTrue(scene.waitForExistence(timeout: 8))
         for effect in ["Clouds", "Rain", "Snow", "Clear"] {
-            scene.tap()
+            openLandscapeEditor(app)
             let button = app.buttons[effect]
             XCTAssertTrue(button.waitForExistence(timeout: 4))
             button.tap()
@@ -521,6 +611,7 @@ final class PreviewTests: XCTestCase {
             if effect == "Snow" { keepScreenshot("profile-weather") }
             app.buttons["Done"].firstMatch.tap()
             XCTAssertTrue(button.waitForNonExistence(timeout: 4))
+            app.buttons["Close full-screen landscape"].tap()
             keepScreenshot("profile-sky-" + effect)
         }
     }
@@ -530,13 +621,13 @@ final class PreviewTests: XCTestCase {
                                          "-appearance", "dark"])
         app.launch()
         defer { app.terminate() }
-        let scene = app.buttons["Choose scene"]
+        let scene = app.buttons["Show landscape full screen"]
         guard app.buttons["Open task"].waitForExistence(timeout: 10) else { return XCTFail("Missing home task") }
         keepScreenshot("profile-harbor")
         for (choice, name) in [("Red Canyon", "canyon"), ("Northern Lights", "lights"),
                                ("Bamboo Grove", "grove"), ("Midnight City", "city"),
                                ("Coral Bay", "coast"), ("Tuscany", "hills"), ("None", "plain")] {
-            scene.tap()
+            openLandscapeEditor(app)
             let option = app.buttons[choice]
             guard option.waitForExistence(timeout: 4) else { return XCTFail("Missing scene \(choice)") }
             if name == "canyon" { keepScreenshot("profile-scenes") }
@@ -544,7 +635,9 @@ final class PreviewTests: XCTestCase {
             let tile = option.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
             tile.tap()
             XCTAssertTrue(option.waitForNonExistence(timeout: 4))
-            XCTAssertEqual(scene.value as? String, choice)
+            if choice != "None" { app.buttons["Close full-screen landscape"].tap() }
+            let current = choice == "None" ? app.buttons["Add landscape"] : scene
+            XCTAssertEqual(current.value as? String, choice)
             keepScreenshot("profile-" + name)
         }
         app.buttons["Open task"].tap()
@@ -556,16 +649,17 @@ final class PreviewTests: XCTestCase {
         guard app.buttons["Task options"].waitForExistence(timeout: 5) else { return XCTFail("Missing task list") }
         keepScreenshot("profile-tasks")
         app.buttons["Home"].firstMatch.tap()
-        XCTAssertEqual(scene.value as? String, "None")
+        XCTAssertEqual(app.buttons["Add landscape"].value as? String, "None")
     }
 
     func testHomeAndTasksShareBarPosition() {
-        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-chat.showTabBar", "YES"])
         app.launch()
         defer { app.terminate() }
         let message = app.buttons["Message Kessik"]
         guard message.waitForExistence(timeout: 10) else { return XCTFail("Missing Home composer") }
-        let center = message.frame.midY
+        let center = app.buttons["Chat"].firstMatch.frame.midY
+        let draftY = message.frame.midY
         app.buttons["All tasks"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Task options"].waitForExistence(timeout: 5))
         XCTAssertFalse(message.exists)
@@ -573,7 +667,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(chat.frame.midY, center, accuracy: 1)
         app.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 5))
-        XCTAssertEqual(message.frame.midY, center, accuracy: 1)
+        XCTAssertEqual(message.frame.midY, draftY, accuracy: 1)
     }
 
     func testHomeChat() {
