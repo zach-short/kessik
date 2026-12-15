@@ -1111,7 +1111,8 @@ struct Shell: View {
         // Measure the box before its visible drop so the chat margin stays fixed during a swipe.
         .visualEffect { content, _ in content.offset(y: drop) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).minY } action: { composerTop = $0 }
-        .onDisappear { composerTop = nil }
+        // Keep the last inset while Chat is offscreen so its scroll position survives a tab switch.
+        .onDisappear { if tab == .chat { composerTop = nil } }
     }
 
     /// The slot for item 40's `NotificationsNotice` (notifications are off, while a reply is

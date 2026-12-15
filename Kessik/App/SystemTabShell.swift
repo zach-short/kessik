@@ -43,9 +43,6 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @State private var userScrolling = false
     /// The tabs whose page asked to hide the bottom bars (`ShellBottomBarsHidden`).
     @State private var barsHidden: Set<ShellTab> = []
-    /// Where the selected page starts when a tab changes; it moves to 0.
-    @State private var enterOffset: CGFloat = 0
-    @State private var enterOpacity: Double = 1
     /// The tabs that show a pushed page (`ShellPagePushedKey`). A pushed page shows only its back
     /// button: no round buttons and no bottom bars (owner, 2026-12-11).
     @State private var pushedTabs: Set<ShellTab> = []
@@ -53,15 +50,21 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @State private var keyboardUp = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var tabHost = TabHost()
+
+    private var buttonSelection: Binding<ShellTab> {
+        Binding(get: { selection }, set: { next in
+            guard next != selection else { return }
+            if !reduceMotion { tabHost.crossfade() }
+            selection = next
+        })
+    }
+
     var body: some View {
         TabView(selection: $selection) {
             ForEach(tabs) { item in
                 Tab(value: item) {
                     page(item)
-                        // A new tab's page slides in a short way and fades in (owner, 2026-12-11).
-                        // Only the page moves: the bars stay where they are.
-                        .offset(x: item == selection ? enterOffset : 0)
-                        .opacity(item == selection ? enterOpacity : 1)
                         .onScrollPhaseChange { _, phase in
                             guard item == selection else { return }
                             userScrolling = phase == .interacting || phase == .decelerating
@@ -131,10 +134,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
         #if DEBUG && targetEnvironment(simulator)
         .modifier(UITestShellHook(selection: $selection, minimized: bar.minimized, keyboardUp: keyboardUp))
         #endif
-        .onChange(of: selection) { old, new in
-            expand()
-            slideIn(from: old, to: new)
-        }
+        .onChange(of: selection) { expand() }
         // The box rides the keyboard, and the tab bar steps aside while it is up.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             expand()
@@ -168,7 +168,8 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                     .padding(.leading, down == 0 ? 0 : side)
                     .zIndex(1)
                 if !keyboardUp {
-                    PillTabBar(tabs: pillTabs, selection: $selection, bottomGap: Theme.Space.xs, fills: true)
+                    PillTabBar(tabs: pillTabs, selection: buttonSelection, bottomGap: Theme.Space.xs, fills: true)
+                        .background(TabHostReader(host: tabHost))
                         .opacity(bar.minimized ? 0 : 1)
                         .offset(y: bar.minimized ? Theme.Space.l : 0)
                         .allowsHitTesting(!bar.minimized)
@@ -224,30 +225,38 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
 
     private var motion: Animation? { reduceMotion ? nil : Theme.Motion.standard }
 
-    /// The distance a new tab's page slides, from the side of the tab it came from.
-    private let slide: CGFloat = 48
-
-    private func slideIn(from old: ShellTab, to new: ShellTab) {
-        guard !reduceMotion,
-              let from = tabs.firstIndex(of: old), let to = tabs.firstIndex(of: new), from != to else { return }
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) {
-            enterOffset = to > from ? slide : -slide
-            enterOpacity = 0
-        }
-        Task { @MainActor in
-            withAnimation(.smooth(duration: 0.32)) {
-                enterOffset = 0
-                enterOpacity = 1
-            }
-        }
-    }
-
     private func expand() {
         guard bar.minimized else { return }
         withAnimation(motion) { bar.expand() }
     }
+}
+
+/// Blend the rendered tabs so the outgoing page stays visible while TabView replaces it.
+/// Keep the transition inside the tab controller, below sheets and the drawer.
+@MainActor
+private final class TabHost {
+    weak var anchor: UIViewController?
+
+    func crossfade() {
+        guard let layer = anchor?.tabBarController?.view.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.25
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "tabFade")
+    }
+}
+
+private struct TabHostReader: UIViewControllerRepresentable {
+    let host: TabHost
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        host.anchor = controller
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
 /// The round Sessions button at the trailing end of the bottom bars (item 138): the size of the

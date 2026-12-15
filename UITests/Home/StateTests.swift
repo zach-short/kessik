@@ -55,3 +55,20 @@ final class StateTests: XCTestCase {
 
     func testEachStateTwice() throws { try checkStates(Self.states) }
 }
+
+extension StateTests {
+    func testChatTasksRoundTrip() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let last = app.staticTexts["Message 150."].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        for _ in 0..<2 {
+            app.buttons["Tasks"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["New note"].firstMatch.waitForExistence(timeout: 3))
+            app.buttons["Chat"].firstMatch.tap()
+            XCTAssertTrue(last.waitForExistence(timeout: 3))
+            XCTAssertTrue(last.isHittable)
+        }
+    }
+}
