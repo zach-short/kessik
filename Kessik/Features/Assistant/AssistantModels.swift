@@ -384,7 +384,7 @@ enum AssistantRequest {
     }
 
     static let verbs: Set<String> = [
-        "ping", "convs", "earlier-convs", "conv", "send", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
+        "ping", "convs", "earlier-convs", "conv", "send", "send-receipt", "turn", "delete-conv", "restore-conv", "purge-conv", "deleted-convs", "job-archive", "job-restore", "archived-jobs", "sender-notes", "sender-note-del", "accounts", "account-name", "facts", "fact-add", "fact-edit", "fact-del",
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest", "capabilities", "proactive-set", "surface-set",
         "tasks", "task-add", "task-finish", "task-del",
@@ -736,6 +736,10 @@ extension AssistantReply {
         var message: Int
         var queuedBehind: Bool
         var surface: String?
+        var requestId: String?
+        var recovered: Bool?
+
+        var permitsImmediateTest: Bool { !queuedBehind && recovered != true }
     }
 }
 

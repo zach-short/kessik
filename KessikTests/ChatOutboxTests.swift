@@ -106,3 +106,94 @@ final class ChatOutboxTests: XCTestCase {
         XCTAssertNotEqual(first, outbox.noticeID)
     }
 }
+
+@MainActor
+final class ChatReceiptTests: XCTestCase {
+    private struct Offline: Error {}
+
+    private func answer(_ id: String?, recovered: Bool?, conv: Int = 8) -> AssistantReply.SentSurface {
+        .init(conv: conv, turn: 24, message: 16, queuedBehind: false, requestId: id, recovered: recovered)
+    }
+
+    func testLostAcknowledgementReadsOnlyTheReceiptAndNeverGrantsAStart() async throws {
+        let box = ChatOutbox()
+        let id = UUID()
+        let key = id.uuidString.lowercased()
+        let payload = ChatOutbox.sendPayload("A private request", shown: nil, primary: nil)
+        var calls = [String]()
+        let sent = try await box.deliver(payload, id: id, account: "one", current: { true }) { verb, data in
+            calls.append(verb)
+            XCTAssertEqual(data["request_id"] as? String, key)
+            if verb == "send" { throw Offline() }
+            XCTAssertEqual(Set(data.keys), ["conv", "request_id"])
+            XCTAssertTrue(data["conv"] is NSNull)
+            XCTAssertTrue(try AssistantRequest.line(verb, payload: data).hasPrefix("send-receipt "))
+            return self.answer(key, recovered: true)
+        }
+        XCTAssertEqual(calls, ["send", "send-receipt"])
+        XCTAssertEqual(sent.turn, 24)
+        XCTAssertFalse(sent.permitsImmediateTest)
+    }
+
+    func testManualRetryKeepsItsIDOnlyForTheSameRequestAndLogin() async throws {
+        for (account, text, chat) in [("one", "hello", 8), ("two", "hello", 8), ("one", "other", 8), ("one", "hello", 9)] {
+            let box = ChatOutbox()
+            let original = UUID()
+            let next = UUID()
+            do {
+                _ = try await box.deliver(ChatOutbox.sendPayload("hello", shown: 8, primary: nil),
+                                          id: original, account: "one", current: { true }) { _, _ in throw Offline() }
+                XCTFail("No receipt")
+            } catch is Offline {}
+            let retry = account == "one" && chat == 8 && text == "hello"
+            let sent = try await box.deliver(ChatOutbox.sendPayload(text, shown: chat, primary: nil),
+                                             id: next, account: account, current: { true }) { verb, data in
+                XCTAssertEqual(verb, "send")
+                let key = (retry ? original : next).uuidString.lowercased()
+                XCTAssertEqual(data["request_id"] as? String, key)
+                return self.answer(key, recovered: false, conv: chat)
+            }
+            XCTAssertEqual(sent.permitsImmediateTest, !retry)
+        }
+    }
+
+    func testUnconfirmedPrimaryRetryKeepsIdentityWhenChatOpens() async throws {
+        let box = ChatOutbox()
+        let id = UUID()
+        do {
+            _ = try await box.deliver(ChatOutbox.sendPayload("hello", shown: nil, primary: nil),
+                                      id: id, account: "one", current: { true }) { _, _ in throw Offline() }
+            XCTFail("No receipt")
+        } catch is Offline {}
+        let sent = try await box.deliver(ChatOutbox.sendPayload("hello", shown: 8, primary: 8),
+                                         id: UUID(), account: "one", current: { true }) { _, data in
+            XCTAssertEqual(data["request_id"] as? String, id.uuidString.lowercased())
+            return self.answer(id.uuidString.lowercased(), recovered: true)
+        }
+        XCTAssertFalse(sent.permitsImmediateTest)
+    }
+
+    func testRejectsWrongReceiptAndDoesNotReconnectAfterLoginChanges() async throws {
+        for mode in ["login", "id", "conv", "old"] {
+            let box = ChatOutbox()
+            let id = UUID()
+            var current = true
+            var calls = [String]()
+            do {
+                _ = try await box.deliver(ChatOutbox.sendPayload("hello", shown: 8, primary: nil),
+                                          id: id, account: "one", current: { current }) { verb, _ in
+                    calls.append(verb)
+                    if verb == "send" {
+                        current = mode != "login"
+                        throw Offline()
+                    }
+                    if mode == "old" { return self.answer(nil, recovered: nil) }
+                    return self.answer(mode == "id" ? "wrong" : id.uuidString.lowercased(),
+                                       recovered: true, conv: mode == "conv" ? 9 : 8)
+                }
+                XCTFail("An unconfirmed receipt cannot restore a message.")
+            } catch {}
+            XCTAssertEqual(calls, mode == "login" ? ["send"] : ["send", "send-receipt"])
+        }
+    }
+}

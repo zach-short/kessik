@@ -29,15 +29,15 @@ final class ChatOutbox {
     var focused = false
     var showsJump = false
     var jumpRevision = 0
-    static let waitNotice = "Wait for the reply to finish."
+    nonisolated static let waitNotice = "Wait for the reply to finish."
 
     static let deletingNotice = "This chat is being deleted."
     static let noMacNotice = "Choose a Mac first."
     static let lostNotice = "The message did not reach a chat. It is back in the box."
     /// The fixed refusals of the mini (home-server item 218), word for word: a send to an earlier
     /// chat, and a send to a project or manual channel.
-    static let earlierReadOnly = "This is an earlier chat and it is read only. Send your message in Everything, your one chat."
-    static let channelReadOnly = "Channels are groups in Tasks now. Send your message in Everything, your one chat."
+    nonisolated static let earlierReadOnly = "This is an earlier chat and it is read only. Send your message in Everything, your one chat."
+    nonisolated static let channelReadOnly = "Channels are groups in Tasks now. Send your message in Everything, your one chat."
     /// The line an earlier chat shows in place of the chat box (item 127).
     static let earlierLine = "This is an earlier chat. Send your message in Everything."
 
@@ -133,6 +133,52 @@ final class ChatOutbox {
     nonisolated static func sendPayload(_ text: String, shown: Int?, primary: Int?) -> [String: Any] {
         let conv: Any = sendConv(shown: shown, primary: primary) ?? NSNull()
         return ["text": text, "conv": conv]
+    }
+
+    private struct Unconfirmed {
+        let id: String
+        let account: String
+        let conv: Int?
+        let text: String
+    }
+    @ObservationIgnored private var unconfirmed: Unconfirmed?
+    static let uncertainNotice = "Delivery is uncertain. Check Chat before sending again."
+
+    /// On a lost acknowledgement, ask for the receipt once. Never repeat the send automatically.
+    /// A manual retry of the same text on this account keeps its ID until the mini answers.
+    func deliver(_ payload: [String: Any], id: UUID, account: String, current: () -> Bool,
+                 call: (String, [String: Any]) async throws -> AssistantReply.SentSurface) async throws -> AssistantReply.SentSurface {
+        guard let text = payload["text"] as? String, let target = payload["conv"] else {
+            throw AssistantRequest.BadArgument()
+        }
+        guard current() else { throw CancellationError() }
+        let conv = target as? Int
+        let retry = unconfirmed.flatMap { prior in
+            // An unnamed primary chat can acquire its ID on reconnect. The mini verifies the target again.
+            prior.account == account && (prior.conv == conv || prior.conv == nil) && prior.text == text ? prior.id : nil
+        }
+        let key = retry ?? id.uuidString.lowercased()
+        var request = payload
+        request["request_id"] = key
+        var sent: AssistantReply.SentSurface
+        do {
+            sent = try await call("send", request)
+        } catch {
+            if let refusal = error as? AssistantLink.Refused, Self.refusal(refusal.message) != nil { throw error }
+            unconfirmed = Unconfirmed(id: key, account: account, conv: conv, text: text)
+            guard current(), !Task.isCancelled,
+                  let receipt = try? await call("send-receipt", ["request_id": key, "conv": target]),
+                  receipt.requestId == key, receipt.recovered == true else { throw error }
+            sent = receipt
+        }
+        guard sent.conv > 0, sent.turn > 0, sent.message > 0, conv == nil || sent.conv == conv,
+              (sent.requestId == key && sent.recovered != nil) || (sent.requestId == nil && sent.recovered == nil) else {
+            unconfirmed = Unconfirmed(id: key, account: account, conv: conv, text: text)
+            throw AssistantLink.Refused(message: Self.uncertainNotice)
+        }
+        if retry != nil { sent.recovered = true }
+        if unconfirmed?.id == key { unconfirmed = nil }
+        return sent
     }
 
     /// The fixed refusal a failed send carries, if it is one. The mini adds the error kind first

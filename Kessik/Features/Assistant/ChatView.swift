@@ -526,8 +526,7 @@ struct ChatView: View {
     /// Sends what the shell's chat box aimed at this screen. While a reply is coming, the text
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
-        let fromComposer = outbox.pending?.fromComposer == true
-        guard let body = outbox.take(for: target.instance) else { return }
+        guard let pending = outbox.pending, let body = outbox.take(for: target.instance) else { return }
         // An earlier chat never tries a send; the text goes back into the box.
         if readOnly {
             outbox.restore(body, notice: ChatOutbox.earlierLine)
@@ -553,7 +552,7 @@ struct ChatView: View {
             await prepareTasks(nil)
             return
         }
-        await send(body, fromComposer: fromComposer)
+        await send(body, id: pending.id, fromComposer: pending.fromComposer)
     }
 
     private var closePicker: some View {
@@ -810,16 +809,23 @@ struct ChatView: View {
         }
     }
 
-    private func send(_ body: String, fromComposer: Bool) async {
+    private func send(_ body: String, id: UUID, fromComposer: Bool) async {
         guard let mac = store.activeMac else {
             outbox.restore(body, notice: ChatOutbox.noMacNotice)
             return
         }
         thinking = true
         error = nil
+        let account = user
+        func sameAccount() -> Bool {
+            store.activeMac?.id == mac.id && store.activeMac?.sameLogin(as: mac) == true &&
+                store.activeMac?.jump == mac.jump && user == account
+        }
+        func current() -> Bool {
+            sameAccount() && !Task.isCancelled && !closing && chats.state.shown.instance == target.instance
+        }
         do {
             // Everything by its id, or null, which the mini routes to Everything. Never an earlier chat.
-            let account = user
             let rules = TaskRules(mac: mac, user: account)
             let project = ProjectInspection.resolve(body, names: chats.repos)
             let direct = fromComposer && root && project.map { ReadmeTest.requested(body, project: $0) } == true
@@ -832,33 +838,39 @@ struct ChatView: View {
                     if paths.count == 1, let path = paths.first, rules.permitsTest(path) { plannedPath = path }
                 }
             }
-            guard !Task.isCancelled, !closing, store.activeMac?.id == mac.id, store.activeMac?.sameLogin(as: mac) == true,
-                  store.activeMac?.jump == mac.jump,
-                  user == account, chats.state.shown.instance == target.instance else {
+            guard current() else {
                 thinking = false
-                outbox.restore(body, notice: ChatOutbox.lostNotice)
+                if sameAccount() { outbox.restore(body, notice: ChatOutbox.lostNotice) }
                 return
             }
-            let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
+            let sent = try await outbox.deliver(payload, id: id, account: rules.scope, current: current) { verb, data in
+                try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: account, verb, payload: data)
+            }
+            // The Mac accepted the send. Leaving this chat must not restore a second copy.
+            guard current() else { thinking = false; return }
             // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
-            Task { await chats.noteSurface(held, mac: mac, assistant: assistant, user: user, remote: remoteEnabled) }
+            Task {
+                guard sameAccount() else { return }
+                await chats.noteSurface(held, mac: mac, assistant: assistant, user: account, remote: remoteEnabled)
+            }
             convID = sent.conv
             chats.state.adopt(conv: sent.conv, for: target.instance)
             chats.setWriting(sent.conv, true)
             chats.noteSeen(conv: sent.conv, mac: target.mac)
             await poll(mac: mac, conv: sent.conv)
-            if let plannedPath, !sent.queuedBehind, error == nil, user == account {
+            if let plannedPath, sent.permitsImmediateTest, error == nil, current() {
                 await runRequestedTest(sent, body: body, path: plannedPath, mac: mac, rules: rules)
             }
         } catch {
             thinking = false
+            guard sameAccount() else { return }
             // The fixed refusals of an earlier chat or a channel show as they are; the draft stays.
             if let refused = error as? AssistantLink.Refused, outbox.refused(body, message: refused.message) {
                 self.error = ChatOutbox.refusal(refused.message)
                 return
             }
-            outbox.restore(body)
+            outbox.restore(body, notice: ChatOutbox.uncertainNotice)
             self.error = describe(error, mac)
         }
     }
