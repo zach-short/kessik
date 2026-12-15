@@ -152,3 +152,15 @@ class Policy(unittest.TestCase):
             return "complete"
 
         self.assertEqual(team.answer(dict(TEAM, workers=[general]), messages, respond), "complete")
+
+    def test_only_a_complete_fenced_plan_routes(self):
+        from test_routes import TEAM
+        block = '```json\n{"route":"analysis","answer":"8"}\n```'
+
+        def respond(model, prompt):
+            return raw if model == TEAM["lead"] else "specialist"
+
+        for raw in ["Example:\n" + block, block + "\n" + block, block + " extra"]:
+            self.assertEqual(team.answer(TEAM, [], respond), raw)
+        raw = block
+        self.assertEqual(team.answer(TEAM, [], respond), "specialist")

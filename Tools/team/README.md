@@ -35,3 +35,26 @@ List preferred models first. Use short skill names with lowercase letters, digit
 Open Chat again on a device connected to the same agent. Each successful exchange stays in the conversation. The agent keeps the full transcript in a local SQLite file at `~/.kessik-team/chat.sqlite` under the agent login. It retains chats until the operator removes the data. Each model sees only the current conversation and the shared instructions. Start a separate conversation for unrelated work.
 
 The agent accepts one active request at a time. A worker can continue after the phone disconnects. If the worker stops without a result, the next check after four minutes marks the turn as failed. The failed question stays visible. Send it again to retry. Failed exchanges stay out of later model requests.
+
+## Check model decisions
+
+Use `python3 -B evaluate.py` only on a Mac that runs the two trusted offline servers named in that file. It sends nine synthetic cases to Gemma alone, then repeats them with Qwen available as a specialist. The evaluator holds the answer key outside the prompts. It simulates one busy specialist before inference. It cannot change any jobs.
+
+The December 15 check used Gemma 4 E4B on port 8081 and Qwen 3.6 35B on port 8080. The first team run returned eight Markdown blocks that the router treated as plain replies. It called no specialist and matched zero exact answers. Gemma alone matched six. After the parser repair, the same cases gave these results.
+
+| Measure | Gemma alone | Team |
+|---|---:|---:|
+| Exact answers | 6 of 9 | 3 of 9 |
+| Specialist requests attempted when expected | 0 of 2 | 2 of 2 |
+| Unexpected specialist requests | 0 of 7 | 0 of 7 |
+| Median response time | 2.77 s | 3.42 s |
+| Total time | 32.55 s | 82.93 s |
+| Inference calls | 9 | 10 |
+| Input characters sent | 4,962 | 7,304 |
+| Output characters received | 99 | 1,481 |
+
+Keep the single model as the default. The team tried both expected handoffs. Qwen diagnosed the dependency cycle in 49 seconds. Its explanation failed the exact format check. When the second handoff encountered the simulated busy server, Gemma supplied the correct duration.
+
+Exact matches measure whether software could use the answer directly. A useful clarification can fail that check. Both modes asked for help on a recoverable export request. The team also claimed it had stopped a worker and invented a progress report. Treat chat replies as advice. Check Tasks for the actual state.
+
+These timings include concurrent build activity. Character counts exclude message framing and internal reasoning. The check measures neither human attention nor power use. The reconnect case supplies earlier turns. A separate process test checks stored history. Use fresh cases for future comparisons.

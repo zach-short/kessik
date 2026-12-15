@@ -76,7 +76,11 @@ def answer(team, messages, call=infer):
     else:
         raw = call(lead, [dict(role="system", content=decision), *messages])
         try:
-            plan = json.loads(raw)
+            # Some servers wrap a complete JSON object in one Markdown block.
+            # Never extract a route embedded in commentary or a second block.
+            lines = raw.strip().splitlines()
+            fenced = len(lines) >= 3 and lines[0].lower() == "```json" and lines[-1] == "```"
+            plan = json.loads("\n".join(lines[1:-1]) if fenced else raw)
         except ValueError:
             return raw
         if not isinstance(plan, dict) or not isinstance(plan.get("answer"), str) or not plan["answer"].strip():
