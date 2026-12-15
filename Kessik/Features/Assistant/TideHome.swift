@@ -294,6 +294,7 @@ struct TideHome: View {
             .accessibilityLabel("Add attachment")
             Button { openChat(true) } label: {
                 Text(outbox.draft.isEmpty ? "Message Kessik" : outbox.draft)
+                    .font(outbox.draft.isEmpty ? AppFont.font(.body) : .appBody)
                     .foregroundStyle(outbox.draft.isEmpty ? Color.secondary : .primary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
