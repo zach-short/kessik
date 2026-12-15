@@ -299,6 +299,39 @@ final class PreviewTests: XCTestCase {
         keepScreenshot("expanded-aurora")
     }
 
+    func testTaskFieldsAndAskAgent() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let search = app.buttons["Search tasks"].firstMatch
+        guard search.waitForExistence(timeout: 8) else { return XCTFail("Missing task search") }
+        search.tap()
+        let query = app.textFields["Search tasks"].firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 4))
+        query.tap()
+        app.typeText("zznomatches")
+        XCTAssertTrue(app.staticTexts["No matches"].firstMatch.waitForExistence(timeout: 4))
+        keepScreenshot("tasks-search")
+        app.buttons["Close search"].firstMatch.tap()
+        app.buttons["New note"].firstMatch.tap()
+        let note = app.textFields["Write a note"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 4))
+        note.tap()
+        app.typeText("Review the release")
+        XCTAssertTrue(app.buttons["Save"].firstMatch.isEnabled)
+        keepScreenshot("tasks-personal-note")
+        app.buttons["Cancel"].firstMatch.tap()
+        let ask = app.buttons["Ask agent"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 4))
+        ask.tap()
+        let send = app.buttons["Send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        app.typeText("What changed?")
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, "What changed?")
+        keepScreenshot("tasks-ask-agent")
+    }
+
     func testTaskFlow() throws {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-KessikPreviewQuestions", "-appearance", "dark"])
         app.launch()

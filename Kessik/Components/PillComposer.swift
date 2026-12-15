@@ -206,7 +206,7 @@ struct PillComposer: View {
         .frame(minHeight: Layout.height)
         .modifier(ComposerSurface(inAccessory: inAccessory))
         .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
-        .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
+        .onChange(of: isFocused?.wrappedValue ?? false, initial: true) { _, wanted in
             if wanted != fieldFocused { fieldFocused = wanted }
         }
         .onChange(of: fieldFocused) { _, now in

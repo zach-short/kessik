@@ -22,6 +22,8 @@ enum AgentTarget: Equatable {
     case chatPage(AssistantRoute)
     /// The Chat tab on a new empty chat.
     case newChat
+    /// Open the current draft for typing without sending it.
+    case composeChat
     /// The Tasks tab with its archive open.
     case archivedJobs
     /// One job's activity sheet, which holds the link to its terminal. The chat opens it.

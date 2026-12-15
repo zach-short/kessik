@@ -195,8 +195,8 @@ struct TasksView<Options: View>: View {
     private var actions: some View {
         HStack(spacing: Theme.Space.m) {
             Button {
-                chats.state.path = []
-                openTarget(.tab(.chat))
+                searchFocused = false
+                openTarget(.composeChat)
             } label: {
                 Label("Ask agent", systemImage: "bubble.left")
                     .frame(maxWidth: .infinity, minHeight: 46)
@@ -223,7 +223,10 @@ struct TasksView<Options: View>: View {
                         .font(.appSubheadline).foregroundStyle(Theme.textSecondary)
                     TextField("Write a note", text: $note, axis: .vertical)
                         .focused($noteFocused).lineLimit(3...8)
-                        .padding().background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+                        .font(.appBody)
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(Theme.Space.l)
+                        .floatingSurface(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 }
                 .padding()
             }
@@ -264,7 +267,7 @@ struct TasksView<Options: View>: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .frame(minHeight: 44)
-        .background(Theme.surface, in: Capsule())
+        .floatingSurface(in: Capsule())
     }
 
     @ViewBuilder

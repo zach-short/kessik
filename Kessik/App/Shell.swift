@@ -706,9 +706,7 @@ struct Shell: View {
                              footer: { if !headerNavigation { homeBottomBar } },
                              openChat: { focus in
                                  showsHome = false
-                                 if focus {
-                                     if usesSystemTabBar { typing = true } else { typingFocus = true }
-                                 }
+                                 if focus { focusChatComposer() }
                              }, tasks: showHomeTasks, settings: { present(.settings) })
                         .id(account)
                         .transition(.opacity)
@@ -834,6 +832,10 @@ struct Shell: View {
     // MARK: Routing
 
     #if KESSIK_HOME
+    private func focusChatComposer() {
+        if usesSystemTabBar { typing = true } else { typingFocus = true }
+    }
+
     private func showHomeTasks(_ repo: String?) {
         workPath = NavigationPath()
         chats.tasksGroup = TasksGroupRequest(repo: repo)
@@ -928,6 +930,10 @@ struct Shell: View {
             start.guide = id
             reopen(.guides)
         #if KESSIK_HOME
+        case .composeChat:
+            chats.state.path = []
+            open(.tab(.chat))
+            focusChatComposer()
         case .chatPage(let route):
             if route == .jobs { open(.tab(.tasks)); return }
             showsHome = false
