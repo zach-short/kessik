@@ -18,11 +18,17 @@ enum BoardChatFixture: String {
 
     var messages: [Assistant.Message] {
         guard self == .legacy else { return [] }
+        func message(_ id: Int, _ role: String, _ text: String) -> Assistant.Message {
+            Assistant.Message(id: id, role: role, text: text, createdAt: "2026-01-15T09:00:0\(id)+00:00",
+                              tainted: false, topicId: 1)
+        }
         return [
-            Assistant.Message(id: 1, role: "user", text: "Can I see the open work in kessik?",
-                              createdAt: "2026-01-15T09:00:00+00:00", tainted: false, topicId: 1),
-            Assistant.Message(id: 2, role: "assistant", text: "Type Show the board in Chat and choose kessik.",
-                              createdAt: "2026-01-15T09:00:01+00:00", tainted: false, topicId: 1),
+            message(1, "user", "Open work is kessik"),
+            message(2, "assistant", "Which project do you mean?"),
+            message(3, "user", "Kes board"),
+            message(4, "assistant", "I need the project name."),
+            message(5, "user", "Show the board"),
+            message(6, "assistant", "Type \"Show the board\" in Chat and choose kessik."),
         ]
     }
 
