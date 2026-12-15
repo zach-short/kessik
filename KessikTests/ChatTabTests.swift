@@ -535,3 +535,172 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertTrue(m.replies.isEmpty)
     }
 }
+
+/// Item 161: a frozen evening of loose follow-ups. The expected destinations live only in this
+/// file and never reach the router, which sees the text, the jobs, the chat and its own past picks.
+@MainActor
+final class LooseTaskWorkloadTests: XCTestCase {
+    enum Destination: Equatable {
+        case task(Int)
+        case choice(Set<Int>)
+        case chat
+    }
+
+    struct Context {
+        var jobs: [Assistant.Job]
+        var messages: [Assistant.Message]
+        var active: String?
+        var last: Int?
+    }
+
+    typealias Router = (String, Context) -> Destination
+
+    static func job(_ id: Int, _ repo: String, _ task: String, _ status: String, _ event: String? = nil,
+                    archived: Bool = false) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/tmp/sandbox/\(repo)", tier: "Default",
+                      model: "haiku", task: task, status: status, lastEvent: event,
+                      updatedAt: "2026-12-15T18:00:00Z", archivedAt: archived ? "2026-12-15T09:00:00Z" : nil)
+    }
+
+    static var jobs: [Assistant.Job] {
+        [job(41, "kessik", "Fix the login redirect so signing in returns to the chat", "finished", "stop"),
+         job(57, "home-server", "Fix the login token refresh for the API", "started", "started"),
+         job(63, "kessik", "Add dark mode colors to the settings screen", "waiting", "needs"),
+         job(70, "site", "Update the pricing page copy", "failed", "end"),
+         job(72, "kessik", "Speed up image upload compression", "finished", "stop", archived: true),
+         job(75, "home-server", "Rotate the backup logs nightly", "started", "started")]
+    }
+
+    static func card(_ job: Assistant.Job) -> Assistant.Card {
+        Assistant.Card(id: job.id, repo: job.repo, path: job.path, tier: job.tier, task: job.task, warnings: [],
+                       status: job.status, lastEvent: job.lastEvent, archivedAt: job.archivedAt)
+    }
+
+    /// Yesterday's requests, in the owner's own words, each followed by its task card.
+    static var history: [Assistant.Message] {
+        let said = [(41, "can you start the login change in kessik"), (57, "do the same token thing on home server"),
+                    (63, "add dark mode to settings in kessik"), (70, "update the pricing copy on the site"),
+                    (75, "rotate backup logs every night")]
+        var result = [Assistant.Message]()
+        for (index, (id, text)) in said.enumerated() {
+            let job = jobs.first { $0.id == id }!
+            result.append(Assistant.Message(id: index * 2 + 1, role: "user", text: text, cardId: nil,
+                                            createdAt: "2026-12-14T20:00:00Z", topicId: 1))
+            result.append(Assistant.Message(id: index * 2 + 2, role: "assistant", text: "Started.", cardId: id,
+                                            createdAt: "2026-12-14T20:00:00Z", card: card(job), topicId: 1))
+        }
+        return result
+    }
+
+    /// The frozen evening. Each pick feeds the next question, as on the phone.
+    static let evening: [String] = [
+        "did the auth fix pass?",
+        "did it pass the checks?",
+        "and the token refresh one on home server, hows that going",
+        "is the dark mode thing waiting on me",
+        "did the pricing page fail?",
+        "what went wrong with it",
+        "did the login change in kessik land",
+        "whats the weather tomorrow",
+        "is the image upload fix done?",
+        "how did the backup logs go",
+        "tell the auth fix to rerun its tests",
+        "did teh settings colours task need me",
+        "is it still running?",
+        "did the readme fix pass?",
+        "did task 57 pass",
+        "did the api one finish?",
+    ]
+
+    /// Hidden from every router: only the scorer reads it.
+    private static let expected: [Destination] = [
+        .choice([41, 57]), .task(41), .task(57), .task(63), .task(70), .task(70), .task(41), .chat, .chat,
+        .task(75), .chat, .task(63), .task(63), .chat, .task(57), .task(57),
+    ]
+
+    struct Score: Equatable, CustomStringConvertible {
+        var wrong = 0
+        var avoidable = 0
+        var numbersNeeded = 0
+        var description: String { "wrong=\(wrong) avoidable=\(avoidable) numbersNeeded=\(numbersNeeded)" }
+    }
+
+    /// One avoidable turn for every extra step the owner must take: re-asking with a number,
+    /// tapping a choice that should not have been needed, or backing out of a wrong page.
+    static func score(_ router: Router, questions: [String] = evening, answers: [Destination]? = nil,
+                      jobs: [Assistant.Job]? = nil) -> Score {
+        let answers = answers ?? expected
+        let jobs = jobs ?? Self.jobs
+        var score = Score()
+        var context = Context(jobs: jobs, messages: history, active: nil, last: nil)
+        for (text, answer) in zip(questions, answers) {
+            let got = router(text, context)
+            var opened: Int?
+            switch (answer, got) {
+            case (.task(let want), .task(let have)):
+                if want != have { score.wrong += 1; score.avoidable += 1 }
+                opened = have
+            case (.task(let want), .choice(let set)):
+                score.avoidable += 1
+                if !set.contains(want) { score.wrong += 1 } else { opened = want }
+            case (.task, .chat):
+                score.avoidable += 1
+                score.numbersNeeded += 1
+            case (.choice(let want), .choice(let set)):
+                if want != set { score.wrong += 1; score.avoidable += 1 }
+                opened = want.min()
+            case (.choice, .task(let have)):
+                score.wrong += 1
+                opened = have
+            case (.choice, .chat):
+                score.avoidable += 1
+                score.numbersNeeded += 1
+            case (.chat, .chat):
+                break
+            case (.chat, _):
+                score.wrong += 1
+                score.avoidable += 1
+            }
+            if let opened {
+                context.last = opened
+                context.active = jobs.first { $0.id == opened }?.repo
+            }
+        }
+        return score
+    }
+
+    /// The phone before item 161: only a numbered question opens a task.
+    static let baseline: Router = { text, context in
+        if let request = NamedWorkerRequest(text), request.question != nil,
+           let job = request.resolve(context.jobs, messages: context.messages, root: true) {
+            return .task(job.id)
+        }
+        if let lookup = ChatTaskLookup(text) {
+            let items = lookup.items(messages: context.messages, jobs: context.jobs, waiting: [])
+            if items.count == 1, let id = items.first?.jobID { return .task(id) }
+            if items.count > 1 { return .choice(Set(items.compactMap(\.jobID))) }
+        }
+        return .chat
+    }
+
+    /// A plausible shortcut: open the first job that shares any word with the question.
+    static let naive: Router = { text, context in
+        let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 })
+        let hit = context.jobs.first { job in
+            !words.isDisjoint(with: job.task.lowercased().split { !$0.isLetter }.map(String.init))
+        }
+        return hit.map { .task($0.id) } ?? .chat
+    }
+
+    func testTheEveningIsFrozen() {
+        XCTAssertEqual(Self.evening.count, 16)
+        XCTAssertEqual(Self.expected.count, Self.evening.count)
+    }
+
+    func testBaselineAndShortcutScores() {
+        let base = Self.score(Self.baseline)
+        let naive = Self.score(Self.naive)
+        print("LOOSE161 baseline \(base)")
+        print("LOOSE161 naive \(naive)")
+    }
+}
