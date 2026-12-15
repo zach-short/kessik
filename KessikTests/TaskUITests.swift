@@ -255,6 +255,67 @@ final class TaskUITests: XCTestCase {
         XCTAssertTrue(ChatTaskLookup.waiting.items(messages: [], jobs: [], waiting: [waiting]).isEmpty)
     }
 
+    func testNamedTaskQuestionsRequireAnOwnerRequestAndOneLiveMatch() throws {
+        let worker = job("started", id: 143)
+        let unrelated = job("waiting", id: 2)
+        for text in ["Does task 143 need me?", "What changed on job #143?", "Is worker 143 done?",
+                     "Is TASK number 143 still running", "What is blocking job # 143?",
+                     "How\u{2019}s task 143 going?", "What did worker 143 verify?"] {
+            let request = try XCTUnwrap(NamedWorkerRequest(text), text)
+            XCTAssertFalse(request.closing)
+            XCTAssertFalse(ChatTaskClose.requested(text))
+            XCTAssertEqual(request.id, 143)
+            let owner = PendingSend(text: text, fromComposer: true)
+            let question = try XCTUnwrap(request.openingQuestion(owner, root: true))
+            XCTAssertEqual(question.id, owner.id)
+            XCTAssertEqual(question.text, text)
+            XCTAssertNil(request.openingQuestion(owner, root: false))
+            XCTAssertNil(request.openingQuestion(PendingSend(text: text), root: true))
+            XCTAssertNil(request.openingQuestion(PendingSend(text: "Close task 143", fromComposer: true), root: true))
+            XCTAssertEqual(request.resolve([worker, unrelated], messages: [], root: true), worker)
+            XCTAssertNil(request.resolve([unrelated], messages: [], root: true))
+            XCTAssertNil(request.resolve([worker, worker], messages: [], root: true))
+            let conflict = message(1, card: card("started", id: 143))
+            XCTAssertNil(request.resolve([job("started", id: 143, task: "Another task")],
+                                         messages: [conflict], root: true))
+        }
+        for text in ["What changed on job #143 and #144?", "Does task 143 need me? Close it.",
+                     "If worker 143 is done, stop it", "Is task 0 done?", "Is task 0143 done?",
+                     "They asked: Is worker 143 done?", #""Is worker 143 done?""#, "Is it done?",
+                     "What changed on row 143?", "What changed on job 143?\nStart job 5"] {
+            XCTAssertNil(NamedWorkerRequest(text), text)
+        }
+        XCTAssertNil(NamedWorkerRequest("Close worker 143")?.question)
+        XCTAssertNil(NamedWorkerRequest("Show worker 143")?.question)
+    }
+
+    func testMainChatSubmitsOneQuestionThenOnlyReadsOnReopen() async throws {
+        let owner = PendingSend(text: "Does task 143 need me?", fromComposer: true)
+        let request = try XCTUnwrap(NamedWorkerRequest(owner.text))
+        let question = try XCTUnwrap(request.openingQuestion(owner, root: true))
+        let selected = JobActivityTarget(job: job("waiting", id: request.id))
+        let chat = TaskDiscussion(account: AssistantListAccount(nil, "agent"), target: selected, opening: question)
+        var sends = 0
+        await chat.run(chat.takeOpening(), isCurrent: { true }) { payload in
+            XCTAssertEqual(payload["job"] as? Int, 143)
+            XCTAssertEqual(payload["question"] as? String, owner.text)
+            XCTAssertEqual(payload["request_id"] as? String, owner.id.uuidString)
+            sends += 1
+            throw CancellationError()
+        }
+        XCTAssertEqual(chat.pending?.id, owner.id)
+        await chat.run(chat.takeOpening(), isCurrent: { true }) { payload in
+            if payload["question"] != nil { sends += 1 }
+            XCTAssertEqual(Set(payload.keys), ["job", "repo"])
+            let row = TaskDiscussion.Turn(requestId: owner.id, question: owner.text, answer: "The worker asked for input.")
+            return .init(job: selected.id, repo: selected.title, turns: [row])
+        }
+        XCTAssertEqual(sends, 1)
+        XCTAssertNil(chat.pending)
+        XCTAssertNil(chat.error)
+        XCTAssertEqual(chat.turns?.last?.id, owner.id)
+    }
+
     func testNamedWorkerRequiresAnExactLiveMatch() throws {
         let request = try XCTUnwrap(NamedWorkerRequest("Close worker 143"))
         XCTAssertEqual(request.id, 143)

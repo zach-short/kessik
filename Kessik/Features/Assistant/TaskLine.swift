@@ -910,9 +910,48 @@ struct WaitingQuestions {
 struct NamedWorkerRequest: Equatable {
     let id: Int
     let closing: Bool
+    private(set) var question: String?
+
+    /// Match a complete question with one explicit task number. Never select a
+    /// worker from an example, a conditional or instructions in the same message.
+    private static func questionID(_ line: String) -> Int? {
+        let words = line.replacingOccurrences(of: #" +"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[?.!]$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+        let pattern = #"\b(?:worker|task|job) (?:number |# ?)?([1-9][0-9]{0,8})\b"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: words, range: NSRange(words.startIndex..., in: words)),
+              let reference = Range(match.range, in: words),
+              let digits = Range(match.range(at: 1), in: words) else { return nil }
+        switch words.replacingCharacters(in: reference, with: "#") {
+        case "does # need me", "does # need my input", "does # need anything from me",
+             "is # waiting for me", "what does # need from me", "what is blocking #",
+             "what's blocking #", "is # blocked", "what changed on #", "what changed in #",
+             "what has changed on #", "what did # change", "what happened to #",
+             "is # done", "is # finished", "did # finish", "has # finished", "did # fail",
+             "is # still running", "how is # going", "how's # going", "how is # doing",
+             "what is the status of #", "what's the status of #", "what did # verify",
+             "what is left on #", "what's left on #", "what is # working on":
+            return Int(words[digits])
+        default:
+            return nil
+        }
+    }
+
+    @MainActor
+    func openingQuestion(_ pending: PendingSend, root: Bool) -> TaskDiscussion.Question? {
+        guard root, pending.fromComposer, let question, question == pending.text else { return nil }
+        return TaskDiscussion.Question(question, id: pending.id)
+    }
 
     init?(_ text: String) {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let number = Self.questionID(line) {
+            id = number
+            closing = false
+            question = text
+            return
+        }
         let pattern = #"^(?:(?:can|could|would) you +)?(?:please +)?(close|stop|cancel|archive|open|show(?: me)?|check)(?: +the)?(?: +(?:status|progress) of)? +(?:worker|task|job) +(?:number +|# *)?([1-9][0-9]{0,8})(?:,? +please)?[.!?]?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
