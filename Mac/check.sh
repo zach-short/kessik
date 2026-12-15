@@ -8,3 +8,5 @@ swiftc -target "$(uname -m)-apple-macosx26.0" -parse-as-library -D PREVIEW_CHECK
 # Exercise capture, text recognition and clipboard use without network access.
 sandbox-exec -p '(version 1)(allow default)(deny network*)' build/desk-check "$@" | tee build/mac-check.log
 grep -qx "Mac checks complete[.]" build/mac-check.log
+
+bash Mac/workflow-check.sh

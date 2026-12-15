@@ -1,8 +1,28 @@
-# Kessik Mac preview
+# Kessik Mac
 
-The task workspace uses temporary sample data. Find in a window reads one snapshot on this Mac. Ask mini and the two automated click tests use a paired Mac mini. None of these features calls a cloud model or uses a chat subscription.
+Run `bash Mac/build.sh` at the repository root. Open `build/Kessik Mac.app` on macOS 26 or later. The app has an ad hoc signature for local use.
 
-Run `bash Mac/build.sh` from the repository root to build `build/Kessik Mac Preview.app` for macOS 26 or later. The ad hoc signature is for local testing.
+## Prepare a change
+
+Press Command-O and choose the project folder. Describe the result and how to check it. Add instructions that should apply to later requests in this project. You can attach one UTF-8 text file of up to 12 KB from the folder. Expand the filename to read what will go into the request.
+
+Press Command-Return to draft locally. Kessik sends the request, instructions and any attachment to the model on this Mac. Use a trusted server with one model at `http://127.0.0.1:8080/v1` that supports `models` and `chat/completions`. The server can log the text. Kessik does not send the project path or search the repository for context. It has no cloud fallback. Stop cancels the request and discards late replies. Check the draft before you use it. Editing an input clears the previous suggestion.
+
+Command-F finds a workflow by request or path. Command-N reuses the selected project, instructions and destination. It starts with a blank request and no attachment or suggestion. Choosing a different folder starts a separate local workflow. Kessik saves text, including attachments, in plain JSON under `~/Library/Application Support/Kessik Mac/`. Remove a workflow from its project menu to remove its entry. The mini remains the authority for live tasks. These drafts do not sync to the phone.
+
+## Review a handoff
+
+Leave This Mac selected for local work. A leading `@agent` also keeps a request local. For a direct handoff, skip the local draft. Choose Codex or Claude Code. A local suggestion goes into the brief only if you select Include in handoff. The request and the final brief must each fit in 32 KB.
+
+Press Command-K to inspect the folder, executable and complete prompt. Kessik looks for the selected command in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `~/.npm-global/bin`. Open Terminal review creates a single-use local review. Press Return alone to cancel. Type `send` and press Return within five minutes only if you want the agent to start. It receives the displayed prompt as one process argument in that folder. Other local processes may see the argument. The agent can read files and use its own account, network and permissions.
+
+Kessik checks the folder identity, ordinary Git HEAD and loose branch references when available, and any attached text. It cannot detect every working tree change or a branch switch behind a worktree link. Check Terminal before repeating a request. Kessik records the review attempt and never resends it on launch. Copy to a new local draft lets you recover after cancellation.
+
+## Check the workflow
+
+Run `bash Mac/check.sh` to test with network access disabled. The checks use a disposable project and substitute executables. The receiving process checks the argument count and writes the prompt in its working directory. The test compares the full text and rejects a missing suggestion. It also exercises the native review sheet and Command-N. Run `build/workflow-check --live` after the checks to send only the synthetic search-filter example to the local model. This still uses the test recipient. Inspect the result for invented constraints. Keyword checks alone cannot prove the brief is useful.
+
+The following window tools run separately. Their sample image uses the original preview and has no access to saved workflows.
 
 ## Find text in another window
 
@@ -24,7 +44,7 @@ The app captures only its own test window. It samples the center of each of the 
 
 The score counts correct hits in 60 seconds. Each hit moves the target. The clock starts when the board requests the first draw. Reaction time includes drawing, capture, SSH, inference or rule evaluation, and event delivery. The last unfinished response does not count. Each run uses the same position sequence. The screenshot figures are external references. The test cannot establish how a general computer agent would perform across apps.
 
-## Local setup and checks
+## Paired mini setup for the window tools
 
 The mini needs a local Qwen server named `qwen3.6-35b` at `127.0.0.1:8080`. Install `Mac/mini_agent.py` as `~/Services/kessik-local/agent-v1.py` on that machine. The script uses Python 3 from `/usr/bin`. It runs only on request and opens no listening port. The MacBook needs the trusted SSH alias `mini` and noninteractive login. The preview has no cloud fallback. Consider the local server's logging policy before sharing sensitive text.
 
@@ -42,7 +62,7 @@ The timed executable uses a 384-point test window. The preview uses three 320-po
 
 The [local desktop study](Desktop/README.md) measures how well three models can edit a document and annotate an image on the mini. It also tests a small adapter for planning actions. The study runs separately from the preview and uses only synthetic files.
 
-## Check the preview
+## Check window search
 
 Run `bash Mac/check.sh --capture-own-window` in a logged-in Mac session. It disables network access for the test process. It uses a private test clipboard and captures only a window it creates. Omit the flag to skip the live window and keyboard checks. The test writes sample images to `build/`.
 
@@ -62,13 +82,6 @@ The reference reads the same pixels again for each query. The current version re
 Each round uses two rendered 1800 by 1200 task lists. The second moves a control, replaces a row and changes the appearance. Each list gets three queries. The check requires the expected count, order, exact text and location, including duplicates and a missing label. All 48 checks must pass. The first round warms the system. The report includes its first call separately.
 
 Time starts with the image and query available. It ends after drawing the image and match marks to a bitmap. The median total covers seven rounds of six queries. Individual medians cover 14 first searches and 28 follow-ups. Window selection, capture, human input, display refresh and copying are outside this measurement. The separate live check times capture through verified copy, including polling, after recognition has warmed up.
-
-## Try the flow
-
-1. Select the Home transition task. Pause it and check that the choices stop accepting input. Resume it and choose an answer. The preview records one answer.
-2. Start a new task. Choose Managed and select a builder. The right column shows who would receive the request.
-3. Start the text with `@agent`. The assignment changes to the local agent. The same word in the middle of a request does not switch routes. Keep on this Mac also selects a local route.
-4. Save the preview task. It stays a draft. Closing the window clears it.
 
 ## Next integration
 
