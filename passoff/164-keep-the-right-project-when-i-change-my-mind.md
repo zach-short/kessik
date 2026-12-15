@@ -173,3 +173,10 @@ Gates:
 - The study hold and `conversation_release.py` both pass, exit 0.
 - `dialogue_replay`, `supervision` and the blind_chat replies are identical to main. `evidence_replay` is clean 25/25 and `challenge` clean 22/22.
 - `git diff --check` is clean.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5 (row-164-build). Auditors: Opus 5.5 x3 (row-164-audit, row-164-audit-2, row-164-audit-3). Relay passes: 0. Fix rounds: 2.
+- Verdict: non-blocking findings. Open: NB1. The statement above that "a made-up first name is no longer accepted" is too strong: an everyday request directly followed by "Defer X." with no project known yet still turns its trailing name into a project (conversation_study.py:110-119, 173-175; audit 3 found 8 of 10 new sentences affected in that context, main 0). Harm judged low: nothing carries to a new destination and a later real project is not blocked worse than on main.
+- Open: the round-1 section's description of the conversation-wide evidence rule is historical; the round-2 section states the rule in the code.
+- Open: Tools/team/CONVERSATION.md still says conversation_release.py prints HOLD; it now prints "Review these examples manually" (exit 0). Left unchanged because the item keeps the original checks; disclosed in the run's rundown.
+- Need-first requests: 7 of 9 still missed, the same 7 as main.
