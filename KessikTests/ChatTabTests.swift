@@ -804,3 +804,81 @@ final class LooseTaskWorkloadTests: XCTestCase {
         XCTAssertLessThan(score.avoidable, base.avoidable)
     }
 }
+
+/// Item 161, fix round 1. A word that names work is never read as a progress word, and a question
+/// that left a word unexplained never falls back to the task discussed last.
+@MainActor
+final class LooseTaskWordTests: XCTestCase {
+    typealias Destination = LooseTaskWorkloadTests.Destination
+
+    /// The frozen jobs plus two disposable tasks whose names look like progress words.
+    static var jobs: [Assistant.Job] {
+        LooseTaskWorkloadTests.jobs + [
+            LooseTaskWorkloadTests.job(90, "kessik", "Add stack trace to crash reports", "started", "started"),
+            LooseTaskWorkloadTests.job(91, "kessik", "Fix stuck uploads in the share sheet", "started", "started"),
+        ]
+    }
+
+    private func route(_ text: String, jobs: [Assistant.Job]? = nil, active: String? = "kessik",
+                       last: Int? = 41) -> Destination {
+        LooseTaskWorkloadTests.current(text, .init(jobs: jobs ?? LooseTaskWorkloadTests.jobs,
+                                                   messages: LooseTaskWorkloadTests.history,
+                                                   active: active, last: last))
+    }
+
+    /// B1: each of these silently opened #41, the task discussed last.
+    func testAWordThatNamesWorkIsNeverReadAsProgress() {
+        XCTAssertEqual(route("did the stack fix land?", jobs: Self.jobs), .task(90))
+        XCTAssertEqual(route("did the stack fix land?"), .chat)
+        XCTAssertEqual(route("did the parsing fix pass?"), .chat)
+        XCTAssertEqual(route("did the broker fix work?"), .chat)
+    }
+
+    /// Unseen typo probes, written before the round 1 fix and never used to tune it. Each runs
+    /// with #41 discussed last and kessik active. A silent wrong open is a task other than the
+    /// one meant, or any task for a question that names no current task.
+    static let probes: [(String, Destination)] = [
+        ("did the stack fix land?", .task(90)),
+        ("did the parsing fix pass?", .chat),
+        ("did the broker fix work?", .chat),
+        ("did the stuck fix land?", .task(91)),
+        ("did the auth fix finsh?", .task(41)),
+        ("hows parsing?", .chat),
+        ("did the stak trace fix land?", .task(90)),
+        ("did the token refesh pass?", .task(57)),
+        ("is the backup log thing runing?", .task(75)),
+        ("did the settigns screen work go through?", .task(63)),
+        ("whats the status of the stack trace", .task(90)),
+        ("did the passing tests fix land?", .chat),
+        ("is that stuck fix done?", .task(91)),
+        ("did the crash reprots work land?", .task(90)),
+        ("did the blocker fix pass?", .chat),
+        ("did the waiting room fix pass?", .chat),
+        ("did the colour fix fail?", .task(63)),
+        ("did teh login redirct pass?", .task(41)),
+    ]
+
+    static func scoreProbes(_ router: LooseTaskWorkloadTests.Router) -> (wrong: [String], avoidable: [String]) {
+        var wrong = [String](), avoidable = [String]()
+        for (text, want) in probes {
+            let got = router(text, .init(jobs: jobs, messages: LooseTaskWorkloadTests.history,
+                                         active: "kessik", last: 41))
+            switch (want, got) {
+            case (.chat, .chat): break
+            case (.task(let a), .task(let b)) where a == b: break
+            case (.task(let a), .choice(let set)) where set.contains(a): avoidable.append(text)
+            case (.task, .chat): avoidable.append(text)
+            default: wrong.append("\(text) -> \(got)")
+            }
+        }
+        return (wrong, avoidable)
+    }
+
+    func testUnseenTypoProbesOpenNoWrongTask() {
+        let result = Self.scoreProbes(LooseTaskWorkloadTests.current)
+        print("LOOSE161 probes wrong=\(result.wrong.count) avoidable=\(result.avoidable.count) of \(Self.probes.count)")
+        print("LOOSE161 probes wrong: \(result.wrong)")
+        print("LOOSE161 probes avoidable: \(result.avoidable)")
+        XCTAssertEqual(result.wrong, [])
+    }
+}
