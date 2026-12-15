@@ -27,7 +27,7 @@ def reply(value):
     print("RESULT " + json.dumps(value), flush=True)
 
 
-def serve(root, adapter):
+def serve(root, adapter, bind=False):
     start = time.perf_counter()
     from mlx_vlm import load, generate
     import mlx.core as mx
@@ -45,10 +45,16 @@ def serve(root, adapter):
         before = time.perf_counter()
         response = generate(model, processor, prompt, max_tokens=32, temperature=0.0, verbose=False)
         mx.synchronize()
-        reply({"answer": response.text, "generation": time.perf_counter() - before,
-               "tokens": response.generation_tokens})
+        result = {"answer": response.text, "generation": time.perf_counter() - before,
+                  "tokens": response.generation_tokens}
+        if bind:
+            from reach import resolve
+            result["proposal"] = response.text
+            result["answer"], result["route"] = resolve(request["goal"], request["document"], response.text)
+        reply(result)
 
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    serve(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else None)
+    serve(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else None,
+          sys.argv[3:] == ["--bind"])

@@ -44,7 +44,7 @@ def child_process(args):
     return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 
-def run(folder, key, root):
+def run(folder, key, root, *, bind=False):
     folder.mkdir()
     records = []
     meta = dict(key=key)
@@ -54,6 +54,9 @@ def run(folder, key, root):
         args = [HERE / "planner.py", root / "models"] if planned else [HERE / "vision.py", key, root / "models"]
         if key == "adapted":
             args.append(folder.parent / "plan.safetensors")
+            if bind:
+                args.append("--bind")
+                meta["bind"] = True
         worker = child_process([sys.executable, "-IB", *args])
         meta.update(exchange(worker, "RESULT "))
         meta["warmup"] = warmup(worker, planned)

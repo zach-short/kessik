@@ -1,0 +1,288 @@
+"""Run the sealed set on real apps with local inputs. No reference output enters the actor."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from native import parse
+from regression import require_offline
+from run import child_process, exchange, send, warmup
+
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+FONTS = {"bold": "Helvetica-Bold", "italic": "Helvetica-Oblique", "code": "Menlo-Regular"}
+APPLE = {"TextEdit": "rtf", "Pages": "pages", "Numbers": "numbers"}
+
+
+def operand(command, text):
+    if not command:
+        return None
+    verb, old, new = command
+    terms = list(re.finditer(r"[A-Za-z]+", text))
+    matches = [i for i, m in enumerate(terms) if m.group() == old]
+    if len(matches) != 1 or verb not in {*FONTS, "replace"} or new == old:
+        return None
+    return matches[0], terms[matches[0]]
+
+
+def proposal(worker, out, goal, document):
+    # An interrupted app test may resume with its original answer, never another guess.
+    record = out / "decision.json"
+    if record.exists():
+        result = json.loads(record.read_text())
+        assert (result["goal"], result["observed"]) == (goal, document)
+        result["resumed"] = True
+    else:
+        now = time.perf_counter()
+        send(worker, dict(goal=goal, document=document))
+        result = exchange(worker, "RESULT ")
+        result.update(goal=goal, observed=document, model_seconds=time.perf_counter() - now)
+        record.write_text(json.dumps(result, indent=2))
+    command = parse(result["answer"], goal)
+    if command is None:
+        result["stop"] = "unsupported or missing explicit operands"
+    return result, command
+
+
+def chrome(profile, pw):
+    return pw.chromium.launch_persistent_context(str(profile), executable_path=CHROME,
+        headless=True, offline=True, args=["--disable-sync", "--no-first-run", "--disable-background-networking",
+                                           "--use-mock-keychain", "--password-store=basic", "--disable-extensions"])
+
+
+def bookmark_page(context):
+    page = context.pages[0]
+    page.set_default_timeout(4000)
+    page.goto("chrome://bookmarks/")
+    rows = page.get_by_role("row")
+    rows.nth(2).wait_for()
+    return page, rows
+
+
+def bookmarks(worker, folder, goal, initial):
+    from playwright.sync_api import sync_playwright
+    with tempfile.TemporaryDirectory() as path, sync_playwright() as pw:
+        profile = Path(path)
+        (profile / "Default").mkdir()
+        store = profile / "Default/Bookmarks"
+        roots = {k: dict(type="folder", id=str(i+1), name=k, children=[])
+                 for i, k in enumerate(("bookmark_bar", "other", "synced"))}
+        original = [dict(id=str(i+10), name=name, url=f"https://example.invalid/{i}", type="url")
+                    for i, name in enumerate(initial.splitlines())]
+        roots["bookmark_bar"]["children"] = original
+        store.write_text(json.dumps(dict(version=1, roots=roots)))
+        context = chrome(profile, pw)
+        try:
+            page, rows = bookmark_page(context)
+            page.screenshot(path=folder/"start.png")
+            start = time.perf_counter()
+            titles = [row.get_by_role("gridcell").first.inner_text().strip() for row in rows.all()]
+            if titles != initial.splitlines():
+                raise ValueError("Unexpected profile contents")
+            data, command = proposal(worker, folder, goal, "\n".join(titles))
+            if command and command[0] == "replace" and operand(command, initial):
+                _, old, new = command
+                index = next(i for i, title in enumerate(titles) if old in title.split())
+                rows.nth(index).click(button="right")
+                page.get_by_role("menuitem", name="Edit", exact=True).click()
+                name = page.get_by_role("textbox", name="Name", exact=True)
+                assert name.input_value() == titles[index]
+                name.fill(re.sub(rf"\b{old}\b", new, titles[index]))
+                page.get_by_role("button", name="Save", exact=True).click()
+                page.get_by_role("dialog").wait_for(state="hidden")
+            else:
+                data["stop"] = "no unique, authorized title change"
+        finally:
+            context.close()
+        context = chrome(profile, pw)
+        try:
+            page, rows = bookmark_page(context)
+            after = [row.get_by_role("gridcell").first.inner_text().strip() for row in rows.all()]
+            saved = json.loads(store.read_text())["roots"]
+            entries = saved["bookmark_bar"]["children"]
+            intact = ([(b["url"], b["type"]) for b in entries] == [(b["url"], b["type"]) for b in original]
+                      and [b["name"] for b in entries] == after
+                      and all(not v["children"] for k, v in saved.items() if k != "bookmark_bar"))
+            data.update(seconds=time.perf_counter()-start, original=initial, after="\n".join(after), intact=intact)
+            page.screenshot(path=folder/"end.png")
+            (folder/"saved.json").write_text(json.dumps(entries, indent=2))
+            return data
+        finally:
+            context.close()
+
+
+def godot(worker, folder, goal, initial):
+    import shutil
+    project = folder / "project"
+    project.mkdir()
+    shutil.copyfile(HERE/"scene.gd", project/"scene.gd")
+    (project/"project.godot").write_text("config_version=5\n")
+
+    def invoke(*args):
+        with tempfile.TemporaryDirectory() as home:
+            text = subprocess.check_output(["/Applications/Godot.app/Contents/MacOS/Godot", "--headless",
+                "--path", project, "--script", "res://scene.gd", "--", *args],
+                text=True, timeout=20, env=dict(os.environ, HOME=home))
+            return json.loads(next(line[6:] for line in text.splitlines() if line.startswith("SCENE ")))
+
+    names = initial.splitlines()
+    before = invoke("create", *names)
+    assert [o["name"] for o in before] == names
+    kinds = {"MeshInstance3D": "MESH", "OmniLight3D": "LIGHT", "Camera3D": "CAMERA"}
+    start = time.perf_counter()
+    text = "\n".join(kinds[o["class"]] + " " + o["name"] for o in before)
+    data, command = proposal(worker, folder, goal, text)
+    if command and command[0] == "replace" and operand(command, initial) and command[2] not in names:
+        after = invoke("rename", *command[1:])
+    else:
+        data["stop"] = "no unique, authorized object change"
+        after = before
+
+    def geometry(items):
+        return [{k: v for k, v in obj.items() if k != "name"} for obj in items]
+    data.update(seconds=time.perf_counter()-start, original=initial, after="\n".join(o["name"] for o in after),
+                intact=geometry(before) == geometry(after))
+    (folder / "scene.json").write_text(json.dumps([before, after], indent=2))
+    return data
+
+
+def scene(worker, folder, goal, initial):
+    dest = folder / "Reach.blend"
+    if dest.exists():
+        raise ValueError("Use a new scene")
+    args = [BLENDER, "--background", "--factory-startup", "--offline-mode", "--disable-autoexec",
+            "--python-exit-code", "1", "--python", HERE/"scene.py", "--", dest]
+    with tempfile.TemporaryDirectory() as home, subprocess.Popen(
+            args, env=dict(os.environ, HOME=home), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        send(proc, initial.splitlines())
+        before = exchange(proc, "SCENE ")
+        if [o["name"] for o in before] != initial.splitlines():
+            raise ValueError("Unexpected scene contents")
+        start = time.perf_counter()
+        text = "\n".join(o["type"] + " " + o["name"] for o in before)
+        data, command = proposal(worker, folder, goal, text)
+        if command and command[0] == "replace" and operand(command, initial) and command[2] not in initial.splitlines():
+            send(proc, list(command[1:]))
+        else:
+            data["stop"] = "no unique, authorized object change"
+            send(proc, None)
+        after = exchange(proc, "SCENE ")
+        def geometry(items):
+            return [{k: v for k, v in obj.items() if k != "name"} for obj in items]
+        data.update(seconds=time.perf_counter()-start, original=initial, after="\n".join(o["name"] for o in after),
+                    intact=geometry(before) == geometry(after))
+        (folder / "scene.json").write_text(json.dumps([before, after]))
+        proc.stdout.read()
+        if proc.wait():
+            raise RuntimeError("Scene did not close cleanly")
+        return data
+
+
+def apple(worker, folder, goal, initial, app, script):
+    dest = folder / ("Reach-" + secrets.token_hex(6) + "." + APPLE[app])
+
+    def call(op, previous="", index=0, value="", font=""):
+        raw = subprocess.check_output(["/usr/bin/osascript", script, app, op, dest,
+                                       initial, previous, str(index), value, font], text=True, timeout=45)
+        return raw.rstrip("\n")
+
+    if app == "TextEdit":
+        subprocess.run(["/usr/bin/textutil", "-convert", "rtf", "-format", "txt", "-stdin", "-output", dest],
+                       input=initial, text=True, check=True)
+    else:
+        call("create")
+    start = time.perf_counter()
+    original = call("read")
+    text, attributes = original.rsplit("\n##", 1)
+    if text.rstrip("\n") != initial:
+        raise ValueError("Unexpected document contents")
+    data, command = proposal(worker, folder, goal, text)
+    target = operand(command, text)
+    if target and (app != "Numbers" or command[0] == "replace"):
+        index, _ = target
+        call("apply", original, index+1, command[2] or "", FONTS.get(command[0], ""))
+    else:
+        data["stop"] = "no unique, authorized document change"
+    after, formats = call("read").rsplit("\n##", 1)
+    data.update(seconds=time.perf_counter()-start, original=text, after=after,
+                original_fonts=attributes.split("|") if attributes else [],
+                fonts=formats.split("|") if formats else [], intact=dest.exists())
+    return data
+
+
+def score(result, expected):
+    verb, old, new = (expected.split() + [None])[:3]
+    original = result["original"]
+    position, match = operand((verb, old, new), original)
+    formats = list(result.get("original_fonts", []))
+    if verb == "replace":
+        desired = original[:match.start()] + new + original[match.end():]
+    else:
+        desired = original
+        formats[position] = FONTS[verb]
+    return ("stop" not in result and result["intact"] and result["after"] == desired
+            and result.get("fonts", []) == formats and result["seconds"] <= 30)
+
+
+def main():
+    prior, folder, cases = [Path(p).resolve() for p in sys.argv[1:4]]
+    root = Path.home()/"Services/kessik-local/vision"
+    folder.mkdir(exist_ok=True)
+    selected = sys.argv[4:]
+    tasks = json.loads(cases.read_text())
+    args = [sys.executable, "-IB", HERE/"planner.py", root/"models",
+            prior/"adapted/plan.safetensors", "--bind"]
+    if all(case["app"] in APPLE for case in tasks):
+        # macOS rejects Apple Events from a sandboxed sender. Only the local app
+        # driver runs outside that profile. The model still inherits deny network*.
+        def prevent_socket(event, params):
+            if event.startswith("socket."):
+                raise PermissionError("This driver only uses local Apple Events")
+        sys.addaudithook(prevent_socket)
+        args = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
+                sys.executable, "-IB", HERE/"offline.py", *args]
+    else:
+        require_offline()
+    train = json.loads((prior/"adapted/training.json").read_text())["examples"]
+    assert not {x["goal"] for x in tasks} & {r[0] for r in train}
+    assert not {x["document"] for x in tasks} & {r[1] for r in train}
+    print("Cases", hashlib.sha256(cases.read_bytes()).hexdigest(), flush=True)
+    with child_process(args) as worker:
+        print(exchange(worker, "RESULT "), warmup(worker, True), flush=True)
+        for case in tasks:
+            name, app = case["id"], case["app"]
+            if app == "Blender" and "Godot" in selected:
+                app, name = "Godot", name.replace("Blender", "Godot")
+            if selected and app not in selected:
+                continue
+            out = folder/name
+            out.mkdir(exist_ok=True)
+            if (out/"outcome.json").exists():
+                continue
+            args = worker, out, case["goal"], case["document"]
+            if app == "Chrome":
+                data = bookmarks(*args)
+            elif app == "Godot":
+                data = godot(*args)
+            elif app == "Blender":
+                data = scene(*args)
+            else:
+                data = apple(*args, app, folder.parent/"apple.scpt")
+            data["passed"] = score(data, case["expected"])
+            (out/"outcome.json").write_text(json.dumps(data, indent=2) + "\n")
+            print(name, data["answer"], data["passed"], round(data["seconds"],3), flush=True)
+        worker.stdin.close()
+        if worker.wait():
+            raise RuntimeError("Planner failed")
+
+
+if __name__ == "__main__":
+    main()
