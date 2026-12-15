@@ -8,6 +8,7 @@ struct ChatView: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatOutbox.self) private var outbox
     @Environment(ChatList.self) private var chats
+    @Environment(ChatProfiles.self) private var profiles
     @Environment(\.showTab) private var showTab
     @Environment(\.openAgentTarget) private var openTarget
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -34,6 +35,7 @@ struct ChatView: View {
     @State private var launch: SessionLaunch?
     /// The job whose activity sheet is open. A tap on a job card opens this, never the terminal.
     @State private var activity: JobActivityTarget?
+    @State private var taskDiscussion: TaskDiscussion?
     /// The terminal the sheet's link asked for; it opens once the sheet is gone.
     @State private var pendingLaunch: SessionLaunch?
     /// The data of the cards that replies name. Fetched with read verbs, never through the model.
@@ -44,7 +46,7 @@ struct ChatView: View {
     @State private var reports: [Int: ChatTaskWatch.Report] = [:]
     @State private var updatesPaused = false
     private var taskWatch: ChatTaskWatch? {
-        guard root, !readOnly, !closing, scenePhase == .active, thread == nil, activity == nil,
+        guard root, !readOnly, !closing, scenePhase == .active, thread == nil, activity == nil, taskDiscussion == nil,
               launch == nil, target.instance == chats.state.shown.instance, target.mac == questionAccount.id,
               target.mac != nil || Self.sampleMode else { return nil }
         return ChatTaskWatch(instance: target.instance, account: questionAccount, messages: messages)
@@ -244,9 +246,16 @@ struct ChatView: View {
                 if !Self.sampleMode { Task { await loadJobs() } }
             }
             .onChange(of: questionAccount) {
+                taskDiscussion = nil
                 taskLookup = nil
                 closeChoices = []
                 closeNotice = nil
+            }
+            .fullScreenCover(item: $taskDiscussion) { discussion in
+                TaskDiscussionView(discussion: discussion, target: discussion.selection,
+                                   workerQuestion: discussion.selection.preview,
+                                   workerUpdate: discussion.selection.workerUpdate)
+                    .environment(\.channelAccent, profiles.profile(discussion.repo).accent)
             }
             // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
             .fullScreenCover(item: $thread) { target in
@@ -625,7 +634,12 @@ struct ChatView: View {
         if let request = NamedWorkerRequest(body) {
             boardAdvice = nil
             boardProject = nil
-            await prepareTasks(nil, named: request)
+            let question = request.openingQuestion(pending, root: root)
+            if request.question != nil, question == nil {
+                closeNotice = "Ask about one numbered task from the main chat."
+                return
+            }
+            await prepareTasks(nil, named: request, question: question)
             return
         }
         if pending.fromComposer {
@@ -707,7 +721,8 @@ struct ChatView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
-    private func prepareTasks(_ lookup: ChatTaskLookup?, named: NamedWorkerRequest? = nil) async {
+    private func prepareTasks(_ lookup: ChatTaskLookup?, named: NamedWorkerRequest? = nil,
+                              question: TaskDiscussion.Question? = nil) async {
         var snapshot = jobs
         let account = questionAccount
         let last = messages.last?.id
@@ -740,7 +755,19 @@ struct ChatView: View {
                 closeNotice = "I could not verify task #\(named.id). Open Tasks to check its current state."
                 return
             }
-            if !named.closing {
+            if let question {
+                guard root, canRead, !Task.isCancelled, account == questionAccount,
+                      target.mac == account.id, chats.state.shown.instance == target.instance,
+                      last == messages.last?.id, thread == nil, activity == nil, taskDiscussion == nil,
+                      let item = TaskItem(job: job) else {
+                    closeNotice = "The conversation changed. Please ask again."
+                    return
+                }
+                var active = waiting.applying(item, account: account)
+                if let report = reports[job.id], report.job == job { active.workerUpdate = report.text }
+                guard let selection = JobActivityTarget(item: active) else { return }
+                taskDiscussion = TaskDiscussion(account: account, target: selection, opening: question)
+            } else if !named.closing {
                 if let item = TaskItem(job: job) { openThread(item) }
             } else if let choice = ChatTaskClose(job) {
                 closeAccount = account

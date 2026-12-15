@@ -31,7 +31,7 @@ struct TaskDiscussionView: View {
         .background(Theme.background.ignoresSafeArea())
         .modifier(SwipeRightToClose { dismiss() })
         .onChange(of: current) { if !current { dismiss() } }
-        .task { await read(nil) }
+        .task { await read(discussion.takeOpening()) }
     }
 
     private var header: some View {
@@ -184,7 +184,7 @@ struct TaskDiscussionView: View {
                 Button("Retry") { Task { await read(discussion.pending) } }
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("task.ask.retry")
-                if discussion.pending != nil {
+                if discussion.pending != nil, discussion.turns != nil {
                     Button("Edit question") { discussion.edit(); focused = true }
                         .frame(minHeight: 44)
                 }

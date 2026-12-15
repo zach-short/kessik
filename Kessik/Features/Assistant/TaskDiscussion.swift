@@ -24,31 +24,41 @@ final class TaskDiscussion: Identifiable {
         let text: String
         let id: UUID
 
-        init?(_ raw: String) {
+        init?(_ raw: String, id: UUID = UUID()) {
             let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clean.isEmpty, clean.unicodeScalars.count <= 1000 else { return nil }
             text = clean
-            id = UUID()
+            self.id = id
         }
 
         func matches(_ turn: Turn) -> Bool { id == turn.requestId && text == turn.question }
     }
 
     let account: AssistantListAccount
-    let job: Int
-    let repo: String
-    let task: String
+    let selection: JobActivityTarget
+    var job: Int { selection.id }
+    var repo: String { selection.title }
+    var task: String { selection.task }
+    private var opening: Question?
     var draft = ""
     private(set) var turns: [Turn]?
     private(set) var pending: Question?
     private(set) var busy = false
     private(set) var error: String?
 
-    init(account: AssistantListAccount, target: JobActivityTarget) {
+    init(account: AssistantListAccount, target: JobActivityTarget, opening: Question? = nil) {
         self.account = account
-        job = target.id
-        repo = target.title
-        task = target.task
+        selection = target
+        self.opening = opening
+    }
+
+    /// A question already submitted in Chat replaces the initial history read.
+    /// A later appearance only reads, even if the first answer was lost.
+    func takeOpening() -> Question? {
+        guard let opening else { return nil }
+        self.opening = nil
+        pending = opening
+        return opening
     }
 
     func matches(_ target: JobActivityTarget, account: AssistantListAccount) -> Bool {
@@ -78,7 +88,7 @@ final class TaskDiscussion: Identifiable {
              request: ([String: Any]) async throws -> Reply) async {
         guard !busy, isCurrent(), job > 0, !repo.isEmpty else { return }
         if let question {
-            guard turns != nil, pending == nil || pending == question else { return }
+            guard pending == question || (turns != nil && pending == nil) else { return }
             pending = question
         }
         busy = true
@@ -105,6 +115,8 @@ final class TaskDiscussion: Identifiable {
             switch (error as? AssistantLink.Refused)?.message {
             case "ValueError: unknown verb 'task-ask'":
                 self.error = "Update the assistant on your Mac to ask about tasks."
+            case "ValueError: This job has no task thread. Open its thread before asking a question.":
+                self.error = "This task has no conversation on the Mac."
             case "ValueError: Restore this task before asking a question.":
                 self.error = "Restore this task to ask about it."
             case "ValueError: Reopen this task from its project and try again.":
