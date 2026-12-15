@@ -26,6 +26,7 @@ struct TasksView<Options: View>: View {
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @State private var appearanceGroup: TaskGroup?
     @State private var collapsed: Set<String> = []
     @Environment(\.openAgentTarget) private var openTarget
     @State private var editingNote = false
@@ -110,6 +111,7 @@ struct TasksView<Options: View>: View {
             if !Task.isCancelled { waiting = result }
         }
         .onChange(of: loaded, initial: true) { _, ready in if ready { applySampleState() } }
+        .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
         .sheet(isPresented: $editingNote) { noteEditor }
         .onChange(of: AssistantListAccount(store.activeMac, user)) {
             note = ""
@@ -314,8 +316,7 @@ struct TasksView<Options: View>: View {
     }
 
     private func groupHeader(_ group: TaskGroup, open: Bool) -> some View {
-        let look = group.repo.map { RepoLook(repo: $0) }
-        return Button {
+        func toggle() {
             withAnimation(Theme.Motion.standard) {
                 if group.done {
                     doneOpen.toggle()
@@ -325,39 +326,61 @@ struct TasksView<Options: View>: View {
                     collapsed.remove(group.id)
                 }
             }
-        } label: {
-            HStack(spacing: Theme.Space.s) {
-                Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
-                    .accessibilityHidden(true)
-                Text(verbatim: group.name)
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(verbatim: "\(group.items.count)")
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textTertiary)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.appCaption.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .rotationEffect(.degrees(open ? 0 : -90))
-                    .accessibilityHidden(true)
+        }
+
+        // A List section header does not present a row context menu.
+        return Group {
+            if let repo = group.repo {
+                Menu {
+                    Button("Show project tasks", systemImage: "checklist") {
+                        chats.tasksGroup = TasksGroupRequest(repo: repo)
+                    }
+                    Button("Edit appearance", systemImage: "paintpalette") { appearanceGroup = group }
+                } label: {
+                    groupLabel(group, open: open)
+                } primaryAction: {
+                    toggle()
+                }
+                .menuIndicator(.hidden)
+            } else {
+                Button(action: toggle) { groupLabel(group, open: open) }
             }
-            .padding(.horizontal, Theme.Space.l)
-            .padding(.top, Theme.Space.s)
-            .padding(.bottom, Theme.Space.xs)
-            .frame(minHeight: 44)
-            .background(Theme.background)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets())
         .accessibilityLabel("\(group.name), \(group.items.count) tasks")
         .accessibilityValue(open ? "Open" : "Closed")
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func groupLabel(_ group: TaskGroup, open: Bool) -> some View {
+        let look = group.repo.map { RepoLook(repo: $0) }
+        return HStack(spacing: Theme.Space.s) {
+            Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
+                .font(.appFootnote.weight(.semibold))
+                .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
+                .accessibilityHidden(true)
+            Text(verbatim: group.name)
+                .font(.appFootnote.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(verbatim: "\(group.items.count)")
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textTertiary)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down")
+                .font(.appCaption.weight(.semibold))
+                .foregroundStyle(Theme.textTertiary)
+                .rotationEffect(.degrees(open ? 0 : -90))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.top, Theme.Space.s)
+        .padding(.bottom, Theme.Space.xs)
+        .frame(minHeight: 44)
+        .background(Theme.background)
+        .contentShape(Rectangle())
     }
 
     // MARK: Rows

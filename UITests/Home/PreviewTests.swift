@@ -2,6 +2,44 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testChannelMenuAndAttachmentButton() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
+        app.launch()
+        defer { app.terminate() }
+        let add = app.buttons["Add attachment"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertFalse(add.isEnabled)
+        XCTAssertFalse(app.buttons["Quick actions"].exists)
+        app.buttons["Open the menu"].firstMatch.tap()
+        let everything = app.buttons["Everything"].firstMatch
+        XCTAssertTrue(everything.waitForExistence(timeout: 4))
+        everything.press(forDuration: 1)
+        app.buttons["Edit appearance"].firstMatch.tap()
+        app.buttons["Close appearance"].tap()
+        everything.press(forDuration: 1)
+        app.buttons["Show all tasks"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["New note"].waitForExistence(timeout: 5))
+    }
+
+    func testProjectChannelMenu() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longTasks"])
+        app.launch()
+        defer { app.terminate() }
+        let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'sample-app,'")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        project.tap()
+        XCTAssertEqual(project.value as? String, "Closed")
+        project.tap()
+        XCTAssertEqual(project.value as? String, "Open")
+        project.press(forDuration: 1)
+        app.buttons["Edit appearance"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["sample-app"].waitForExistence(timeout: 4))
+        app.buttons["Close appearance"].tap()
+        project.press(forDuration: 1)
+        app.buttons["Show project tasks"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["sample-app, All"].waitForExistence(timeout: 4))
+    }
+
     func testFullScreenLandscape() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
         app.launch()

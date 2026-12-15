@@ -250,6 +250,7 @@ struct TideHome: View {
             }
             .tint(profiles.profile(repo).accent)
             .accessibilityHint("Show tasks for this project")
+            .modifier(ChannelMenu(repo: repo) { tasks(repo) })
         }
         Text(verbatim: headline)
             .font(.system(.title, design: .serif))
@@ -299,17 +300,15 @@ struct TideHome: View {
 
     private var dock: some View {
         HStack(spacing: 6) {
-            Menu {
-                Button("Open chat", systemImage: "bubble.left") { openChat(false) }
-                Button("All tasks", systemImage: "checklist") { tasks(nil) }
-                Button("Change scene", systemImage: "photo") { choosingScene = true }
-                Button("Settings", systemImage: "gearshape") { settings() }
+            Button {
+                // Reserved for file and photo attachments.
             } label: {
                 Image(systemName: "plus")
                     .frame(width: 44, height: 44)
                     .background(.secondary.opacity(0.1), in: Circle())
             }
-            .accessibilityLabel("Quick actions")
+            .disabled(true)
+            .accessibilityLabel("Add attachment")
             Button { openChat(true) } label: {
                 Text(outbox.draft.isEmpty ? "Message Kessik" : outbox.draft)
                     .foregroundStyle(outbox.draft.isEmpty ? Color.secondary : .primary)

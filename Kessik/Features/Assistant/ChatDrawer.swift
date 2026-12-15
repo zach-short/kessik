@@ -511,6 +511,25 @@ struct DrawerIcon: View {
     }
 }
 
+struct ChannelMenu: ViewModifier {
+    let repo: String?
+    var openChat: (() -> Void)? = nil
+    let showTasks: () -> Void
+    @State private var editing = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                if let openChat {
+                    Button("Open chat", systemImage: "bubble.left", action: openChat)
+                }
+                Button(repo == nil ? "Show all tasks" : "Show project tasks", systemImage: "checklist", action: showTasks)
+                Button("Edit appearance", systemImage: "paintpalette") { editing = true }
+            }
+            .sheet(isPresented: $editing) { ChatAppearance(repo: repo) }
+    }
+}
+
 /// The Kessik Home drawer (item 130): a small header with the agent mark, the name and the status
 /// line; the Everything row, which shows the one primary chat; the places, each with its colored
 /// icon, the less used ones under More with Earlier chats and Recently deleted; and one round
@@ -756,12 +775,7 @@ struct ChatDrawer: View {
 
     /// The primary thread, drawn as the selected row: raised, with the stacked layers in the accent.
     private var everythingRow: some View {
-        Button {
-            chats.state.openPrimary(chats.convs, primary: chats.primary(for: store.activeMac?.id),
-                                    mac: store.activeMac?.id)
-            close()
-            onShowChat()
-        } label: {
+        Button(action: openEverything) {
             stack {
                 DrawerIcon(symbol: "square.stack.3d.up.fill", tint: profiles.profile().accent)
                 VStack(alignment: .leading, spacing: 2) {
@@ -785,6 +799,14 @@ struct ChatDrawer: View {
         .accessibilityLabel("Everything")
         .accessibilityValue("Your one chat")
         .accessibilityAddTraits(.isButton)
+        .modifier(ChannelMenu(repo: nil, openChat: openEverything) { showTasks(nil) })
+    }
+
+    private func openEverything() {
+        chats.state.openPrimary(chats.convs, primary: chats.primary(for: store.activeMac?.id),
+                                mac: store.activeMac?.id)
+        close()
+        onShowChat()
     }
 
     // MARK: Projects
@@ -806,6 +828,7 @@ struct ChatDrawer: View {
                     }
                     .accessibilityLabel(repo)
                     .accessibilityHint("Shows the tasks of this project.")
+                    .modifier(ChannelMenu(repo: repo) { showTasks(repo) })
                 }
                 if projects.more {
                     branch(last: true) {
