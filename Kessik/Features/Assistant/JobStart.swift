@@ -10,6 +10,16 @@ enum JobStart {
     }
 
     static let models: Set<String> = ["haiku", "sonnet", "opus", "fable"]
+
+    static func reviewed(_ job: Assistant.JobSpec, card: Assistant.Card, edits: [String: Any]?) -> Bool {
+        let tier = edits?["tier"] as? String ?? card.tier
+        let text = edits?["task"] as? String ?? card.task
+        return card.status == "proposed" && card.archivedAt == nil && job.id == card.id &&
+            job.repo == card.repo && job.path == card.path && job.session == "job-\(card.id)" &&
+            job.task.utf8.elementsEqual(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8) &&
+            job.tier == tier && Assistant.tiers.contains { $0.name == tier && $0.model == job.model }
+    }
+
     /// The hook every job runs. scripts/16-assistant.sh installs it; it writes an event file with no content.
     static let hook = "/Users/Shared/home-agent/bin/job-event"
 
@@ -69,6 +79,8 @@ enum JobStart {
         + "$TMPDIR: npm --cache \"$TMPDIR/npm\", PIP_CACHE_DIR=\"$TMPDIR/pip\". pip needs "
         + "--use-deprecated=legacy-certs here. Do not run simulator tests; the owner runs them. If the sandbox "
         + "refuses a build or a command, say so in your reply and do not look for a way around it. "
+        + "Preserve existing edits. If another worker owns the same files, stop and report the conflict. "
+        + "Check the current board, prerequisites and model assignment before starting a board row. "
         + "For long work, give brief updates after meaningful milestones. Start each with Progress: and state "
         + "what changed, which checks passed and what is next. Start the final line with Result: or Blocked: "
         + "and state the evidence or what you need. Keep private data out of updates."

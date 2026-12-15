@@ -516,6 +516,7 @@ struct ChannelMenu: ViewModifier {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     let repo: String?
     var openChat: (() -> Void)? = nil
+    var projectDraft: ((String) -> Void)? = nil
     let showTasks: () -> Void
     @State private var editing = false
 
@@ -526,6 +527,10 @@ struct ChannelMenu: ViewModifier {
                     Button("Open chat", systemImage: "bubble.left", action: openChat)
                 }
                 Button(repo == nil ? "Show all tasks" : "Show project tasks", systemImage: "checklist", action: showTasks)
+                if let repo, let projectDraft {
+                    Button("Draft a task", systemImage: "square.and.pencil") { projectDraft("Task in \(repo): ") }
+                    Button("Ask for board rows", systemImage: "list.number") { projectDraft("Show board rows for \(repo)") }
+                }
                 if let repo, let mac = store.activeMac {
                     let rules = TaskRules(mac: mac, user: user)
                     let pinned = rules.pins.contains(repo)
@@ -924,7 +929,10 @@ struct ChatDrawer: View {
                     .buttonStyle(.rowPress(in: rowShape))
                     .accessibilityLabel(profiles.name(repo))
                     .accessibilityHint("Shows the tasks of this project.")
-                    .modifier(ChannelMenu(repo: repo) { showTasks(repo) })
+                    .modifier(ChannelMenu(repo: repo, projectDraft: { draft in
+                        outbox.prepareProjectDraft(draft, project: repo)
+                        openEverything()
+                    }) { showTasks(repo) })
                     Button {
                         outbox.prepareProjectQuestion(repo)
                         openEverything()

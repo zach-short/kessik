@@ -25,6 +25,7 @@ struct ChatView: View {
     @State private var thinking = false
     @State private var error: String?
     @State private var editing: Assistant.Card?
+    @State private var boardRequest: BoardRequest?
     @Environment(\.scenePhase) private var scenePhase
     @State private var busyCard: Int?
     @State private var checkingUsage: Int?
@@ -281,6 +282,14 @@ struct ChatView: View {
             loaded = false
             Task { await load() }
         }
+        .sheet(item: $boardRequest) { request in
+            ProjectBoardSheet(request: request) { repo, draft in
+                guard target.instance == chats.state.shown.instance, !readOnly, !closing else { return }
+                boardRequest = nil
+                outbox.prepareProjectDraft(draft, project: repo)
+            }
+        }
+        .onChange(of: questionAccount) { boardRequest = nil }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
                 editing = nil
@@ -523,7 +532,7 @@ struct ChatView: View {
     }
 
     private static let samples = ["When was my last oil change?", "What is on my calendar tomorrow?",
-                                  "Remember that my gym closes at 10 pm", "Update the settings screen in kessik"]
+                                  "Show the Kessik board", "Task in kessik: Improve the settings search and test it."]
 
     /// The empty chat shows only prompts that put chat text in the box. The place tiles of the
     /// old starter are gone: those places are in the drawer (item 110).
@@ -574,6 +583,10 @@ struct ChatView: View {
         closeNotice = nil
         closeChoices = []
         taskLookup = nil
+        if pending.fromComposer, let request = BoardRequest.parse(body, names: chats.repos) {
+            boardRequest = request
+            return
+        }
         if let lookup = ChatTaskLookup(body) {
             await prepareTasks(lookup)
             return
@@ -1071,25 +1084,26 @@ struct ChatView: View {
         defer { busyCard = nil; checkingUsage = nil }
         error = nil
         do {
-            if card.repo == "kessik-test" || edits?["repo"] as? String == "kessik-test" {
-                let account = questionAccount
-                let originalChat = convID
-                let last = messages.last?.id
-                checkingUsage = card.id
-                _ = try await WeeklyUsage.refresh(on: mac, link: link)
-                checkingUsage = nil
-                guard !Task.isCancelled, scenePhase == .active, !closing, !readOnly,
-                      account == questionAccount, target.instance == chats.state.shown.instance,
-                      convID == originalChat, messages.last?.id == last,
-                      messages.contains(where: { $0.card == card }), busyCard == card.id,
-                      test?.rules.permitsTest(card.path) != false else {
-                    throw JobStart.Rejected(reason: "the request changed during the usage check. Review it again")
-                }
+            let account = questionAccount
+            let originalChat = convID
+            let last = messages.last?.id
+            checkingUsage = card.id
+            _ = try await WeeklyUsage.refresh(on: mac, link: link)
+            checkingUsage = nil
+            guard !Task.isCancelled, scenePhase == .active, !closing, !readOnly,
+                  account == questionAccount, target.instance == chats.state.shown.instance,
+                  convID == originalChat, messages.last?.id == last,
+                  messages.contains(where: { $0.card == card }), busyCard == card.id,
+                  test?.rules.permitsTest(card.path) != false else {
+                throw JobStart.Rejected(reason: "the request changed during the usage check. Review it again")
             }
-            let job = try await assistant.call(AssistantReply.Approved.self, to: mac, user: user, "card-approve", [card.id], payload: edits).job
+            let job = try await assistant.call(AssistantReply.Approved.self, to: mac, user: owner, "card-approve", [card.id], payload: edits).job
             let ok: Bool
             var note = ""
             do {
+                guard owner == user, JobStart.reviewed(job, card: card, edits: edits) else {
+                    throw JobStart.Rejected(reason: "the job differs from the reviewed task")
+                }
                 if card.repo == "kessik-test" && card.writer == ReadmeTest.kind {
                     guard job.model == "haiku", job.repo == card.repo, job.path == card.path else {
                         throw JobStart.Rejected(reason: "the test requires Haiku in the original project")

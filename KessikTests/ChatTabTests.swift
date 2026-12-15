@@ -292,6 +292,63 @@ final class PrimaryThreadTests: XCTestCase {
 }
 
 final class ProjectQuestionTests: XCTestCase {
+    func testBoardReadsRequireOneExplicitProjectAndNoExtraInstruction() {
+        let names = ["sample", "sample-app", "demo"]
+        func parse(_ text: String) -> BoardRequest? { BoardRequest.parse(text, names: names) }
+        XCTAssertEqual(parse("Show board rows for sample app"), BoardRequest(project: "sample-app"))
+        XCTAssertEqual(parse("Read row #143 in demo."), BoardRequest(project: "demo", number: 143))
+        XCTAssertEqual(parse("Show me the sample board"), BoardRequest(project: "sample"))
+        XCTAssertEqual(parse("Show board rows"), BoardRequest(project: ""))
+        XCTAssertEqual(parse("Read row 143"), BoardRequest(project: "", number: 143))
+        XCTAssertEqual(parse("Read sample's board"), BoardRequest(project: "sample"))
+        XCTAssertEqual(parse("List all rows for demo")?.openOnly, false)
+        XCTAssertEqual(parse("demo board row 3")?.number, 3)
+        XCTAssertNil(parse("Show board rows for sample and demo"))
+        XCTAssertNil(parse("Run row 3 in demo"))
+        XCTAssertNil(parse("Read row 3 in demo and start"))
+        XCTAssertNil(parse("Task in demo: Add a new board"))
+    }
+
+    func testBoardDetailCannotCrossRowsOrLeakIntoTheIndex() {
+        let row = #"{"id":12,"title":"Check setup","status":"OPEN","model":"Light","lane":"A","waits":"-","files":"README.md","prompt":"Test only"}"#
+        let result = #"{"source":"PASSOFF.md","rows":[\#(row)]}"#
+        let detail = BoardRequest(project: "example", number: 12)
+        XCTAssertEqual(detail.decode(result)?.rows.first?.prompt, "Test only")
+        XCTAssertNil(BoardRequest(project: "example").decode(result))
+        XCTAssertNil(BoardRequest(project: "example", number: 11).decode(result))
+        XCTAssertNil(detail.decode(result.replacingOccurrences(of: row, with: row + "," + row)))
+        XCTAssertNil(detail.decode(result.replacingOccurrences(of: "PASSOFF.md", with: "other.md")))
+    }
+
+    @MainActor func testProjectDraftNeverSendsOrOverwritesAnExistingDraft() {
+        let outbox = ChatOutbox()
+        outbox.prepareProjectDraft("Task in demo: ", project: "demo")
+        XCTAssertTrue(outbox.wantsFocus)
+        outbox.prepareProjectDraft("Show the example board", project: "example")
+        XCTAssertEqual(outbox.draft, "Task in demo: ")
+        XCTAssertEqual(outbox.draftProject, "demo")
+        XCTAssertNil(outbox.pending)
+    }
+
+    func testApprovalRequiresTheExactReviewedTextAndModel() {
+        let card = Assistant.Card(id: 4, repo: "demo", path: "/example/demo", tier: "Default",
+                                  task: "Add focused tests.", warnings: [], status: "proposed")
+        var job = Assistant.JobSpec(id: 4, session: "job-4", repo: card.repo, path: card.path,
+                                    tier: card.tier, model: "opus", task: card.task)
+        XCTAssertTrue(JobStart.reviewed(job, card: card, edits: nil))
+        job.model = "haiku"
+        XCTAssertFalse(JobStart.reviewed(job, card: card, edits: nil))
+        job.tier = "Light"
+        job.task = "Update a fixture."
+        let edits = ["task": job.task, "tier": "Light"]
+        XCTAssertTrue(JobStart.reviewed(job, card: card, edits: edits))
+        job.task += " And push."
+        XCTAssertFalse(JobStart.reviewed(job, card: card, edits: edits))
+        job.task = edits["task"]!
+        job.path += "/nested"
+        XCTAssertFalse(JobStart.reviewed(job, card: card, edits: edits))
+    }
+
     func testSpokenNameAndAmbiguity() {
         let names = ["sample", "sample-app", "demo"]
         XCTAssertEqual(ProjectInspection.resolve("Change something in the sample app repo readme", names: names), "sample-app")

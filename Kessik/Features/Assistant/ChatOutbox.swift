@@ -76,6 +76,18 @@ final class ChatOutbox {
         }
     }
 
+    func prepareProjectDraft(_ text: String, project: String) {
+        guard pending == nil, draft.isEmpty else {
+            notice = pending == nil ? "Finish your draft first." : Self.waitNotice
+            noticeID = UUID()
+            return
+        }
+        notice = nil
+        draft = text
+        draftProject = project
+        wantsFocus = true
+    }
+
     /// The box sends a message.
     /// It never replaces a send that waits: the new text goes back into the box.
     func submit(_ text: String, fromComposer: Bool = false) {

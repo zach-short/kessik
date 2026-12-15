@@ -53,3 +53,48 @@ with tempfile.TemporaryDirectory() as temp:
     board.write_text("| 1 | Chat | OPEN | Default | B | - |\n" + "x" * 262144)
     assert inspect(home, repo)["evidence"] == []
     print("Project inspection passed")
+
+
+reader = source.with_name("ProjectBoard.swift").read_text().split('static let probe = #"""', 1)[1].split('"""#', 1)[0]
+with tempfile.TemporaryDirectory() as temp:
+    home = Path(temp).resolve()
+    repo = home / "Developer" / "sample"
+    (repo / ".git").mkdir(parents=True)
+
+    def rows(number=0, refused=False):
+        result = subprocess.run([sys.executable, "-I", "-S", "-c", reader, str(repo), str(number)],
+                                env=dict(os.environ, HOME=str(home)), capture_output=True)
+        if refused:
+            assert result.returncode and not result.stdout
+            return
+        assert result.returncode == 0
+        return json.loads(result.stdout)["rows"]
+
+    rows(refused=True)
+    board = repo / "PASSOFF.md"
+    outside = home / "fixture"
+    outside.write_text("private")
+    board.symlink_to(outside)
+    rows(refused=True)
+    board.unlink()
+    os.link(outside, board)
+    rows(refused=True)
+    board.unlink()
+    section = "| # | Task | Status | Model | Lane | Waits on | Files it owns |\n| 15 | Test | OPEN | Light | A | 12 | test.py |\n"
+    board.write_text("~~~\n" + section + "~~~\n" + section + "| 16 | Test the parser | HELD | Light | B | - | parse.py |\n")
+    folder = repo / "passoff"
+    folder.mkdir()
+    prompt = folder / "15-test.md"
+    prompt.symlink_to(outside)
+    assert len(rows()) == 2 and rows(15)[0]["waits"] == "12" and not rows(15)[0]["prompt"]
+    assert rows(16)[0]["status"] == "HELD" and not rows(17)
+    prompt.unlink()
+    prompt.write_text("Only on request")
+    assert rows(15)[0]["prompt"] == prompt.read_text() and not rows()[0]["prompt"]
+    (folder / "15-duplicate.md").write_text("Wrong file")
+    assert not rows(15)[0]["prompt"]
+    board.rename(folder / "README.md")
+    assert len(rows()) == 2
+    board.write_bytes(b"x" * 800000)
+    rows(refused=True)
+    print("Board index, row details, alternate board, file isolation and limits passed")

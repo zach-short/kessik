@@ -137,6 +137,12 @@ struct HandoffCardView: View {
 
             stateBlock
 
+            if look.stage == .needsOK, let tier = Assistant.tiers.first(where: { $0.name == card.tier }) {
+                Text("\(card.repo) · \(tier.model.capitalized) · \(tier.name)")
+                    .font(.appCaption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+
             ForEach(card.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.shield")
                     .font(.appCaption)
