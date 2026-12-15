@@ -490,6 +490,12 @@ extension TaskRules {
         return true
     }
 
+    func visibleInJobsCard(_ job: Assistant.Job, waiting: WaitingQuestions, account: AssistantListAccount) -> Bool {
+        guard job.archivedAt == nil, let item = TaskItem(job: job) else { return false }
+        let live = waiting.applying(item, account: account)
+        return live.question != nil || reporting(live, job: job).look.state != .done
+    }
+
     func reporting(_ item: TaskItem, job: Assistant.Job) -> TaskItem {
         guard item.jobID == job.id, item.request == job.task, let check = check(job) else { return item }
         var copy = item

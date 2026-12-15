@@ -309,6 +309,23 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertNil(parse("Task in demo: Add a new board"))
     }
 
+    func testBoardRequestsFromThePhone() {
+        let picker = BoardRequest(project: "")
+        let board = BoardRequest(project: "kessik")
+        for text in ["can you read board rows now?", "Can you see my boards?", "Show board rows"] {
+            XCTAssertEqual(BoardRequest.parse(text, names: []), picker, text)
+        }
+        for text in ["- Show the Kessik board", "What's on the Kessik board?", "Can you read the Kessik board now?",
+                     "What board rows are open in Kessik?", "  1.  Show the  Kessik board"] {
+            XCTAssertEqual(BoardRequest.parse(text, names: ["kessik", "kessik-test"]), board, text)
+        }
+        XCTAssertEqual(BoardRequest.parse("- Show the Kessik board", names: []), picker)
+        for text in ["Do not read the Kessik board", "Read row 3 in Kessik and start", "search mail",
+                     "Fix board", "Task in kessik: Update the board"] {
+            XCTAssertNil(BoardRequest.parse(text, names: ["kessik"]), text)
+        }
+    }
+
     func testBoardDetailCannotCrossRowsOrLeakIntoTheIndex() {
         let row = #"{"id":12,"title":"Check setup","status":"OPEN","model":"Light","lane":"A","waits":"-","files":"README.md","prompt":"Test only"}"#
         let result = #"{"source":"PASSOFF.md","rows":[\#(row)]}"#

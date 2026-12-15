@@ -185,10 +185,15 @@ final class TaskUITests: XCTestCase {
         XCTAssertFalse(rules.verify(test, actual: "expected"))
         test.lastEvent = "stop"
         XCTAssertTrue(rules.verify(test, actual: "expected"))
+        let account = AssistantListAccount(mac, "agent")
+        XCTAssertFalse(rules.visibleInJobsCard(test, waiting: WaitingQuestions(), account: account))
         XCTAssertEqual(rules.reporting(item, job: test).look.state, .done)
         defaults.set("always", forKey: rules.key(test.path) + ".review")
+        XCTAssertTrue(rules.visibleInJobsCard(test, waiting: WaitingQuestions(), account: account))
         XCTAssertEqual(rules.reporting(item, job: test).look.state, .ready)
         test.updatedAt = "later"
+        defaults.removeObject(forKey: rules.key(test.path) + ".review")
+        XCTAssertTrue(rules.visibleInJobsCard(test, waiting: WaitingQuestions(), account: account))
         XCTAssertFalse(rules.reporting(item, job: test).verified)
     }
 

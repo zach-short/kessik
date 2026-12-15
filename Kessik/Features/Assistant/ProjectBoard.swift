@@ -14,9 +14,12 @@ struct BoardRequest: Identifiable, Equatable {
     }
 
     static func parse(_ text: String, names: [String]) -> Self? {
-        let query = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        let lead = #"^(?:please )?(?:(?:show|read|list|open|pull up)(?: me)? )?(?:the )?"#
-        let subject = #"(?:open |all )?(?:board(?: (?:rows?|items?))?|passoff(?:\.md)?|rows?|items?)(?: #?[0-9]{1,6})?"#
+        // Normalize a pasted list item only for matching. Keep the original message for other intents.
+        let query = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacingOccurrences(of: #"^(?:[-*\x{2022}]|\d+[.)]) +"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #" (?:now|please)[.!?]*$"#, with: "", options: .regularExpression)
+        let lead = #"^(?:(?:can|could|would|will) you )?(?:please )?(?:(?:show|see|read|list|open|pull up|access|view|check)(?: me)? |what(?:['\x{2019}]s| is) on |what (?:are )?)?(?:(?:my|the|our) )?"#
+        let subject = #"(?:open |all )?(?:boards?(?: (?:rows?|items?))?|passoff(?:\.md)?|rows?|items?)(?: #?[0-9]{1,6})?(?: are open)?"#
         let end = #"[.!?]?$"#
         if query.range(of: lead + subject + end, options: .regularExpression) != nil,
            query.contains("board") || query.contains("passoff") || query.contains("row") {
@@ -34,10 +37,18 @@ struct BoardRequest: Identifiable, Equatable {
             }
             let project = key(String(query[range]))
             let matches = names.filter { key($0) == project }
-            guard !project.isEmpty, matches.count == 1 else { continue }
+            guard !project.isEmpty else { continue }
             let request = query.replacingCharacters(in: range, with: "")
             let number = request.range(of: #"[0-9]+"#, options: .regularExpression).flatMap { Int(request[$0]) }
-            return Self(project: matches[0], number: number, openOnly: !request.contains("all "))
+            if matches.count == 1 {
+                return Self(project: matches[0], number: number, openOnly: !request.contains("all "))
+            }
+            // The user can ask before the first project sync. Offer a picker without guessing.
+            if range.lowerBound != query.startIndex,
+               query[range].range(of: #"^[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil,
+               request.contains("board") || request.contains("row") || request.contains("passoff") {
+                return Self(project: "", number: number, openOnly: !request.contains("all "))
+            }
         }
         return nil
     }

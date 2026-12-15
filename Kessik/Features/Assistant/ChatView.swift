@@ -206,6 +206,7 @@ struct ChatView: View {
                 let result = await WaitingQuestions.read(questionKey, link: link)
                 guard !Task.isCancelled else { return }
                 waiting = result
+                updateActiveCard()
                 if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
             }
             // Only a new last message scrolls down; an older page above keeps the place.
@@ -583,7 +584,7 @@ struct ChatView: View {
         closeNotice = nil
         closeChoices = []
         taskLookup = nil
-        if pending.fromComposer, let request = BoardRequest.parse(body, names: chats.repos) {
+        if (pending.fromComposer || body == "Show board rows"), let request = BoardRequest.parse(body, names: chats.repos) {
             boardRequest = request
             return
         }
@@ -793,8 +794,23 @@ struct ChatView: View {
     private func receiveJobs(_ incoming: [Assistant.Job]) {
         let fresh = ChatTaskWatch.latest(incoming, after: jobs)
         if jobs != fresh { jobs = fresh }
+        updateActiveCard()
         reports = reports.filter { fresh.contains($0.value.job) }
         if !Self.sampleMode { TaskSeenStore.observe(fresh, mac: target.mac) }
+    }
+
+    private func activeCardData(_ mac: Host) -> ChatCardData {
+        let rules = TaskRules(mac: mac, user: user)
+        return .jobs(jobs.filter { job in
+            rules.visibleInJobsCard(job, waiting: waiting, account: questionAccount)
+        })
+    }
+
+    private func updateActiveCard() {
+        guard let mac = store.activeMac, mac.id == target.mac, cards.entry(.jobs).data != nil,
+              !cards.entry(.jobs).loading else { return }
+        let data = activeCardData(mac)
+        if cards.entry(.jobs).data != data { cards.set(.jobs, data) }
     }
 
     /// Pull to refresh: new messages (unless a reply is coming, which polls already) and every
@@ -811,7 +827,11 @@ struct ChatView: View {
         guard let mac = store.activeMac else { return nil }
         switch kind {
         case .jobs:
-            return .jobs(try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, kind.verb, kind.numbers).jobs)
+            let source = questionAccount
+            let list = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, kind.verb, kind.numbers).jobs
+            guard source == questionAccount, target.mac == mac.id, !Task.isCancelled else { return nil }
+            receiveJobs(list)
+            return activeCardData(mac)
         case .drafts:
             return .drafts(try await assistant.call(AssistantReply.Drafts.self, to: mac, user: user, kind.verb, kind.numbers).drafts)
         case .facts:
