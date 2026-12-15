@@ -114,6 +114,26 @@ import XCTest
 
 @MainActor
 final class ListRefreshTests: XCTestCase {
+    func testEmptyTaskRefresh() throws {
+        let signal = UUID().uuidString
+        let app = XCUIApplication.kessik(["-KessikListRead", "jobsEmptyRefresh"])
+        app.launchEnvironment["KessikListSignal"] = signal
+        app.launch()
+        defer { app.terminate() }
+
+        let loading = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Loading tasks'")).firstMatch
+        let empty = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'No tasks yet'")).firstMatch
+        for step in 1...3 {
+            let pending = step != 2
+            XCTAssertTrue((pending ? loading : empty).waitForExistence(timeout: 10))
+            XCTAssertFalse((pending ? empty : loading).exists)
+            keepScreenshot("tasks-\(step)")
+            XCTAssertEqual(notify_post("com.example.kessik.\(signal).\(step)"), 0)
+        }
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        XCTAssertFalse(loading.exists)
+    }
+
     func testJobsRefreshFailure() throws {
         try capture("jobsRefreshFailure", title: "Tasks", row: "Fixture starting job", empty: "No tasks yet.")
     }

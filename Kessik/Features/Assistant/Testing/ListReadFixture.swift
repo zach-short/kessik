@@ -47,6 +47,7 @@ final class ListReadFixture {
         case "Failure": replies = ["InitialFailure"]
         case "Filled": replies = [key + "FilledA"]
         case "Empty": replies = [key + "Empty"]
+        case "EmptyRefresh": replies = [key + "Empty", key + "Empty"]
         case "RefreshFailure": replies = [key + "FilledA", "RefreshFailure"]
         default: preconditionFailure("Unknown list reply")
         }

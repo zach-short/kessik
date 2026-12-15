@@ -86,17 +86,18 @@ private struct JobsPage: View {
         // page could not go back.
         List(selection: selecting ? $selection : nil) {
             if let error { Notice.failure(error).plainRow() }
-            if !loaded || reading || failure != nil {
+            if failure != nil || (reading && !jobs.isEmpty) {
                 ListReadStatus(name: archivedList ? "archived tasks" : "tasks", loaded: loaded,
                                reading: reading, failure: failure) {
                     Task { await load() }
                 }.plainRow()
-            }
-            if loaded, jobs.isEmpty, failure == nil {
-                AssistantListEmpty(symbol: "archivebox", title: "No archived tasks.",
-                                   message: "Tasks you archive appear here. You can restore them to Tasks.")
+            } else if jobs.isEmpty {
+                TaskListPlaceholder(loading: !loaded || reading, accent: Theme.accent,
+                                    empty: .init(symbol: "archivebox", title: "No archived tasks.",
+                                                 detail: "Tasks you archive appear here. You can restore them to Tasks."))
                     .plainRow()
-            } else if !jobs.isEmpty {
+            }
+            if !jobs.isEmpty {
                 section(nil, jobs)
             }
         }
