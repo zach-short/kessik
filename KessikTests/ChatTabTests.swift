@@ -292,6 +292,73 @@ final class PrimaryThreadTests: XCTestCase {
 }
 
 final class ProjectQuestionTests: XCTestCase {
+    func testBoardRankingAndFollowUpKeepTheRecommendedOrder() throws {
+        let stamp = String(repeating: "b", count: 64)
+        func row(_ id: Int, _ title: String, unlocks: Int = 0, status: String = "OPEN") -> BoardRequest.Row {
+            .init(id: id, title: title, status: status, model: "Default", lane: "A", waits: "-", files: "",
+                  prompt: nil, tier: "Default", stamp: stamp, unlocks: unlocks)
+        }
+        var held = row(1, "Chat sync", unlocks: 5)
+        held.blocker = "Waiting on #2"
+        let closed = row(3, "Closed work", status: "DONE")
+        let board = BoardRequest.Board(source: "PASSOFF.md", rows: [
+            held, row(5, "Chat recovery"), row(8, "Settings", unlocks: 2), closed, row(4, "Audio")
+        ])
+        let question = "What should we work on next in sample?"
+        XCTAssertTrue(BoardAdvice.requested(question))
+        XCTAssertTrue(BoardAdvice.requested("Recommend a board row for sample"))
+        XCTAssertFalse(BoardAdvice.requested("Review the README in sample"))
+        XCTAssertFalse(BoardAdvice.requested("Task in sample: Fix the board"))
+        let answer = BoardAdvice(project: "sample", question: question, board: board)
+        XCTAssertEqual(answer.openCount, 4)
+        XCTAssertEqual(answer.rows.map(\.id), [8, 4, 5])
+        let busy = Assistant.Job(id: 10, session: "job-10", repo: "sample", path: "/sample", tier: "Default",
+                                 model: "opus", task: "Implement board row 8. Check the file.", status: "started", updatedAt: "now")
+        XCTAssertEqual(BoardRequest.activeRow(busy, project: "sample"), 8)
+        XCTAssertNil(BoardRequest.activeRow(busy, project: "other"))
+        XCTAssertEqual(BoardAdvice(project: "sample", question: question, board: board, jobs: [busy]).rows.map(\.id), [4, 5])
+        XCTAssertTrue(answer.reason(answer.rows[0]).contains("2 other rows"))
+        let focused = BoardAdvice(project: "sample", question: "What should we work on in sample for chat?", board: board)
+        XCTAssertEqual(focused.rows.map(\.id), [5, 8, 4])
+        XCTAssertEqual(BoardAdvice.start("do the second one", names: ["sample"], previous: focused)?.number, 8)
+        XCTAssertNil(BoardAdvice.start("do the second one", names: ["sample"], previous: nil))
+        XCTAssertNil(BoardAdvice.start("do not start row 8 in sample", names: ["sample"], previous: answer))
+        XCTAssertEqual(BoardAdvice.start("start row 8 in sample", names: ["sample"], previous: nil),
+                       BoardRequest(project: "sample", number: 8))
+        XCTAssertEqual(BoardAdvice.start("start sample row 8", names: ["sample"], previous: nil)?.project, "sample")
+        XCTAssertEqual(BoardAdvice.start("start row 8 in other", names: ["sample"], previous: answer)?.project, "")
+        XCTAssertEqual(BoardAdvice.start("start row 8", names: ["sample"], previous: nil, lastProject: "sample")?.project, "sample")
+        XCTAssertTrue(BoardAdvice.followUp("Which row do you recommend?"))
+        XCTAssertFalse(BoardAdvice.followUp("What should we work on in another project?"))
+        var recent = row(3, "Recent topic")
+        recent.recent = 2
+        let topics = BoardRequest.Board(source: board.source, rows: [row(1, "Older topic"), recent])
+        XCTAssertEqual(BoardAdvice(project: "sample", question: question, board: topics).rows.first?.id, 3)
+    }
+
+    func testBoardApprovalNeedsTheSamePromptAssignmentAndStatus() throws {
+        let stamp = String(repeating: "a", count: 64)
+        var row = BoardRequest.Row(id: 7, title: "Private title", status: "OPEN", model: "Mechanical",
+                                   lane: "B", waits: "-", files: "file", prompt: "Private prompt",
+                                   tier: "Mechanical", stamp: stamp)
+        let snapshot = try XCTUnwrap(row.inspection(project: "sample"))
+        XCTAssertEqual(Set(snapshot.keys), ["name", "flags", "row", "tier", "stamp"])
+        XCTAssertFalse(String(describing: snapshot).contains("Private"))
+        var card = Assistant.Card(id: 3, repo: "sample", path: "/sample", tier: "Mechanical",
+                                  task: "Implement board row 7.", warnings: [], status: "proposed",
+                                  writer: "board-row", messageId: 8, boardRef: "7:" + stamp)
+        XCTAssertEqual(card.boardRequest?.number, 7)
+        XCTAssertEqual(row.approval(card)?["ref"] as? String, row.reference)
+        card.tier = "Default"
+        XCTAssertNil(row.approval(card))
+        card.tier = "Mechanical"
+        row.stamp = String(repeating: "b", count: 64)
+        XCTAssertNil(row.approval(card))
+        row.stamp = stamp
+        row.blocker = "Waiting on #4"
+        XCTAssertNil(row.approval(card))
+    }
+
     func testBoardReadsRequireOneExplicitProjectAndNoExtraInstruction() {
         let names = ["sample", "sample-app", "demo"]
         func parse(_ text: String) -> BoardRequest? { BoardRequest.parse(text, names: names) }

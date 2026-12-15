@@ -61,8 +61,8 @@ with tempfile.TemporaryDirectory() as temp:
     repo = home / "Developer" / "sample"
     (repo / ".git").mkdir(parents=True)
 
-    def rows(number=0, refused=False):
-        result = subprocess.run([sys.executable, "-I", "-S", "-c", reader, str(repo), str(number)],
+    def rows(number=0, refused=False, active=""):
+        result = subprocess.run([sys.executable, "-I", "-S", "-c", reader, str(repo), str(number), active],
                                 env=dict(os.environ, HOME=str(home)), capture_output=True)
         if refused:
             assert result.returncode and not result.stdout
@@ -98,3 +98,33 @@ with tempfile.TemporaryDirectory() as temp:
     board.write_bytes(b"x" * 800000)
     rows(refused=True)
     print("Board index, row details, alternate board, file isolation and limits passed")
+
+    board.write_text(section + """| 12 | Setup | DONE, 2026-12-10 | Light | Z | - | a.py |
+| 16 | Follow up | OPEN | Default | B | 15 | b.py |
+| 17 | Held work | HELD | Light | C | - | test.py |
+| 18 | Needs Codex | OPEN | Codex | D | - | other |
+| 19 | Check test | OPEN | Light | E | - | test.py |
+| 20 | Other work | OPEN | Light | A | - | new.py |
+""")
+    (folder / "15-duplicate.md").unlink()
+    for n in (16, 17, 18, 19, 20):
+        (folder / f"{n}-demo.md").write_text(f"# {n}. Demo\n\nRun the checks.")
+    prompt.write_text("# 15. Test\n**Model: Light**\n## Why\nKeep the search results after a restart.\n")
+    logs = repo / ".git" / "logs"
+    logs.mkdir()
+    (logs / "HEAD").write_text(f"private {int(time.time())} +0000\tcommit: Improve search results\n")
+    detail = rows(15)[0]
+    assert detail["recent"] == 1 and "private" not in str(detail)
+    assert detail["tier"] == "Light" and detail["stamp"] == rows()[0]["stamp"]
+    assert detail["summary"].startswith("Keep the search") and detail["unlocks"] == 1
+    assert "#15" in rows(16)[0]["blocker"] and rows(17)[0]["blocker"] and rows(18)[0]["blocker"]
+    for n in (15, 19, 20):
+        assert not rows(n)[0]["blocker"] and rows(n, active="15")[0]["blocker"]
+    prompt.write_text("# 15. Test\n**Model: Default**\n")
+    assert rows(15)[0]["blocker"] and rows(15)[0]["stamp"] != detail["stamp"]
+    prompt.write_text("# 15. Test\nA full prompt is written before the build.")
+    assert rows(15)[0]["blocker"]
+    prompt.write_text("# 15. Test\nRun the checks.")
+    board.write_text(board.read_text().replace("DONE, 2026-12-10", "HELD"))
+    assert "#12" in rows(15)[0]["blocker"]
+    print("Board eligibility, dependency changes, worker assignments, conflicts and prompt updates passed")

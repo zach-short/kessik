@@ -150,6 +150,7 @@ enum Assistant {
         var archivedAt: String? = nil
         var writer: String? = nil
         var messageId: Int? = nil
+        var boardRef: String? = nil
     }
 
     /// What Approve returns: the fields the app needs to start the job in tmux.

@@ -266,7 +266,7 @@ struct HandoffCardView: View {
                     }
                 }
                 HStack(spacing: Theme.Space.l) {
-                    Button("Edit", action: onEdit).buttonStyle(JobLinkButtonStyle())
+                    Button(card.writer == "board-row" ? "Read row" : "Edit", action: onEdit).buttonStyle(JobLinkButtonStyle())
                     Button("Not now", action: onReject).buttonStyle(JobLinkButtonStyle())
                 }
                 .disabled(busy)
