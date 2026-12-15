@@ -599,34 +599,48 @@ struct ChatView: View {
             await prepareTasks(nil, named: request)
             return
         }
-        if pending.fromComposer, let row = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject) {
-            boardRequest = row
-            return
-        }
-        boardAdvice = nil
-        if pending.fromComposer, BoardAdvice.requested(body) {
-            let project = ProjectInspection.resolve(body, names: chats.repos) ?? (BoardAdvice.followUp(body) ? boardProject : nil)
-            let explicit = body.range(of: #"\b(board|rows?|passoff)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
-            if let project, let mac = store.activeMac {
-                let source = questionAccount
+        if pending.fromComposer {
+            let source = questionAccount
+            let isAdvice = BoardAdvice.requested(body)
+            let start = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject)
+            if (isAdvice || start != nil), let mac = store.activeMac,
+               chats.repos.isEmpty || chats.repoAccount != source || chats.reposSent != true {
                 thinking = true
-                error = nil
-                await loadJobs()
-                let board = try? await BoardRequest(project: project).read(mac: mac, link: link, jobs: jobs)
+                chats.selectProjects(for: source)
+                await chats.syncRepos(mac: mac, assistant: assistant, link: link, user: user)
                 thinking = false
                 guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
                       target.instance == chats.state.shown.instance else { return }
-                if let board, !board.rows.isEmpty {
-                    boardProject = project
-                    boardAdvice = BoardAdvice(project: project, question: body, board: board, jobs: jobs)
+            }
+            if let row = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject) {
+                boardRequest = row
+                return
+            }
+            if let request = BoardAdvice.recommendation(body, names: chats.repos, previous: boardProject) {
+                boardAdvice = nil
+                boardProject = nil
+                guard !request.project.isEmpty, let mac = store.activeMac else {
+                    boardRequest = request
                     return
                 }
-            }
-            if explicit {
-                boardRequest = BoardRequest(project: project ?? "")
+                thinking = true
+                error = nil
+                await loadJobs()
+                let board = try? await request.read(mac: mac, link: link, jobs: jobs)
+                thinking = false
+                guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
+                      target.instance == chats.state.shown.instance else { return }
+                guard let board, !board.rows.isEmpty else {
+                    // The sheet can retry a failed read and shows an empty board explicitly.
+                    boardRequest = request
+                    return
+                }
+                boardProject = request.project
+                boardAdvice = BoardAdvice(project: request.project, question: body, board: board, jobs: jobs)
                 return
             }
         }
+        boardAdvice = nil
         if (pending.fromComposer || body == "Show board rows"), let request = BoardRequest.parse(body, names: chats.repos) {
             boardRequest = request
             return
@@ -829,7 +843,8 @@ struct ChatView: View {
         updatesPaused = update.failed || update.missing
         guard !update.failed else { reports = [:]; return }
         receiveJobs(update.jobs)
-        guard let worker = update.worker, jobs.contains(worker), let command = ChatTaskWatch.command(worker) else { return }
+        guard let worker = update.nextWorker(reports: reports), jobs.contains(worker),
+              let command = ChatTaskWatch.command(worker) else { return }
         let pane: String?
         #if DEBUG && targetEnvironment(simulator)
         if Self.sampleMode {

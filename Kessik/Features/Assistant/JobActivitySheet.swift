@@ -147,7 +147,12 @@ struct JobActivitySheet: View {
 
     /// The line for a version that P11 has not checked. Claude Code updates about once a day.
     static func versionLine(_ version: String?) -> String {
-        let named = version.map { "Claude Code \($0)" } ?? "this Claude Code version"
+        // Display only. Keep the original identity for the reply check.
+        let number = version.flatMap { raw in
+            raw.range(of: #"^(?:bundles/)?[0-9]+\.[0-9]+\.[0-9]+(?=@|$)"#, options: .regularExpression)
+                .map { String(raw[$0]).replacingOccurrences(of: "bundles/", with: "") }
+        }
+        let named = number.map { "Claude Code \($0)" } ?? "this Claude Code version"
         return "Replies wait for a check of \(named). Open the terminal to answer."
     }
 
@@ -441,8 +446,11 @@ struct JobActivitySheet: View {
                   link.host.jump == mac.jump, store.activeMac?.id == mac.id else { return .failed }
             let paneRead = JobReply.paneRead(try await link.run(Tmux.styledPaneCommand(session: session)))
             guard !Task.isCancelled, openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
-            let updates = WorkerUpdate.reports(paneRead.capture)
-            if !updates.isEmpty { reports = updates }
+            if status == "waiting", read?.lastEvent == "stop" {
+                reports = ChatTaskWatch.finalReport(paneRead.capture).map { [$0] } ?? []
+            } else {
+                reports = WorkerUpdate.reports(paneRead.capture)
+            }
             currentQuestion = status == "waiting" ? TaskQuestion.read(paneRead.capture) : nil
             ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
             pane = JobReply.classify(paneRead.capture)

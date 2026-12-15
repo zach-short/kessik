@@ -376,6 +376,22 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertNil(parse("Task in demo: Add a new board"))
     }
 
+    func testPhoneRecommendationKeepsBoardIntentBeforeAndAfterProjectSync() {
+        let question = "What should we work on next in kessik"
+        let projects = ["kessik", "kessik-test", "automachy"]
+        let board = BoardRequest(project: "kessik")
+        let picker = BoardRequest(project: "")
+        XCTAssertEqual(BoardAdvice.recommendation(question, names: [], previous: "automachy"), picker)
+        XCTAssertEqual(BoardAdvice.recommendation(question, names: projects, previous: "automachy"), board)
+        XCTAssertEqual(BoardAdvice.recommendation("What should we\nwork on next in Kessik?", names: projects, previous: nil), board)
+        XCTAssertEqual(BoardAdvice.recommendation("Which row do you recommend?", names: projects, previous: "kessik"), board)
+        XCTAssertEqual(BoardAdvice.recommendation(question + " and automachy", names: projects, previous: nil), picker)
+        XCTAssertNil(BoardAdvice.recommendation("What should I do about lunch?", names: projects, previous: nil))
+        XCTAssertNil(BoardAdvice.recommendation("Test chat continuity", names: projects, previous: nil))
+        XCTAssertEqual(BoardAdvice.start("Start row 140 in Kessik", names: projects, previous: nil),
+                       BoardRequest(project: "kessik", number: 140))
+    }
+
     func testBoardRequestsFromThePhone() {
         let picker = BoardRequest(project: "")
         let board = BoardRequest(project: "kessik")
