@@ -91,7 +91,7 @@ struct TideHome: View {
             let hero = compact ? CGFloat(0) : min(312, max(190, proxy.size.height * 0.36))
             let top = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
-                header(plain: compact)
+                header
                     .offset(y: expanded && !reduceMotion ? -top - 54 : 0)
                     .opacity(expanded ? 0 : 1)
                 if !compact {
@@ -197,23 +197,22 @@ struct TideHome: View {
         }
     }
 
-    private func header(plain: Bool) -> some View {
+    private var header: some View {
         let current = profiles.profile()
         let busy = chats.state.shown.convID.map { chats.writing.contains($0) } ?? false
         let mood = AgentMood.resolve(AgentSignals(link: .init(connection.status), working: busy))
-        let tint: Color = plain ? .primary : .white
         return HStack {
             FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
-                           tint: tint, action: menu)
+                           tint: accent, action: menu)
             Spacer()
             FloatingButton(accessibilityLabel: "Kessik, profile and capabilities",
-                           tint: tint, action: profile) {
+                           tint: accent, action: profile) {
                 AgentMark(style: current.style, state: mood, size: 28,
-                          colorOverride: plain ? current.accent : .white)
+                          colorOverride: accent)
             }
             Spacer()
             FloatingButton(systemImage: "photo.on.rectangle", accessibilityLabel: "Choose scene",
-                           tint: tint) { choosingScene = true }
+                           tint: accent) { choosingScene = true }
                 .accessibilityValue(scene.rawValue)
         }
         .padding(.horizontal, 18)

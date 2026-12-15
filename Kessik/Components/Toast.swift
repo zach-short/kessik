@@ -55,7 +55,7 @@ struct Toast: View {
             if let action = message.action {
                 Button(action.title, action: onAction)
                     .font(.appSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(.tint)
             }
         }
         .font(.appSubheadline.weight(.semibold))

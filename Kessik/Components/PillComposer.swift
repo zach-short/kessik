@@ -219,12 +219,20 @@ struct PillComposer: View {
         }
     }
 
+    private var iconColor: Color {
+        #if KESSIK_HOME
+        channelAccent
+        #else
+        Theme.textSecondary
+        #endif
+    }
+
     private func iconButton(_ control: Control, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: control.systemImage)
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(iconColor)
                 .frame(width: Layout.circle, height: Layout.circle)
                 .frame(width: Self.slotSize(control), height: Self.slotSize(control))
                 .contentShape(Rectangle())
@@ -251,7 +259,11 @@ struct PillComposer: View {
         case .voice:
             control = .voice
             fill = Theme.surfaceRaised
+            #if KESSIK_HOME
+            ink = channelAccent
+            #else
             ink = Theme.textPrimary
+            #endif
             enabled = true
             action = { onVoice?() }
         case .send(let isOn):

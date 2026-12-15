@@ -279,7 +279,6 @@ struct CapabilitiesView: View {
                         .foregroundStyle(Theme.textPrimary)
                 }
                 .disabled(!saving.isEmpty)
-                .tint(Theme.accent)
                 .padding(.vertical, Theme.Space.m)
                 .padding(.horizontal, Theme.Space.l)
                 .frame(minHeight: 44)

@@ -177,7 +177,7 @@ private struct JobsPage: View {
                     if !undoIDs.isEmpty {
                         Button("Undo") { Task { await setArchived(undoIDs, archivedList, undo: true) } }
                             .font(.appSubheadline.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(.tint)
                             .frame(minHeight: 44)
                     }
                 }

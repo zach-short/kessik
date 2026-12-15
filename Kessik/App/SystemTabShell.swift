@@ -273,7 +273,7 @@ struct SessionsCornerButton: View {
                 .imageScale(.large)
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(.tint)
                 .frame(width: BottomBarMetrics.height, height: BottomBarMetrics.height)
                 .floatingSurface(in: Circle())
                 .contentShape(Circle())

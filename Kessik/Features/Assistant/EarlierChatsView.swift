@@ -63,7 +63,6 @@ struct EarlierChatsView: View {
                 }
             }
         }
-        .tint(Theme.accent)
         .task { await readEarlier() }
     }
 
@@ -106,7 +105,7 @@ struct EarlierChatsView: View {
                     ProgressView().controlSize(.small).tint(Theme.textSecondary)
                         .padding(.trailing, Theme.Space.l)
                 case .unread:
-                    Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                    Circle().fill(.tint).frame(width: 8, height: 8)
                         .padding(.trailing, Theme.Space.l)
                 case .none:
                     EmptyView()

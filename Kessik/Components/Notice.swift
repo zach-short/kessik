@@ -41,7 +41,7 @@ struct Notice: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .font(.appSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(.tint)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

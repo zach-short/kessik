@@ -444,7 +444,7 @@ struct ChatToast: View {
             if canUndo {
                 Button("Undo", action: undo)
                     .font(.appSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(.tint)
                     .frame(minHeight: 44)
             }
         }

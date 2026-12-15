@@ -740,6 +740,7 @@ struct Shell: View {
             .environment(chats)
             .environment(profiles)
             .environment(\.channelAccent, profiles.profile().accent)
+            .tint(profiles.profile().accent)
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
             .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
                                 enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
@@ -918,7 +919,8 @@ struct Shell: View {
                           onManage: { present(.macs) },
                           onShowSessions: { present(.sessions) })
         case .sessionsSheet, .connectionDetail, .capabilities:
-            FloatingButton(systemImage: "desktopcomputer", accessibilityLabel: "Macs", inCapsule: true) {
+            FloatingButton(systemImage: "desktopcomputer", accessibilityLabel: "Macs",
+                           tint: navigationTint, inCapsule: true) {
                 perform(route)
             }
         }
@@ -1010,13 +1012,22 @@ struct Shell: View {
             .map { DrawerPlace($0, label: $0.title, systemImage: $0.symbol) }
     }
 
+    private var navigationTint: Color {
+        #if KESSIK_HOME
+        profiles.profile().accent
+        #else
+        Theme.textPrimary
+        #endif
+    }
+
     private var topBar: some View {
         let tone = ShellStatusTone(connection.status)
         return ShellGlassGroup {
             // VoiceOver reads the bar from the left: the menu, Connection, Macs, Settings.
             ZStack {
                 HStack {
-                    FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu") {
+                    FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
+                                   tint: navigationTint) {
                         drawerOpen = true
                     }
                     .overlay(alignment: .topTrailing) {
@@ -1031,7 +1042,8 @@ struct Shell: View {
                         #endif
                         #if KESSIK_HOME
                         if assistantEnabled {
-                            FloatingButton(systemImage: "house", accessibilityLabel: "Home", inCapsule: true) {
+                            FloatingButton(systemImage: "house", accessibilityLabel: "Home",
+                                           tint: navigationTint, inCapsule: true) {
                                 typing = false
                                 typingFocus = false
                                 chats.state.path = []
@@ -1040,7 +1052,7 @@ struct Shell: View {
                             }
                         } else {
                             FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
-                                           inCapsule: true) { present(.settings) }
+                                           tint: navigationTint, inCapsule: true) { present(.settings) }
                         }
                         #else
                         FloatingButton(systemImage: "person.crop.circle", accessibilityLabel: "Settings",
@@ -1672,7 +1684,7 @@ private struct ShellMacsMenu: View {
             Image(systemName: "desktopcomputer")
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(.tint)
                 .frame(width: diameter, height: diameter)
                 .contentShape(Circle())
         }

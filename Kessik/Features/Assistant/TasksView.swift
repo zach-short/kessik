@@ -474,7 +474,7 @@ struct TasksView<Options: View>: View {
                         .foregroundStyle(Theme.textTertiary)
                     Button("Undo") { Task { await finish(note, done: false) } }
                         .font(.appFootnote.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(.tint)
                         .buttonStyle(.plain)
                 }
             } else if let second = secondLine(item) {
@@ -522,7 +522,7 @@ struct TasksView<Options: View>: View {
                             .foregroundStyle(Theme.danger)
                         Button("Try again") { Task { await send(pending) } }
                             .font(.appFootnote.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(.tint)
                             .buttonStyle(.plain)
                     }
                 } else {

@@ -333,7 +333,7 @@ struct ChatView: View {
                                     mac: store.activeMac?.id)
         }
         .font(.appSubheadline.weight(.semibold))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(.tint)
         .frame(minHeight: 44)
     }
 
