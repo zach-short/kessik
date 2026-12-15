@@ -1,28 +1,6 @@
 import SwiftUI
 
-#if !PREVIEW_CHECK
-@main
-struct KessikPreview: App {
-    var body: some Scene {
-        WindowGroup("Kessik") { Desk().frame(minWidth: 920, minHeight: 635) }
-            .defaultSize(width: 1090, height: 738)
-            .windowStyle(.hiddenTitleBar)
-        Window("Find in a window", id: "window-search") { FindWindow() }
-            .defaultSize(width: 920, height: 720)
-            .defaultLaunchBehavior(.suppressed)
-        Window("Kessik click test", id: "clicks") { ClickWindow() }
-            .windowResizability(.contentSize)
-            .defaultLaunchBehavior(.suppressed)
-        MenuBarExtra("Kessik", systemImage: "viewfinder") {
-            OpenWindowSearch()
-            OpenClickTest()
-            Divider()
-            Button("Quit Kessik") { NSApp.terminate(nil) }
-        }
-    }
-}
-
-#endif
+/// Fixed sample for window search. It must never display a saved workflow.
 struct Desk: View {
     @State private var runs = PreviewRun.examples
     @State private var selected = 0
