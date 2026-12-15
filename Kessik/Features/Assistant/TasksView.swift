@@ -1,24 +1,25 @@
 import SwiftUI
 
-/// The Tasks tab (item 126, design 4.6): a calm list of the jobs past approval and the owner's own
-/// task notes, grouped by repo. Today and All, a filter by group and a search of the titles. A row
-/// has the state ring, the title, the time of the last change, and a second line with the state
-/// word, a middle dot and the newest line. A tap opens the task's thread.
-///
-/// A note is the owner's own: the add field makes one (no work starts), its ring finishes it, and a
-/// swipe deletes it, each with an inline Undo. Nothing here starts, approves, pushes or answers a
-/// job, and no job text is sent to any verb.
-struct TasksView: View {
+/// The active list. Its parent owns reads, the archive, and live activity.
+struct TasksView<Options: View>: View {
+    @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @Environment(ChatList.self) private var chats
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @State private var jobs: [Assistant.Job] = []
-    @State private var notes: [Assistant.Task] = []
-    @State private var loaded = false
+    let jobs: [Assistant.Job]
+    @Binding var notes: [Assistant.Task]
+    let loaded: Bool
+    let reading: Bool
+    let failure: String?
+    let reload: () async -> Void
+    let select: (Int) -> Void
+    let archive: (Int) -> Void
+    let options: Options
     @State private var error: String?
+    @AppStorage("tasks.compact") private var compact = false
     @State private var scope = TaskScope.today
     /// The group filter: nil is every group, "" is "Your tasks", else a repo.
     @State private var groupFilter: String?
@@ -26,15 +27,25 @@ struct TasksView: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var collapsed: Set<String> = []
-    /// The shell's box: on this tab a send adds a task here (owner, 2026-12-11).
-    @Environment(ChatOutbox.self) private var outbox
+    @Environment(\.openAgentTarget) private var openTarget
+    @State private var editingNote = false
+    @State private var note = ""
+    @FocusState private var noteFocused: Bool
     @State private var adding: [PendingNote] = []
     /// Notes finished in the last 8 seconds: their row shows Undo.
     @State private var justFinished: Set<Int> = []
-    /// Notes the owner deleted in the last 8 seconds: their row shows Undo, and the delete is
-    /// sent when the time is up.
-    @State private var deleting: Set<Int> = []
+    /// A second swipe after Undo gets its own deadline, even on the same row.
+    @State private var removing: [TaskItem.Kind: UUID] = [:]
+    @State private var committing = Set<Int>()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var rowMotion: Animation { reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.28) }
     @State private var thread: TaskThreadTarget?
+    @Environment(MacLink.self) private var link
+    @Environment(\.scenePhase) private var phase
+    @State private var waiting = WaitingQuestions()
+    @State private var refreshID = 0
+    private var account: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
+    private var readKey: WaitingQuestions.Key { .init(jobs, account, refreshID) }
 
     /// A note on its way to the mini, drawn at once.
     struct PendingNote: Identifiable, Equatable {
@@ -43,7 +54,7 @@ struct TasksView: View {
         var failed = false
     }
 
-    static let undoSeconds = 8
+    static var undoSeconds: Int { 8 }
 
     /// Bumped when a seen record changes, so the list reads it again (item 137).
     @State private var seenTick = 0
@@ -52,8 +63,10 @@ struct TasksView: View {
 
     private var items: [TaskItem] {
         _ = seenTick
+        _ = chats.reviewRevision
         let mac = store.activeMac?.id
-        return jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac) } + notes.map(TaskItem.init(note:))
+        return jobs.compactMap(TaskItem.init(job:)).map { waiting.applying($0.seen(mac: mac), account: account) }
+            + notes.map(TaskItem.init(note:))
     }
 
     private var shown: [TaskItem] {
@@ -61,9 +74,10 @@ struct TasksView: View {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { item in
             guard scope.includes(item, now: now) || justFinished.contains(item.noteID ?? -1)
-                    || deleting.contains(item.noteID ?? -1) else { return false }
+                    || removing[item.kind] != nil else { return false }
             if let groupFilter, (item.repo ?? "") != groupFilter { return false }
-            if !text.isEmpty, !item.title.localizedCaseInsensitiveContains(text) { return false }
+            if !text.isEmpty, !item.request.localizedCaseInsensitiveContains(text),
+               item.question?.title.localizedCaseInsensitiveContains(text) != true { return false }
             return true
         }
     }
@@ -75,30 +89,48 @@ struct TasksView: View {
     var body: some View {
         List {
             header.plainRow()
-            controls.plainRow()
+            actions.plainRow()
             if searching { searchField.plainRow() }
             if let error { Notice.failure(error).plainRow() }
-            content
+            if !loaded || reading || failure != nil {
+                ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure) {
+                    Task { await reload() }
+                }.plainRow()
+            }
+            if loaded { content }
+            // The navigation stack can extend below the floating tab bar.
+            Color.clear.frame(height: BottomBarMetrics.height + Theme.Space.s)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                .listRowSeparator(.hidden).accessibilityHidden(true)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await load() }
-        .task { await load() }
-        .onChange(of: outbox.taskDraft) { _, text in
-            guard let text else { return }
-            outbox.taskDraft = nil
-            add(text)
+        .refreshable { await reload(); refreshID += 1 }
+        .onChange(of: phase) { if phase == .active { refreshID += 1 } }
+        .onChange(of: link.state) { refreshID += 1 }
+        .task(id: readKey) {
+            let result = await WaitingQuestions.read(readKey, link: link)
+            if !Task.isCancelled { waiting = result }
+        }
+        .onChange(of: loaded, initial: true) { _, ready in if ready { applySampleState() } }
+        .sheet(isPresented: $editingNote) { noteEditor }
+        .onChange(of: AssistantListAccount(store.activeMac, user)) {
+            note = ""
+            editingNote = false
+            removing = [:]
         }
         // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
             guard let request else { return }
             groupFilter = request.repo
-            if request.repo != nil { scope = .all }
+            scope = .all
+            query = ""
+            collapsed = []
             chats.tasksGroup = nil
         }
-        .onChange(of: thread) { seenTick += 1 }
+        .onChange(of: thread) { seenTick += 1; if thread == nil { refreshID += 1 } }
         .fullScreenCover(item: $thread) { target in
             TaskThreadView(target: target, onFinish: target.item.isNote ? { id, done in await setDone(id, done) } : nil)
         }
@@ -107,11 +139,8 @@ struct TasksView: View {
     // MARK: Parts
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-            Text("Tasks")
-                .font(.appLargeTitle.weight(.bold))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 0) {
+            groupMenu
             Spacer(minLength: 0)
             Button {
                 withAnimation(Theme.Motion.quick) {
@@ -128,71 +157,94 @@ struct TasksView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(searching ? "Close search" : "Search tasks")
+            options
         }
-    }
-
-    /// Today and All, and the group filter.
-    private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.Space.m) {
-                segments
-                Spacer(minLength: 0)
-                groupMenu
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                segments
-                groupMenu
-            }
-        }
-    }
-
-    private var segments: some View {
-        HStack(spacing: Theme.Space.xs) {
-            ForEach(TaskScope.allCases) { item in
-                Button {
-                    withAnimation(Theme.Motion.quick) { scope = item }
-                } label: {
-                    Text(item.title)
-                        .font(.appSubheadline.weight(.semibold))
-                        .foregroundStyle(scope == item ? Theme.textPrimary : Theme.textSecondary)
-                        .padding(.horizontal, Theme.Space.l)
-                        .frame(minHeight: 36)
-                        .background {
-                            if scope == item { Capsule().fill(Theme.surfaceRaised) }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(scope == item ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: scope)
     }
 
     private var groupMenu: some View {
         Menu {
-            Picker("Group", selection: $groupFilter) {
+            Picker("Show", selection: $scope) {
+                ForEach(TaskScope.allCases) { item in Text(item.title).tag(item) }
+            }
+            Toggle("Compact rows", isOn: $compact)
+            Picker("Project", selection: $groupFilter) {
                 Text("All projects").tag(String?.none)
-                ForEach(repos, id: \.self) { repo in
-                    Text(repo).tag(String?.some(repo))
-                }
-                Text(TaskGroup.ownName).tag(String?.some(""))
+                ForEach(repos, id: \.self) { repo in Text(repo).tag(String?.some(repo)) }
+                Text("Personal notes").tag(String?.some(""))
             }
         } label: {
-            HStack(spacing: Theme.Space.xs) {
-                Text(groupFilter.map { $0.isEmpty ? TaskGroup.ownName : $0 } ?? "All projects")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Image(systemName: "chevron.down")
-                    .font(.appCaption.weight(.semibold))
+            HStack(spacing: Theme.Space.s) {
+                Text(groupFilter.map { $0.isEmpty ? "Personal notes" : $0 } ?? (scope == .today ? "Today" : "All tasks"))
+                    .font(.appTitle3.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                if groupFilter != nil { Text(scope.title).font(.appFootnote) }
+                Image(systemName: "chevron.down").font(.appFootnote.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
             }
-            .font(.appSubheadline.weight(.medium))
-            .foregroundStyle(Theme.textSecondary)
+            .foregroundStyle(Theme.textPrimary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Show tasks of")
+        .accessibilityHint("Filter by date or project")
+    }
+
+    private var actions: some View {
+        HStack(spacing: Theme.Space.m) {
+            Button {
+                chats.state.path = []
+                openTarget(.tab(.chat))
+            } label: {
+                Label("Ask agent", systemImage: "bubble.left")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .foregroundStyle(Theme.textPrimary)
+                    .background(profiles.profile().accent.opacity(0.17), in: Capsule())
+            }
+            .accessibilityHint("Opens Chat without sending a message")
+            Button { editingNote = true } label: {
+                Label("New note", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Theme.surfaceRaised, in: Capsule())
+            }
+            .accessibilityHint("Save a personal note on your Mac")
+        }
+        .font(.appSubheadline.weight(.semibold))
+        .buttonStyle(.plain)
+    }
+
+    private var noteEditor: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    Label("Saved on your Mac. The agent will not start a task.", systemImage: "note.text")
+                        .font(.appSubheadline).foregroundStyle(Theme.textSecondary)
+                    TextField("Write a note", text: $note, axis: .vertical)
+                        .focused($noteFocused).lineLimit(3...8)
+                        .padding().background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .padding()
+            }
+            .navigationTitle("Personal note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { editingNote = false; note = "" }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        groupFilter = ""
+                        collapsed = []
+                        searching = false
+                        query = ""
+                        add(note)
+                        note = ""
+                        editingNote = false
+                    }
+                    .disabled(PillComposer.sendable(note).isEmpty)
+                }
+            }
+            .task { noteFocused = true }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var searchField: some View {
@@ -213,17 +265,17 @@ struct TasksView: View {
 
     @ViewBuilder
     private var content: some View {
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
+        let sample = TaskSamples.any || ListReadFixture.active != nil
+        #elseif DEBUG
         let sample = TaskSamples.any
         #else
         let sample = false
         #endif
-        if !loaded {
-            SkeletonRows(count: 4).plainRow()
-        } else if store.activeMac == nil && !sample {
+        if store.activeMac == nil && !sample && jobs.isEmpty && notes.isEmpty {
             CalmState(.offline("Add your Mac in Settings to see your tasks.", nil)).plainRow()
         } else if shown.isEmpty && adding.isEmpty {
-            CalmState(.empty(emptyLine, nil)).plainRow()
+            if failure == nil { CalmState(.empty(emptyLine, nil)).plainRow() }
         } else {
             ForEach(TaskGroup.make(shown)) { group in
                 section(group)
@@ -240,7 +292,7 @@ struct TasksView: View {
 
     private var emptyLine: String {
         if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "No task has that in its title." }
-        if items.isEmpty { return "No tasks yet. Add one below, or ask for work in the chat." }
+        if items.isEmpty { return "No tasks yet. Ask the agent for work or save a personal note." }
         return scope == .today ? "Nothing for today. All has the rest." : "No tasks in this group."
     }
 
@@ -273,7 +325,7 @@ struct TasksView: View {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: group.done ? "checkmark.circle" : look?.symbol ?? "person")
                     .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(group.done ? Theme.textTertiary : look?.color ?? Theme.textSecondary)
+                    .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
                     .accessibilityHidden(true)
                 Text(verbatim: group.name)
                     .font(.appFootnote.weight(.semibold))
@@ -308,9 +360,13 @@ struct TasksView: View {
 
     @ViewBuilder
     private func row(_ item: TaskItem) -> some View {
-        let id = item.noteID ?? -1
-        if deleting.contains(id) {
-            undoRow(item.title, word: "Deleted") { withAnimation { _ = deleting.remove(id) } }
+        if removing[item.kind] != nil {
+            undoRow(item.title, word: item.isNote ? "Deleted" : "Archived") {
+                withAnimation(rowMotion) { removing[item.kind] = nil }
+            }
+            .transition(.opacity)
+        } else if let note = item.noteID, committing.contains(note) {
+            ProgressView("Deleting note").frame(minHeight: 44)
         } else {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 ring(item)
@@ -321,12 +377,19 @@ struct TasksView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .contextMenu {
+                if let job = item.jobID {
+                    Button("Select tasks", systemImage: "checkmark.circle") { select(job) }
+                    Button("Archive", systemImage: "archivebox", role: .destructive) { archive(job) }
+                }
+            }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if let note = item.noteID {
-                    Button(role: .destructive) { delete(note) } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                } else if item.look.state == .ready, let job = item.jobID {
+                // The native destructive role removes the row before the Undo view can appear.
+                Button { scheduleRemoval(item) } label: {
+                    Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
+                }
+                .tint(item.isNote ? Theme.danger : Theme.textSecondary)
+                if item.look.state == .ready, let job = item.jobID {
                     // Item 137: a result the owner does not need to open is marked Done here.
                     Button { markDone(job, updatedAt: item.updatedAt) } label: {
                         Label("Done", systemImage: "checkmark")
@@ -360,11 +423,11 @@ struct TasksView: View {
     private func rowText(_ item: TaskItem) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(verbatim: item.title)
-                    .font(.appBody)
+                Text(verbatim: item.request.count > item.title.count ? item.title + "…" : item.title)
+                    .font(.appBody.weight(.medium))
                     .foregroundStyle(item.look.state == .noteDone ? Theme.textTertiary : Theme.textPrimary)
                     .strikethrough(item.look.state == .noteDone, color: Theme.textTertiary)
-                    .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 5 : (compact ? 1 : 2))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let date = item.date {
@@ -390,7 +453,7 @@ struct TasksView: View {
             } else if let second = secondLine(item) {
                 second
                     .font(.appFootnote)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : (compact ? 1 : 2))
                     .truncationMode(.tail)
             }
         }
@@ -402,8 +465,11 @@ struct TasksView: View {
 
     /// The state word in its color, a middle dot and the newest line.
     private func secondLine(_ item: TaskItem) -> Text? {
-        let word = item.look.word.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
-        let detail = item.detail.map { Text(verbatim: $0).foregroundStyle(Theme.textSecondary) }
+        let label = item.question?.setup == true ? "Setup pending" : item.look.word
+        let word = label.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
+        // The standard start, wait and stop events repeat the state word.
+        let repeatsState = ["needs", "started", "stop"].contains(item.lastEvent ?? "")
+        let detail = (repeatsState && item.question == nil ? nil : item.detail).map { Text(verbatim: $0).foregroundStyle(Theme.textSecondary) }
         switch (word, detail) {
         case let (word?, detail?): return word + Text(verbatim: " \u{00B7} ").foregroundStyle(Theme.textTertiary) + detail
         case let (word?, nil): return word
@@ -445,30 +511,29 @@ struct TasksView: View {
 
     private func undoRow(_ title: String, word: String, undo: @escaping () -> Void) -> some View {
         HStack(spacing: Theme.Space.m) {
-            Color.clear.frame(width: 44, height: 20)
-            Text(verbatim: title)
-                .font(.appBody)
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(word)
-                .font(.appFootnote)
-                .foregroundStyle(Theme.textTertiary)
+            Image(systemName: word == "Deleted" ? "trash" : "archivebox").frame(width: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(word).font(.appSubheadline.weight(.medium))
+                Text(verbatim: title).font(.appFootnote).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Undo", action: undo)
-                .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(Theme.accent)
+                .font(.appSubheadline.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
                 .buttonStyle(.plain)
+                .padding(.horizontal, Theme.Space.l)
                 .frame(minHeight: 44)
+                .background(Theme.surfaceRaised, in: Capsule())
         }
+        .foregroundStyle(Theme.textSecondary)
+        .frame(minHeight: 48)
     }
 
     // MARK: Requests
 
-    private func load() async {
+    private func applySampleState() {
         #if DEBUG
         if TaskSamples.any {
-            jobs = TaskSamples.on ? TaskSamples.jobs : []
-            notes = TaskSamples.on ? TaskSamples.notes : []
             if TaskSamples.allScope { scope = .all }
             for job in jobs where TaskSamples.keepsSeen && TaskSamples.seenJobs.contains(job.id) {
                 TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)
@@ -478,51 +543,18 @@ struct TasksView: View {
                 collapsed = Set(TaskGroup.make(items).filter { !$0.done }.map(\.id))
                 doneOpen = true
             }
-            loaded = true
             if TaskSamples.openThread, thread == nil, let item = jobs.compactMap(TaskItem.init(job:)).first(where: { $0.look.state == .needsInput }) {
                 thread = TaskThreadTarget(item: item, newCount: 2)
             }
             return
         }
         #endif
-        guard let mac = store.activeMac else {
-            loaded = true
-            return
-        }
-        // One after the other, over the one login. Jobs that came stay when the notes fail.
-        do {
-            let list = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
-            jobs = list
-            TaskSeenStore.observe(list, mac: mac.id)
-            await archiveDone(mac)
-            notes = try await assistant.call(AssistantReply.Tasks.self, to: mac, user: user, "tasks",
-                                             payload: ["filter": "all"]).tasks
-            error = nil
-        } catch {
-            self.error = describe(error, mac)
-        }
-        loaded = true
     }
 
-    /// The swipe on a Ready for review line: the job counts as seen, so it is Done and leaves
-    /// Today, with no thread opened.
+    /// A swipe can also mark a reviewed task as done.
     private func markDone(_ job: Int, updatedAt: String?) {
         TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: updatedAt)
         withAnimation(Theme.Motion.standard) { seenTick += 1 }
-    }
-
-    /// Archives on the mini, with the existing `job-archive` verb, each Done job the owner saw 7
-    /// days ago or more. A failure stays quiet: the next load tries again.
-    private func archiveDone(_ mac: Host) async {
-        let due = TaskSeenStore.archiveDue(items, mac: mac.id)
-        guard !due.isEmpty else { return }
-        do {
-            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
-            jobs.removeAll { due.contains($0.id) }
-            TaskSeenStore.forget(mac: mac.id, jobs: due)
-        } catch {
-            return
-        }
     }
 
     private func add(_ text: String) {
@@ -601,31 +633,38 @@ struct TasksView: View {
         }
     }
 
-    /// A swipe deletes a note: the row shows Undo for 8 seconds, then `task-del` is sent. Undo
-    /// in that time sends nothing.
-    private func delete(_ id: Int) {
-        withAnimation { _ = deleting.insert(id) }
+    private func scheduleRemoval(_ item: TaskItem) {
+        let token = UUID()
+        let source = account
+        let seconds = UIAccessibility.isVoiceOverRunning ? 8 : 3
+        withAnimation(rowMotion) { removing[item.kind] = token }
         Task {
-            try? await Task.sleep(for: .seconds(Self.undoSeconds))
-            guard deleting.contains(id) else { return }
-            await sendDelete(id)
-        }
-    }
-
-    private func sendDelete(_ id: Int) async {
-        #if DEBUG
-        if TaskSamples.any {
-            withAnimation { notes.removeAll { $0.id == id }; _ = deleting.remove(id) }
-            return
-        }
-        #endif
-        guard let mac = store.activeMac else { withAnimation { _ = deleting.remove(id) }; return }
-        do {
-            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "task-del", [id])
-            withAnimation { notes.removeAll { $0.id == id }; _ = deleting.remove(id) }
-        } catch {
-            withAnimation { _ = deleting.remove(id) }
-            self.error = describe(error, mac)
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard removing[item.kind] == token else { return }
+            defer { withAnimation(rowMotion) { removing[item.kind] = nil } }
+            guard account == source, items.contains(where: { $0.kind == item.kind && $0.request == item.request }) else { return }
+            if let job = item.jobID {
+                archive(job)
+                return
+            }
+            guard let id = item.noteID else { return }
+            #if DEBUG
+            if TaskSamples.any {
+                withAnimation(rowMotion) { notes.removeAll { $0.id == id } }
+                return
+            }
+            #endif
+            guard let mac = store.activeMac else { return }
+            removing[item.kind] = nil
+            committing.insert(id)
+            defer { committing.remove(id) }
+            do {
+                _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "task-del", [id])
+                guard account == source else { return }
+                withAnimation(rowMotion) { notes.removeAll { $0.id == id } }
+            } catch {
+                if account == source { self.error = describe(error, mac) }
+            }
         }
     }
 
@@ -637,9 +676,9 @@ struct TasksView: View {
 private extension View {
     /// A task row: the screen margin, generous height, a hairline between rows.
     func rowStyle() -> some View {
-        listRowInsets(EdgeInsets(top: Theme.Space.m, leading: Theme.Space.xs, bottom: Theme.Space.m, trailing: Theme.Space.l))
+        listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.xs, bottom: Theme.Space.s, trailing: Theme.Space.l))
             .listRowBackground(Color.clear)
-            .listRowSeparatorTint(Theme.stroke)
+            .listRowSeparator(.hidden)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 44 + Theme.Space.m + Theme.Space.xs }
     }
 }

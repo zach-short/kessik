@@ -32,6 +32,17 @@ enum Assistant {
         /// true for no topic or a gone topic). Absent (an older mini) is not false: it draws no setting card.
         var tainted: Bool? = nil
 
+        var topicId: Int? = nil
+        var choices: [String]? = nil
+
+        var replies: [String] {
+            guard role == "assistant", tainted == false, card == nil, proposal == nil,
+                  cardKind == nil, let choices, choices.count <= 4,
+                  Set(choices).count == choices.count,
+                  choices.allSatisfy({ AgentRequest.validChoice($0) && $0.count <= 30 }) else { return [] }
+            return choices
+        }
+
         var isUser: Bool { role == "user" }
         /// The proposed app card. Only an assistant message has one.
         var proposal: SurfaceProposal? { role == "assistant" ? surface?.proposal : nil }

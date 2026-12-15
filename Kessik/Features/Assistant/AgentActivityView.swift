@@ -88,9 +88,10 @@ struct AgentActivity: Equatable {
 
     /// The state line: the state word, then how long ago when the time is known. For example
     /// "Working, 4 min ago", "Needs you", "Done, 2 min ago".
-    func stateLine(now: Date) -> String {
-        guard let date, look.stage != .needsOK, look.stage != .declined else { return look.word }
-        return "\(look.word), \(Self.ago(date, now: now))"
+    func stateLine(now: Date, word: String? = nil) -> String {
+        let title = word ?? look.word
+        guard let date, look.stage != .needsOK, look.stage != .declined else { return title }
+        return "\(title), \(Self.ago(date, now: now))"
     }
 }
 
@@ -103,6 +104,7 @@ struct AgentActivityView: View {
 
     var activity: AgentActivity
     var form: Form = .full
+    var stateWord: String?
     var onOpenTerminal: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -144,7 +146,7 @@ struct AgentActivityView: View {
                 .foregroundStyle(look.color)
                 .frame(width: iconWidth)
                 .accessibilityHidden(true)
-            (Text(activity.stateLine(now: now))
+            (Text(activity.stateLine(now: now, word: stateWord))
                 .font(.appCaption.weight(.semibold))
                 .foregroundStyle(look.stage == .waiting ? look.color : Theme.textPrimary)
              + Text(activity.place.map { " in \($0)" } ?? "")

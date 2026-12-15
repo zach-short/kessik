@@ -43,8 +43,8 @@ struct EarlierChatsView: View {
             .navigationTitle("Earlier chats")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.left") { dismiss() }.labelStyle(.iconOnly)
                 }
             }
             .overlay(alignment: .bottom) {

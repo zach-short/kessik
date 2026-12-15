@@ -5,7 +5,11 @@ import UIKit
 /// Each color has a dark and a light value. The UIKit `ui*` values resolve per trait, so a
 /// view that reads them follows the theme in use without a rebuild.
 enum Theme {
+    #if KESSIK_HOME
+    static let uiBackground = adaptive(light: rgb(0.98, 0.977, 0.961), dark: rgb(0.09, 0.11, 0.14))
+    #else
     static let uiBackground = adaptive(light: gray(0.965), dark: rgb(0.047, 0.047, 0.055))
+    #endif
     static let background = Color(uiColor: uiBackground)
     static let surface = Color(uiColor: adaptive(light: black(0.04), dark: white(0.06)))
     static let uiSurfaceRaised = adaptive(light: black(0.07), dark: white(0.10))

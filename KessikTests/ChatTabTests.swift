@@ -271,3 +271,25 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertGreaterThan(ChatView.distanceToEnd(offset: 400, container: 600, content: 1000, bottom: 100), ChatView.endSlack)
     }
 }
+
+final class ProjectQuestionTests: XCTestCase {
+    func testSpokenNameAndAmbiguity() {
+        let names = ["sample", "sample-app", "demo"]
+        XCTAssertEqual(ProjectInspection.resolve("Change something in the sample app repo readme", names: names), "sample-app")
+        XCTAssertNil(ProjectInspection.resolve("Update demo and sample-app", names: names))
+        XCTAssertNil(ProjectInspection.resolve("Fix samples", names: names))
+    }
+
+    func testChoicesStayWithTheAssistantInACleanTopic() throws {
+        let raw = #"{"ok":true,"messages":[{"id":12,"role":"assistant","text":"Which change?","created_at":"today","choices":["Add tests","Update docs"],"tainted":false}]}"#
+        var m = try XCTUnwrap(AssistantLink.decode(AssistantReply.Conv.self, from: raw).messages.first)
+        XCTAssertEqual(m.replies, ["Add tests", "Update docs"])
+        m.tainted = true
+        XCTAssertTrue(m.replies.isEmpty)
+        m.tainted = nil
+        XCTAssertTrue(m.replies.isEmpty)
+        m.tainted = false
+        m.role = "user"
+        XCTAssertTrue(m.replies.isEmpty)
+    }
+}

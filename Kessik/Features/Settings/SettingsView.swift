@@ -18,6 +18,7 @@ enum SettingsKey {
     static let cursorBlink = "cursorBlink"
     /// Shows the Assistant tab. Off by default: it needs the home assistant on the Mac.
     static let assistantEnabled = "assistantEnabled"
+    static let pinSessions = "pinSessions"
     /// The Mac user whose key is forced to the assistant command. See `AssistantLink`.
     static let assistantUser = "assistantUser"
     /// Shows the Remote tab. Off by default: it needs Kessik Remote on the Mac.
@@ -85,6 +86,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.cursorBlink) private var cursorBlink = CursorShape.defaultBlink
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
+    @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @State private var setup: TabSetup?
     /// The pages pushed over the first list. A place card can start Settings on a page.
     @State private var path: [SettingsPage] = []
@@ -121,6 +123,7 @@ struct SettingsView: View {
                 CalmFootnote("\(edition) \(Bundle.main.shortVersion)")
             }
             .navigationDestination(for: SettingsPage.self) { page($0) }
+            .modifier(PageBack())
         }
         .onAppear {
             guard !started else { return }
@@ -222,6 +225,7 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             // The Assistant is Kessik Home only; the public edition does not compile it.
             #if KESSIK_HOME
+            CalmRow { Toggle("Pin Sessions to the bottom bar", isOn: $pinSessions) }
             NavigationLink {
                 TabSettings(title: "Assistant") {
                     AssistantSection()

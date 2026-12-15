@@ -167,6 +167,7 @@ targets:
       - path: KessikTests
         includes:
           - AgentActivityTests.swift
+          - AgentMarkTests.swift
           - AgentSurfaceTests.swift
           - AssistantTests.swift
           - BridgeStartTests.swift

@@ -14,8 +14,20 @@ struct JobActivityTarget: Identifiable, Equatable {
     /// What the job was asked to do. Empty draws nothing.
     var task: String
     var activity: AgentActivity
+    var reviewed = false
+    var preview: TaskQuestion?
 
-    /// A job from the Work tab. The session shows only while the job can have one.
+    init?(item: TaskItem) {
+        guard let job = item.jobID else { return nil }
+        id = job
+        title = item.repo ?? "Task"
+        task = item.request
+        activity = item.activity
+        reviewed = item.look.state == .done
+        preview = item.question
+    }
+
+    /// A job from the Tasks tab. The session shows only while the job can have one.
     init(job: Assistant.Job) {
         id = job.id
         title = job.repo
@@ -66,6 +78,8 @@ struct JobActivityTarget: Identifiable, Equatable {
 /// terminal link is the way to answer it.
 struct JobActivitySheet: View {
     var target: JobActivityTarget
+    var embedded = false
+    var onRead: (() -> Void)? = nil
     var onOpenTerminal: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -77,6 +91,9 @@ struct JobActivitySheet: View {
     @State private var ask: JobAsk?
     @State private var pane: JobReply.Screen?
     @State private var paneVersion: String?
+    @State private var currentQuestion: TaskQuestion?
+    @State private var checked = false
+    private var question: TaskQuestion? { checked ? currentQuestion : target.preview }
     @State private var draft = ""
     @State private var sending = false
     @State private var outcome: JobReply.Outcome?
@@ -136,11 +153,49 @@ struct JobActivitySheet: View {
     }
 
     private var replyOpen: Bool {
-        Self.replyOpen(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane, version: paneVersion)
+        question?.setup != true && Self.replyOpen(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane, version: paneVersion)
     }
 
     private var versionWaits: Bool {
         Self.versionWaits(status: activity.status, lastEvent: read?.lastEvent, ask: ask, pane: pane, version: paneVersion)
+    }
+
+    @ViewBuilder
+    private func decision(_ question: TaskQuestion) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if question.setup {
+                Label("Claude Code setup", systemImage: "lock.shield")
+                    .font(.appSubheadline.weight(.semibold)).foregroundStyle(Theme.warning)
+                Text("A separate prompt asks to scan shell history and other projects. Skip setup in Reader before replying.")
+                    .font(.appSubheadline).foregroundStyle(Theme.textSecondary)
+                Button("Review setup", action: onRead ?? onOpenTerminal).buttonStyle(.bordered)
+            }
+            if !question.options.isEmpty || !question.setup {
+                Text(verbatim: question.title).font(.appHeadline)
+            }
+            ForEach(question.options.indices, id: \.self) { index in
+                let number = String(index + 1)
+                let line = HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                    Text(number).font(.appSubheadline.bold()).foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: question.options[index]).multilineTextAlignment(.leading)
+                        .font(.appBody).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(Theme.Space.m)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                if replyOpen && !sending && draft.isEmpty {
+                    Button {
+                        draft = number
+                        fieldFocused = true
+                    } label: { line }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Fills the reply. You send it separately.")
+                } else {
+                    line.textSelection(.enabled)
+                }
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The answer state: the job's last message, the reply field while the pane allows one, and
@@ -148,12 +203,17 @@ struct JobActivitySheet: View {
     @ViewBuilder private var answerSection: some View {
         if Self.answerState(status: activity.status, ask: ask) {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
-                if let pane, let message = JobReply.lastMessage(pane) {
+                if let question, !question.permission {
+                    decision(question)
+                } else if let pane, let message = JobReply.lastMessage(pane) {
                     Text(message)
                         .font(.appSubheadline)
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let onRead, question?.setup != true, !replyOpen, !sending, pane != nil {
+                    Button("Open Reader", action: onRead).buttonStyle(.bordered)
                 }
                 if replyOpen || sending {
                     replyField
@@ -162,8 +222,8 @@ struct JobActivitySheet: View {
                         .font(.appCaption)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                } else if pane != nil, outcome == nil {
-                    Text("The job's screen does not allow a reply from here. Open the terminal to answer.")
+                } else if onRead == nil, pane != nil, outcome == nil, question?.setup != true {
+                    Text("Open the terminal to answer this question.")
                         .font(.appCaption)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,7 +246,7 @@ struct JobActivitySheet: View {
     private var replyField: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField("Reply to the job", text: $draft)
+                TextField("Reply to the task", text: $draft)
                     .font(.appBody)
                     .focused($fieldFocused)
                     .submitLabel(.send)
@@ -208,7 +268,7 @@ struct JobActivitySheet: View {
                     }
                 }
                 .disabled(sending || problem != nil || draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityLabel("Send the reply to the job")
+                .accessibilityLabel("Send the reply to the task")
             }
             if let problem {
                 Text(problem.message)
@@ -221,14 +281,17 @@ struct JobActivitySheet: View {
     /// One checked send. Step 1: the job list is read again, and the script runs only while the
     /// job's last event is `stop`. The script does steps 2 to 7 on the Mac.
     private func send() async {
-        guard !sending, case .success(let text) = JobReply.check(draft) else { return }
+        guard replyOpen, !sending, case .success(let text) = JobReply.check(draft) else { return }
         sending = true
         outcome = nil
         defer { sending = false }
-        guard let mac = store.activeMac else { outcome = .notSent; return }
+        guard let mac = store.activeMac, link.host.id == mac.id else { outcome = .notSent; return }
+        let initial = question
+        let source = AssistantListAccount(mac, user)
         do {
             let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
             guard let job = jobs.first(where: { $0.id == target.id }),
+                  job.session == "job-\(target.id)", target.activity.session == job.session,
                   JobLook(status: job.status).stage == .waiting, JobReply.mayRun(lastEvent: job.lastEvent) else {
                 outcome = .notSent
                 return
@@ -238,6 +301,8 @@ struct JobActivitySheet: View {
             return
         }
         do {
+            guard source == AssistantListAccount(store.activeMac, user), link.host.id == mac.id,
+                  replyOpen, initial == question else { outcome = .notSent; return }
             outcome = JobReply.outcome(of: try await link.run(JobReply.command(session: "job-\(target.id)", text: text)))
         } catch {
             outcome = JobReply.outcome(of: error)
@@ -252,19 +317,28 @@ struct JobActivitySheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Text(target.title)
-                    .font(.appTitle3)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if !embedded {
+                    Text(target.title)
+                        .font(.appTitle3)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if question != nil { answerSection }
                 if !target.task.isEmpty {
-                    Text(target.task)
-                        .font(.appSubheadline)
-                        .foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: target.task)
+                        .font(embedded && question == nil ? .appTitle3 : .appSubheadline)
+                        .foregroundStyle(embedded && question == nil ? Theme.textPrimary : Theme.textSecondary)
+                        .textSelection(.enabled)
+                        .padding(.bottom, embedded ? Theme.Space.l : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                AgentActivityView(activity: activity, form: .full, onOpenTerminal: onOpenTerminal)
-                answerSection
+                if question?.setup != true {
+                    AgentActivityView(activity: activity, form: .full,
+                                  stateWord: embedded && activity.status == "finished" && !target.reviewed
+                                      ? "Ready for review" : nil, onOpenTerminal: onOpenTerminal)
+                }
+                if question == nil { answerSection }
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.top, Theme.Space.xl)
@@ -301,10 +375,13 @@ struct JobActivitySheet: View {
         } catch {
             return JobFollow.outcome(of: error)
         }
+        guard !Task.isCancelled else { return .failed }
+        checked = true
         let status = read?.status ?? target.activity.status
         guard JobActivityTarget.canHaveSession(status: status), let session = target.activity.session,
               !session.isEmpty else {
             ask = nil
+            currentQuestion = nil
             pane = nil
             paneVersion = nil
             return .read(changed: activity.status != before)
@@ -312,13 +389,17 @@ struct JobActivitySheet: View {
         do {
             // One read with the colours: the plain lines feed the menu reader, the styled ones
             // the reply classifier. The first line is the version of Claude Code in the pane.
+            guard link.host.id == mac.id, store.activeMac?.id == mac.id else { return .failed }
             let paneRead = JobReply.paneRead(try await link.run(Tmux.styledPaneCommand(session: session)))
+            guard !Task.isCancelled, store.activeMac?.id == mac.id else { return .failed }
+            currentQuestion = status == "waiting" ? TaskQuestion.read(paneRead.capture) : nil
             ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
             pane = JobReply.classify(paneRead.capture)
             paneVersion = paneRead.version
         } catch {
             if error is TimedOut { return .timedOut }
             // A failed pane read keeps no old question once the Mac says the job no longer waits.
+            currentQuestion = nil
             if status != "waiting" { ask = nil }
             pane = nil
             paneVersion = nil

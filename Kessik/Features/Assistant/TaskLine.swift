@@ -15,12 +15,11 @@ struct TaskLook: Equatable {
         /// `waiting` with the last event `stop`: the job finished its turn and waits for the owner's
         /// next message, with nothing to answer.
         case yourTurn
-        /// `finished`, and the owner has not opened the thread since it ended (item 137).
+        /// `finished`, waiting for an explicit review.
         case ready
-        /// `failed`, and the owner has not opened the thread since it failed.
+        /// `failed`, with no acknowledgement from a previous version.
         case failed
-        /// A job that ended (finished or failed) and that the owner has seen since: opened its
-        /// thread after it ended, or marked it done with a swipe (item 137).
+        /// An acknowledged result, including acknowledgements from older versions.
         case done
         /// An own task note that is open.
         case note
@@ -137,6 +136,7 @@ struct TaskItem: Identifiable, Equatable {
     }
 
     var kind: Kind
+    var model: String?
     /// The first line of the task text, cut.
     var title: String
     /// The whole task text: the owner's request for a job, the title for a note.
@@ -151,6 +151,7 @@ struct TaskItem: Identifiable, Equatable {
     var updatedAt: String?
     /// The job's tmux session, only while the job can have one.
     var session: String?
+    var question: TaskQuestion?
     /// A note's due day, such as 2026-12-31.
     var due: String?
     /// The job's update time the owner saw at the last open or mark, from `TaskSeenStore`. Nil
@@ -162,8 +163,7 @@ struct TaskItem: Identifiable, Equatable {
     /// True for a job that ended: it finished, or it failed.
     var ended: Bool { !isNote && (status == "finished" || status == "failed") }
 
-    /// The item with the owner's seen record applied. A job that ended becomes Done when the
-    /// owner saw it at or after its last change; anything else keeps its state.
+    /// A local acknowledgement covers only the version of the result that was reviewed.
     func seen(_ update: String?) -> TaskItem {
         var copy = self
         copy.seenUpdate = update
@@ -177,16 +177,6 @@ struct TaskItem: Identifiable, Equatable {
     func seen(mac: UUID?, defaults: UserDefaults = .standard) -> TaskItem {
         guard let job = jobID else { return self }
         return seen(TaskSeenStore.record(mac: mac, job: job, defaults: defaults)?.seen)
-    }
-
-    /// The item as its open thread draws it: the owner is looking at it now, so a job that ended
-    /// is Done. The list says the same once the thread is open, so the two never differ.
-    var opened: TaskItem {
-        guard ended else { return self }
-        var copy = self
-        copy.seenUpdate = updatedAt ?? seenUpdate
-        copy.look = TaskLook(state: .done)
-        return copy
     }
 
     /// True when a seen update time is at or after the job's last change. A job with no update
@@ -217,6 +207,7 @@ struct TaskItem: Identifiable, Equatable {
     init?(job: Assistant.Job) {
         guard let look = TaskLook(jobStatus: job.status, lastEvent: job.lastEvent) else { return nil }
         kind = .job(job.id)
+        model = [job.tier, job.model].filter { !$0.isEmpty }.joined(separator: " · ")
         title = TaskLook.title(job.task)
         request = job.task
         repo = job.repo
@@ -265,7 +256,7 @@ struct TaskItem: Identifiable, Equatable {
             guard look.state == .note, let due, let day = Self.day(due) else { return nil }
             return "Due " + day.formatted(.dateTime.month(.abbreviated).day())
         }
-        return TaskLook.eventLine(lastEvent)
+        return question?.title ?? TaskLook.eventLine(lastEvent)
     }
 
     /// The agent activity view's input for the thread.
@@ -323,7 +314,7 @@ struct TaskGroup: Identifiable, Equatable {
     /// True for the one Done group, which comes last and starts closed (item 137).
     var done = false
 
-    static let ownName = "Your tasks"
+    static let ownName = "Personal notes"
     static let doneName = "Done"
     /// The Done group's id. A repo name never holds a NUL, so no repo can take it.
     static let doneID = "\u{0}done"
@@ -519,12 +510,17 @@ struct TaskThreadTarget: Identifiable, Equatable {
 
     var id: TaskItem.Kind { item.kind }
 
-    /// Opens a task's thread: a job reads and resets its seen record; a note has none. A job that
-    /// ended is Done from this open on, in the thread and in the list (item 137).
+    /// Opening a result does not accept it. Only an explicit Done starts the archive clock.
     static func open(_ item: TaskItem, mac: UUID?, defaults: UserDefaults = .standard) -> TaskThreadTarget {
         guard let job = item.jobID else { return TaskThreadTarget(item: item, newCount: 0) }
-        let count = TaskSeenStore.open(mac: mac, job: job, updatedAt: item.updatedAt, defaults: defaults)
-        return TaskThreadTarget(item: item.opened, newCount: count)
+        let count: Int
+        if item.ended {
+            let record = TaskSeenStore.record(mac: mac, job: job, defaults: defaults)
+            count = record.map { item.updatedAt.map($0.observed) ?? $0 }?.newCount ?? 0
+        } else {
+            count = TaskSeenStore.open(mac: mac, job: job, updatedAt: item.updatedAt, defaults: defaults)
+        }
+        return TaskThreadTarget(item: item.seen(mac: mac, defaults: defaults), newCount: count)
     }
 }
 
@@ -712,6 +708,20 @@ struct NeedsInputLine: View {
 
     var body: some View {
         Button(action: onOpen) {
+            if let question = item.question {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Label("\(item.repo ?? "Task") · \(question.setup ? "Setup pending" : "Needs input")",
+                          systemImage: question.setup ? "lock.shield" : "bubble.left")
+                        .font(.appFootnote.weight(.semibold)).foregroundStyle(Theme.warning)
+                    HStack {
+                        Text(verbatim: question.title).font(.appBody.weight(.medium)).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.appFootnote)
+                    }
+                }
+                .padding(Theme.Space.m)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+            } else {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                 Image(systemName: "bubble.left")
                     .font(.appFootnote)
@@ -734,9 +744,10 @@ struct NeedsInputLine: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(item.title) needs your input")
+        .accessibilityLabel("\(item.title) needs your input. \(item.question?.title ?? "")")
         .accessibilityHint("Opens the task")
     }
 }
@@ -863,3 +874,54 @@ enum TaskSamples {
     }
 }
 #endif
+
+
+/// Read a bounded set of recent waiting panes on entry or refresh. Keep no transcript.
+struct WaitingQuestions {
+    struct Key: Equatable {
+        let account: AssistantListAccount
+        let items: [TaskItem]
+        var revision: Int
+
+        init(_ jobs: [Assistant.Job], _ account: AssistantListAccount, _ revision: Int) {
+            self.account = account
+            self.revision = revision
+            items = Array(jobs.filter { $0.archivedAt == nil && $0.status == "waiting" && $0.session == "job-\($0.id)" }
+                .compactMap(TaskItem.init(job:)).sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }.prefix(6))
+        }
+    }
+    var key: Key?
+    var questions: [Int: TaskQuestion] = [:]
+
+    func applying(_ item: TaskItem, account: AssistantListAccount) -> TaskItem {
+        guard key?.account == account, let id = item.jobID, let question = questions[id],
+              key?.items.contains(where: { $0.jobID == id && $0.updatedAt == item.updatedAt && $0.session == item.session }) == true,
+              item.status == "waiting" else { return item }
+        var result = item
+        result.question = question
+        result.look = TaskLook(state: .needsInput)
+        return result
+    }
+
+    @MainActor
+    static func read(_ key: Key, link: MacLink) async -> Self {
+        var result = Self(key: key)
+        for item in key.items {
+            guard !Task.isCancelled, let id = item.jobID, let session = item.session else { break }
+            #if DEBUG
+            if TaskSamples.any {
+                #if targetEnvironment(simulator)
+                result.questions[id] = TaskQuestion.sample(id)
+                #endif
+                continue
+            }
+            #endif
+            guard key.account.id == link.host.id, link.state == .connected else { break }
+            do {
+                let pane = try await link.run(JobFollow.paneCommand(session: session))
+                result.questions[id] = TaskQuestion.read(pane)
+            } catch { break }
+        }
+        return result
+    }
+}

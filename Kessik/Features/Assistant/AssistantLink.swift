@@ -51,10 +51,19 @@ final class AssistantLink {
     func call<T: Decodable>(_ type: T.Type, to mac: Host, user: String, _ verb: String, _ numbers: [Int] = [],
                             payload: [String: Any]? = nil) async throws -> T {
         let line = try AssistantRequest.line(verb, numbers, payload: payload)
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let script = ListReadFixture.active {
+            return try await Self.decode(type, from: script.output(for: line, to: mac))
+        }
+        #endif
         let client = try await ensureConnected(mac: mac, user: user)
         let output: String
         do {
-            output = String(buffer: try await withTimeout(20) { try await client.executeCommand(line) })
+            // The assistant writes JSON to stdout and maintenance warnings to stderr.
+            // Citadel's shorter overload throws on any stderr, even after a successful reply.
+            output = String(buffer: try await withTimeout(20) {
+                try await client.executeCommand(line, mergeStreams: false)
+            })
         } catch {
             if error is TimedOut || !client.isConnected { dropClient() }
             throw error

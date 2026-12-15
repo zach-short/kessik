@@ -19,6 +19,10 @@ struct ReaderView: View {
     /// Sends Escape, which stops Claude's turn.
     let stop: @MainActor () -> Void
 
+    var showingSetup = false
+    var dismissSetup: () -> Void = {}
+    @State private var expandedTools = Set<String>()
+
     @AppStorage(SettingsKey.hapticsEnabled) private var hapticsEnabled = true
     @State private var draft = ""
     @State private var opened: Set<String> = []
@@ -43,7 +47,16 @@ struct ReaderView: View {
                     .onChange(of: sent) { proxy.scrollTo(Self.latest, anchor: .bottom) }
             }
             Divider().overlay(Theme.stroke)
-            if let menu {
+            if showingSetup {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Label("Claude Code setup", systemImage: "lock.shield").font(.appHeadline)
+                    Text("Setup asks to scan shell history and other projects. Skip setup to return to the task.")
+                        .font(.appSubheadline).foregroundStyle(Theme.textSecondary)
+                    Button("Skip setup", action: dismissSetup).buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            } else if let menu {
                 menuCards(menu)
             } else {
                 composer
@@ -65,8 +78,17 @@ struct ReaderView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, Theme.Space.xl)
                 }
-                ForEach(feed.blocks) { block in
-                    row(block)
+                ForEach(ReaderGroup.make(feed.blocks)) { group in
+                    if group.blocks.count > 1 {
+                        let open = expandedTools.contains(group.id)
+                        Button {
+                            if open { expandedTools.remove(group.id) } else { expandedTools.insert(group.id) }
+                        } label: {
+                            Label("\(group.blocks.count) tool calls", systemImage: open ? "chevron.down" : "chevron.right")
+                                .font(.appSubheadline).foregroundStyle(Theme.textSecondary).frame(minHeight: 44)
+                        }
+                        if open { ForEach(group.blocks) { row($0) } }
+                    } else if let block = group.blocks.first { row(block) }
                 }
                 if feed.busy, menu == nil { workingRow }
                 if feed.stale {
@@ -308,5 +330,26 @@ struct ReaderPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.6 : 1)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// Leave failed calls in the open. Collapse only consecutive successful tool rows.
+struct ReaderGroup: Identifiable {
+    let id: String
+    var blocks: [ReaderBlock]
+
+    static func make(_ rows: [ReaderBlock]) -> [Self] {
+        var result: [Self] = []
+        var grouping = false
+        for row in rows {
+            let compact = row.kind == .tool && !row.failed
+            if grouping && compact {
+                result[result.count - 1].blocks.append(row)
+            } else {
+                result.append(Self(id: row.id, blocks: [row]))
+            }
+            grouping = compact
+        }
+        return result
     }
 }

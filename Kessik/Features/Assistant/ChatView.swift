@@ -38,6 +38,10 @@ struct ChatView: View {
     /// The jobs list, read beside the chat: it gives the task lines their newest state and makes
     /// the needs-input lines at the end of the chat (item 126). Shown on the phone only.
     @State private var jobs: [Assistant.Job] = []
+    @State private var waiting = WaitingQuestions()
+    @State private var questionRead = 0
+    private var questionAccount: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
+    private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
     /// The task whose thread is open over the chat.
     @State private var thread: TaskThreadTarget?
     /// True once this chat's messages came back (a new chat has none to wait for).
@@ -99,6 +103,10 @@ struct ChatView: View {
         return max(0, scrollBottom - composerTop)
     }
 
+    // While the first page settles, let the scroll view follow its bottom edge through
+    // changes in lazy row heights and the composer inset. Short chats keep their top origin.
+    private var openingPage: Bool { older != nil && !pageReady }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -107,17 +115,28 @@ struct ChatView: View {
                         Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                actionTitle: "Open Settings") { showTab(.settings) }
                     }
-                    // Older messages load when the top comes into view (item 127).
-                    if older != nil, pageReady {
+                    // Reserve the loader row immediately. Inserting it later moves the last message.
+                    if older != nil {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .id("older")
-                            .onAppear { Task { await loadOlder(proxy) } }
+                            .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
                             .accessibilityLabel("Loading older messages")
                     }
                     if !readOnly, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
-                    ForEach(TaskChatRow.rows(messages)) { item in
+                    let rows = TaskChatRow.rows(messages)
+                    // Measure the current page together. Older rows stay lazy, so scrolling
+                    // back through history never makes the measured group grow past one page.
+                    let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
+                    ForEach(rows.dropLast(recent)) { item in
                         chatRow(item).id(item.id)
+                    }
+                    if recent > 0 {
+                        VStack(alignment: .leading, spacing: Theme.Space.m) {
+                            ForEach(rows.suffix(recent)) { item in
+                                chatRow(item).id(item.id)
+                            }
+                        }
                     }
                     // A job that waits for the owner gets one line at the end of the chat. It is
                     // drawn from the jobs list, not stored.
@@ -128,21 +147,41 @@ struct ChatView: View {
                     }
                     if thinking { TypingBubble().id("typing") }
                     if let error { Notice.failure(error) }
+                    // A physical end target includes the full composer clearance, even when
+                    // the newest message sits in the measured page or has reply buttons.
+                    Color.clear.frame(height: boxOverlap + Theme.Space.xs)
+                        .accessibilityHidden(true).id("chat-end")
                 }
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.vertical, Theme.Space.m)
             }
+            .defaultScrollAnchor(openingPage ? .bottom : nil)
             .scrollDismissesKeyboard(.interactively)
             // The chat box floats over the page. If the stack did not give the list the room under
             // the box, the list takes it here, so the newest message ends above the box (item 124).
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { scrollBottom = $0 }
-            .contentMargins(.bottom, boxOverlap, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
             .modifier(ChatEndTracker(atEnd: $atEnd))
             // A move of the box keeps the newest message above it only for an owner at the end.
             // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
             // chat jumped to its end from anywhere (owner, 2026-12-11).
             .onChange(of: boxOverlap) { if atEnd { scrollDown(proxy) } }
-            .refreshable { await refresh() }
+            // An explicit tap returns to the latest reply. The keyboard can shrink both
+            // the scroll view and the composer by the same amount, leaving overlap unchanged.
+            .onChange(of: outbox.focused) { _, focused in
+                if focused && root && !readOnly { scrollDown(proxy) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if root && !readOnly && outbox.focused && atEnd { scrollDown(proxy) }
+            }
+            .refreshable { await refresh(); questionRead += 1 }
+            .onChange(of: thread) { if thread == nil { questionRead += 1 } }
+            .onChange(of: link.state) { questionRead += 1 }
+            .task(id: questionKey) {
+                let result = await WaitingQuestions.read(questionKey, link: link)
+                guard !Task.isCancelled else { return }
+                waiting = result
+                if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
+            }
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
@@ -305,7 +344,8 @@ struct ChatView: View {
     /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
     /// turn is not one of them.
     private var needsInput: [TaskItem] {
-        jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }
+        jobs.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
+            .filter { $0.look.state == .needsInput }
     }
 
     /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
@@ -340,6 +380,15 @@ struct ChatView: View {
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Bubble(text: message.text, mine: message.isUser)
+                if message.id == messages.last?.id, !readOnly, !thinking, !closing,
+                   !message.replies.isEmpty, outbox.pending == nil {
+                    ChatReplies(choices: message.replies) { choice in
+                        guard !thinking, !closing, !readOnly, outbox.pending == nil,
+                              message.id == messages.last?.id, target.mac == store.activeMac?.id else { return }
+                        outbox.submit(choice)
+                    }
+                    .padding(.top, Theme.Space.xs)
+                }
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
                     // A list card from a proposed place keeps the model's reason line.
@@ -413,12 +462,13 @@ struct ChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
+        guard !openingPage else { return }
         atEnd = true
         #if DEBUG && targetEnvironment(simulator)
         DebugState.shared.scrollToCount += 1
         #endif
         withAnimation(.easeOut(duration: 0.2)) {
-            if thinking { proxy.scrollTo("typing", anchor: .bottom) } else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            proxy.scrollTo("chat-end", anchor: .bottom)
         }
     }
 
@@ -524,7 +574,18 @@ struct ChatView: View {
         error = nil
         do {
             // Everything by its id, or null, which the mini routes to Everything. Never an earlier chat.
-            let payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
+            let account = user
+            var payload = ChatOutbox.sendPayload(body, shown: convID, primary: chats.primary(for: mac.id))
+            if let snapshot = await ProjectInspection.inspect(body, history: messages, known: chats.repos, on: mac, link: link) {
+                payload["project"] = snapshot
+            }
+            guard !Task.isCancelled, !closing, store.activeMac?.id == mac.id, store.activeMac?.sameLogin(as: mac) == true,
+                  store.activeMac?.jump == mac.jump,
+                  user == account, chats.state.shown.instance == target.instance else {
+                thinking = false
+                outbox.restore(body, notice: ChatOutbox.lostNotice)
+                return
+            }
             let sent = try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: user, "send", payload: payload)
             // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
@@ -724,8 +785,56 @@ struct ChatView: View {
     }
 }
 
-/// One message in chat layout 3: your words sit in a grey bubble on the right; the assistant's reply
-/// is plain text across the full width, with no bubble.
+/// A reply only sends text. Long choices wrap instead of hiding the difference between tasks.
+private struct ChatReplies: View {
+    var choices: [String]
+    var onTap: (String) -> Void
+    @Environment(\.channelAccent) private var accent
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(choices.indices, id: \.self) { index in
+                if index > 0 { Divider().padding(.leading, 44) }
+                let choice = choices[index]
+                Button { onTap(choice) } label: {
+                    HStack(spacing: Theme.Space.m) {
+                        Image(systemName: "arrowshape.turn.up.left")
+                            .font(.appFootnote.weight(.medium))
+                            .foregroundStyle(accent)
+                            .frame(width: 20)
+                        Text(verbatim: choice)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reply: \(choice)")
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+    }
+}
+
+struct OwnerBubble: ViewModifier {
+    @Environment(\.channelAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background {
+            UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20,
+                                   bottomTrailingRadius: 6, topTrailingRadius: 20)
+                .fill(accent.opacity(scheme == .dark ? 0.30 : 0.16))
+        }
+    }
+}
+
+/// Keep the assistant's answer full width and the owner's message on the right.
 struct Bubble: View {
     var text: String
     var mine: Bool
@@ -740,7 +849,7 @@ struct Bubble: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, Theme.Space.m)
                     .padding(.vertical, Theme.Space.s)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .modifier(OwnerBubble())
             }
         } else {
             Text(LocalizedStringKey(text))
@@ -753,26 +862,18 @@ struct Bubble: View {
     }
 }
 
-/// Three dots while the local model works.
+/// Only the active reply animates. Historical messages stay still.
 struct TypingBubble: View {
-    @State private var phase = 0
+    @Environment(ChatProfiles.self) private var profiles
 
     var body: some View {
-        HStack(spacing: Theme.Space.xs) {
-            ForEach(0..<3) { i in
-                Circle()
-                    .fill(Theme.textTertiary)
-                    .frame(width: 7, height: 7)
-                    .opacity(phase == i ? 1 : 0.35)
-            }
+        let profile = profiles.profile()
+        HStack(spacing: Theme.Space.s) {
+            AgentMark(style: profile.style, state: .working, size: 30, colorOverride: profile.accent)
+            Text("Thinking").font(.appSubheadline).foregroundStyle(Theme.textSecondary)
         }
-        .padding(.vertical, Theme.Space.s)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(350))
-                withAnimation(.easeInOut(duration: 0.2)) { phase = (phase + 1) % 3 }
-            }
-        }
+        .padding(.vertical, Theme.Space.xs)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("The assistant is answering")
     }
 }

@@ -200,3 +200,58 @@ struct JobAsk: Equatable {
         line.hasPrefix("1. ")
     }
 }
+
+
+/// Display text only. This parser cannot mark a terminal safe for input.
+struct TaskQuestion: Equatable {
+    var title: String
+    var options: [String] = []
+    var setup = false
+    var permission = false
+
+    static func read(_ capture: String) -> Self? {
+        let lines = JobReply.lines(of: capture).plain
+        let setup = ClaudeSetup.visible(lines)
+        if !setup, let ask = JobAsk(screen: lines.joined(separator: "\n")) {
+            return Self(title: ask.question ?? "Review the request", permission: true)
+        }
+        var rows = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+        if setup, let start = rows.lastIndex(of: ClaudeSetup.title) { rows.removeSubrange(start...) }
+        if let end = rows.lastIndex(where: { $0.hasPrefix("❯") }) {
+            rows.removeSubrange(end...)
+        }
+        while let line = rows.last, line.isEmpty || line.allSatisfy({ $0 == "─" })
+            || ("·✢✳✶✻✽∗*".contains(line.prefix(1)) && line.contains(" for ")) {
+            rows.removeLast()
+        }
+        let fallback: Self? = setup ? Self(title: "Review Claude Code setup", setup: true) : nil
+        if let turn = rows.lastIndex(where: { $0.hasPrefix("⏺ ") || $0.hasPrefix("❯") }) {
+            guard rows[turn].hasPrefix("⏺ ") else { return fallback }
+            rows.removeFirst(turn)
+            rows[0] = String(rows[0].dropFirst(2))
+        }
+        let first = rows.lastIndex { $0.hasPrefix("1. ") || $0.hasPrefix("1) ") }
+        let end = first ?? rows.count
+        guard let q = rows[..<end].lastIndex(where: { !$0.isEmpty }), rows[q].hasSuffix("?"),
+              rows[q].count <= 300 else { return fallback }
+        var options: [String] = []
+        for line in rows[end...] where !line.isEmpty {
+            let n = options.count + 1
+            if line.hasPrefix("\(n). ") || line.hasPrefix("\(n)) ") {
+                options.append(String(line.dropFirst(3)))
+            } else if !options.isEmpty {
+                options[options.count - 1] += " " + line
+            }
+        }
+        guard first == nil || (2...9).contains(options.count) else { return fallback }
+        return Self(title: rows[q], options: options, setup: setup)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    static func sample(_ id: Int) -> Self? {
+        guard id == 46, SampleFlag.on("-KessikPreviewQuestions") else { return nil }
+        return Self(title: "Which changes should I include?",
+                    options: ["Only public changes", "All merged changes", "Choose a different range"], setup: true)
+    }
+    #endif
+}

@@ -21,6 +21,7 @@ import SwiftUI
 
 @available(iOS 26.0, *)
 struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
+    @Environment(\.channelAccent) private var channelAccent
     var tabs: [ShellTab]
     @Binding var selection: ShellTab
     /// Opens the Sessions sheet from the round corner button at the trailing end of the tab bar's
@@ -77,10 +78,20 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                             #if DEBUG && targetEnvironment(simulator)
                             DebugState.shared.offset = y
                             #endif
-                            withAnimation(motion) {
-                                bar.scrolled(to: y, byUser: userScrolling)
-                            }
+                            let track = userScrolling && item != .chat && !ShellTab.shellOwnsComposer
+                            withAnimation(motion) { bar.scrolled(to: y, byUser: track) }
                         }
+                        // Only a finger reversal can reopen the chat bar. The elastic return,
+                        // a row growing and a programmatic jump all move the content offset.
+                        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
+                            guard item == selection, item == .chat, !keyboardUp,
+                                  abs(value.translation.height) > abs(value.translation.width) else { return }
+                            if value.translation.height > 0 {
+                                expand()
+                            } else if bar.canMinimize {
+                                withAnimation(motion) { bar.minimize() }
+                            }
+                        }, isEnabled: item == .chat)
                         .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in
                             withAnimation(motion) {
                                 if hidden { barsHidden.insert(item) } else { barsHidden.remove(item) }
@@ -198,7 +209,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                 .imageScale(.large)
                 .font(.appBody.weight(.semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(channelAccent)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 { BadgeView(badge: .count(count)).offset(x: 10, y: -6) }
                 }
@@ -326,6 +337,14 @@ final class TabBarMinimizer {
     static func offset(y: CGFloat, content: CGFloat, container: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
         let end = max(0, content + top + bottom - container)
         return min(y + top, end)
+    }
+
+    var canMinimize: Bool { last > Self.topZone }
+
+    func minimize() {
+        minimized = true
+        anchor = last
+        changedAt = nil
     }
 
     /// Expands at once, for a tap on the minimized tab, a tab change or a sent message.

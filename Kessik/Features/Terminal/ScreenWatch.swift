@@ -8,6 +8,7 @@ import SwiftTerm
 @Observable
 final class ScreenWatch {
     private(set) var menu: ClaudeMenu?
+    private(set) var showingSetup = false
     /// tmux shows old lines (copy mode). Keys go to tmux, not to Claude, until it leaves.
     private(set) var inHistory = false
 
@@ -55,6 +56,14 @@ final class ScreenWatch {
         self.menu = nil
     }
 
+    /// Escape only on a fresh view of the same setup panel. Never select Continue.
+    func dismissSetup() {
+        guard showingSetup, !inHistory, terminal != nil, session.state == .connected else { return }
+        read()
+        guard showingSetup, !inHistory else { return }
+        session.send([0x1b])
+    }
+
     private func read() {
         guard let terminal = terminal?.getTerminal() else { return }
         let lines = (0..<terminal.rows).map { row in
@@ -65,7 +74,9 @@ final class ScreenWatch {
                 return character == "\0" ? " " : character
             } ?? ""
         }
-        let menu = ClaudeMenu(screen: lines)
+        let setup = ClaudeSetup.visible(lines)
+        if showingSetup != setup { showingSetup = setup }
+        let menu = setup ? nil : ClaudeMenu(screen: lines)
         if menu != self.menu { self.menu = menu }
 
         let history = swipedUp && Self.showsPosition(lines.first ?? "")

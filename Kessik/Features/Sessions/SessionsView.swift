@@ -98,7 +98,7 @@ enum SessionsSample {
         return NavigationStack {
             SessionsSheet(model: model, actions: none)
                 .background(Theme.background)
-                .toolbar(.hidden, for: .navigationBar)
+                .modifier(SessionPageHeader())
         }
         .environment(store)
         .environment(MacLink(host: first))
@@ -173,7 +173,7 @@ struct SessionsView: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: refreshes)
             .background(Theme.background)
-            .toolbar(.hidden, for: .navigationBar)
+            .modifier(SessionPageHeader())
             .sheet(isPresented: $showTmuxHelp) {
                 // No Done button: a swipe down closes the sheet.
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -713,5 +713,19 @@ struct ArchivedSessionsView: View {
     private func forget(_ session: ArchivedSession) {
         withAnimation { archived.removeAll { $0.id == session.id } }
         Task { _ = try? await link.run(Tmux.forgetArchivedCommand(session)) }
+    }
+}
+
+
+private struct SessionPageHeader: ViewModifier {
+    @Environment(\.pageBack) private var back
+
+    func body(content: Content) -> some View {
+        if back != nil {
+            content.navigationTitle("Sessions").navigationBarTitleDisplayMode(.inline)
+                .modifier(PageBack())
+        } else {
+            content.toolbar(.hidden, for: .navigationBar)
+        }
     }
 }

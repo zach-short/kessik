@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// The five agent marks (polish audit 7.1). Each is original and drawn from paths here.
+/// The agent marks (polish audit 7.1). Each is original and drawn from paths here.
 enum AgentMarkStyle: String, CaseIterable, Identifiable {
     case prompt
     case orb
     case pulse
     case orbit
     case pixel
+    #if KESSIK_HOME
+    case tern
+    case sprig
+    case bloom
+    #endif
 
     var id: String { rawValue }
 
@@ -20,6 +25,11 @@ enum AgentMarkStyle: String, CaseIterable, Identifiable {
         case .pulse: "Pulse"
         case .orbit: "Orbit"
         case .pixel: "Pixel"
+        #if KESSIK_HOME
+        case .tern: "Tern"
+        case .sprig: "Sprig"
+        case .bloom: "Bloom"
+        #endif
         }
     }
 
@@ -30,6 +40,11 @@ enum AgentMarkStyle: String, CaseIterable, Identifiable {
         case .pulse: PulseMark()
         case .orbit: OrbitMark()
         case .pixel: PixelMark()
+        #if KESSIK_HOME
+        case .tern: TernMark()
+        case .sprig: SprigMark()
+        case .bloom: BloomMark()
+        #endif
         }
     }
 
@@ -38,7 +53,9 @@ enum AgentMarkStyle: String, CaseIterable, Identifiable {
     static func forRepo(_ repo: String) -> AgentMarkStyle {
         let name = repo.lowercased()
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return allCases[sum % allCases.count]
+        // An unsaved project must keep its original face when the picker gains new choices.
+        let defaults: [Self] = [.prompt, .orb, .pulse, .orbit, .pixel]
+        return defaults[sum % defaults.count]
     }
 }
 
@@ -369,3 +386,118 @@ struct PixelMark: AgentMarkDrawing {
         }
     }
 }
+
+#if KESSIK_HOME
+// MARK: - 6. Tern
+
+/// A paper bird. The long fold under the wing stays fixed as the two wing tips beat.
+private struct TernMark: AgentMarkDrawing {
+    func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
+        context.scaleBy(x: size.width / 100, y: size.width / 100)
+        context.translateBy(x: 4 * pose.lookX, y: 3 * pose.lookY)
+        let beat = pose.focus * (1 - cos(2 * .pi * pose.phase)) / 2
+        let drop = 36 * beat + 43 * pose.sag - 6 * pose.level
+
+        func fold(_ points: CGPoint..., opacity: Double) {
+            var path = Path()
+            path.addLines(points)
+            path.closeSubpath()
+            context.fill(path, with: .color(pose.color.opacity(opacity)))
+        }
+
+        fold(CGPoint(x: 36, y: 53), CGPoint(x: 76, y: 9 + drop),
+             CGPoint(x: 65, y: 50), opacity: 0.42)
+        fold(CGPoint(x: 27, y: 60), CGPoint(x: 5, y: 11 + drop),
+             CGPoint(x: 63, y: 42), opacity: 0.82)
+        fold(CGPoint(x: 27, y: 60), CGPoint(x: 5, y: 11 + drop),
+             CGPoint(x: 39, y: 54), opacity: 0.65)
+
+        // Cut out the eye so the profile works on a sky, a chat bubble or plain paper.
+        var body = Path()
+        body.addLines([CGPoint(x: 2, y: 58), CGPoint(x: 27, y: 65),
+                       CGPoint(x: 72, y: 39), CGPoint(x: 82, y: 40),
+                       CGPoint(x: 100, y: 48), CGPoint(x: 84, y: 51),
+                       CGPoint(x: 58, y: 70), CGPoint(x: 35, y: 73),
+                       CGPoint(x: 6, y: 94), CGPoint(x: 21, y: 73)])
+        body.closeSubpath()
+        let eye = max(1.6, 4.7 * Face.openness(pose))
+        body.addEllipse(in: CGRect(x: 68, y: 50 - eye, width: 10, height: eye * 2))
+        context.fill(body, with: .color(pose.color), style: FillStyle(eoFill: true))
+    }
+}
+
+// MARK: - 7. Sprig
+
+/// A seed with a pair of new leaves. It turns toward a sound and nods while working.
+private struct SprigMark: AgentMarkDrawing {
+    func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
+        context.scaleBy(x: size.width / 100, y: size.width / 100)
+        let sway = 14 * pose.focus * sin(2 * .pi * pose.phase) + 12 * pose.lookX
+        var crown = context
+        crown.translateBy(x: 49, y: 35)
+        crown.rotate(by: .degrees(sway + 29 * pose.sag))
+        for direction: CGFloat in [-1, 1] {
+            var leaf = crown
+            leaf.scaleBy(x: direction, y: direction < 0 ? 0.67 : 1)
+            let tip = CGPoint(x: 34, y: -30 - 4 * pose.level)
+            var blade = Path()
+            blade.move(to: .zero)
+            blade.addQuadCurve(to: tip, control: CGPoint(x: -1, y: -32))
+            blade.addQuadCurve(to: .zero, control: CGPoint(x: 34, y: 1))
+            leaf.fill(blade, with: .color(pose.color.opacity(direction < 0 ? 0.65 : 1)))
+        }
+        let pod = Path(roundedRect: CGRect(x: 10, y: 36, width: 80, height: 58),
+                       cornerRadius: 29, style: .continuous)
+        context.fill(pod, with: .color(pose.color.opacity(0.14)))
+        context.line(pod, pose, width: 7)
+        context.translateBy(x: 50 + 8 * pose.lookX, y: 61 + 4 * pose.lookY)
+        for side: CGFloat in [-1, 1] {
+            if pose.mood == .error {
+                context.line(Face.cross(at: CGPoint(x: side * 16, y: 0), radius: 5), pose, width: 5)
+            } else {
+                let h = max(2.5, 8 * Face.openness(pose))
+                let eye = CGRect(x: side * 16 - 5, y: -h, width: 10, height: 2 * h)
+                context.fill(Path(roundedRect: eye, cornerRadius: 5), with: .color(pose.color))
+            }
+        }
+        if pose.mood == .speaking {
+            context.dot(at: CGPoint(x: 0, y: 13), radius: 3 + 5 * pose.level, pose)
+        } else {
+            context.line(Face.mouth(from: CGPoint(x: -8, y: 13), to: CGPoint(x: 8, y: 13),
+                                    curve: pose.mouth, depth: 8), pose, width: 5)
+        }
+    }
+}
+
+// MARK: - 8. Bloom
+
+/// Eight overlapping petals. One turn of a petal advances the flower by exactly one spoke.
+private struct BloomMark: AgentMarkDrawing {
+    func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
+        context.scaleBy(x: size.width / 100, y: size.width / 100)
+        context.translateBy(x: 50, y: 50)
+        let core = CGPoint(x: 6 * pose.lookX, y: 5 * pose.lookY)
+        if pose.mood == .error {
+            context.line(Face.cross(at: core, radius: 7), pose, width: 6)
+        } else {
+            let radius = 9 + pose.level * 4 + pose.alert * 2 - pose.blink * 4
+            context.dot(at: core, radius: radius, pose)
+        }
+
+        context.rotate(by: .degrees(45 * pose.phase + 10 * pose.lookX))
+        let tip = 48 - 12 * pose.sag - 5 * pose.blink + 3 * pose.hop
+        let twist = 8 * pose.focus
+        var petal = Path()
+        petal.move(to: CGPoint(x: -5, y: -17))
+        petal.addCurve(to: CGPoint(x: 12 + twist, y: -tip),
+                       control1: CGPoint(x: -16, y: -31), control2: CGPoint(x: -8, y: -tip))
+        petal.addCurve(to: CGPoint(x: 1, y: -17),
+                       control1: CGPoint(x: 17 + twist, y: -36), control2: CGPoint(x: 12, y: -24))
+        petal.closeSubpath()
+        for _ in 0..<8 {
+            context.fill(petal, with: .color(pose.color.opacity(0.78)))
+            context.rotate(by: .degrees(45))
+        }
+    }
+}
+#endif

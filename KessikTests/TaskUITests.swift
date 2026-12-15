@@ -11,6 +11,16 @@ final class TaskUITests: XCTestCase {
                       model: "opus", task: task, status: status, lastEvent: event, updatedAt: updatedAt, archivedAt: nil)
     }
 
+    func testHomeOnlyRecommendsCurrentWorkAndPrefersAnAnswer() {
+        var archived = job("waiting", id: 1)
+        archived.archivedAt = archived.updatedAt
+        let hidden = [archived, job("proposed"), job("rejected")]
+        XCTAssertNil(TideFocus.pick(hidden, mac: UUID()))
+        let active = [job("started", id: 2), job("waiting", id: 3),
+                      job("waiting", id: 4, updatedAt: "2026-12-11T10:00:00Z")]
+        XCTAssertEqual(TideFocus.pick(hidden + active, mac: UUID())?.jobID, 4)
+    }
+
     private func card(_ status: String, id: Int = 7) -> Assistant.Card {
         Assistant.Card(id: id, repo: "demo-app", path: "/work/demo-app", tier: "Default",
                        task: "Fix the sort order", warnings: [], status: status, lastEvent: nil)
@@ -41,7 +51,7 @@ final class TaskUITests: XCTestCase {
         }
         for status in ["finished", "failed"] {
             let item = try XCTUnwrap(TaskItem(job: job(status)))
-            XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, item.opened.look.word, status)
+            XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, item.seen(item.updatedAt).look.word, status)
             XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, "Done", status)
         }
         // A job still running is not Done whatever was opened.
@@ -307,20 +317,19 @@ final class TaskUITests: XCTestCase {
         XCTAssertFalse(TaskLook(state: .done).showsInChat)
     }
 
-    /// Rule 2 through the store: the open writes the record that makes the list say Done.
-    func testOpeningTheThreadMakesTheListSayDone() throws {
+    func testOpeningAResultLeavesItForReviewUntilMarked() throws {
         let defaults = try freshDefaults()
         let mac = UUID()
-        let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
-        XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .ready)
-        let target = TaskThreadTarget.open(item, mac: mac, defaults: defaults)
-        XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .done)
-        // Rule 6: the thread pill and the list say the same word.
-        XCTAssertEqual(target.item.look.word, item.seen(mac: mac, defaults: defaults).look.word)
-        XCTAssertEqual(target.item.opened.look.word, "Done")
-        // The thread card says Done for a finished job too.
-        XCTAssertEqual(target.item.activity.look.word, "Done")
-        // A new change after the open makes it Ready for review again, in the list and the thread.
+        for (status, state) in [("finished", TaskLook.State.ready), ("failed", .failed)] {
+            let item = try XCTUnwrap(TaskItem(job: job(status)))
+            let target = TaskThreadTarget.open(item, mac: mac, defaults: defaults)
+            XCTAssertEqual(target.item.look.state, state)
+            XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, state)
+            XCTAssertNil(TaskSeenStore.seenAt(mac: mac, job: 7, defaults: defaults))
+        }
+        let item = try XCTUnwrap(TaskItem(job: job("finished")))
+        TaskSeenStore.markSeen(mac: mac, job: 7, updatedAt: item.updatedAt, defaults: defaults)
+        XCTAssertEqual(TaskThreadTarget.open(item, mac: mac, defaults: defaults).item.look.state, .done)
         let newer = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T12:00:00Z")))
         XCTAssertEqual(newer.seen(mac: mac, defaults: defaults).look.state, .ready)
         defaults.removePersistentDomain(forName: "TaskUITests137")

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// One task's own thread (item 126, design 4.5): a back button, a centred pill with the title and
-/// the state, a round check for an own task note, the task as plain bubbles, and a reply composer
-/// at the bottom. In phase 1 the composer is shown and off: a reply to a task comes with item 128.
-///
-/// It starts, approves, pushes and answers nothing. Its controls are the back button, the quiet
-/// "Open the terminal" link of the agent activity view, and, for a note only, the finish check.
+/// Task detail keeps note actions separate from live activity and its checked reply field.
 struct TaskThreadView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(ChatList.self) private var chats
+    @Environment(ChatProfiles.self) private var profiles
+    @State private var showAppearance = false
+    @State private var reviewInReader = false
     var target: TaskThreadTarget
     /// Finishes or opens again an own task note. Returns true when the mini made the change.
     /// Nil for a job: phase 1 has no verb that may finish a job.
@@ -24,38 +24,50 @@ struct TaskThreadView: View {
         _done = State(initialValue: target.item.look.state == .noteDone)
     }
 
-    /// The task as its open thread draws it: a job that ended is Done here, as it is in the list
-    /// from this open on (item 137), so the pill never says Ready for review while the list says
-    /// Done, nor the other way round.
-    private var item: TaskItem { target.item.opened }
+    private var item: TaskItem { target.item }
     private var look: TaskLook { item.isNote ? TaskLook(noteDone: done) : item.look }
 
-    /// The line under the composer while the job needs the owner.
-    static let laterLine = "Replies to a task come in a later update. To answer now, open the terminal."
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.l) {
-                ThreadBubble(text: item.request, mine: true)
-                if item.isNote {
-                    noteBody
-                } else {
-                    ThreadBubble(mine: false) {
-                        AgentActivityView(activity: item.activity, form: .full) { openTerminal() }
+        Group {
+            if let activity = JobActivityTarget(item: item) {
+                JobActivitySheet(target: activity, embedded: true, onRead: { openTerminal(reader: true) }) {
+                    openTerminal()
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                        ThreadBubble(text: item.request, mine: true)
+                            .environment(\.channelAccent, profiles.profile(item.repo).accent)
+                        noteBody
                     }
+                    .padding(Theme.Space.l)
                 }
             }
-            .padding(.horizontal, Theme.Space.l)
-            .padding(.top, Theme.Space.l)
-            .padding(.bottom, Theme.Space.xl)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-        .fullScreenCover(item: $launch) { launch in
-            TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+        .safeAreaInset(edge: .bottom) {
+            if item.look.state == .ready, let job = item.jobID, let stamp = item.updatedAt {
+                Button {
+                    TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: stamp)
+                    chats.reviewRevision += 1
+                    dismiss()
+                } label: {
+                    Label("Mark done", systemImage: "checkmark")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(Theme.background)
+                        .background(Theme.textPrimary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(Theme.Space.l)
+            }
         }
+        .fullScreenCover(item: $launch) { launch in
+            TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName, openInReader: reviewInReader)
+        }
+        .sheet(isPresented: $showAppearance) { ChatAppearance(repo: item.repo) }
         .modifier(SwipeRightToClose { dismiss() })
     }
 
@@ -77,7 +89,21 @@ struct TaskThreadView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 Spacer(minLength: 0)
-                if item.isNote { check }
+                if item.isNote {
+                    check
+                } else if let repo = item.repo {
+                    let profile = profiles.profile(repo)
+                    Button { showAppearance = true } label: {
+                        AgentMark(style: profile.style, state: projectMood, size: 27,
+                                  colorOverride: profile.accent)
+                            .frame(width: 44, height: 44)
+                            .floatingSurface(in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit project appearance")
+                    .accessibilityValue(repo)
+                }
             }
         }
         .padding(.horizontal, Theme.Space.l)
@@ -86,15 +112,15 @@ struct TaskThreadView: View {
         .background(Theme.background)
     }
 
-    /// The title on one line, and under it the state word in its color with the new updates.
+    /// Keep the changing state in the activity view. The header identifies the project and engine.
     private var pill: some View {
         VStack(spacing: 2) {
             HStack(spacing: Theme.Space.xs) {
-                Image(systemName: "bubble.left")
+                Image(systemName: item.isNote ? "checklist" : "folder")
                     .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
-                Text(verbatim: item.title)
+                Text(verbatim: item.repo ?? item.title)
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
@@ -116,10 +142,19 @@ struct TaskThreadView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    private var projectMood: AgentMood {
+        switch look.state {
+        case .working: .working
+        case .needsInput, .yourTurn: .waiting
+        case .failed: .error
+        default: .idle
+        }
+    }
+
     private var stateText: Text? {
-        let word = look.word ?? (item.isNote ? "Your task" : nil)
+        let word = item.isNote ? (look.word ?? "Your task") : item.model
         guard let word else { return nil }
-        var text = Text(verbatim: word).foregroundStyle(look.color)
+        var text = Text(verbatim: word).foregroundStyle(Theme.textSecondary)
         if target.newCount > 0 {
             text = text
                 + Text(verbatim: " \u{00B7} ").foregroundStyle(Theme.textTertiary)
@@ -163,31 +198,10 @@ struct TaskThreadView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The reply composer. Phase 1 shows it and keeps it off.
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            PillComposer(text: .constant(""), prompt: "Reply to this task", onAdd: {}, onMic: {}) { _ in }
-                .disabled(true)
-                .accessibilityHint("Replies to a task come in a later update")
-            if look.state == .needsInput {
-                Text(Self.laterLine)
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    // At the largest sizes the line stops growing, so the thread keeps its room.
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Theme.Space.s)
-            }
-        }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.top, Theme.Space.s)
-        .padding(.bottom, Theme.Space.s)
-        .background(Theme.background)
-    }
-
     // MARK: Actions
 
-    private func openTerminal() {
+    private func openTerminal(reader: Bool = false) {
+        reviewInReader = reader
         guard let name = item.session, !name.isEmpty else { return }
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
     }
@@ -218,11 +232,14 @@ struct ThreadBubble<Content: View>: View {
     var body: some View {
         HStack {
             if mine { Spacer(minLength: 56) }
-            content()
+            let message = content()
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.s)
-                .background(mine ? Theme.surfaceRaised : Theme.surface,
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            if mine {
+                message.modifier(OwnerBubble())
+            } else {
+                message.background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+            }
             if !mine { Spacer(minLength: 32) }
         }
     }

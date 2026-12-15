@@ -55,6 +55,17 @@ enum UITestMode {
     /// The fixture loaded for this launch, or nil.
     private(set) static var fixture: UITestFixture?
 
+    #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+    @MainActor static func recordListStage(_ stage: String) {
+        precondition(ListReadFixture.active != nil)
+        fixture?.name = stage
+    }
+
+    @MainActor static func heldListRead(_ number: Int) {
+        guard let name = fixture?.name else { preconditionFailure("Missing list fixture") }
+        fixture?.name = String(name.prefix { $0 != "-" }) + "-held-" + String(number)
+    }
+    #endif
     /// Every state of this edition that has a name.
     static var fixtures: [UITestFixture] {
         var all = [
@@ -89,6 +100,9 @@ enum UITestMode {
         // Release build: the short argument names are not readable in an optimized binary.
         NSLog("KessikUITest mode is on: the app lock is off for this launch")
         if let fixtureName { fixture = fixtures.first { $0.name == fixtureName } }
+        #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
+        if let list = ListReadFixture.start() { fixture = list }
+        #endif
         var settings = pinned
         if let fixture {
             SampleFlag.implied = fixture.flags
