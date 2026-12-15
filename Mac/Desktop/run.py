@@ -9,8 +9,6 @@ import socket
 import subprocess
 import sys
 
-from PIL import Image, ImageDraw
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from workload import EDITS, MARKS, NAMES
@@ -32,6 +30,7 @@ def warmup(worker, planned):
     if planned:
         send(worker, dict(goal="Make orange bold.", document="One orange."))
         return exchange(worker, "RESULT ")
+    from PIL import Image, ImageDraw
     im = Image.new("RGB", (896, 672), "white")
     ImageDraw.Draw(im).rectangle((240, 200, 399, 279), fill="green")
     buf = io.BytesIO()
