@@ -1,0 +1,5 @@
+{
+  "lead": {"model": "local", "port": 8080, "context": 16000},
+  "instructions": "Give the decision first. Flag any assumptions that could change it.",
+  "workers": []
+}

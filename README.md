@@ -6,6 +6,10 @@ The app is written in SwiftUI. It uses [SwiftTerm](https://github.com/migueldeic
 
 ## What it does
 
+### Chat
+
+[Connect local models](Tools/team/README.md) to the standard edition of Kessik. One model can answer directly or ask a specialist to answer with the same conversation history.
+
 ### Sessions
 
 The Sessions tab lists the tmux sessions on the Mac, newest first, with the folder each one runs in. Tapping a session attaches to it, and touching and holding a session kills it.
