@@ -6,7 +6,7 @@ from unittest.mock import patch
 import itertools
 import unittest
 
-import team
+from conversation_study import agent as team
 
 
 def chat(*questions, draft="I deployed it."):

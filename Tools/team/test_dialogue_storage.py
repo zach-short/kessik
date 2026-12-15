@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import blind_chat
-import team
+from conversation_study import agent as team
 
 
 class Storage(unittest.TestCase):

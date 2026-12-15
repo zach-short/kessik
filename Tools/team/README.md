@@ -4,6 +4,8 @@ Use one chat to ask a question, change a decision and continue on another phone 
 
 This agent works with Chat in the standard edition of Kessik. Kessik Home uses a separate assistant.
 
+The [conversation study](CONVERSATION.md) remains on hold. The installed command does not load the study parser.
+
 ## Try it without a phone
 
 In this directory, run `/usr/bin/python3 -B -m unittest -v` on a Mac with Python 3.9 or later. The test starts a temporary local server. It checks that a second client can continue a conversation when the first specialist is busy. The server uses scripted answers. No model or account is required for the test.
