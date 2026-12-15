@@ -92,3 +92,8 @@ order (failure, work, worker reply, review), which is a reading of the rule, not
 - N3: when the list holds a due note from the live task's own project, its header reads
   "Also on your list" instead of "Other projects".
 - Frozen scenarios, seeds and oracle are unchanged. Tuning budget: still 1 of 6 candidates used.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, effort not set at launch (row-163-build). Auditors: Opus 5.5, effort not set (row-163-audit, blocking: live waiting question listed twice), Opus 5.5, medium (row-163-audit-2, clean). Relay passes: 0. Fix rounds: 1.
+- Verdict: clean after fix round 1. Open: the last frozen miss (an opened failure suggested with no live task) needs `mac: mac.id` at the HomeSuggestion.ranked call in Kessik/App/Shell.swift; Shell.swift belongs to open rows 73, 97 and 136, so it is a follow-up. The "Also on your list" header is view code checked by reading only.
+- Not verified: the Up next layout on a device or in UITests.
