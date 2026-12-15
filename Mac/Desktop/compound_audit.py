@@ -17,6 +17,11 @@ def cases(root, run):
     if run == "regression":
         return load(root/"regression.json")
     frozen = root/"original/Mac/Desktop"
+    if (root/"workload.json").exists():
+        tasks = load(root/"workload.json")
+        if tasks != load(frozen/"complex.json"):
+            raise ValueError("Workload differs from archived tasks")
+        return tasks
     return load(frozen/"compound.json") + load(frozen/"compound_scene.json")
 
 

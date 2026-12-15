@@ -70,7 +70,50 @@ def predict(snapshot, edits, app):
     return ";".join(steps) + "##PLAN##" + text + "\n##" + "|".join(fonts)
 
 
-def apple(worker, folder, goal, initial, app, scripts):
+class AppleSession:
+    """One serial local driver. Each task has a fresh directory and document."""
+    def __init__(self, root):
+        self.root = root
+        self.driver = None
+        self.sequence = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc, value, traceback):
+        if self.driver is not None and self.driver.poll() is None:
+            self.submit("done")
+            if self.driver.wait(timeout=55) and exc is None:
+                raise RuntimeError("Apple session failed")
+
+    def submit(self, ticket):
+        self.sequence += 1
+        staged = self.root/"request.tmp"
+        staged.write_text(ticket)
+        staged.rename(self.root/f"request-{self.sequence}")
+
+    def request(self, app, dest):
+        if (dest.parent.parent != self.root or not re.fullmatch("[A-Za-z0-9-]+", dest.parent.name)
+                or not re.fullmatch(r"Reach-[0-9a-f]{12}\." + APPLE[app], dest.name)
+                or dest.resolve() != dest or not dest.exists()):
+            raise ValueError("Invalid synthetic document")
+        if self.driver is None:
+            self.driver = subprocess.Popen(["/usr/bin/osascript", self.root.parent/"session.scpt", self.root],
+                                           stdout=subprocess.DEVNULL)
+        self.submit("\t".join([app, dest.parent.name, dest.name]))
+
+    def wait(self, path, timeout):
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            if path.is_file():
+                return path.read_text()
+            if self.driver.poll() is not None:
+                break
+            time.sleep(0.003)
+        raise RuntimeError("No app observation" if path.name == "observed.txt" else "No saved result")
+
+
+def apple(worker, folder, goal, initial, app, scripts, session):
     dest = folder / ("Reach-" + secrets.token_hex(6) + "." + APPLE[app])
     if app == "TextEdit":
         subprocess.run(["/usr/bin/textutil", "-convert", "rtf", "-format", "txt", "-stdin", "-output", dest],
@@ -80,34 +123,25 @@ def apple(worker, folder, goal, initial, app, scripts):
                                  initial, "", "0", "", ""], text=True, timeout=45)
     start = time.perf_counter()
     (folder/"commands.txt").write_text("waiting")
-    with subprocess.Popen(["/usr/bin/osascript", scripts/"session.scpt", app, dest, folder],
-                          text=True, stdout=subprocess.PIPE) as driver:
-        observed = folder/"observed.txt"
-        while driver.poll() is None and time.perf_counter() - start < 30:
-            if observed.is_file() and (raw := observed.read_text()).endswith("\nREADY"):
-                break
-            time.sleep(0.005)
-        else:
-            raise RuntimeError("No app observation")
-        snapshot = raw.removesuffix("\nREADY")
-        text, attr = snapshot.rsplit("\n##", 1)
-        read_time = time.perf_counter() - start
-        payload = "stop"
-        try:
-            if text.rstrip("\n") != initial:
-                raise ValueError("Unexpected initial text")
-            data, edits = decide(app, worker, folder, goal, text)
-            payload = predict(snapshot, edits, app)
-        finally:
-            staged = folder/"commands.tmp"
-            staged.write_text(payload)
-            staged.rename(folder/"commands.txt")
-        sent = time.perf_counter()
-        output, _ = driver.communicate(timeout=45)
-        if driver.returncode:
-            raise RuntimeError("App declined or failed to verify the action")
-        after, formats = output.rstrip("\n").rsplit("\n##", 1)
-        end = time.perf_counter()
+    session.request(app, dest)
+    raw = session.wait(folder/"observed.txt", 30)
+    snapshot = raw.removesuffix("\nREADY")
+    text, attr = snapshot.rsplit("\n##", 1)
+    read_time = time.perf_counter() - start
+    payload = "stop"
+    try:
+        if not raw.endswith("\nREADY") or text.rstrip("\n") != initial:
+            raise ValueError("Unexpected initial text")
+        data, edits = decide(app, worker, folder, goal, text)
+        payload = predict(snapshot, edits, app)
+    finally:
+        staged = folder/"commands.tmp"
+        staged.write_text(payload)
+        staged.rename(folder/"commands.txt")
+    sent = time.perf_counter()
+    output = session.wait(folder/"result.txt", 45)
+    after, formats = output.rsplit("\n##", 1)
+    end = time.perf_counter()
     data.update(seconds=end-start, original=text, after=after, read_seconds=read_time, commit_seconds=end-sent,
                 original_fonts=attr.split("|") if attr else [], fonts=formats.split("|") if formats else [],
                 intact=dest.is_file() or dest.is_dir())
@@ -146,7 +180,7 @@ def main():
     assert not {t["document"] for t in tasks} & {r[1] for r in train}
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     print("Cases", hashlib.sha256(cases.read_bytes()).hexdigest(), flush=True)
-    with child_process(args) as worker:
+    with child_process(args) as worker, AppleSession(folder) as session:
         print(exchange(worker, "RESULT "), flush=True)
         send(worker, {"goal": "What fruit is mentioned?", "document": "One orange."})
         print(exchange(worker, "RESULT "), flush=True)
@@ -162,7 +196,7 @@ def main():
             action = worker, out, case["goal"], case["document"]
             start = time.perf_counter()
             if app in APPLE:
-                data = apple(*action, app, folder.parent)
+                data = apple(*action, app, folder.parent, session)
             else:
                 perform = bookmarks if app == "Chrome" else godot
                 data = perform(*action, resolve=lambda *args: decide(app, *args))

@@ -15,6 +15,33 @@ on openDocument(fileName, appID)
 end openDocument
 
 on run argv
+    if (count argv) = 3 then return my operate(argv)
+    if (count argv) is not 1 then error "Expected a private work directory"
+    return my serve(item 1 of argv)
+end run
+
+on serve(base)
+    set seq to 1
+    repeat
+        set ticket to base & "/request-" & seq
+        repeat 12000 times
+            set raw to current application's NSString's stringWithContentsOfFile:ticket encoding:4 |error|:(missing value)
+            if raw is not missing value then exit repeat
+            delay 0.005
+        end repeat
+        if raw is missing value then error "Session idle"
+        if raw as text is "done" then return
+        set {appName, jobName, leafName} to my splitItems(raw as text, tab)
+        if jobName is "" or jobName contains "/" or jobName starts with "." then error "Invalid directory"
+        if leafName contains "/" or leafName does not start with "Reach-" then error "Invalid document"
+        set exchangePath to base & "/" & jobName
+        set answer to my operate({appName, exchangePath & "/" & leafName, exchangePath})
+        my persist(answer, exchangePath & "/result.txt")
+        set seq to seq + 1
+    end repeat
+end serve
+
+on operate(argv)
     set {appName, fileName, exchangePath} to argv
     if fileName does not start with (exchangePath & "/Reach-") then error "Unexpected test path"
     set leafName to item -1 of (my splitItems(fileName, "/"))
@@ -66,8 +93,11 @@ on run argv
                         end if
                     end repeat
                     my checkState(predicted, my pageState(doc))
-                    if changes is not {} then save doc
-                    close doc saving no
+                    if changes is {} then
+                        close doc saving no
+                    else
+                        close doc saving yes
+                    end if
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
                     set doc to my findPages(fileName, leafName, stem)
                     set finalState to my pageState(doc)
@@ -94,8 +124,11 @@ on run argv
                         set value of cell (my cellLabelForIndex(loc)) of grid to newValue
                     end repeat
                     my checkState(predicted, my rangeState(grid))
-                    if changes is not {} then save doc
-                    close doc saving no
+                    if changes is {} then
+                        close doc saving no
+                    else
+                        close doc saving yes
+                    end if
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
                     set doc to my findNumbers(fileName, leafName, stem)
                     set finalState to my rangeState(table 1 of sheet 1 of doc)
@@ -111,7 +144,7 @@ on run argv
         end if
     end timeout
     error "Unexpected app"
-end run
+end operate
 
 on checkState(leftState, rightState)
     considering case, white space, punctuation and diacriticals
@@ -127,11 +160,15 @@ on splitItems(s, delimiter)
     return pieces
 end splitItems
 
-on decide(exchangePath, originalState)
-    set stateText to current application's NSString's stringWithString:(originalState & linefeed & "READY")
+on persist(payload, fileName)
+    set stateText to current application's NSString's stringWithString:payload
     set stateData to stateText's dataUsingEncoding:4
-    set wrote to stateData's writeToFile:(exchangePath & "/observed.txt") atomically:true
+    set wrote to stateData's writeToFile:fileName atomically:true
     if not wrote then error "Could not persist the app observation"
+end persist
+
+on decide(exchangePath, originalState)
+    my persist(originalState & linefeed & "READY", exchangePath & "/observed.txt")
     set commandsFile to exchangePath & "/commands.txt"
     repeat 500 times
         set commandText to current application's NSString's stringWithContentsOfFile:commandsFile encoding:4 |error|:(missing value)
