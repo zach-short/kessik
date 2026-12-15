@@ -53,21 +53,24 @@ enum Tmux {
         name.range(of: #"^job-[0-9]+$"#, options: .regularExpression) != nil ? "assistant" : "you"
     }
 
-    static func archiveCommand(_ name: String) -> String {
+    static func archiveCommand(_ name: String, expectedPath: String? = nil) -> String {
         let pane = quote("=" + name + ":")
+        // When Chat closes a live task, reject a missing session or a different working folder.
+        let verify = expectedPath.map { "[ -n \"$dir\" ] && [ \"$dir\" = \(quote($0)) ] || exit 1" } ?? ""
         let script = #"""
         f=\#(archiveFile); mkdir -p "$HOME/.kessik"
         esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
         pid=$(tmux list-panes -t \#(pane) -F '#{pane_pid}' 2>/dev/null | head -1)
         dir=$(tmux display-message -p -t \#(pane) '#{session_path}' 2>/dev/null)
+        \#(verify)
         sid=""
         if [ -n "$pid" ] && [ -f "$HOME/.claude/sessions/$pid.json" ]; then
         sid=$(tr -d '\n' < "$HOME/.claude/sessions/$pid.json" | sed -n 's/.*"sessionId"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z-]*\)".*/\1/p')
         fi
         if [ -n "$dir" ]; then
-        printf '{"name":"%s","path":"%s","session_id":"%s","origin":"%s","archived_at":%s}\n'           "$(esc \#(quote(name)))" "$(esc "$dir")" "$sid" \#(quote(origin(of: name))) "$(date +%s)" >> "$f"
+        printf '{"name":"%s","path":"%s","session_id":"%s","origin":"%s","archived_at":%s}\n'           "$(esc \#(quote(name)))" "$(esc "$dir")" "$sid" \#(quote(origin(of: name))) "$(date +%s)" >> "$f" || exit 1
         fi
-        tmux kill-session -t \#(quote("=" + name)) 2>/dev/null
+        tmux kill-session -t \#(quote("=" + name)) 2>/dev/null || exit 1
         echo \#(archivedMarker)
         """#
         return pathPrefix + "/bin/sh -c " + quote(script)

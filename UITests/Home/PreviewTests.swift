@@ -94,6 +94,27 @@ final class PreviewTests: XCTestCase {
         keepScreenshot("profile-chatwait")
     }
 
+    func testCloseTaskInChat() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks"])
+        app.launch()
+        defer { app.terminate() }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message'")).firstMatch
+        guard field.waitForExistence(timeout: 10) else { return XCTFail("No chat field") }
+        field.tap()
+        app.typeText("Close this task it is no longer relevant")
+        app.buttons["Send"].firstMatch.tap()
+        let option = app.buttons["Stop and archive"].firstMatch
+        guard option.waitForExistence(timeout: 6) else {
+            keepScreenshot("profile-close-missing")
+            return XCTFail("No task choice")
+        }
+        keepScreenshot("profile-close")
+        option.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Closed sample task'"))
+            .firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(option.exists)
+    }
+
     func testDrawerKeepsHomeStill() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
         app.launch()
@@ -105,11 +126,11 @@ final class PreviewTests: XCTestCase {
         let close = app.buttons["Close the menu"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 4))
         keepScreenshot("profile-drawer")
-        if scene.exists { XCTAssertEqual(scene.frame.midY, initial.midY, accuracy: 1) }
+        XCTAssertEqual(scene.frame, initial)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 4))
         keepScreenshot("profile-after-drawer")
-        XCTAssertEqual(scene.frame.midY, initial.midY, accuracy: 1)
+        XCTAssertEqual(scene.frame, initial)
     }
 
     func testDrawerKeepsTasksAligned() {
@@ -120,20 +141,18 @@ final class PreviewTests: XCTestCase {
         let control = app.buttons["Task options"].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 8))
         let before = title.frame
-        let gap = control.frame.midY - before.midY
+        let controlBefore = control.frame
         app.buttons["Open the menu"].firstMatch.tap()
         let close = app.buttons["Close the menu"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 4))
         keepScreenshot("profile-tasksdrawer")
-        if title.exists && control.exists {
-            XCTAssertEqual(title.frame.midY, before.midY, accuracy: 2)
-            XCTAssertEqual(control.frame.midY - title.frame.midY, gap * 0.97, accuracy: 2)
-        }
+        XCTAssertEqual(title.frame, before)
+        XCTAssertEqual(control.frame, controlBefore)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 4))
         keepScreenshot("profile-after-drawer")
-        XCTAssertEqual(title.frame.midY, before.midY, accuracy: 1)
-        XCTAssertEqual(control.frame.midY - title.frame.midY, gap, accuracy: 1)
+        XCTAssertEqual(title.frame, before)
+        XCTAssertEqual(control.frame, controlBefore)
     }
 
     func testSessionsFromMenu() {
@@ -176,9 +195,8 @@ final class PreviewTests: XCTestCase {
                 return XCTFail("Missing Back on \(name)")
             }
             if name == "About me" {
-                // Only cancel a system check. Never authenticate on behalf of the owner.
-                let cancel = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Cancel"].firstMatch
-                if cancel.waitForExistence(timeout: 2) { cancel.tap() }
+                XCTAssertFalse(app.staticTexts["About me is locked. Face ID opens it."].exists)
+                XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Cancel"].exists)
             }
             app.swipeDown()
             XCTAssertTrue(back.isHittable)

@@ -20,7 +20,7 @@ Read in this order: this file, then `PASSOFF.md` (what is next), then your item'
 |---|---|---|
 | Project | `xcodegen generate` | design section 10 (not run by the board writer) |
 | Test | `xcodebuild test -scheme Kessik -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation` | design section 10 (not run by the board writer) |
-| Known red test | `ImageUploadTests.testOtherImagesBecomeJPEG` fails; the run is green when it is the only failure (exit 65) | design section 10 |
+| Image conversion | The simulator uses a BMP input to test conversion to JPEG. A failure requires review. | KessikTests/PasteAndUploadTests.swift |
 | Site build | `cd site && npm run build` | `site/package.json` |
 | Screen walk | `UITests/walk.sh` writes a picture of each named state to `build/walk/`, with top and bottom crops. It does not take a `wk` slot itself, so check `wk slots` first | run 2026-12-12: 32 states, about 6 minutes with a warm cache |
 
@@ -37,12 +37,15 @@ pages, onboarding and the two editions. `docs/design/fable-review-2026-12-10.md`
 `docs/design/overnight-brief-2026-12-10.md` where they disagree. Auto-answers, auto-starts,
 credential paths and App Store uploads ship off.
 
-### 2026-12-12: Face ID only at the app door and About me
+### 2026-12-14 Optional locks and task controls
 
-The owner's rule: Face ID is needed to enter the app and to open About me. Every other action in
-the app runs with no further prompt. Approvals are still signed with the biometric key, on the
-context from the app unlock (item 132), so the bridge does not change. This wins over "Face ID
-each time" in the calm workflow design (the sudo broker included) and in any open row.
+Settings > Security has separate switches for app entry and About me. Both default to off.
+Keep saved choices. Each change requires authentication. Key and approval checks remain in effect.
+
+Home opens the sidebar over a fixed page. Sessions opens from the menu and has an optional
+shortcut. Chat offers the tasks from the most recent request when the owner asks to close one.
+Only a tap on a specific action can decline, archive or stop work. Read the current state again
+before making that change.
 
 ## Code map
 

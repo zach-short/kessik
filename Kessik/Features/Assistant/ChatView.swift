@@ -40,6 +40,10 @@ struct ChatView: View {
     @State private var jobs: [Assistant.Job] = []
     @State private var waiting = WaitingQuestions()
     @State private var questionRead = 0
+    @State private var closeChoices: [ChatTaskClose] = []
+    @State private var closeAccount: AssistantListAccount?
+    @State private var closeNotice: String?
+    @State private var processingClose = false
     private var questionAccount: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
     private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
     /// The task whose thread is open over the chat.
@@ -145,6 +149,8 @@ struct ChatView: View {
                             NeedsInputLine(item: item) { openThread(item) }
                         }
                     }
+                    if !closeChoices.isEmpty { closePicker }
+                    if let closeNotice { Bubble(text: closeNotice, mine: false) }
                     if thinking { TypingBubble().id("typing") }
                     if let error { Notice.failure(error) }
                     // A physical end target includes the full composer clearance, even when
@@ -185,6 +191,12 @@ struct ChatView: View {
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
+            .onChange(of: closeChoices) { scrollDown(proxy) }
+            .onChange(of: closeNotice) { scrollDown(proxy) }
+            .onChange(of: questionAccount) {
+                closeChoices = []
+                closeNotice = nil
+            }
             // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
             .fullScreenCover(item: $thread) { target in
                 TaskThreadView(target: target)
@@ -458,7 +470,132 @@ struct ChatView: View {
             outbox.bounce(body)
             return
         }
+        guard !processingClose, busyCard == nil else { outbox.bounce(body); return }
+        closeNotice = nil
+        closeChoices = []
+        if ChatTaskClose.requested(body) {
+            await prepareClose()
+            return
+        }
         await send(body)
+    }
+
+    private var closePicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(closeChoices.count == 1 ? "Close this task?" : "Which task should I close?")
+                .font(.headline)
+            ForEach(closeChoices) { choice in
+                Divider()
+                Text("\(choice.repo) · #\(choice.id)").font(.caption.weight(.semibold))
+                Text(choice.task).lineLimit(3)
+                Button(choice.action, role: .destructive) {
+                    Task { await closeTask(choice) }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Task \(choice.id) in \(choice.repo)")
+            }
+            Button("Cancel") { closeChoices = [] }
+        }
+        .disabled(processingClose)
+        .padding()
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func prepareClose() async {
+        let account = questionAccount
+        processingClose = true
+        defer { processingClose = false }
+        error = nil
+        if !Self.sampleMode {
+            guard let mac = store.activeMac, mac.id == target.mac else {
+                closeNotice = "Connect to the Mac for this chat first."
+                return
+            }
+            do {
+                let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs")
+                guard account == questionAccount, !Task.isCancelled else { return }
+                jobs = result.jobs
+            } catch {
+                self.error = describe(error, mac)
+                return
+            }
+        }
+        closeAccount = account
+        closeChoices = ChatTaskClose.choices(messages: messages, jobs: jobs)
+        if closeChoices.isEmpty, root, !messages.contains(where: { $0.card != nil }) {
+            // A waiting question can be the only task displayed in Everything.
+            let waitingIDs = Set(needsInput.compactMap(\.jobID))
+            closeChoices = jobs.filter { waitingIDs.contains($0.id) }.compactMap(ChatTaskClose.init)
+        }
+        if closeChoices.isEmpty {
+            closeNotice = "I could not find an open task in this chat. I left your tasks unchanged."
+        }
+    }
+
+    private func closeTask(_ choice: ChatTaskClose) async {
+        guard !processingClose, !readOnly, !closing, !thinking, busyCard == nil,
+              closeChoices.contains(choice), closeAccount == questionAccount else { return }
+        processingClose = true
+        defer { processingClose = false }
+        let id = choice.id
+        let account = questionAccount
+        #if DEBUG
+        if Self.sampleMode {
+            jobs.removeAll { $0.id == id }
+            closeChoices = []
+            closeNotice = "Closed sample task #\(id)."
+            return
+        }
+        #endif
+        guard let mac = store.activeMac, mac.id == target.mac else { return }
+        func current() -> Bool {
+            !Task.isCancelled && !closing && !readOnly && account == questionAccount &&
+                store.activeMac?.sameLogin(as: mac) == true && store.activeMac?.jump == mac.jump &&
+                chats.state.shown.instance == target.instance
+        }
+        guard current() else { return }
+        closeChoices = []
+        closeNotice = "Checking task #\(id)..."
+        var stopped = false
+        do {
+            if choice.proposed {
+                let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [id])
+                guard current(), choice.matches(fresh.card) else { throw AssistantRequest.BadArgument() }
+                _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "card-reject", [id])
+                guard current() else { return }
+                closeNotice = "Declined task #\(id)."
+                await reload(card: id)
+                return
+            }
+            if choice.live { _ = try await link.ensureConnected() }
+            guard current() else { return }
+            let fresh = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs")
+            guard current(), let job = fresh.jobs.first(where: { $0.id == id }),
+                  ChatTaskClose(job) == choice else {
+                closeNotice = "The task changed. Ask again to see its current state."
+                return
+            }
+            if choice.live {
+                guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump else {
+                    throw AssistantRequest.BadArgument()
+                }
+                let reply = try await link.run(Tmux.archiveCommand(job.session, expectedPath: job.path))
+                guard reply.split(separator: "\n").last == Substring(Tmux.archivedMarker) else {
+                    throw AssistantRequest.BadArgument()
+                }
+                stopped = true
+            }
+            guard current() else { return }
+            _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", [id])
+            guard current() else { return }
+            jobs.removeAll { $0.id == id }
+            chats.reviewRevision += 1
+            closeNotice = stopped ? "Stopped and archived task #\(id)." : "Archived task #\(id)."
+        } catch {
+            guard current() else { return }
+            closeNotice = stopped ? "Stopped task #\(id). I could not confirm the archive."
+                : "I could not confirm that task #\(id) closed. Refresh before you try again."
+        }
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {

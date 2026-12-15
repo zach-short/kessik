@@ -11,6 +11,30 @@ final class TaskUITests: XCTestCase {
                       model: "opus", task: task, status: status, lastEvent: event, updatedAt: updatedAt, archivedAt: nil)
     }
 
+    func testChatCloseIsExplicitAndLimitedToTheCurrentThread() throws {
+        XCTAssertTrue(ChatTaskClose.requested("Close this task it\u{2019}s no longer relevant"))
+        XCTAssertTrue(ChatTaskClose.requested("Can you cancel that job?"))
+        XCTAssertFalse(ChatTaskClose.requested("Do not close this task"))
+        XCTAssertFalse(ChatTaskClose.requested("Close this task if all tests pass"))
+        XCTAssertFalse(ChatTaskClose.requested("Close every task"))
+        let rows = [message(1, card: card("started")), message(2, card: card("proposed", id: 8))]
+        let choices = ChatTaskClose.choices(messages: rows, jobs: [job("waiting"), job("started", id: 90)])
+        XCTAssertEqual(choices.map(\.id), [8, 7])
+        XCTAssertEqual(choices.map(\.action), ["Decline task", "Stop and archive"])
+        let differentTurns = [rows[0], message(3, role: "user"), rows[1]]
+        XCTAssertEqual(ChatTaskClose.choices(messages: differentTurns, jobs: [job("waiting")]).map(\.id), [8])
+        XCTAssertFalse(choices[0].matches(card("started", id: 8)))
+        XCTAssertTrue(choices[0].matches(card("proposed", id: 8)))
+        XCTAssertNotEqual(choices[1], ChatTaskClose(job("waiting", updatedAt: "later")))
+        var changed = job("waiting")
+        changed.session = "job-90"
+        XCTAssertNil(ChatTaskClose(changed))
+        changed = job("finished")
+        XCTAssertEqual(ChatTaskClose(changed)?.action, "Archive task")
+        changed.archivedAt = "yesterday"
+        XCTAssertNil(ChatTaskClose(changed))
+    }
+
     func testHomeOnlyRecommendsCurrentWorkAndPrefersAnAnswer() {
         var archived = job("waiting", id: 1)
         archived.archivedAt = archived.updatedAt

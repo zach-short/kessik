@@ -925,3 +925,71 @@ struct WaitingQuestions {
         return result
     }
 }
+
+
+/// Local intent only. No text, including a model suggestion, can perform a close.
+/// The owner picks one identified task and the phone checks it again before acting.
+struct ChatTaskClose: Identifiable, Equatable {
+    let id: Int
+    let repo: String
+    let task: String
+    let path: String
+    let status: String
+    let updated: String?
+
+    var proposed: Bool { status == "proposed" }
+    var live: Bool { JobActivityTarget.canHaveSession(status: status) }
+    var action: String { proposed ? "Decline task" : (live ? "Stop and archive" : "Archive task") }
+
+    static func requested(_ text: String) -> Bool {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        let pattern = #"^(?:(?:can|could|would) you )?(?:please )?(?:close|cancel|stop|archive) (?:this|that|the last|the latest)(?: task| job)(?: please| (?:it s|its|it is|this is) no longer (?:relevant|needed))?$"#
+        return words.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    static func choices(messages: [Assistant.Message], jobs: [Assistant.Job]) -> [Self] {
+        var seen = Set<Int>()
+        var result = [Self]()
+        // Keep tasks from the latest request together. Never substitute an older
+        // task when the last one has already closed.
+        var foundCard = false
+        for message in messages.reversed() {
+            if message.isUser && foundCard { break }
+            guard let card = message.card, seen.insert(card.id).inserted else { continue }
+            foundCard = true
+            if let job = jobs.first(where: { $0.id == card.id }) {
+                guard job.repo == card.repo, job.path == card.path, job.task == card.task,
+                      let choice = Self(job) else { continue }
+                result.append(choice)
+            } else if card.status == "proposed" {
+                result.append(Self(card))
+            }
+        }
+        return result
+    }
+
+    private init(_ card: Assistant.Card) {
+        id = card.id
+        repo = card.repo
+        task = card.task
+        path = card.path
+        status = card.status
+        updated = nil
+    }
+
+    init?(_ job: Assistant.Job) {
+        guard job.archivedAt == nil, TaskItem(job: job) != nil,
+              !JobActivityTarget.canHaveSession(status: job.status) || job.session == "job-\(job.id)" else { return nil }
+        id = job.id
+        repo = job.repo
+        task = job.task
+        path = job.path
+        status = job.status
+        updated = job.updatedAt
+    }
+
+    func matches(_ card: Assistant.Card?) -> Bool {
+        guard let card, proposed, card.status == "proposed" else { return false }
+        return self == Self(card)
+    }
+}
