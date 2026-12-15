@@ -139,3 +139,56 @@ final class ChatProfileTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class TideSceneTests: XCTestCase {
+    func testLightingFollowsLocalTimeAndWrapsAtMidnight() throws {
+        let hour = Date(timeIntervalSince1970: 12 * 3600)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(TideLight(date: hour, calendar: calendar).day, 1)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: -10 * 3600))
+        XCTAssertEqual(TideLight(date: hour, calendar: calendar).night, 1)
+        XCTAssertEqual(TideLight(hour: 0), TideLight(hour: 24))
+        XCTAssertEqual(TideLight(hour: 6.5).dawn, 1)
+        XCTAssertEqual(TideLight(hour: 18.5).dawn, 0)
+        for minute in 1...1440 {
+            let hour = Double(minute)/60
+            let a = TideLight(hour: hour - 1/60)
+            let b = TideLight(hour: hour)
+            XCTAssertLessThan(abs(a.day-b.day) + abs(a.night-b.night) + abs(a.dawn-b.dawn), 0.04)
+        }
+    }
+
+    func testEverySceneMovesAndRelightsExceptNone() throws {
+        for scene in TideScene.allCases {
+            func frame(_ hour: Double, _ time: Double) throws -> Data {
+                let view = TideFrame(scene: scene, light: TideLight(hour: hour), time: time)
+                    .frame(width: 400, height: 345)
+                let shot = try XCTUnwrap(ImageRenderer(content: view).uiImage)
+                return try XCTUnwrap(shot.pngData())
+            }
+            let night = try frame(22, 0)
+            XCTAssertEqual(night, try frame(22, 0), scene.rawValue)
+            XCTAssertEqual(night != (try frame(22, 2)), scene != .plain, scene.rawValue)
+            XCTAssertEqual(night != (try frame(12, 0)), scene != .plain, scene.rawValue)
+        }
+    }
+
+    func testLightingContactSheet() throws {
+        let sheet = VStack(spacing: 1) {
+            ForEach(TideScene.allCases.filter { $0 != .plain }, id: \.self) { scene in
+                HStack(spacing: 1) {
+                    ForEach([6.5, 12, 18.5, 22], id: \.self) { hour in
+                        TideFrame(scene: scene, light: TideLight(hour: hour), time: 0)
+                            .frame(width: 260, height: 224)
+                    }
+                }
+            }
+        }
+        let attachment = XCTAttachment(image: try XCTUnwrap(ImageRenderer(content: sheet).uiImage))
+        attachment.name = "profile-lighting"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

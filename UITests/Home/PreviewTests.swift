@@ -2,6 +2,38 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    /// Compare only the water and sky on the iPhone 17. The clock and avatar also move.
+    func testLiveLandscapeMotion() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled || ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
+                                         "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        guard app.buttons["Open task"].waitForExistence(timeout: 10) else { return XCTFail("Missing home") }
+
+        func patch(_ bounds: CGRect) throws -> Data {
+            let image = XCUIScreen.main.screenshot().image
+            let pixels = bounds.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+            let area = try XCTUnwrap(image.cgImage?.cropping(to: pixels))
+            return try XCTUnwrap(UIImage(cgImage: area).pngData())
+        }
+
+        func check(_ bounds: CGRect, name: String) throws {
+            let start = try patch(bounds)
+            Thread.sleep(forTimeInterval: 1.2)
+            XCTAssertNotEqual(start, try patch(bounds), name)
+        }
+
+        try check(CGRect(x: 144, y: 261, width: 156, height: 39), name: "Harbor water")
+        app.buttons["Choose scene"].tap()
+        app.buttons["Northern Lights"].tap()
+        let scene = app.buttons["Choose scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout: 5))
+        XCTAssertEqual(scene.value as? String, "Northern Lights")
+        try check(CGRect(x: 72, y: 62, width: 52, height: 62), name: "Aurora")
+        keepScreenshot("profile-aurora")
+    }
+
     func testHomeScenes() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
                                          "-appearance", "dark"])

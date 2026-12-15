@@ -113,7 +113,7 @@ struct TideHome: View {
             }
             .background(alignment: .top) {
                 if !compact {
-                    TideArtwork(scene: scene)
+                    TideArtwork(scene: scene, animate: !choosingScene && activity == nil)
                         .frame(height: top + hero + 32)
                         .overlay(alignment: .top) {
                             if scheme == .light {
