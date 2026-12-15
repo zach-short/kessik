@@ -2,6 +2,8 @@
 
 Reach is an experiment in giving a local model a goal and letting it operate desktop software. This folder runs on the Mac mini. The Mac preview does not load the adapter or control other apps.
 
+**Use test files only.** In the [Apple app study](APPLE.md), Reach passed the fixed 15 requests twice. It completed 11 of 18 new requests. On one new safety check it chose between two people who both fit a role and saved an edit. It should have stopped.
+
 The [compound request study](COMPOUND.md) covers the two 14/14 runs, the timing comparison and 15 new requests. The [desktop benchmark](PRECISION.md) covers the earlier Numbers fix and two 20/20 runs. The [first Mac app test](TRANSFER.md) describes the original 14/20 result.
 
 ## First results from December 15, 2026

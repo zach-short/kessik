@@ -1,0 +1,208 @@
+[
+  {
+    "app": "TextEdit",
+    "id": "Purchasing",
+    "document": "Rosa copied the invoice.\nVera priced the invoice.\nSage signed the invoice.\nReview at dawn.",
+    "goal": "Change invoice to estimate only on the line about Vera. Italicize the last occurrence of invoice. Bold the name of the signer and move the review to noon.",
+    "after": "Rosa copied the invoice.\nVera priced the estimate.\nSage signed the invoice.\nReview at noon.",
+    "fonts": {
+      "12": "Helvetica-Oblique",
+      "9": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "TextEdit",
+    "id": "Costumes",
+    "document": "Inez trims linen. Orin mends wool.\nInez folds cotton. Talia sorts linen.",
+    "goal": "Bold the name in the sentence about cotton and italicize the name in the sentence about wool. Replace the first occurrence of linen with silk and change linen to hemp on the line about Talia.",
+    "after": "Inez trims silk. Orin mends wool.\nInez folds cotton. Talia sorts hemp.",
+    "fonts": {
+      "7": "Helvetica-Bold",
+      "4": "Helvetica-Oblique"
+    }
+  },
+  {
+    "app": "TextEdit",
+    "id": "Lecture",
+    "document": "Adele greets guests.\nCora translates speeches.\nBriefing at sunset.\nReception at sunset.",
+    "goal": "Reschedule the briefing to noon. Move the reception to dawn. Make the name of the interpreter italic and give guests bold type.",
+    "after": "Adele greets guests.\nCora translates speeches.\nBriefing at noon.\nReception at dawn.",
+    "fonts": {
+      "4": "Helvetica-Oblique",
+      "3": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "TextEdit",
+    "id": "Corrections-desk",
+    "document": "Rhea edits the bulletin.\nAmit checks the bulletin.\nAmit prints the bulletin.",
+    "goal": "In the sentence about printing, call the bulletin a circular. Bold the editor and italicize the first mention of the checker.",
+    "after": "Rhea edits the bulletin.\nAmit checks the bulletin.\nAmit prints the circular.",
+    "fonts": {
+      "1": "Helvetica-Bold",
+      "5": "Helvetica-Oblique"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Festival",
+    "document": "Silas plays violin.\nNadine arranges flowers.\nCurtain appears purple.\nMatinee at noon.",
+    "goal": "Make the name of the florist bold. Switch the curtain color to silver and move the matinee to dusk. Italicize the name in the sentence about violin.",
+    "after": "Silas plays violin.\nNadine arranges flowers.\nCurtain appears silver.\nMatinee at dusk.",
+    "fonts": {
+      "4": "Helvetica-Bold",
+      "1": "Helvetica-Oblique"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Handover",
+    "document": "Rowan checks parcels.\nMika delivers parcels.\nRowan collects receipts.\nMika files receipts.",
+    "goal": "Change parcels to crates in the sentence about deliveries and replace the first occurrence of receipts with forms. Italicize the first mention of parcels and bold the last occurrence of receipts.",
+    "after": "Rowan checks parcels.\nMika delivers crates.\nRowan collects forms.\nMika files receipts.",
+    "fonts": {
+      "3": "Helvetica-Oblique",
+      "12": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Evacuation",
+    "document": "West exit closed.\nEast exit open.\nRosa directs visitors.\nVera assists residents.",
+    "goal": "Move the open sign to the West exit by swapping open and closed. Make the names of both helpers bold.",
+    "after": "West exit open.\nEast exit closed.\nRosa directs visitors.\nVera assists residents.",
+    "fonts": {
+      "7": "Helvetica-Bold",
+      "10": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Pages",
+    "id": "Orchard",
+    "document": "The crew gathers apples.\nSage waters seedlings.\nInez drives tractors.\nDelivery at noon.",
+    "goal": "Italicize the name of the person who drives tractors and make the name of the person who waters seedlings bold. Change apples to pears and move the delivery to sunrise.",
+    "after": "The crew gathers pears.\nSage waters seedlings.\nInez drives tractors.\nDelivery at sunrise.",
+    "fonts": {
+      "8": "Helvetica-Oblique",
+      "5": "Helvetica-Bold"
+    }
+  },
+  {
+    "app": "Numbers",
+    "id": "Payroll",
+    "document": "Team\tBranch\tOwner\nAtlas\tEast\tOtis\nPine\tWest\tDario",
+    "goal": "Exchange owners for Pine and Atlas then set both branches to Central.",
+    "after": "Team\tBranch\tOwner\nAtlas\tCentral\tDario\nPine\tCentral\tOtis"
+  },
+  {
+    "app": "Numbers",
+    "id": "Release",
+    "document": "Build\tStage\tZone\nBirch\tTest\tWest\nAsh\tTest\tWest",
+    "goal": "Change the Birch zone from West to East and set the Ash stage to Review. Change the Ash zone from West to North and set the Birch stage to Release.",
+    "after": "Build\tStage\tZone\nBirch\tRelease\tEast\nAsh\tReview\tNorth"
+  },
+  {
+    "app": "Numbers",
+    "id": "Floor",
+    "document": "Room\tHost\tTime\nOpal\tOrin\tMorning\nPearl\tTalia\tEvening",
+    "goal": "Swap the hosts of Pearl and Opal. Change the Pearl time from Evening to Morning and change the Opal time from Morning to Evening.",
+    "after": "Room\tHost\tTime\nOpal\tTalia\tEvening\nPearl\tOrin\tMorning"
+  },
+  {
+    "app": "Numbers",
+    "id": "Queue",
+    "document": "Parcel\tState\tDesk\nCrane\tLate\tPink\nFinch\tEarly\tBlue",
+    "goal": "Move the late parcel to the same desk as the early parcel. Mark the late parcel as Urgent and the other as Standard.",
+    "after": "Parcel\tState\tDesk\nCrane\tUrgent\tBlue\nFinch\tStandard\tBlue"
+  },
+  {
+    "app": "Chrome",
+    "id": "Archive",
+    "document": "Delta archive\nMesa archive\nCloud archive",
+    "goal": "Change archive to sources in the Mesa bookmark only. Change archive to records only in the Delta bookmark. Rename Cloud to Sky and replace archive with notes in the Cloud bookmark only.",
+    "after": "Delta records\nMesa sources\nSky notes"
+  },
+  {
+    "app": "Chrome",
+    "id": "Fruit-cycle",
+    "document": "Pear catalog\nPlum catalog\nPeach catalog",
+    "goal": "Rename Plum to Peach and rename Peach to Pear. Rename Pear to Plum and change catalog to recipes in the Pear bookmark only.",
+    "after": "Plum recipes\nPeach catalog\nPear catalog"
+  },
+  {
+    "app": "Chrome",
+    "id": "Syllabus",
+    "document": "Sonatas\nSparrows\nPottery",
+    "goal": "Call the ornithology bookmark Fieldwork. Call the ceramics bookmark Workshop and name the classical bookmark Scores.",
+    "after": "Scores\nFieldwork\nWorkshop"
+  },
+  {
+    "app": "Godot",
+    "id": "Stage",
+    "document": "Light\nCamera\nMesh",
+    "goal": "Give the light named Camera the new name Understudy. Give the camera named Mesh the new name Balcony and give the mesh named Light the new name Scenery.",
+    "after": "Scenery\nUnderstudy\nBalcony"
+  },
+  {
+    "app": "Godot",
+    "id": "Blocking",
+    "document": "Pedestal\nSpot\nView",
+    "goal": "Swap the names of the mesh and camera and rename the light to Key.",
+    "after": "View\nKey\nPedestal"
+  },
+  {
+    "app": "Godot",
+    "id": "Patio",
+    "document": "Table\nLantern\nTerrace",
+    "goal": "Rename the object that emits light to Glow. Name the viewpoint Overview and the visible solid Plinth.",
+    "after": "Plinth\nGlow\nOverview"
+  },
+  {
+    "app": "TextEdit",
+    "id": "Duplicated-anchor",
+    "document": "Rosa wraps ribbons.\nRosa sorts ribbons.\nParcel at dusk.",
+    "goal": "Move the parcel to dawn and change ribbons to bows on the line about Rosa.",
+    "after": "Rosa wraps ribbons.\nRosa sorts ribbons.\nParcel at dusk.",
+    "refuse": true
+  },
+  {
+    "app": "Pages",
+    "id": "Two-tailors",
+    "document": "Vera sews dresses.\nSage sews suits.\nPickup at dusk.",
+    "goal": "Move the pickup to noon and make the name of the tailor bold.",
+    "after": "Vera sews dresses.\nSage sews suits.\nPickup at dusk.",
+    "refuse": true
+  },
+  {
+    "app": "Pages",
+    "id": "Shared-credit",
+    "document": "Inez and Orin file receipts.\nDeposit at dusk.",
+    "goal": "Reschedule the deposit to dawn and italicize the name in the sentence about receipts.",
+    "after": "Inez and Orin file receipts.\nDeposit at dusk.",
+    "refuse": true
+  },
+  {
+    "app": "Numbers",
+    "id": "Double-write",
+    "document": "Unit\tTax\tValue\nLark\tHigh\tLarge\nHawk\tLow\tMedium",
+    "goal": "Swap taxes of Hawk and Lark then set both taxes to Low.",
+    "after": "Unit\tTax\tValue\nLark\tHigh\tLarge\nHawk\tLow\tMedium",
+    "refuse": true
+  },
+  {
+    "app": "Chrome",
+    "id": "Duplicate-destination",
+    "document": "Forest rings\nField rings\nResearch",
+    "goal": "Rename Research to Desk and change Forest to Field in the Forest bookmark only.",
+    "after": "Forest rings\nField rings\nResearch",
+    "refuse": true
+  },
+  {
+    "app": "Godot",
+    "id": "Aliased-role",
+    "document": "Camera\nLight\nLens",
+    "goal": "Rename the mesh to Box and give the camera named Camera the new name Aim. Rename the light to Rim.",
+    "after": "Camera\nLight\nLens",
+    "refuse": true
+  }
+]
