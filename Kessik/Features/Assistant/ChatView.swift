@@ -593,6 +593,12 @@ struct ChatView: View {
         closeNotice = nil
         closeChoices = []
         taskLookup = nil
+        if let request = NamedWorkerRequest(body) {
+            boardAdvice = nil
+            boardProject = nil
+            await prepareTasks(nil, named: request)
+            return
+        }
         if pending.fromComposer, let row = BoardAdvice.start(body, names: chats.repos, previous: boardAdvice, lastProject: boardProject) {
             boardRequest = row
             return
@@ -658,7 +664,8 @@ struct ChatView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
-    private func prepareTasks(_ lookup: ChatTaskLookup?) async {
+    private func prepareTasks(_ lookup: ChatTaskLookup?, named: NamedWorkerRequest? = nil) async {
+        var snapshot = jobs
         let account = questionAccount
         let last = messages.last?.id
         processingClose = true
@@ -677,11 +684,28 @@ struct ChatView: View {
                     closeNotice = "The conversation changed. Please ask again."
                     return
                 }
+                snapshot = result.jobs
                 receiveJobs(result.jobs)
             } catch {
                 self.error = describe(error, mac)
                 return
             }
+        }
+        if let named {
+            guard !readOnly, !closing, let job = named.resolve(snapshot, messages: messages, root: root),
+                  jobs.first(where: { $0.id == named.id }) == job else {
+                closeNotice = "I could not verify task #\(named.id). Open Tasks to check its current state."
+                return
+            }
+            if !named.closing {
+                if let item = TaskItem(job: job) { openThread(item) }
+            } else if let choice = ChatTaskClose(job) {
+                closeAccount = account
+                closeChoices = [choice]
+            } else {
+                closeNotice = "I could not verify the session for task #\(named.id)."
+            }
+            return
         }
         if let lookup {
             if lookup == .waiting, waiting.key != questionKey {

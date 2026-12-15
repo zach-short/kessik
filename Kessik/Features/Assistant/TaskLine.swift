@@ -902,6 +902,36 @@ struct WaitingQuestions {
 }
 
 
+/// A number names a job on this login. Never substitute a recent task.
+struct NamedWorkerRequest: Equatable {
+    let id: Int
+    let closing: Bool
+
+    init?(_ text: String) {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let pattern = #"^(?:(?:can|could|would) you +)?(?:please +)?(close|stop|cancel|archive|open|show(?: me)?|check)(?: +the)?(?: +(?:status|progress) of)? +(?:worker|task|job) +(?:number +|# *)?([1-9][0-9]{0,8})(?:,? +please)?[.!?]?$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let verb = Range(match.range(at: 1), in: line),
+              let digits = Range(match.range(at: 2), in: line),
+              let number = Int(line[digits]) else { return nil }
+        closing = ["close", "stop", "cancel", "archive"].contains(String(line[verb]))
+        if closing && line.contains(" of ") { return nil }
+        id = number
+    }
+
+    func resolve(_ jobs: [Assistant.Job], messages: [Assistant.Message], root: Bool) -> Assistant.Job? {
+        let matches = jobs.filter { $0.id == id }
+        guard matches.count == 1, let job = matches.first, job.archivedAt == nil,
+              TaskItem(job: job) != nil else { return nil }
+        let cards = messages.compactMap(\.card).filter { $0.id == id }
+        guard root || !cards.isEmpty, cards.allSatisfy({
+            $0.repo == job.repo && $0.task == job.task && $0.path == job.path && $0.archivedAt == nil
+        }) else { return nil }
+        return job
+    }
+}
+
 /// Local intent only. No text, including a model suggestion, can perform a close.
 /// The owner picks one identified task and the phone checks it again before acting.
 struct ChatTaskClose: Identifiable, Equatable {
@@ -917,8 +947,9 @@ struct ChatTaskClose: Identifiable, Equatable {
     var action: String { proposed ? "Decline task" : (live ? "Stop and archive" : "Archive task") }
 
     static func requested(_ text: String) -> Bool {
+        if let request = NamedWorkerRequest(text) { return request.closing }
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-        let pattern = #"^(?:(?:can|could|would) you )?(?:please )?(?:close|cancel|stop|archive) (?:this|that|the last|the latest)(?: task| job)(?: please| (?:it s|its|it is|this is) no longer (?:relevant|needed))?$"#
+        let pattern = #"^(?:(?:can|could|would) you )?(?:please )?(?:close|cancel|stop|archive) (?:this|that|the last|the latest)(?: task| job| worker)(?: please| (?:it s|its|it is|this is) no longer (?:relevant|needed))?$"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }
 

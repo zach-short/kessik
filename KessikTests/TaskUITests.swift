@@ -221,6 +221,34 @@ final class TaskUITests: XCTestCase {
         XCTAssertTrue(ChatTaskLookup.waiting.items(messages: [], jobs: [], waiting: [waiting]).isEmpty)
     }
 
+    func testNamedWorkerRequiresAnExactLiveMatch() throws {
+        let request = try XCTUnwrap(NamedWorkerRequest("Close worker 143"))
+        XCTAssertEqual(request.id, 143)
+        XCTAssertTrue(request.closing)
+        XCTAssertTrue(ChatTaskClose.requested("Could you please stop job #143?"))
+        XCTAssertTrue(ChatTaskClose.requested("Close that worker"))
+        XCTAssertEqual(NamedWorkerRequest("Show me the status of worker 143")?.closing, false)
+        for text in ["Do not close worker 143", "Close worker 143 if done", "Close worker 143 and 12",
+                     "Close worker -143", "Close worker 143.2", "Close worker 0", "Close row 143",
+                     "Close worker 143 instead of 42", "They said: close worker 143"] {
+            XCTAssertNil(NamedWorkerRequest(text), text)
+        }
+        let target = job("waiting", id: 143)
+        let latest = [message(1, card: card("started"))]
+        let jobs = [job("started"), target]
+        let match = try XCTUnwrap(request.resolve(jobs, messages: latest, root: true))
+        XCTAssertEqual(ChatTaskClose(match)?.id, 143)
+        XCTAssertEqual(ChatTaskClose(match)?.action, "Stop and archive")
+        XCTAssertNil(request.resolve(jobs, messages: latest, root: false))
+        XCTAssertNil(request.resolve([jobs[0]], messages: latest, root: true))
+        XCTAssertNil(request.resolve(jobs + [target], messages: [], root: true))
+        var archived = target
+        archived.archivedAt = "today"
+        XCTAssertNil(request.resolve([archived], messages: [], root: true))
+        let conflict = [message(2, card: card("started", id: 143))]
+        XCTAssertNil(request.resolve([job("started", id: 143, repo: "other")], messages: conflict, root: true))
+    }
+
     func testChatCloseIsExplicitAndLimitedToTheCurrentThread() throws {
         XCTAssertTrue(ChatTaskClose.requested("Close this task it\u{2019}s no longer relevant"))
         XCTAssertTrue(ChatTaskClose.requested("Can you cancel that job?"))

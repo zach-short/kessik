@@ -934,3 +934,31 @@ final class PreviewTests: XCTestCase {
         }
     }
 }
+
+extension PreviewTests {
+    func testCloseNamedWorkerAfterMissingID() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks"])
+        app.launch()
+        defer { app.terminate() }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message'")).firstMatch
+        guard field.waitForExistence(timeout: 10) else { return XCTFail("No chat field") }
+        func send(_ text: String) {
+            field.tap()
+            app.typeText(text)
+            app.buttons["Send"].firstMatch.tap()
+        }
+        let option = app.buttons["Stop and archive"].firstMatch
+        send("Close worker 143")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'could not verify task #143'"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(option.exists)
+        send("Close worker 45")
+        guard option.waitForExistence(timeout: 5) else { return XCTFail("No confirmation") }
+        XCTAssertTrue(app.staticTexts["sandbox · #45"].firstMatch.exists)
+        let done = app.staticTexts["Closed sample task #45."].firstMatch
+        XCTAssertFalse(done.exists)
+        option.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(option.exists)
+    }
+}
