@@ -61,11 +61,21 @@ README test in the main chat. It requires the matching server recipe, the origin
 request and a check of the file. Keep the question visible if evidence is missing.
 Only a verified result can skip review. A worker that stops can still need input.
 
-Home can show the latest worker update. A progress question stays in the editor until
-the worker can receive it and the owner sends it. The terminal view cannot supply a
-reliable overnight history. The next step is a record on the Mac for each task, with
-the project, worker, changes, checks and open questions. Use it to recover after a
-restart and to request independent review under the project rules.
+### 2026-12-15 Questions about a task
+
+Open an agent task and choose "Ask about this task". In main Chat, a question such
+as "Does task 42 need me?" opens the conversation for the matching task. A reply to
+the worker still needs the separate controls on the task page.
+
+Home requires the mini's `task-ask` command for these questions. The mini keeps the
+last 20 exchanges for each task. A retry uses the same request ID. The phone shows
+the worker message separately and keeps it out of the request. If the mini lacks
+the command, show the update notice. Never send the question as a worker instruction.
+
+The mini can describe the assignment and recent events. A session end cannot prove
+that a change passed its checks. The next phone test must connect a specific question,
+one reply and an independently verified result across a disconnect. Check that the
+owner can finish the task without opening the terminal.
 
 ### 2026-12-15 Quiet chat
 
