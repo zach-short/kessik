@@ -90,11 +90,24 @@ struct BoardAdvice: Identifiable {
     }
 
     static func requested(_ text: String) -> Bool {
-        let query = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard query.range(of: #"\b(readme|read me|do not|don't)\b"#, options: .regularExpression) == nil else { return false }
         if query.range(of: #"^(?:please )?(?:read|check|look at) .*\bboard\b.*\b(?:recommend|suggest|pick)\b"#, options: .regularExpression) != nil { return true }
         let lead = #"^(?:[-*] )?(?:(?:can|could|would) you )?(?:please )?(?:what (?:should|could|can) (?:we|i|you) (?:work on|tackle|do|start)|what(?: is|'s) next|(?:what|which) (?:board )?(?:rows?|tasks?) (?:should|would|could|do|can|to)|(?:recommend|suggest|pick|prioritize)(?: me)? (?:a |some |the |an |next |open |best )*(?:board |project )?(?:rows?|tasks?|work|what to work on)|what do you recommend)\b"#
         return query.range(of: lead, options: .regularExpression) != nil
+    }
+
+    /// A project recommendation stays on the board path even before the first repo sync.
+    /// An empty project opens the picker. Never substitute a commit-based suggestion.
+    static func recommendation(_ text: String, names: [String], previous: String?) -> BoardRequest? {
+        guard requested(text) else { return nil }
+        if let project = ProjectInspection.resolve(text, names: names) {
+            return BoardRequest(project: project)
+        }
+        if let previous, followUp(text) { return BoardRequest(project: previous) }
+        let intent = #"\b(board|rows?|passoff|work\s+on|(?:next|tasks?)\s+(?:in|for|on))\b"#
+        guard text.range(of: intent, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return BoardRequest(project: "")
     }
 
     static func followUp(_ text: String) -> Bool {

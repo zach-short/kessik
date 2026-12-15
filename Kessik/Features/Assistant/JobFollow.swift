@@ -59,11 +59,53 @@ struct ChatTaskWatch: Equatable {
             return live.contains { $0.status != "waiting" } ? 6 : 15
         }
 
-        var worker: Assistant.Job? {
-            let working = active.filter { $0.status == "started" && $0.session == "job-\($0.id)" }
-            guard !failed, !working.isEmpty else { return nil }
-            return working[attempt % working.count]
+        var worker: Assistant.Job? { nextWorker(reports: [:]) }
+
+        func nextWorker(reports: [Int: Report]) -> Assistant.Job? {
+            guard !failed else { return nil }
+            let working = active.filter { $0.status == "started" }
+            let stopped = active.filter { endedTurn($0) }.prefix(6).filter { reports[$0.id]?.job != $0 }
+            // Give a fresh result the first read. Keep live jobs moving even when a result is missing.
+            if !stopped.isEmpty, working.isEmpty || attempt.isMultiple(of: 2) {
+                return stopped[(working.isEmpty ? attempt : attempt / 2) % stopped.count]
+            }
+            guard !working.isEmpty else { return nil }
+            return working[(stopped.isEmpty ? attempt : attempt / 2) % working.count]
         }
+    }
+
+    static func endedTurn(_ job: Assistant.Job) -> Bool {
+        job.status == "waiting" && job.lastEvent == "stop"
+    }
+
+    /// A narrow terminal can scroll the first bullet off the screen. Read only the
+    /// explicitly labelled final paragraph of the latest turn. Never treat it as proof.
+    static func finalReport(_ pane: String) -> String? {
+        let lines = JobReply.lines(of: pane).plain.suffix(120)
+        var parts = [String]()
+        var finished = false
+        for line in lines {
+            if line.hasPrefix("❯") || line.hasPrefix("⏺ ") {
+                if line.hasPrefix("❯"), line.dropFirst().trimmingCharacters(in: .whitespaces).isEmpty { continue }
+                parts = []
+                finished = false
+            }
+            guard !finished else { continue }
+            if line.hasPrefix("⏺ ") || line.hasPrefix("  ") {
+                let text = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+                if text.hasPrefix("Result: ") || text.hasPrefix("Blocked: ") {
+                    parts = [text]
+                } else if !parts.isEmpty, !text.isEmpty {
+                    parts.append(text)
+                }
+            } else if !parts.isEmpty {
+                finished = true
+            }
+        }
+        guard !parts.isEmpty else { return nil }
+        let report = parts.joined(separator: " ")
+        guard !report.unicodeScalars.contains(where: { JobReply.refusedCategories.contains($0.properties.generalCategory) }) else { return nil }
+        return JobFollow.capped(report)
     }
 
     struct Report: Equatable {
@@ -71,8 +113,9 @@ struct ChatTaskWatch: Equatable {
         let text: String
 
         init?(job: Assistant.Job, pane: String) {
-            guard job.status == "started", job.archivedAt == nil, job.session == "job-\(job.id)",
-                  let line = WorkerUpdate.reports(pane).last,
+            guard job.archivedAt == nil, job.session == "job-\(job.id)" else { return nil }
+            let summary = endedTurn(job) ? finalReport(pane) : nil
+            guard let line = summary ?? (job.status == "started" ? WorkerUpdate.reports(pane).last : nil),
                   !line.unicodeScalars.contains(where: { JobReply.refusedCategories.contains($0.properties.generalCategory) })
             else { return nil }
             self.job = job
@@ -82,7 +125,7 @@ struct ChatTaskWatch: Equatable {
 
     /// Pin the capture to a single pane in the expected project. No terminal input.
     static func command(_ job: Assistant.Job) -> String? {
-        guard job.id > 0, job.session == "job-\(job.id)", job.status == "started", job.archivedAt == nil,
+        guard job.id > 0, job.session == "job-\(job.id)", job.status == "started" || endedTurn(job), job.archivedAt == nil,
               job.path.hasPrefix("/"), !job.path.contains("\n"), !job.path.contains("\0") else { return nil }
         let target = Tmux.quote("=" + job.session + ":")
         return Tmux.pathPrefix + "pane=$(tmux list-panes -s -t " + target + " -F '#{pane_id}' 2>/dev/null); "

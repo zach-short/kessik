@@ -136,6 +136,40 @@ final class TaskUITests: XCTestCase {
         XCTAssertNil(ChatTaskWatch.Report(job: job("waiting"), pane: text))
     }
 
+    func testStoppedTurnShowsTheLatestWrappedReportWithoutVerifyingIt() throws {
+        let finishedTurn = job("waiting", event: "stop")
+        let pane = """
+        ⏺ Result: From an older turn.
+
+        ❯ Check again
+          First paragraph.
+
+          Result: Six tests passed. The sandbox blocked
+          the reconnect test.
+
+        ✻ Worked for 20s
+        ──────
+        ❯
+        ──────
+        """
+        let report = try XCTUnwrap(ChatTaskWatch.Report(job: finishedTurn, pane: pane))
+        XCTAssertEqual(report.text, "Result: Six tests passed. The sandbox blocked the reconnect test.")
+        XCTAssertFalse(try XCTUnwrap(TaskItem(job: report.job)).verified)
+        XCTAssertNotNil(ChatTaskWatch.command(finishedTurn))
+        XCTAssertNil(ChatTaskWatch.Report(job: job("waiting", event: "needs"), pane: pane))
+        XCTAssertNil(ChatTaskWatch.finalReport("❯ Result: Owner text"))
+        XCTAssertNil(ChatTaskWatch.finalReport("⏺ Result: Old\n\n❯ New task\n⏺ Progress: Next"))
+        XCTAssertNil(ChatTaskWatch.finalReport("  Result: One\n  \u{202E}hidden"))
+        XCTAssertEqual(ChatTaskWatch.finalReport("⏺ Blocked: No test server."), "Blocked: No test server.")
+        let watch = try XCTUnwrap(ChatTaskWatch(instance: UUID(), account: .init(nil, "agent"),
+                                                messages: [message(1, card: card("started"))]))
+        let update = ChatTaskWatch.Update(watch: watch, jobs: [finishedTurn], attempt: 0)
+        XCTAssertEqual(update.worker, finishedTurn)
+        XCTAssertNil(update.nextWorker(reports: [7: report]))
+        XCTAssertTrue(JobActivitySheet.versionLine("bundles/2.1.347@build/claude.app").contains("Claude Code 2.1.347."))
+        XCTAssertFalse(JobReply.versionChecked("bundles/2.1.347@build/claude.app"))
+    }
+
     func testRulesInheritAcrossProjectsButNeverAcrossAccounts() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

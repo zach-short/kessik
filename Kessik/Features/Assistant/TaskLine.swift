@@ -656,12 +656,16 @@ struct TaskLine: View {
     private var status: String {
         if item.question?.setup == true { return "Setup pending" }
         if item.verified && look.state == .done { return "Verified" }
-        if look.state == .yourTurn { return "Worker idle" }
+        if look.state == .yourTurn {
+            if item.workerUpdate?.hasPrefix("Blocked:") == true { return "Blocked" }
+            return item.workerUpdate == nil ? "Turn ended. Open Reader for details." : "Worker replied"
+        }
         return look.word ?? "Task"
     }
 
     private var heading: String {
-        item.repo.map { profiles.name($0) + " · " + status } ?? status
+        let worker = item.jobID.map { "Worker #\($0) · " } ?? ""
+        return (item.repo.map { profiles.name($0) + " · " } ?? "") + worker + status
     }
 
     private var accessibilityText: String {
@@ -689,7 +693,7 @@ struct TaskLine: View {
                         Text(verbatim: update)
                             .font(.appFootnote)
                             .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(3)
+                            .lineLimit(look.state == .yourTurn ? nil : 3)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
