@@ -6,6 +6,7 @@ struct TaskThreadView: View {
     @Environment(ChatList.self) private var chats
     @Environment(ChatProfiles.self) private var profiles
     @State private var showAppearance = false
+    @State private var reviewInReader = false
     var target: TaskThreadTarget
     /// Finishes or opens again an own task note. Returns true when the mini made the change.
     /// Nil for a job: phase 1 has no verb that may finish a job.
@@ -29,7 +30,9 @@ struct TaskThreadView: View {
     var body: some View {
         Group {
             if let activity = JobActivityTarget(item: item) {
-                JobActivitySheet(target: activity, embedded: true) { openTerminal() }
+                JobActivitySheet(target: activity, embedded: true, onRead: { openTerminal(reader: true) }) {
+                    openTerminal()
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -62,7 +65,7 @@ struct TaskThreadView: View {
             }
         }
         .fullScreenCover(item: $launch) { launch in
-            TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+            TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName, openInReader: reviewInReader)
         }
         .sheet(isPresented: $showAppearance) { ChatAppearance(repo: item.repo) }
         .modifier(SwipeRightToClose { dismiss() })
@@ -197,7 +200,8 @@ struct TaskThreadView: View {
 
     // MARK: Actions
 
-    private func openTerminal() {
+    private func openTerminal(reader: Bool = false) {
+        reviewInReader = reader
         guard let name = item.session, !name.isEmpty else { return }
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
     }

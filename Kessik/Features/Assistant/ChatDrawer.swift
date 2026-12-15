@@ -556,16 +556,16 @@ struct ChatDrawer: View {
             let width = Measure.width(in: proxy.size.width)
             let visible = shown > 0
             ZStack(alignment: .leading) {
-                Theme.scrim
-                    .ignoresSafeArea()
-                    .opacity(shown)
-                    .allowsHitTesting(visible)
-                    .onTapGesture { close() }
-                    .gesture(drag(start: 1, width: width))
+                Theme.scrim.ignoresSafeArea().opacity(shown).allowsHitTesting(false)
+                if isOpen {
+                    Button(action: close) {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Close the menu")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { close() }
-                    .accessibilityHidden(!isOpen)
+                    .simultaneousGesture(drag(start: 1, width: width))
+                    .ignoresSafeArea()
+                }
                 panel
                     .frame(width: width)
                     .frame(maxHeight: .infinity)
@@ -614,7 +614,7 @@ struct ChatDrawer: View {
         } message: {
             Text("It goes to Telegram with counts only.")
         }
-        .sheet(isPresented: $earlierOpen) {
+        .fullScreenCover(isPresented: $earlierOpen) {
             EarlierChatsView { conv in
                 earlierOpen = false
                 chats.state.openEarlier(conv: conv, mac: store.activeMac?.id)

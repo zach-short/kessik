@@ -16,7 +16,7 @@ enum TideFocus {
         #if DEBUG && targetEnvironment(simulator)
         if UITestMode.isOn { return SampleFlag.on("-KessikPreviewHome") }
         #endif
-        return true
+        return UserDefaults.standard.string(forKey: "home.startPage") != "Chat"
     }
 }
 
@@ -31,6 +31,8 @@ struct TideHome: View {
     @Environment(ChatOutbox.self) private var outbox
     @Environment(ConnectionState.self) private var connection
     @Environment(AppStore.self) private var store
+    @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
+    @AppStorage("home.animateScene") private var animateScene = true
     @State private var expanded = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
@@ -149,7 +151,7 @@ struct TideHome: View {
         }
         .background(paper.ignoresSafeArea())
         .sheet(isPresented: $choosingScene) {
-            SceneChooser(scene: $profiles.scene)
+            SceneChooser(scene: $profiles.scene, weather: $weather, animate: $animateScene)
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
         .statusBarHidden(expanded)
@@ -190,7 +192,7 @@ struct TideHome: View {
     }
 
     private func artwork(animate: Bool) -> some View {
-        TideArtwork(scene: scene, animate: animate)
+        TideArtwork(scene: scene, animate: animateScene && animate, weather: weather)
     }
 
     // Position the portrait crop around the main features of each 400 by 345 scene.
@@ -361,10 +363,38 @@ private struct SceneChooser: View {
     @Environment(\.channelAccent) private var accent
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var scene: TideScene
+    @Binding var weather: SceneWeather
+    @Binding var animate: Bool
+    @AppStorage("home.startPage") private var startPage = "Home"
 
     var body: some View {
         NavigationStack {
             ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Weather").font(.headline)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                             count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
+                        ForEach(SceneWeather.allCases, id: \.self) { choice in
+                            Button {
+                                weather = choice
+                            } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: choice.symbol).font(.body)
+                                    Text(choice.rawValue).font(.footnote.weight(.medium))
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 62)
+                                .background(weather == choice ? accent.opacity(0.18) : Color.secondary.opacity(0.08),
+                                            in: RoundedRectangle(cornerRadius: 15))
+                                .overlay(RoundedRectangle(cornerRadius: 15)
+                                    .strokeBorder(weather == choice ? accent : Color.clear, lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(choice.rawValue)
+                            .accessibilityAddTraits(weather == choice ? .isSelected : [])
+                        }
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 12)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16),
                                          count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 20) {
                     ForEach([TideScene.harbor, .plain] + TideScene.allCases.filter { $0 != .plain && $0 != .harbor }, id: \.self) { choice in
@@ -372,25 +402,25 @@ private struct SceneChooser: View {
                             scene = choice
                             dismiss()
                         } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ZStack {
-                                    if choice == .plain {
-                                        Color.secondary.opacity(0.08)
-                                        Image(systemName: "circle.slash").font(.title2).foregroundStyle(.secondary)
-                                    } else {
-                                        TideArtwork(scene: choice)
-                                    }
+                            ZStack(alignment: .topTrailing) {
+                                Color.secondary.opacity(0.08)
+                                if choice == .plain {
+                                    Image(systemName: "circle.slash").font(.title2).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                } else {
+                                    TideArtwork(scene: choice, weather: weather)
                                 }
-                                .aspectRatio(1.55, contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
-                                    scene == choice ? accent : Color.clear, lineWidth: 3))
-                                HStack {
-                                    Text(choice.rawValue).font(.subheadline.weight(.medium))
-                                    Spacer(minLength: 0)
-                                    if choice == scene { Image(systemName: "checkmark").foregroundStyle(accent) }
+                                if choice == scene {
+                                    Image(systemName: "checkmark.circle.fill").font(.title3)
+                                        .symbolRenderingMode(.palette).foregroundStyle(.white, accent)
+                                        .shadow(radius: 3).padding(9)
                                 }
                             }
+                            .aspectRatio(1.55, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
+                                scene == choice ? accent : Color.clear, lineWidth: 3))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(choice.rawValue)
@@ -398,8 +428,21 @@ private struct SceneChooser: View {
                     }
                 }
                 .padding(20)
+                VStack(spacing: 14) {
+                    Toggle("Animate landscapes", isOn: $animate)
+                    HStack {
+                        Text("Open to")
+                        Spacer()
+                        Picker("Open to", selection: $startPage) {
+                            Text("Home").tag("Home")
+                            Text("Chat").tag("Chat")
+                        }
+                        .pickerStyle(.segmented).frame(maxWidth: 195)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 18)
             }
-            .navigationTitle("Home scene")
+            .navigationTitle("Home appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

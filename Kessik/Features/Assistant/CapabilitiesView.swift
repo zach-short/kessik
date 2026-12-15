@@ -56,6 +56,7 @@ struct CapabilitiesView: View {
             // The bar stays on this page too, with no title (the header names the agent). A hidden
             // bar here and a shown bar on each detail page moved the top down on every push.
             .navigationTitle("")
+            .modifier(PageBack())
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
         }

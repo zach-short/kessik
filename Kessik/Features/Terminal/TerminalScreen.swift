@@ -35,6 +35,7 @@ struct TerminalScreen: View {
     /// A Claude Code session opens as the reader. The choice stays for the next session.
     @AppStorage(SettingsKey.readerView) private var prefersReader = true
     @State private var feed = ReaderFeed()
+    @State private var openInReader = false
     private let title: String?
     private let tmuxName: String?
 
@@ -49,7 +50,8 @@ struct TerminalScreen: View {
     /// Opens a shell on the Sessions tab's connection and types `command` into it. A tmux command
     /// closes the terminal when tmux detaches, and after a drop Reconnect attaches to `tmuxName`
     /// again. `title` goes in the status line.
-    init(link: MacLink, command: String, title: String, tmuxName: String?) {
+    init(link: MacLink, command: String, title: String, tmuxName: String?, openInReader: Bool = false) {
+        _openInReader = State(initialValue: openInReader)
         let session = SSHSession(link: link, startCommand: command, tmuxName: tmuxName)
         _session = State(initialValue: session)
         _watch = State(initialValue: ScreenWatch(session: session))
@@ -63,6 +65,8 @@ struct TerminalScreen: View {
             // While Claude Code asks a question, its options take the replies' place.
             if showsReader {
                 // The reader draws the menu and the replies itself.
+            } else if watch.showingSetup {
+                // Keep the full panel visible. Reply shortcuts can activate the wrong control.
             } else if let menu = watch.menu, session.state == .connected {
                 MenuOptionBar(menu: menu) { watch.choose($0) }
             } else if !store.snippets(.reply).isEmpty, session.state == .connected {
@@ -78,8 +82,10 @@ struct TerminalScreen: View {
                 if showsReader {
                     ReaderView(feed: feed, menu: watch.menu, replies: store.snippets(.reply),
                                choose: { watch.choose($0) },
-                               send: { paste($0, send: true) },
-                               stop: { session.send([0x1b]) })
+                               send: { if !watch.showingSetup { paste($0, send: true) } },
+                               stop: { session.send([0x1b]) },
+                               showingSetup: watch.showingSetup,
+                               dismissSetup: { watch.dismissSetup() })
                 }
                 overlay
                 if watch.inHistory, session.state == .connected, !showsReader {
@@ -215,21 +221,26 @@ struct TerminalScreen: View {
         tmuxName != nil && session.state == .connected && feed.phase != .notClaude
     }
 
-    private var showsReader: Bool { canRead && prefersReader }
+    private var showsReader: Bool { canRead && (openInReader || prefersReader) }
+
+    private func selectReader(_ active: Bool) {
+        openInReader = false
+        prefersReader = active
+    }
 
     /// Reader or Terminal, as two words side by side. At large text sizes one button names the
     /// other view, so the title keeps its room.
     @ViewBuilder
     private var viewPicker: some View {
         if typeSize.isAccessibilitySize {
-            Button(prefersReader ? "Terminal" : "Reader") { prefersReader.toggle() }
+            Button(showsReader ? "Terminal" : "Reader") { selectReader(!showsReader) }
                 .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(minHeight: 44)
         } else {
             HStack(spacing: 0) {
-                viewButton("Reader", selected: prefersReader) { prefersReader = true }
-                viewButton("Terminal", selected: !prefersReader) { prefersReader = false }
+                viewButton("Reader", selected: showsReader) { selectReader(true) }
+                viewButton("Terminal", selected: !showsReader) { selectReader(false) }
             }
             .padding(3)
             .background(Theme.surfaceRaised, in: Capsule())

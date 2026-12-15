@@ -61,7 +61,7 @@ private struct JobsPage: View {
         } label: {
             Image(systemName: "ellipsis")
                 .frame(width: 44, height: 44)
-                .background(Theme.surfaceRaised, in: Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Task options")
         .buttonStyle(.plain)

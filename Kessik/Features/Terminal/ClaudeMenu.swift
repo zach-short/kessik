@@ -124,3 +124,22 @@ extension ClaudeMenu {
         line.trimmingCharacters(in: CharacterSet(charactersIn: "│ "))
     }
 }
+
+
+/// This is an environment setup panel, separate from numbered questions in a reply.
+enum ClaudeSetup {
+    static let title = "Teach auto mode about your environment?"
+
+    static func visible(_ lines: [String]) -> Bool {
+        let rows = lines.suffix(30).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = rows.lastIndex(of: title),
+              let footer = rows.lastIndex(where: {
+                  $0.lowercased().contains("space to toggle") && $0.lowercased().contains("esc to cancel")
+              }), first < footer, rows.count - footer <= 2 else { return false }
+        let body = rows[first..<footer]
+        return body.contains { $0.contains("Also scan shell history") }
+            && body.contains { $0.contains("Also scan your other repos") }
+            && body.contains { $0.hasPrefix("❯") }
+            && body.contains { $0.hasSuffix("Continue") }
+    }
+}

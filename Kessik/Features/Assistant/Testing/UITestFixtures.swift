@@ -104,6 +104,7 @@ enum UITestFixtures {
         return [
             connected,
             handoff,
+            UITestFixture(name: "drawerPages", flags: [sample], settings: [SettingsKey.remoteEnabled: true]),
             UITestFixture(name: "settings", open: .settings([], setup: nil)),
             UITestFixture(name: "settingsPush", open: .settings([.appearance], setup: nil)),
         ]

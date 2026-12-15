@@ -61,15 +61,7 @@ enum ShellTab: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// Whether the chat box shows on this tab. Kessik Home draws one chat box in the shell above
-    /// the bar, on every tab. The public edition draws its box inside the Chat page, so only there.
-    var showsComposer: Bool {
-        #if KESSIK_HOME
-        true
-        #else
-        self == .chat
-        #endif
-    }
+    var showsComposer: Bool { self == .chat }
 
     /// Whether the shell itself draws the chat box (Kessik Home), rather than the Chat page.
     static var shellOwnsComposer: Bool {
@@ -91,15 +83,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         case .chat, .sessions, .remote: false
         #endif
         }
-    }
-
-    /// The tab that a send from `tab` lands on: Chat, except Tasks, where the box adds a task and
-    /// the page stays (owner, 2026-12-11).
-    static func tabAfterSend(from tab: ShellTab) -> ShellTab {
-        #if KESSIK_HOME
-        if tab == .tasks { return .tasks }
-        #endif
-        return .chat
     }
 
     /// The tabs to show. Remote is a tab only in the public edition, and only while it is on.
@@ -201,7 +184,7 @@ enum ShellRoute: Equatable {
 
     #if KESSIK_HOME
     static let tasks = ShellRoute.tasksList
-    /// The round Sessions button: today's Sessions screen as a sheet, until item 62.
+    /// The optional shortcut opens the same Sessions page as the drawer.
     static let sessionsButton = ShellRoute.sessionsSheet
     /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
     static let macsButton = ShellRoute.sessionsSheet
@@ -234,6 +217,17 @@ enum ShellSheet: String, CaseIterable, Identifiable {
     #endif
 
     var id: String { rawValue }
+
+    var fullPage: Bool {
+        #if KESSIK_HOME
+        switch self {
+        case .remote, .aboutMe, .drafts, .health, .capabilities, .settings, .sessions, .macs, .guides: true
+        case .quickConnect, .connection: false
+        }
+        #else
+        false
+        #endif
+    }
 
     /// The heights the sheet stops at (item 84, finding T6). Sessions opens half way and lets the
     /// page behind take touches; Health and Connection open short; the rest open full height.
@@ -587,11 +581,11 @@ struct Shell: View {
     @State private var profiles = ChatProfiles()
     /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
+    @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @State private var showsHome = TideFocus.startsAtHome
     @State private var focusTask: TaskItem?
     @State private var taskReadFailed = false
     @State private var focusAccount: AssistantListAccount?
-    @State private var noteDraft = ""
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, assistantUser) }
     private var atHome: Bool {
         showsHome && tab == .chat && assistantEnabled && chats.state.path.isEmpty && outbox.pending == nil
@@ -618,7 +612,7 @@ struct Shell: View {
     }
 
     #if KESSIK_HOME
-    private var showsComposer: Bool { assistantEnabled && !(tab == .chat && outbox.boxHidden) }
+    private var showsComposer: Bool { assistantEnabled && tab.showsComposer && !outbox.boxHidden }
     #endif
 
     /// The pages of the tabs. iOS 26 and later: `SystemTabShell`, the system tab bar with each
@@ -631,9 +625,9 @@ struct Shell: View {
                 scrollingPage(item)
             } topBar: {
                 topBar
-            } composer: {
+            } composer: { down in
                 #if KESSIK_HOME
-                if showsComposer { tabComposer }
+                if showsComposer { tabComposer(drop: down) }
                 #endif
             } badge: { item in
                 badgeCount(item)
@@ -669,7 +663,7 @@ struct Shell: View {
     /// bottom layers, so the chat box's own text field keeps its own scrolling (item 96 audit).
     private func scrollingPage(_ item: ShellTab) -> some View {
         trackedPage(item)
-            .contentMargins(.bottom, Theme.Space.xl, for: .scrollContent)
+            .contentMargins(.bottom, ShellTab.shellOwnsComposer && item == .chat ? 0 : Theme.Space.xl, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .environment(\.shellComposerTop, composerTop)
     }
@@ -695,14 +689,21 @@ struct Shell: View {
                                  tab = .tasks
                              }, settings: { present(.settings) })
                         .id(account)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -24)))
                 }
             }
+            .animation(reduceMotion ? Theme.Motion.fade : .easeInOut(duration: 0.28), value: atHome)
             .onChange(of: outbox.pending) { _, pending in
                 if pending != nil { showsHome = false }
             }
-            #endif
+            // Keep the drawer zoom out of the navigation stacks and scroll measurements.
+            .coordinateSpace(name: "KessikPage")
+            .modifier(DrawerZoom(scale: Drawer<ShellPlace, EmptyView>.pageScale(
+                progress: drawerProgress, reduceMotion: reduceMotion)))
+            #else
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
                          anchor: .trailing)
+            #endif
             .background(Theme.background.ignoresSafeArea())
             .overlay {
                 // The drawer passes touches through itself while it is closed, except the edge strip.
@@ -719,7 +720,11 @@ struct Shell: View {
                 }
                 #endif
             }
-            .sheet(item: $sheet, onDismiss: sheetClosed) { item in
+            .fullScreenCover(item: presentation(page: true), onDismiss: sheetClosed) { item in
+                sheetContent(item)
+                    .environment(\.pageBack, { sheet = nil })
+            }
+            .sheet(item: presentation(page: false), onDismiss: sheetClosed) { item in
                 sheetContent(item)
                     .modifier(ShellSheetPresentation(sheet: item) { sheet = nil })
             }
@@ -731,11 +736,11 @@ struct Shell: View {
             .environment(\.openAgentTarget) { go($0) }
             #if KESSIK_HOME
             .environment(outbox)
+            .onChange(of: typingFocus) { outbox.focused = typingFocus && tab == .chat }
             .environment(chats)
             .environment(profiles)
             .environment(\.channelAccent, profiles.profile().accent)
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
-            .onChange(of: account) { _, _ in noteDraft = "" }
             .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
                                 enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
                                 review: chats.reviewRevision)) { await loadTaskBadge() }
@@ -803,6 +808,12 @@ struct Shell: View {
             nextSheet = item
             sheet = nil
         }
+    }
+
+    private func presentation(page: Bool) -> Binding<ShellSheet?> {
+        Binding(get: { sheet?.fullPage == page ? sheet : nil }, set: { value in
+            if value != nil || sheet?.fullPage == page { sheet = value }
+        })
     }
 
     private func sheetClosed() {
@@ -1039,12 +1050,15 @@ struct Shell: View {
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
                 }
-                FloatingButton(accessibilityLabel: ShellStatusTone.centreLabel(connection.status)) {
-                    perform(ShellRoute.statusButton)
-                } label: {
-                    StatusMark(tint: tone.color)
+                #if KESSIK_HOME
+                if tab == .tasks {
+                    Text("Tasks").font(.appHeadline).accessibilityAddTraits(.isHeader)
+                } else {
+                    connectionButton(tone)
                 }
-                .accessibilitySortPriority(2)
+                #else
+                connectionButton(tone)
+                #endif
             }
             .accessibilityElement(children: .contain)
         }
@@ -1052,10 +1066,17 @@ struct Shell: View {
         .padding(.vertical, Theme.Space.xs)
     }
 
+    private func connectionButton(_ tone: ShellStatusTone) -> some View {
+        FloatingButton(accessibilityLabel: ShellStatusTone.centreLabel(connection.status)) {
+            perform(ShellRoute.statusButton)
+        } label: {
+            StatusMark(tint: tone.color)
+        }
+        .accessibilitySortPriority(2)
+    }
+
     #if KESSIK_HOME
-    /// The chat box above the bar on every tab. Sending from another tab opens Chat first, then
-    /// hands the text to the open chat. The draft lives in `ChatOutbox`, so typed text stays when
-    /// the tab changes.
+    /// Only Chat owns a message field. Personal notes use a separate editor.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
             composerNotice
@@ -1069,7 +1090,7 @@ struct Shell: View {
     /// tap starts typing; while typing, the focused box takes its place in the same inset, so it
     /// rides the on-screen keyboard and, with a hardware keyboard, stays above the tab bar (item
     /// 95, finding F3). Item 40's notice that notifications are off goes in `notificationsSlot`.
-    private var tabComposer: some View {
+    private func tabComposer(drop: CGFloat) -> some View {
         VStack(spacing: Theme.Space.xs) {
             notificationsSlot
             composerNotice
@@ -1088,9 +1109,9 @@ struct Shell: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, Theme.Space.xs)
-        // Where the box starts on the screen, so a chat can keep its last message above it, at any
-        // height of the box and with the keyboard up or down (item 124).
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
+        // Measure the box before its visible drop so the chat margin stays fixed during a swipe.
+        .visualEffect { content, _ in content.offset(y: drop) }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).minY } action: { composerTop = $0 }
         .onDisappear { composerTop = nil }
     }
 
@@ -1102,22 +1123,7 @@ struct Shell: View {
         let focus: Binding<Bool>? = usesSystemTabBar
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : $typingFocus
-        #if KESSIK_HOME
-        let text = tab == .tasks ? $noteDraft : $outbox.draft
-        let prompt = tab == .tasks ? "Add a task" : "Message"
-        #else
-        let prompt = "Message"
-        let text = $outbox.draft
-        #endif
-        return PillComposer(text: text, prompt: prompt, isFocused: focus, inAccessory: inAccessory) { text in
-            let next = ShellTab.tabAfterSend(from: tab)
-            #if KESSIK_HOME
-            if next == .tasks {
-                outbox.taskDraft = text
-                return
-            }
-            #endif
-            tab = next
+        return PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory) { text in
             outbox.submit(text)
         }
     }
@@ -1144,7 +1150,11 @@ struct Shell: View {
     /// only: the public edition has a Sessions tab.
     private var sessionsCorner: (() -> Void)? {
         #if KESSIK_HOME
-        { perform(ShellRoute.sessionsButton) }
+        #if DEBUG
+        if SampleFlag.on("-KessikSampleSessions") { return { perform(ShellRoute.sessionsButton) } }
+        #endif
+        guard pinSessions else { return nil }
+        return { perform(ShellRoute.sessionsButton) }
         #else
         nil
         #endif
@@ -1161,14 +1171,14 @@ struct Shell: View {
     // MARK: Sheets
 
     /// A sheet's page. The shell draws the system navigation bar and the title for the pages that
-    /// have no stack of their own. No sheet has a Done or Close button: a swipe down closes it.
+    /// have no stack of their own. Full pages return through the leading Back button.
     @ViewBuilder
     private func sheetContent(_ item: ShellSheet) -> some View {
         switch item {
         case .sessions:
             // Remote is a drawer place, so the sheet needs no Remote button of its own.
             SessionsView()
-                .environment(\.pageHeaderTitle, .inline)
+                .environment(\.pageHeaderTitle, item.fullPage ? .hidden : .inline)
         case .settings:
             SettingsView(start: start.settings, setup: start.setup)
         case .remote:
@@ -1473,7 +1483,7 @@ private struct ShellSheetStack<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            titled.navigationBarTitleDisplayMode(.inline)
+            titled.navigationBarTitleDisplayMode(.inline).modifier(PageBack())
         }
     }
 
@@ -1681,3 +1691,42 @@ private struct ShellMacsMenu: View {
     }
 }
 #endif
+
+#if KESSIK_HOME
+/// Scale one rendered page around the title line. Never resize its safe areas or text.
+private struct DrawerZoom: ViewModifier {
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        let factor = scale
+        content.visualEffect { page, proxy in
+            page.scaleEffect(factor, anchor: UnitPoint(x: 1,
+                y: min(1, 26 / max(1, proxy.size.height))))
+        }
+    }
+}
+#endif
+
+
+extension EnvironmentValues {
+    @Entry var pageBack: (() -> Void)? = nil
+}
+
+/// Only the root of a full page gets this control. Deeper links use the native stack.
+struct PageBack: ViewModifier {
+    @Environment(\.pageBack) private var back
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if let back {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: back) {
+                        Image(systemName: "chevron.left").fontWeight(.semibold)
+                    }
+                    .accessibilityLabel("Back")
+                }
+            }
+        }
+        .accessibilityAction(.escape) { back?() }
+    }
+}

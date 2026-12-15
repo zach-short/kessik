@@ -1,5 +1,19 @@
 import SwiftUI
 
+enum SceneWeather: String, CaseIterable {
+    case clear = "Clear", clouds = "Clouds", rain = "Rain", snow = "Snow"
+    static let key = "home.tide.weather"
+
+    var symbol: String {
+        switch self {
+        case .clear: "sun.max"
+        case .clouds: "cloud"
+        case .rain: "cloud.rain"
+        case .snow: "snowflake"
+        }
+    }
+}
+
 enum TideScene: String, CaseIterable {
     case harbor = "Harbor"
     case mesa = "Red Canyon"
@@ -56,6 +70,7 @@ struct TideLight: Equatable {
 struct TideArtwork: View {
     let scene: TideScene
     var animate = false
+    var weather = SceneWeather.clear
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -64,7 +79,7 @@ struct TideArtwork: View {
         if scene != .plain {
             TimelineView(.everyMinute) { clock in
                 TideFrame(scene: scene, light: TideLight(date: clock.date),
-                          time: animate && phase == .active && !reduceMotion && !lowPower ? nil : 0)
+                          time: animate && phase == .active && !reduceMotion && !lowPower ? nil : 0, weather: weather)
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -80,6 +95,7 @@ struct TideFrame: View {
     let scene: TideScene
     let light: TideLight
     let time: TimeInterval?
+    var weather = SceneWeather.clear
 
     var body: some View {
         ZStack {
@@ -99,7 +115,7 @@ struct TideFrame: View {
     private func layer(_ draw: @escaping (Landscape) -> Void) -> some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 400, y: size.height / 345)
-            draw(Landscape(c: context, light: light))
+            draw(Landscape(c: context, light: light, weather: scene == .plain ? .clear : weather))
         }
     }
 }
@@ -107,6 +123,7 @@ struct TideFrame: View {
 private struct Landscape {
     var c: GraphicsContext
     let light: TideLight
+    var weather = SceneWeather.clear
     typealias Point = (CGFloat, CGFloat)
 
     func background(_ scene: TideScene) {
@@ -164,10 +181,12 @@ private struct Landscape {
         let stops = zip(colors, [0.0,0.52,0.80,1.0]).map { Gradient.Stop(color: $0, location: $1) }
         c.fill(Path(CGRect(x: 0,y: 0,width: 400,height: 345)), with:
                 .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: 0,y: 236)))
-        stars(130, height: 183)
+        if weather == .clear || weather == .clouds { stars(130, height: 183) }
         let x = sun.0, y = sun.1 - light.day*16 - light.night*10
         let glow = light.tint(0xffdea2, day: 0xfffbcd, night: 0x96cfff)
         let disc = light.tint(0xfff3c9, day: 0xffffee, night: 0xe4f3ff)
+        defer { cloudCover() }
+        guard weather == .clear || weather == .clouds else { return }
         halo(x,y,97-32*light.night,glow.opacity(0.7-0.32*light.night))
         dot(x,y,radius*(1-0.29*light.night),disc)
         if light.night > 0 {
@@ -177,7 +196,45 @@ private struct Landscape {
     }
 
 
+    private func cloudCover() {
+        guard weather != .clear else { return }
+        let mist = light.tint(0x978fa4, day: 0xb5c6d0, night: 0x39496a)
+        let overcast = weather != .clouds
+        let gradient = Gradient(colors: [ink(0x1c283f).opacity(overcast ? 0.5 : 0.12),
+                                         mist.opacity(overcast ? 0.42 : 0.08), .clear])
+        c.fill(Path(CGRect(x: 0, y: 0, width: 400, height: 240)),
+               with: .linearGradient(gradient, startPoint: .zero, endPoint: CGPoint(x: 0, y: 240)))
+    }
+
+    private func weatherMotion(_ time: Double) {
+        guard weather != .clear else { return }
+        let mist = light.tint(0xb8a6b4, day: 0xdce6ed, night: 0x55678a)
+        var cloud = self
+        cloud.c.scaleBy(x: 1, y: 0.29)
+        for i in 1...16 {
+            let drift = 11*sin(time*0.048 + Double(i))
+            cloud.halo(noise(i)*440-20+drift, 285+noise(i+43)*225, 62+noise(i+70)*85, mist.opacity(0.32))
+        }
+        guard weather == .rain || weather == .snow else { return }
+        let snow = weather == .snow
+        for i in 1...56 {
+            let depth = noise(i+100)
+            let rate = (snow ? 12.0 : 116.0) * (0.7 + depth)
+            let y = (noise(i+50)*360 + time*rate).truncatingRemainder(dividingBy: 360) - 10
+            let x = noise(i)*440 - 20 + (snow ? 6*sin(time*0.55+Double(i)) : -0.11*y)
+            if snow {
+                dot(x, y, 0.65+depth, .white.opacity(0.24+depth*0.38))
+            } else {
+                var drop = Path()
+                drop.move(to: CGPoint(x: x, y: y))
+                drop.addLine(to: CGPoint(x: x+0.9, y: y-5-depth*5))
+                c.stroke(drop, with: .color(.white.opacity(0.12+depth*0.20)), lineWidth: 0.75)
+            }
+        }
+    }
+
     func motion(_ scene: TideScene, _ time: TimeInterval) {
+        defer { weatherMotion(time) }
         switch scene {
         case .harbor:
             ripples(time, y: 238, depth: 72, reflection: 286)

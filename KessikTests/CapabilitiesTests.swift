@@ -160,6 +160,23 @@ final class TideSceneTests: XCTestCase {
         }
     }
 
+    func testManualWeatherFramesAndNoScene() throws {
+        func frame(_ scene: TideScene, _ weather: SceneWeather, _ time: Double) throws -> Data {
+            let view = TideFrame(scene: scene, light: TideLight(hour: 10), time: time, weather: weather)
+                .frame(width: 400, height: 345)
+            return try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData())
+        }
+        let empty = try frame(.plain, .clear, 0)
+        let clear = try frame(.harbor, .clear, 0)
+        for effect in [SceneWeather.rain, .clouds, .snow] {
+            XCTAssertEqual(try frame(.plain, effect, 0), empty)
+            let still = try frame(.harbor, effect, 0)
+            XCTAssertEqual(try frame(.harbor, effect, 0), still)
+            XCTAssertNotEqual(still, clear)
+            XCTAssertNotEqual(try frame(.harbor, effect, 2), still)
+        }
+    }
+
     func testEverySceneMovesAndRelightsExceptNone() throws {
         for scene in TideScene.allCases {
             func frame(_ hour: Double, _ time: Double) throws -> Data {

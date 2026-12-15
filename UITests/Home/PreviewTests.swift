@@ -53,6 +53,195 @@ final class PreviewTests: XCTestCase {
         keepScreenshot("profile-aurora")
     }
 
+    func testTaskFlow() throws {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-KessikPreviewQuestions", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let editor = app.buttons["New note"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let question = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Which changes should I include?'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        keepScreenshot("profile-tasklist")
+        question.tap()
+        XCTAssertTrue(app.buttons["Review setup"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+        keepScreenshot("profile-answer")
+        app.buttons["Back"].firstMatch.tap()
+        editor.tap()
+        let field = app.textFields["Write a note"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("Review the release")
+        keepScreenshot("profile-note")
+        app.buttons["Save"].firstMatch.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review the release'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        saved.swipeLeft(velocity: .fast)
+        if app.buttons["Delete"].exists { app.buttons["Delete"].tap() }
+        let undo = app.buttons["Undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        keepScreenshot("profile-undo")
+        undo.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 2))
+        saved.swipeLeft(velocity: .fast)
+        if app.buttons["Delete"].exists { app.buttons["Delete"].tap() }
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(saved.exists)
+        app.buttons["Ask agent"].firstMatch.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        keepScreenshot("profile-chatwait")
+    }
+
+    func testDrawerKeepsHomeStill() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let scene = app.buttons["Choose scene"].firstMatch
+        XCTAssertTrue(scene.waitForExistence(timeout: 8))
+        let initial = scene.frame
+        app.buttons["Open the menu"].firstMatch.tap()
+        let close = app.buttons["Close the menu"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
+        keepScreenshot("profile-drawer")
+        if scene.exists { XCTAssertEqual(scene.frame.midY, initial.midY, accuracy: 1) }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        keepScreenshot("profile-after-drawer")
+        XCTAssertEqual(scene.frame.midY, initial.midY, accuracy: 1)
+    }
+
+    func testDrawerKeepsTasksAligned() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let title = app.staticTexts["Tasks"].firstMatch
+        let control = app.buttons["Task options"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 8))
+        let before = title.frame
+        let gap = control.frame.midY - before.midY
+        app.buttons["Open the menu"].firstMatch.tap()
+        let close = app.buttons["Close the menu"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
+        keepScreenshot("profile-tasksdrawer")
+        if title.exists && control.exists {
+            XCTAssertEqual(title.frame.midY, before.midY, accuracy: 2)
+            XCTAssertEqual(control.frame.midY - title.frame.midY, gap * 0.97, accuracy: 2)
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 4))
+        keepScreenshot("profile-after-drawer")
+        XCTAssertEqual(title.frame.midY, before.midY, accuracy: 1)
+        XCTAssertEqual(control.frame.midY - title.frame.midY, gap, accuracy: 1)
+    }
+
+    func testSessionsFromMenu() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Sessions"].firstMatch.exists)
+        keepScreenshot("profile-twotabs")
+        menu.tap()
+        let sessions = app.buttons["Sessions"].firstMatch
+        XCTAssertTrue(sessions.waitForExistence(timeout: 4))
+        sessions.tap()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        app.swipeDown()
+        XCTAssertTrue(back.isHittable)
+        keepScreenshot("profile-sessionpage")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Task options"].firstMatch.isHittable)
+    }
+
+    func testDrawerPages() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "drawerPages", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        for name in ["Remote", "Shadow drafts", "Settings", "About me"] {
+            XCTAssertTrue(menu.waitForExistence(timeout: 8))
+            menu.tap()
+            if name == "Remote" { app.buttons["More"].firstMatch.tap() }
+            let link = app.buttons[name].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 4))
+            link.tap()
+            let back = app.buttons["Back"].firstMatch
+            guard back.waitForExistence(timeout: 5) else {
+                keepScreenshot("profile-missing-back")
+                return XCTFail("Missing Back on \(name)")
+            }
+            if name == "About me" {
+                // Only cancel a system check. Never authenticate on behalf of the owner.
+                let cancel = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Cancel"].firstMatch
+                if cancel.waitForExistence(timeout: 2) { cancel.tap() }
+            }
+            app.swipeDown()
+            XCTAssertTrue(back.isHittable)
+            keepScreenshot("profile-page-" + name.replacingOccurrences(of: " ", with: ""))
+            back.tap()
+            XCTAssertTrue(back.waitForNonExistence(timeout: 4))
+        }
+    }
+
+    func testKeyboardShowsLatest() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let last = app.staticTexts["Message 150."].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        app.scrollPageUp()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.waitForExistence(timeout: 4))
+        keepScreenshot("profile-keyboard")
+        let gap = field.frame.minY - last.frame.maxY
+        XCTAssertTrue(last.isHittable)
+        XCTAssertGreaterThan(gap, 0)
+        XCTAssertLessThan(gap, 65)
+    }
+
+    func testTaskEnd() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleAll", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["New note"].waitForExistence(timeout: 8))
+        app.swipeUp()
+        app.swipeUp()
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done,'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        XCTAssertTrue(done.isHittable)
+        keepScreenshot("profile-taskend")
+        done.tap()
+        app.swipeUp()
+        keepScreenshot("profile-taskexpanded")
+    }
+
+    func testSceneWeather() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let scene = app.buttons["Choose scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout: 8))
+        for effect in ["Clouds", "Rain", "Snow", "Clear"] {
+            scene.tap()
+            let button = app.buttons[effect]
+            XCTAssertTrue(button.waitForExistence(timeout: 4))
+            button.tap()
+            XCTAssertTrue(button.isSelected)
+            if effect == "Snow" { keepScreenshot("profile-weather") }
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 4))
+            keepScreenshot("profile-sky-" + effect)
+        }
+    }
+
     func testHomeScenes() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
                                          "-appearance", "dark"])
@@ -68,7 +257,9 @@ final class PreviewTests: XCTestCase {
             let option = app.buttons[choice]
             guard option.waitForExistence(timeout: 4) else { return XCTFail("Missing scene \(choice)") }
             if name == "canyon" { keepScreenshot("profile-scenes") }
-            option.tap()
+            if !option.isHittable { app.swipeUp() }
+            let tile = option.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
+            tile.tap()
             XCTAssertTrue(option.waitForNonExistence(timeout: 4))
             XCTAssertEqual(scene.value as? String, choice)
             keepScreenshot("profile-" + name)

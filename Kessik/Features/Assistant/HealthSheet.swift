@@ -48,6 +48,7 @@ struct HealthSheet: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Server health")
+            .modifier(PageBack())
             .navigationBarTitleDisplayMode(.inline)
             // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
             .task { await load() }

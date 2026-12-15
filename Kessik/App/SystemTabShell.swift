@@ -33,7 +33,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @ViewBuilder var topBar: () -> TopBar
     /// The chat box at the bottom of the selected page. Empty in the public edition, whose Chat
     /// page draws its own box.
-    @ViewBuilder var composer: () -> Composer
+    @ViewBuilder var composer: (CGFloat) -> Composer
     /// A count that needs the owner, per tab, shown as the tab's badge. Zero shows none.
     var badge: (ShellTab) -> Int = { _ in 0 }
 
@@ -78,12 +78,8 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                             #if DEBUG && targetEnvironment(simulator)
                             DebugState.shared.offset = y
                             #endif
-                            var next = bar
-                            if next.scrolled(to: y, byUser: userScrolling && item != .chat) {
-                                withAnimation(motion) { bar = next }
-                            } else {
-                                bar = next
-                            }
+                            let track = userScrolling && item != .chat && !ShellTab.shellOwnsComposer
+                            withAnimation(motion) { bar.scrolled(to: y, byUser: track) }
                         }
                         // Only a finger reversal can reopen the chat bar. The elastic return,
                         // a row growing and a programmatic jump all move the content offset.
@@ -168,11 +164,8 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
         return ZStack(alignment: .bottomLeading) {
             VStack(spacing: Theme.Space.s) {
                 let down = bar.minimized && !keyboardUp ? drop : 0
-                composer()
+                composer(down)
                     .padding(.leading, down == 0 ? 0 : side)
-                    // Drawn lower, measured in place: the chat's bottom margin reads the box top, and a
-                    // measured move changed that margin and scrolled the chat down.
-                    .visualEffect { content, _ in content.offset(y: down) }
                     .zIndex(1)
                 if !keyboardUp {
                     PillTabBar(tabs: pillTabs, selection: $selection, bottomGap: Theme.Space.xs, fills: true)
@@ -294,8 +287,10 @@ struct ShellBottomBarsHidden: PreferenceKey {
 /// system tab bar's `.onScrollDown` minimize and the prototype: a scroll down of more than `travel`
 /// points, past `topZone` from the top, minimizes; a scroll up of more than `travel` points expands.
 /// A tap on the minimized tab, a tab change and a sent message also expand (see `SystemTabShell`).
-/// Pure, so a test drives it with offsets.
-struct TabBarMinimizer: Equatable {
+/// Only a change to minimized should update the shell and its pages. Keep the scroll
+/// history out of observation so a fast swipe does not rebuild the chat every frame.
+@Observable
+final class TabBarMinimizer {
     static let travel: CGFloat = 6
     static let topZone: CGFloat = 40
 
@@ -305,27 +300,25 @@ struct TabBarMinimizer: Equatable {
 
     private(set) var minimized = false
     /// The offset of the last change of state.
-    private var changedAt: CGFloat?
+    @ObservationIgnored private var changedAt: CGFloat?
     /// Where the current run of scrolling in one direction started.
-    private var anchor: CGFloat = 0
-    private var last: CGFloat = 0
+    @ObservationIgnored private var anchor: CGFloat = 0
+    @ObservationIgnored private var last: CGFloat = 0
 
     /// Reports the page's new vertical offset (0 at the top). `byUser` is false for a scroll that code
     /// made (the chat's jump to its newest message): it moves the anchor and never changes the state.
-    /// Returns true when `minimized` changed.
-    @discardableResult
-    mutating func scrolled(to y: CGFloat, byUser: Bool = true) -> Bool {
+    func scrolled(to y: CGFloat, byUser: Bool = true) {
         guard byUser else {
             last = y
             anchor = y
-            return false
+            return
         }
         // A turn in direction starts a new run from the last offset.
         if (y > last && last < anchor) || (y < last && last > anchor) { anchor = last }
         last = y
         let before = minimized
-        if let changedAt, y > 0, abs(y - changedAt) < Self.settle { return false }
-        if y <= 0 {
+        if let changedAt, y > 0, abs(y - changedAt) < Self.settle { return }
+        if y <= 0, minimized {
             minimized = false
         } else if !minimized, y - anchor > Self.travel, y > Self.topZone {
             minimized = true
@@ -336,7 +329,6 @@ struct TabBarMinimizer: Equatable {
             anchor = y
             changedAt = y
         }
-        return minimized != before
     }
 
     /// The page's vertical offset for `scrolled(to:)`: 0 at the top, held at the bottom end. A pull
@@ -349,14 +341,14 @@ struct TabBarMinimizer: Equatable {
 
     var canMinimize: Bool { last > Self.topZone }
 
-    mutating func minimize() {
+    func minimize() {
         minimized = true
         anchor = last
         changedAt = nil
     }
 
     /// Expands at once, for a tap on the minimized tab, a tab change or a sent message.
-    mutating func expand() {
+    func expand() {
         minimized = false
         anchor = last
         changedAt = nil

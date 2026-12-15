@@ -38,6 +38,10 @@ struct ChatView: View {
     /// The jobs list, read beside the chat: it gives the task lines their newest state and makes
     /// the needs-input lines at the end of the chat (item 126). Shown on the phone only.
     @State private var jobs: [Assistant.Job] = []
+    @State private var waiting = WaitingQuestions()
+    @State private var questionRead = 0
+    private var questionAccount: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
+    private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
     /// The task whose thread is open over the chat.
     @State private var thread: TaskThreadTarget?
     /// True once this chat's messages came back (a new chat has none to wait for).
@@ -145,7 +149,7 @@ struct ChatView: View {
                     if let error { Notice.failure(error) }
                     // A physical end target includes the full composer clearance, even when
                     // the newest message sits in the measured page or has reply buttons.
-                    Color.clear.frame(height: boxOverlap + Theme.Space.l)
+                    Color.clear.frame(height: boxOverlap + Theme.Space.xs)
                         .accessibilityHidden(true).id("chat-end")
                 }
                 .padding(.horizontal, Theme.Space.l)
@@ -155,13 +159,29 @@ struct ChatView: View {
             .scrollDismissesKeyboard(.interactively)
             // The chat box floats over the page. If the stack did not give the list the room under
             // the box, the list takes it here, so the newest message ends above the box (item 124).
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { scrollBottom = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
             .modifier(ChatEndTracker(atEnd: $atEnd))
             // A move of the box keeps the newest message above it only for an owner at the end.
             // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
             // chat jumped to its end from anywhere (owner, 2026-12-11).
             .onChange(of: boxOverlap) { if atEnd { scrollDown(proxy) } }
-            .refreshable { await refresh() }
+            // An explicit tap returns to the latest reply. The keyboard can shrink both
+            // the scroll view and the composer by the same amount, leaving overlap unchanged.
+            .onChange(of: outbox.focused) { _, focused in
+                if focused && root && !readOnly { scrollDown(proxy) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if root && !readOnly && outbox.focused && atEnd { scrollDown(proxy) }
+            }
+            .refreshable { await refresh(); questionRead += 1 }
+            .onChange(of: thread) { if thread == nil { questionRead += 1 } }
+            .onChange(of: link.state) { questionRead += 1 }
+            .task(id: questionKey) {
+                let result = await WaitingQuestions.read(questionKey, link: link)
+                guard !Task.isCancelled else { return }
+                waiting = result
+                if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
+            }
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { scrollDown(proxy) }
             .onChange(of: thinking) { scrollDown(proxy) }
@@ -324,7 +344,8 @@ struct ChatView: View {
     /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
     /// turn is not one of them.
     private var needsInput: [TaskItem] {
-        jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }
+        jobs.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
+            .filter { $0.look.state == .needsInput }
     }
 
     /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
@@ -862,23 +883,23 @@ struct TypingBubble: View {
 /// `atEnd` stays true, as before 2026-12-11.
 private struct ChatEndTracker: ViewModifier {
     @Binding var atEnd: Bool
-    /// The points from the bottom of the visible list to the end of the chat, kept by every scroll.
-    @State private var endDistance: CGFloat = 0
+    /// Keep the latest threshold result for the start of a gesture, including after layout changes.
+    @State private var nearEnd = true
     @State private var ownerScrolling = false
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content
-                .onScrollGeometryChange(for: CGFloat.self) {
+                .onScrollGeometryChange(for: Bool.self) {
                     ChatView.distanceToEnd(offset: $0.contentOffset.y, container: $0.containerSize.height,
-                                           content: $0.contentSize.height, bottom: $0.contentInsets.bottom)
-                } action: { _, distance in
-                    endDistance = distance
-                    if ownerScrolling { atEnd = distance <= ChatView.endSlack }
+                                           content: $0.contentSize.height, bottom: $0.contentInsets.bottom) <= ChatView.endSlack
+                } action: { _, near in
+                    nearEnd = near
+                    if ownerScrolling { atEnd = near }
                 }
                 .onScrollPhaseChange { _, phase in
                     ownerScrolling = phase == .interacting || phase == .decelerating
-                    if ownerScrolling { atEnd = endDistance <= ChatView.endSlack }
+                    if ownerScrolling { atEnd = nearEnd }
                 }
         } else {
             content

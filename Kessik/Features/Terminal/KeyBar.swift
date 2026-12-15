@@ -78,6 +78,8 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         ])
 
         stack.addArrangedSubview(key("esc") { $0.send([0x1b]) })
+        stack.addArrangedSubview(arrow("arrow.up", app: EscapeSequences.moveUpApp, normal: EscapeSequences.moveUpNormal))
+        stack.addArrangedSubview(arrow("arrow.down", app: EscapeSequences.moveDownApp, normal: EscapeSequences.moveDownNormal))
         ctrlButton = key("ctrl") { [weak self] t in
             t.controlModifier.toggle()
             self?.ctrlButton.isSelected = t.controlModifier
@@ -88,8 +90,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         stack.addArrangedSubview(key(icon: "arrow.left.to.line", label: "Shift Tab") { $0.send(EscapeSequences.cmdBackTab) })
         stack.addArrangedSubview(dragPad())
         stack.addArrangedSubview(arrow("arrow.left", app: EscapeSequences.moveLeftApp, normal: EscapeSequences.moveLeftNormal))
-        stack.addArrangedSubview(arrow("arrow.up", app: EscapeSequences.moveUpApp, normal: EscapeSequences.moveUpNormal))
-        stack.addArrangedSubview(arrow("arrow.down", app: EscapeSequences.moveDownApp, normal: EscapeSequences.moveDownNormal))
         stack.addArrangedSubview(arrow("arrow.right", app: EscapeSequences.moveRightApp, normal: EscapeSequences.moveRightNormal))
         reloadExtraKeys()
 
