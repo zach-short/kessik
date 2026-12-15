@@ -14,6 +14,21 @@ struct BoardRequest: Identifiable, Hashable {
     }
 
     static func parse(_ text: String, names: [String]) -> Self? {
+        parse(text, unnamed: "") { phrase, canPick in
+            func key(_ value: String) -> String {
+                value.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            }
+            let project = key(phrase)
+            guard !project.isEmpty else { return nil }
+            let matches = names.filter { key($0) == project }
+            if matches.count == 1 { return matches[0] }
+            // Before the first sync a simple, explicit project can still open the picker.
+            return canPick && phrase.range(of: #"^[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil ? "" : nil
+        }
+    }
+
+    /// Share the board grammar without applying chat spelling corrections to start requests.
+    static func parse(_ text: String, unnamed: String, match: (String, Bool) -> String?) -> Self? {
         // Normalize a pasted list item only for matching. Keep the original message for other intents.
         let query = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: #"^(?:[-*\x{2022}]|\d+[.)]) +"#, with: "", options: .regularExpression)
@@ -24,7 +39,7 @@ struct BoardRequest: Identifiable, Hashable {
         if query.range(of: lead + subject + end, options: .regularExpression) != nil,
            query.contains("board") || query.contains("passoff") || query.contains("row") {
             let number = query.range(of: #"[0-9]+"#, options: .regularExpression).flatMap { Int(query[$0]) }
-            return Self(project: "", number: number, openOnly: !query.contains("all "))
+            return Self(project: unnamed, number: number, openOnly: !query.contains("all "))
         }
         let patterns = [lead + subject + #" (?:for|in|from|on|of) (?:the )?(.+?)"# + end,
                         lead + #"(.+?)(?:['\x{2019}]s)? "# + subject + end]
@@ -32,23 +47,12 @@ struct BoardRequest: Identifiable, Hashable {
             guard let regex = try? NSRegularExpression(pattern: pattern),
                   let hit = regex.firstMatch(in: query, range: NSRange(query.startIndex..., in: query)),
                   let range = Range(hit.range(at: 1), in: query) else { continue }
-            func key(_ value: String) -> String {
-                value.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-            }
-            let project = key(String(query[range]))
-            let matches = names.filter { key($0) == project }
-            guard !project.isEmpty else { continue }
             let request = query.replacingCharacters(in: range, with: "")
             let number = request.range(of: #"[0-9]+"#, options: .regularExpression).flatMap { Int(request[$0]) }
-            if matches.count == 1 {
-                return Self(project: matches[0], number: number, openOnly: !request.contains("all "))
-            }
-            // The user can ask before the first project sync. Offer a picker without guessing.
-            if range.lowerBound != query.startIndex,
-               query[range].range(of: #"^[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil,
-               request.contains("board") || request.contains("row") || request.contains("passoff") {
-                return Self(project: "", number: number, openOnly: !request.contains("all "))
-            }
+            let canPick = range.lowerBound != query.startIndex &&
+                (request.contains("board") || request.contains("row") || request.contains("passoff"))
+            guard let project = match(String(query[range]), canPick) else { continue }
+            return Self(project: project, number: number, openOnly: !request.contains("all "))
         }
         return nil
     }
