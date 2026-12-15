@@ -61,7 +61,13 @@ REQUEST = re.compile(r"^(?:(?:please|also|then|now|and) +|(?:can|would|could) yo
 WORK = re.compile(REQUEST.pattern[:-3] + r"|list(?! only\b)|plan)\b")
 LIMIT = re.compile(r"\b(?:local(?:-only)?|spend nothing|cost nothing|zero.cost|"
                    r"keep (?:every|all|the) original|list only|no edits?)\b")
-TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.!]?$")
+TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$")
+# A capital letter alone never makes a project. "Plan dinner for Friday."
+# stays ordinary advice unless the conversation is about projects.
+EVIDENCE = re.compile(r"\b(?:project|projects|repo|repository)\b|^(?:defer|postpone) +\w|\w +can wait\b", re.I)
+CALENDAR = terms("""monday tuesday wednesday thursday friday saturday sunday weekend
+january february march april may june july august september october november december
+today tomorrow tonight easter christmas""")
 
 
 class Topic:
@@ -98,6 +104,9 @@ class Dialogue:
 
     def __init__(self, messages):
         self.clear()
+        self.evidence = any(m["role"] == "user" and (
+            EVIDENCE.search(unquoted(m["content"])) or WORKER.search(unquoted(m["content"]).lower()))
+            for m in messages)
         days = iter(getattr(messages, "days", ()))
         for m in messages:
             if m["role"] != "user":
@@ -132,13 +141,29 @@ class Dialogue:
             for word in re.findall(r"\b[A-Z][\w-]{1,63}\b", text):
                 if word.casefold() not in NOISE | {"both", "two", "three", "claude"}:
                     names.append(self.projects.setdefault(word.casefold(), word))
-        if not names and (WORKER.search(text.lower()) or WORK.match(text.lower())):
-            tail = re.search(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$", text)
-            if tail and tail[1].casefold() not in NOISE:
-                names.append(self.projects.setdefault(tail[1].casefold(), tail[1]))
+        if not names:
+            tail = self.trailing(text)
+            if tail:
+                names.append(self.projects.setdefault(tail.casefold(), tail))
         if not names:
             names = [self.projects[w] for w in re.findall(r"[\w-]+", text.casefold()) if w in self.projects]
         return list(dict.fromkeys(names))
+
+    def trailing(self, text):
+        """A trailing name scopes a request only with evidence that it is a project."""
+        low = text.lower()
+        tail = TAIL.search(text)
+        if not tail or tail[1].casefold() in NOISE:
+            return None
+        if (tail[1].casefold() in self.projects or WORKER.search(low)
+                or (REQUEST.match(low) and not independent_question(low))):
+            return tail[1]
+        # An unknown name opens the conversation's first project only. Once a
+        # project is known, a new destination needs explicit project wording.
+        if (WORK.match(low) and self.evidence and not self.projects
+                and tail[1].casefold() not in CALENDAR):
+            return tail[1]
+        return None
 
     def select(self, topics):
         self.active = topics
@@ -212,11 +237,15 @@ class Dialogue:
         revise = REVISE.search(q)
         lookup = RECALL.search(q) or (words & {"what", "which"} and
                                       words & {"choose", "chose", "decide", "prefer", "decision", "format"})
-        if self.active and not kind and "?" in text and re.search(r"\b(?:the|this) plan\b", q):
-            self.mode = "summary"
-            return
+        asked = re.search(r"\b(?:the|this) plan(?: (?:for|of|about|on|in) (.+))?$", q)
+        if self.active and not kind and "?" in text and asked:
+            # "What is the plan for dinner?" asks about something else.
+            other = terms(asked[1] or "") - {"the", "this", "that", "it", "project", "work"}
+            if other <= terms(self.here) | self.active[0].words:
+                self.mode = "summary"
+                return
         if not lookup and independent_question(q) and not kind and not (
-                WORK.match(q) and (SCOPE.search(text) or TAIL.search(text)) and "?" not in text):
+                WORK.match(q) and (SCOPE.search(text) or self.trailing(text)) and "?" not in text):
             return
         # A postponed project is an option, never a change of focus.
         deferred = re.fullmatch(
