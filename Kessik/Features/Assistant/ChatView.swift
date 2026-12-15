@@ -178,6 +178,9 @@ struct ChatView: View {
             // the box, the list takes it here, so the newest message ends above the box (item 124).
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
             .modifier(ChatEndTracker(atEnd: $atEnd))
+            .onChange(of: outbox.jumpRevision) {
+                if root && !readOnly { scrollDown(proxy) }
+            }
             // A move of the box keeps the newest message above it only for an owner at the end.
             // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
             // chat jumped to its end from anywhere (owner, 2026-12-11).

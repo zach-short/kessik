@@ -24,6 +24,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     @Environment(\.channelAccent) private var channelAccent
     var tabs: [ShellTab]
     @Binding var selection: ShellTab
+    var onChatReselected: () -> Void = {}
     /// Opens the Sessions sheet from the round corner button at the trailing end of the tab bar's
     /// line (item 138). Nil draws no button, as in the public edition, where Sessions is a tab.
     var onSessions: (() -> Void)?
@@ -54,7 +55,10 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
 
     private var buttonSelection: Binding<ShellTab> {
         Binding(get: { selection }, set: { next in
-            guard next != selection else { return }
+            guard next != selection else {
+                if next == .chat { onChatReselected() }
+                return
+            }
             if !reduceMotion { tabHost.crossfade() }
             selection = next
         })
@@ -203,7 +207,10 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     /// The current tab as one round button, the size of a bar.
     private var minimizedTab: some View {
         let count = badge(selection)
-        return Button(action: expand) {
+        return Button {
+            expand()
+            if selection == .chat { onChatReselected() }
+        } label: {
             Image(systemName: selection.symbol)
                 .symbolVariant(.fill)
                 .symbolRenderingMode(.hierarchical)

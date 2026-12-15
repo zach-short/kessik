@@ -396,6 +396,27 @@ final class PreviewTests: XCTestCase {
         }
     }
 
+    func testChatReselectionShowsLatestAboveComposer() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark", "-chat.showTabBar", "YES"])
+        app.launch()
+        defer { app.terminate() }
+        let last = app.staticTexts["Message 150."].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        app.scrollPageUp()
+        app.scrollPageUp()
+        XCTAssertFalse(last.isHittable)
+        let chat = app.buttons["Chat"].firstMatch
+        XCTAssertTrue(chat.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        chat.tap()
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'Message'")).firstMatch
+        let gap = field.frame.minY - last.frame.maxY
+        XCTAssertGreaterThan(gap, 0)
+        XCTAssertLessThan(gap, 65)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        keepScreenshot("chat-retap")
+    }
+
     func testKeyboardShowsLatest() {
         let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark"])
         app.launch()

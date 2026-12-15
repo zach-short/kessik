@@ -27,6 +27,7 @@ struct PendingSend: Equatable {
 @Observable
 final class ChatOutbox {
     var focused = false
+    var jumpRevision = 0
     static let waitNotice = "Wait for the reply to finish."
 
     static let deletingNotice = "This chat is being deleted."

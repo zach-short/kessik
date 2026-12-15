@@ -624,7 +624,7 @@ struct Shell: View {
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            SystemTabShell(tabs: tabs, selection: $tab, onSessions: sessionsCorner) { item in
+            SystemTabShell(tabs: tabs, selection: $tab, onChatReselected: returnToLatestChat, onSessions: sessionsCorner) { item in
                 scrollingPage(item)
             } topBar: {
                 topBar
@@ -791,6 +791,13 @@ struct Shell: View {
             .onPreferenceChange(ShellPagePushedKey.self) { value in
                 if let value { pushed[item] = value }
             }
+    }
+
+    private func returnToLatestChat() {
+        #if KESSIK_HOME
+        guard showsComposer, !atHome, chats.state.path.isEmpty else { return }
+        outbox.jumpRevision += 1
+        #endif
     }
 
     // MARK: Routing
@@ -1273,7 +1280,10 @@ struct Shell: View {
 
     private var bottomBar: some View {
         ShellGlassGroup {
-            PillTabBar(tabs: pillTabs, selection: $tab) {
+            PillTabBar(tabs: pillTabs, selection: Binding(get: { tab }, set: { next in
+                if next == .chat && tab == .chat { returnToLatestChat() }
+                else { tab = next }
+            })) {
                 if let sessionsCorner { SessionsCornerButton(action: sessionsCorner) }
             }
         }

@@ -800,7 +800,14 @@ struct ChatDrawer: View {
                 close()
                 onHome()
             }
-            route("Chat", icon: "bubble.left", selected: tab == .chat && !atHome, action: openEverything)
+            route("Chat", icon: "bubble.left", selected: tab == .chat && !atHome) {
+                if tab == .chat && !atHome && chats.state.path.isEmpty {
+                    close()
+                    outbox.jumpRevision += 1
+                } else {
+                    openEverything()
+                }
+            }
                 .accessibilityLabel("Everything")
                 .accessibilityInputLabels(["Chat", "Everything"])
                 .modifier(ChannelMenu(repo: nil, openChat: openEverything) { showTasks(nil) })
