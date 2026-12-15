@@ -93,6 +93,42 @@ final class TaskAskInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Stop and archive"].exists)
     }
 
+    func testWaitingWorkerQuestionFromMainChat() throws {
+        continueAfterFailure = false
+        app = .kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewQuestions"])
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertEqual(try debugState(app)["fixture"] as? String, "sampleTasks")
+        let previous = app.staticTexts["Nothing before noon. A call at 2 pm."].firstMatch
+        XCTAssertTrue(previous.waitForExistence(timeout: 6))
+        ask("Does task 46 need me?")
+        let activity = app.buttons["task.ask.activity"].firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 6))
+        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+                                                          "Which changes should I include?")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 6) && question.isHittable)
+        for choice in ["Only public changes", "All merged changes", "Choose a different range"] {
+            let match = NSPredicate(format: "label CONTAINS %@", choice)
+            XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 6), choice)
+            XCTAssertFalse(app.buttons.matching(match).firstMatch.exists, "Choice can act from Chat: \(choice)")
+        }
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+        XCTAssertFalse(app.buttons["Review setup"].exists)
+
+        // The setup prompt belongs to the worker. Read it without approving or replying.
+        tap(activity)
+        let setup = app.buttons["Review setup"].firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 6) && setup.isHittable)
+        XCTAssertTrue(question.waitForExistence(timeout: 6) && question.isHittable)
+        XCTAssertFalse(app.buttons["task.ask.open"].exists)
+        XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(activity.waitForExistence(timeout: 6))
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        tap(app.buttons["task.ask.back"].firstMatch)
+        XCTAssertTrue(previous.waitForExistence(timeout: 6))
+    }
+
     private var field: XCUIElement {
         let inputs = NSPredicate(format: "elementType == %d OR elementType == %d",
                                  XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)
