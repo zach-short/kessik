@@ -96,21 +96,29 @@ def bookmarks(worker, folder, goal, initial, resolve=proposal):
             data, command = resolve(worker, folder, goal, "\n".join(titles))
             commands = commands_for(command)
             if commands and all(c[0] == "replace" and operand(c, initial) for c in commands):
-                updated = list(titles)
-                for _, old, new in commands:
-                    index = next(i for i, title in enumerate(titles) if old in title.split())
-                    updated[index] = re.sub(rf"\b{old}\b", new, updated[index])
-                for index, title in enumerate(updated):
-                    if title == titles[index]:
-                        continue
-                    rows.nth(index).click(button="right")
-                    page.get_by_role("menuitem", name="Edit", exact=True).click()
-                    name = page.get_by_role("textbox", name="Name", exact=True)
-                    if name.input_value() != titles[index]:
-                        raise ValueError("Bookmark changed during the task")
-                    name.fill(title)
-                    page.get_by_role("button", name="Save", exact=True).click()
-                    page.get_by_role("dialog").wait_for(state="hidden")
+                # Resolve every word against the original snapshot, including rename cycles.
+                changes = {old: new for _, old, new in commands}
+                updated = [re.sub(r"\b[A-Za-z]+\b", lambda m: changes.get(m[0], m[0]), t) for t in titles]
+                if len(set(updated)) != len(updated):
+                    data["stop"] = "conflicting bookmark titles"
+                else:
+                    # The bookmark manager runs in a new, private offline profile.
+                    # Check every name and URL before issuing the first update.
+                    page.evaluate("""async ({expected, titles}) => {
+                        if (location.protocol !== "chrome:" || location.hostname !== "bookmarks")
+                            throw Error("Bookmark manager required");
+                        const api = chrome.bookmarks;
+                        const items = await api.getChildren("1");
+                        if (items.length !== expected.length || items.some((item, i) =>
+                            item.title !== expected[i].name || item.url !== expected[i].url))
+                            throw Error("Unexpected profile or stale bookmark");
+                        await Promise.all(items.map((item, i) => item.title === titles[i]
+                            ? null : api.update(item.id, {title: titles[i]})));
+                        const saved = await api.getChildren("1");
+                        if (saved.length !== titles.length || saved.some((item, i) =>
+                            item.id !== items[i].id || item.url !== items[i].url || item.title !== titles[i]))
+                            throw Error("Unexpected bookmark state");
+                    }""", {"expected": original, "titles": updated})
             else:
                 data["stop"] = "no unique, authorized title change"
         finally:

@@ -1,5 +1,19 @@
 -- Compile with the read-only state handlers from apple.applescript.
 -- The caller makes a private directory and a new synthetic document.
+use framework "AppKit"
+use scripting additions
+
+on openDocument(fileName, appID)
+    set workspace to current application's NSWorkspace's sharedWorkspace()
+    set bundleURL to workspace's URLForApplicationWithBundleIdentifier:appID
+    if bundleURL is missing value then error "App unavailable"
+    set targetURL to current application's NSURL's fileURLWithPath:fileName
+    set options to current application's NSWorkspaceOpenConfiguration's configuration()
+    options's setActivates:false
+    options's setAddsToRecentItems:false
+    workspace's openURLs:{targetURL} withApplicationAtURL:bundleURL configuration:options completionHandler:(missing value)
+end openDocument
+
 on run argv
     set {appName, fileName, exchangePath} to argv
     if fileName does not start with (exchangePath & "/Reach-") then error "Unexpected test path"
@@ -114,17 +128,15 @@ on splitItems(s, delimiter)
 end splitItems
 
 on decide(exchangePath, originalState)
-    set f to open for access (POSIX file (exchangePath & "/observed.txt")) with write permission
-    try
-        write (originalState & linefeed & "READY") to f as «class utf8»
-    on error why number codeNumber
-        close access f
-        error why number codeNumber
-    end try
-    close access f
-    set commandsFile to POSIX file (exchangePath & "/commands.txt")
+    set stateText to current application's NSString's stringWithString:(originalState & linefeed & "READY")
+    set stateData to stateText's dataUsingEncoding:4
+    set wrote to stateData's writeToFile:(exchangePath & "/observed.txt") atomically:true
+    if not wrote then error "Could not persist the app observation"
+    set commandsFile to exchangePath & "/commands.txt"
     repeat 500 times
-        set payload to read commandsFile as «class utf8»
+        set commandText to current application's NSString's stringWithContentsOfFile:commandsFile encoding:4 |error|:(missing value)
+        if commandText is missing value then error "Action unavailable"
+        set payload to commandText as text
         if payload is not "waiting" then exit repeat
         delay 0.01
     end repeat
@@ -141,7 +153,7 @@ on decide(exchangePath, originalState)
 end decide
 
 on findTextEdit(fileName, leafName, stem)
-    do shell script "/usr/bin/open -g -b com.apple.TextEdit " & quoted form of fileName
+    my openDocument(fileName, "com.apple.TextEdit")
     tell application id "com.apple.TextEdit"
         repeat 150 times
             set matches to (get documents whose name is leafName or name is stem)
@@ -158,7 +170,7 @@ on findTextEdit(fileName, leafName, stem)
 end findTextEdit
 
 on findPages(fileName, leafName, stem)
-    do shell script "/usr/bin/open -g -b com.apple.Pages " & quoted form of fileName
+    my openDocument(fileName, "com.apple.Pages")
     tell application id "com.apple.Pages"
         repeat 150 times
             set matches to (get documents whose name is leafName or name is stem)
@@ -175,7 +187,7 @@ on findPages(fileName, leafName, stem)
 end findPages
 
 on findNumbers(fileName, leafName, stem)
-    do shell script "/usr/bin/open -g -b com.apple.Numbers " & quoted form of fileName
+    my openDocument(fileName, "com.apple.Numbers")
     tell application id "com.apple.Numbers"
         repeat 150 times
             set matches to (get documents whose name is leafName or name is stem)
