@@ -551,8 +551,9 @@ struct Shell: View {
     /// Tabs opened once stay alive, so a tab keeps its scroll and navigation when the user comes back.
     @State private var opened: Set<ShellTab> = [ShellTab.start]
     @State private var drawerOpen = false
-    /// 0 closed to 1 open, written by the drawer as it moves. The pages scale with it.
+    #if !KESSIK_HOME
     @State private var drawerProgress: CGFloat = 0
+    #endif
     /// Per tab, whether its page shows a pushed page, as the page reports it.
     @State private var pushed: [ShellTab: Bool] = [:]
     #if KESSIK_HOME
@@ -696,10 +697,8 @@ struct Shell: View {
             .onChange(of: outbox.pending) { _, pending in
                 if pending != nil { showsHome = false }
             }
-            // Keep the drawer zoom out of the navigation stacks and scroll measurements.
+            // The composer and messages share this space. Only the sidebar moves.
             .coordinateSpace(name: "KessikPage")
-            .modifier(DrawerZoom(scale: Drawer<ShellPlace, EmptyView>.pageScale(
-                progress: drawerProgress, reduceMotion: reduceMotion)))
             #else
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
                          anchor: .trailing)
@@ -708,7 +707,7 @@ struct Shell: View {
             .overlay {
                 // The drawer passes touches through itself while it is closed, except the edge strip.
                 #if KESSIK_HOME
-                ChatDrawer(isOpen: $drawerOpen, progress: $drawerProgress, title: "Kessik",
+                ChatDrawer(isOpen: $drawerOpen, title: "Kessik",
                            places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
                            assistantOn: assistantEnabled, edgeSwipe: isRootPage,
                            onPlace: { open(ShellDestination.of($0)) },
@@ -1691,22 +1690,6 @@ private struct ShellMacsMenu: View {
     }
 }
 #endif
-
-#if KESSIK_HOME
-/// Scale one rendered page around the title line. Never resize its safe areas or text.
-private struct DrawerZoom: ViewModifier {
-    let scale: CGFloat
-
-    func body(content: Content) -> some View {
-        let factor = scale
-        content.visualEffect { page, proxy in
-            page.scaleEffect(factor, anchor: UnitPoint(x: 1,
-                y: min(1, 26 / max(1, proxy.size.height))))
-        }
-    }
-}
-#endif
-
 
 extension EnvironmentValues {
     @Entry var pageBack: (() -> Void)? = nil

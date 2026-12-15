@@ -525,7 +525,6 @@ struct ChatDrawer: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
     @Binding var isOpen: Bool
-    @Binding var progress: CGFloat
     var title: String
     var places: [ShellPlace]
     var assistantOn: Bool
@@ -543,7 +542,9 @@ struct ChatDrawer: View {
 
     private typealias Measure = Drawer<ShellPlace, EmptyView>
 
-    private var settle: Animation { reduceMotion ? Theme.Motion.fade : Theme.Motion.settle }
+    private var settle: Animation {
+        reduceMotion ? Theme.Motion.fade : .timingCurve(0.22, 0.78, 0.18, 1, duration: 0.32)
+    }
     private var shown: CGFloat { live ?? (isOpen ? 1 : 0) }
 
     private var primaryPlaces: [ShellPlace] { places.filter { !$0.folded } }
@@ -578,7 +579,8 @@ struct ChatDrawer: View {
                             .shadow(color: .black.opacity(0.35 * shown), radius: 24, x: 8)
                             .ignoresSafeArea()
                     }
-                    .offset(x: -width * (1 - shown))
+                    .offset(x: reduceMotion ? 0 : -width * (1 - shown))
+                    .opacity(reduceMotion ? shown : 1)
                     .allowsHitTesting(visible)
                     .simultaneousGesture(drag(start: 1, width: width))
                     .accessibilityElement(children: .contain)
@@ -595,11 +597,7 @@ struct ChatDrawer: View {
                 }
             }
             .animation(settle, value: isOpen)
-            .onChange(of: shown) { _, now in
-                if live != nil { progress = now }
-            }
             .onChange(of: isOpen) { _, now in
-                withAnimation(settle) { progress = now ? 1 : 0 }
                 guard now else { return }
                 if assistantOn { Task { await refresh() } }
                 Task {
@@ -643,7 +641,6 @@ struct ChatDrawer: View {
                 withAnimation(settle) {
                     isOpen = open
                     live = nil
-                    progress = open ? 1 : 0
                 }
             }
     }
