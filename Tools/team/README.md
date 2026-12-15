@@ -1,6 +1,6 @@
 # Chat with local models in Kessik
 
-Use one chat to ask a question, change a decision and continue on another phone connected to the same Mac. The lead model answers routine questions. For harder questions it can choose a skill such as code review. A specialist then receives the conversation and gives the final answer. The agent cannot run commands, edit files or approve work.
+Use one chat to ask a question, change a decision and continue on another phone connected to the same Mac. The lead model answers routine questions. For harder questions it can choose a skill such as code review. A specialist then receives the conversation and proposes an answer. The agent checks the reply before saving it. See [the decision tests](EVIDENCE.md) and [the read-only integration](AGENT-3.md). The [first repair](TRUST.md) records the earlier results. The agent cannot run commands, edit files or approve work.
 
 This agent works with Chat in the standard edition of Kessik. Kessik Home uses a separate assistant.
 
@@ -28,7 +28,7 @@ Replace the empty `workers` list in the example with a list like this one.
 ]
 ```
 
-List preferred models first. Use short skill names with lowercase letters, digits and hyphens. The lead sees the available skill names and returns a JSON object with a route and a fallback answer. A plain text reply goes straight to Chat. If a specialist fails, the agent tries one more eligible specialist, then uses the fallback. For a conversation larger than the lead can read, only a general specialist with enough room can answer.
+List preferred models first. Use short skill names with lowercase letters, digits and hyphens. The lead sees the available skill names and returns a JSON object with a route and a fallback answer. A plain text reply skips specialist selection. If a specialist fails, the agent tries one more eligible specialist, then uses the fallback. For a conversation larger than the lead can read, only a general specialist with enough room can answer.
 
 ## Continue after a disconnect
 
