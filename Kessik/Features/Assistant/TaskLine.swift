@@ -225,7 +225,7 @@ struct TaskItem: Identifiable, Equatable {
             self = item
             return
         }
-        guard let look = TaskLook(jobStatus: card.status, lastEvent: card.lastEvent) else { return nil }
+        guard card.archivedAt == nil, let look = TaskLook(jobStatus: card.status, lastEvent: card.lastEvent) else { return nil }
         kind = .job(card.id)
         title = TaskLook.title(card.task)
         request = card.task

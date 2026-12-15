@@ -33,6 +33,10 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(ChatTaskClose(changed)?.action, "Archive task")
         changed.archivedAt = "yesterday"
         XCTAssertNil(ChatTaskClose(changed))
+        var archived = card("waiting")
+        archived.archivedAt = "yesterday"
+        XCTAssertNil(TaskItem(card: archived))
+        XCTAssertNotNil(TaskItem(card: archived, job: job("waiting")))
     }
 
     func testHomeOnlyRecommendsCurrentWorkAndPrefersAnAnswer() {

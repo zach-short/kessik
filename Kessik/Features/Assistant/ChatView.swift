@@ -368,9 +368,19 @@ struct ChatView: View {
         case .message(let message):
             row(message)
         case .tasks(let list):
-            TaskLineList(items: list.compactMap { message in
-                message.card.flatMap { card in TaskItem(card: card, job: jobs.first { $0.id == card.id }) }
-            }, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
+            let items = list.compactMap { message -> TaskItem? in
+                guard let card = message.card else { return nil }
+                return TaskItem(card: card, job: jobs.first { $0.id == card.id })
+            }
+            if !items.isEmpty {
+                TaskLineList(items: items, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
+            }
+            ForEach(list) { message in
+                if let card = message.card, card.archivedAt != nil, !jobs.contains(where: { $0.id == card.id }) {
+                    Label("\(card.repo) · Archived task #\(card.id)", systemImage: "archivebox")
+                        .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                }
+            }
         }
     }
 
@@ -532,6 +542,14 @@ struct ChatView: View {
         }
     }
 
+    private func noteClosed(_ id: Int) {
+        jobs.removeAll { $0.id == id }
+        let stamp = Date.now.ISO8601Format()
+        for index in messages.indices where messages[index].card?.id == id {
+            messages[index].card?.archivedAt = stamp
+        }
+    }
+
     private func closeTask(_ choice: ChatTaskClose) async {
         guard !processingClose, !readOnly, !closing, !thinking, busyCard == nil,
               closeChoices.contains(choice), closeAccount == questionAccount else { return }
@@ -541,7 +559,7 @@ struct ChatView: View {
         let account = questionAccount
         #if DEBUG
         if Self.sampleMode {
-            jobs.removeAll { $0.id == id }
+            noteClosed(id)
             closeChoices = []
             closeNotice = "Closed sample task #\(id)."
             return
@@ -588,7 +606,7 @@ struct ChatView: View {
             guard current() else { return }
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", [id])
             guard current() else { return }
-            jobs.removeAll { $0.id == id }
+            noteClosed(id)
             chats.reviewRevision += 1
             closeNotice = stopped ? "Stopped and archived task #\(id)." : "Archived task #\(id)."
         } catch {
