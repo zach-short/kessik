@@ -1,10 +1,27 @@
+import Observation
 import XCTest
 @testable import Kessik
 
 /// The rule that moves the chat box beside the minimized tab bar and back.
 final class TabBarMinimizerTests: XCTestCase {
+    func testContinuousScrollDoesNotInvalidateTheBar() {
+        let bar = TabBarMinimizer()
+        bar.scrolled(to: 100)
+        XCTAssertTrue(bar.minimized)
+        withObservationTracking {
+            _ = bar.minimized
+        } onChange: {
+            XCTFail("The shell should only update when the bar changes state")
+        }
+        for offset in 101...1000 {
+            bar.scrolled(to: CGFloat(offset))
+        }
+        bar.scrolled(to: 200, byUser: false)
+        XCTAssertTrue(bar.minimized)
+    }
+
     func testAScrollDownPastTheTopZoneMinimizes() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 20)
         bar.scrolled(to: 30)
         XCTAssertFalse(bar.minimized, "inside the top zone nothing changes")
@@ -13,14 +30,14 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testASmallScrollDoesNothing() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 100, byUser: false)
         bar.scrolled(to: 104)
         XCTAssertFalse(bar.minimized)
     }
 
     func testAScrollUpExpands() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 200)
         XCTAssertTrue(bar.minimized)
         bar.scrolled(to: 400)
@@ -31,7 +48,7 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testAMoveRightAfterAChangeDoesNotUndoIt() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 200)
         XCTAssertTrue(bar.minimized)
         bar.scrolled(to: 180)
@@ -43,7 +60,7 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testAScrollThatCodeMadeChangesNothing() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 900, byUser: false)
         XCTAssertFalse(bar.minimized)
         bar.scrolled(to: 905)
@@ -55,7 +72,7 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testTheTopAndExpandBringItBack() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 200)
         bar.scrolled(to: 0)
         XCTAssertFalse(bar.minimized)
@@ -70,7 +87,7 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testAChangeOfDirectionStartsANewRun() {
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: 200)
         XCTAssertTrue(bar.minimized)
         bar.scrolled(to: 300)
@@ -86,7 +103,7 @@ final class TabBarMinimizerTests: XCTestCase {
         func at(_ y: CGFloat) -> CGFloat {
             TabBarMinimizer.offset(y: y, content: 1000, container: 600, top: 0, bottom: 100)
         }
-        var bar = TabBarMinimizer()
+        let bar = TabBarMinimizer()
         bar.scrolled(to: at(200))
         bar.scrolled(to: at(500))
         XCTAssertTrue(bar.minimized)

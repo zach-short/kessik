@@ -782,23 +782,23 @@ struct TypingBubble: View {
 /// `atEnd` stays true, as before 2026-12-11.
 private struct ChatEndTracker: ViewModifier {
     @Binding var atEnd: Bool
-    /// The points from the bottom of the visible list to the end of the chat, kept by every scroll.
-    @State private var endDistance: CGFloat = 0
+    /// Keep the latest threshold result for the start of a gesture, including after layout changes.
+    @State private var nearEnd = true
     @State private var ownerScrolling = false
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content
-                .onScrollGeometryChange(for: CGFloat.self) {
+                .onScrollGeometryChange(for: Bool.self) {
                     ChatView.distanceToEnd(offset: $0.contentOffset.y, container: $0.containerSize.height,
-                                           content: $0.contentSize.height, bottom: $0.contentInsets.bottom)
-                } action: { _, distance in
-                    endDistance = distance
-                    if ownerScrolling { atEnd = distance <= ChatView.endSlack }
+                                           content: $0.contentSize.height, bottom: $0.contentInsets.bottom) <= ChatView.endSlack
+                } action: { _, near in
+                    nearEnd = near
+                    if ownerScrolling { atEnd = near }
                 }
                 .onScrollPhaseChange { _, phase in
                     ownerScrolling = phase == .interacting || phase == .decelerating
-                    if ownerScrolling { atEnd = endDistance <= ChatView.endSlack }
+                    if ownerScrolling { atEnd = nearEnd }
                 }
         } else {
             content

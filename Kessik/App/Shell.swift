@@ -631,9 +631,9 @@ struct Shell: View {
                 scrollingPage(item)
             } topBar: {
                 topBar
-            } composer: {
+            } composer: { down in
                 #if KESSIK_HOME
-                if showsComposer { tabComposer }
+                if showsComposer { tabComposer(drop: down) }
                 #endif
             } badge: { item in
                 badgeCount(item)
@@ -993,7 +993,7 @@ struct Shell: View {
     /// tap starts typing; while typing, the focused box takes its place in the same inset, so it
     /// rides the on-screen keyboard and, with a hardware keyboard, stays above the tab bar (item
     /// 95, finding F3). Item 40's notice that notifications are off goes in `notificationsSlot`.
-    private var tabComposer: some View {
+    private func tabComposer(drop: CGFloat) -> some View {
         VStack(spacing: Theme.Space.xs) {
             notificationsSlot
             composerNotice
@@ -1012,8 +1012,9 @@ struct Shell: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, Theme.Space.xs)
-        // Where the box starts on the screen, so a chat can keep its last message above it, at any
-        // height of the box and with the keyboard up or down (item 124).
+        // Measure outside the visual offset. The chat needs the layout position of the
+        // composer, even while the bar animates it down beside the minimized tab.
+        .visualEffect { content, _ in content.offset(y: drop) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
         .onDisappear { composerTop = nil }
     }
