@@ -372,6 +372,24 @@ enum TaskChatRow: Identifiable, Equatable {
         return TaskLook(jobStatus: card.status) != nil
     }
 
+    static func isArchived(_ card: Assistant.Card, job: Assistant.Job?) -> Bool {
+        guard let job, job.id == card.id else { return card.archivedAt != nil }
+        return job.archivedAt != nil
+    }
+
+    /// Keep unmatched questions reachable at the end of the primary chat.
+    /// Approval and rejection cards do not contain a live task link.
+    static func unrepresented(_ waiting: [TaskItem], in messages: [Assistant.Message]) -> [TaskItem] {
+        guard !waiting.isEmpty else { return [] }
+        let linked = Set(messages.compactMap { message in
+            isTaskLine(message) ? message.card?.id : nil
+        })
+        return waiting.filter { item in
+            guard let id = item.jobID else { return true }
+            return !linked.contains(id)
+        }
+    }
+
     static func rows(_ messages: [Assistant.Message]) -> [TaskChatRow] {
         var rows: [TaskChatRow] = []
         for message in messages {
@@ -601,161 +619,104 @@ struct TaskRing: View {
     }
 }
 
-/// The small connector at the leading side of a task line: a line down from the run above and a
-/// short arm to the line's icon. The last line of a run ends at the arm.
-private struct ThreadGlyph: Shape {
-    var last: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let x = rect.minX + rect.width * 0.3
-        path.move(to: CGPoint(x: x, y: rect.minY))
-        path.addLine(to: CGPoint(x: x, y: last ? rect.midY : rect.maxY))
-        path.move(to: CGPoint(x: x, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return path
-    }
-}
-
-/// One compact task line in the chat: the thread glyph, a bubble icon and the title on one line,
-/// with a middle dot and the state word only when the task needs the owner or could not finish.
-/// A tap opens the task's thread. It starts, approves and answers nothing.
+/// A single, read-only link to the actual worker. The title and status wrap
+/// independently. A question keeps its checked reply path in the task thread.
 struct TaskLine: View {
     var item: TaskItem
-    var last: Bool
     var onOpen: () -> Void
 
-    @Environment(AppStore.self) private var store
+    @Environment(ChatProfiles.self) private var profiles
+    @Environment(\.channelAccent) private var accent
 
-    /// The item with the owner's seen record, so a failed job the owner opened says no word here,
-    /// as its row says Done (item 137).
-    private var look: TaskLook { item.seen(mac: store.activeMac?.id).look }
+    private var look: TaskLook { item.look }
 
-    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
+    private var symbol: String {
+        if item.question?.setup == true { return "lock.shield" }
+        switch look.state {
+        case .working: return "clock"
+        case .needsInput: return "bubble.left"
+        case .yourTurn: return "bubble.left.and.bubble.right"
+        case .failed: return "exclamationmark.circle"
+        case .ready: return "eye"
+        case .done, .noteDone: return "checkmark.circle"
+        case .note: return "circle"
+        }
+    }
+
+    private var tone: Color {
+        switch look.state {
+        case .failed: QuietStyle.accent(Theme.danger)
+        case .ready: QuietStyle.accent(Theme.warning)
+        case .needsInput: QuietStyle.accent(accent)
+        case .done where item.verified: QuietStyle.accent(Theme.online)
+        default: Theme.textSecondary
+        }
+    }
+
+    private var status: String {
+        if item.question?.setup == true { return "Setup pending" }
+        if item.verified && look.state == .done { return "Verified" }
+        if look.state == .yourTurn { return "Worker idle" }
+        return look.word ?? "Task"
+    }
+
+    private var heading: String {
+        item.repo.map { profiles.name($0) + " · " + status } ?? status
+    }
+
+    private var accessibilityText: String {
+        let title = item.title
+        if let question = item.question { return "\(heading). \(title). \(question.title)" }
+        return "\(heading). \(title)"
+    }
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: Theme.Space.s) {
-                ThreadGlyph(last: last)
-                    .stroke(Theme.textQuaternary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .frame(width: glyphWidth)
-                    .accessibilityHidden(true)
-                Image(systemName: "bubble.left")
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityHidden(true)
-                // The title gives way first, so the state word always shows in full.
-                Text(verbatim: item.title)
-                    .font(.appSubheadline)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let state {
-                    state
-                        .font(.appSubheadline)
-                        .lineLimit(1)
-                        .fixedSize()
+                Image(systemName: symbol)
+                    .font(.appBody)
+                    .foregroundStyle(tone)
+                    .frame(minWidth: 20)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(verbatim: heading)
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: item.question?.title ?? item.title)
+                        .font(.appSubheadline.weight(.medium))
+                        .foregroundStyle(look.state == .needsInput ? tone : Theme.textPrimary)
                 }
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.appFootnote.weight(.medium))
+                    .foregroundStyle(Theme.textSecondary)
             }
-            .frame(minHeight: 44)
+            .padding(.vertical, Theme.Space.s)
+            .frame(minHeight: QuietStyle.target)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityText)
         .accessibilityHint("Opens the task")
     }
-
-    /// A middle dot and the state word, only for a task that needs the owner or could not finish.
-    private var state: Text? {
-        if item.verified {
-            return Text(look.state == .done ? "Verified" : "Review").foregroundStyle(Theme.online)
-        }
-        guard look.showsInChat, let word = look.word else { return nil }
-        return Text(verbatim: "\u{00B7} ").foregroundStyle(Theme.textTertiary)
-            + Text(verbatim: word).fontWeight(.medium).foregroundStyle(look.color)
-    }
-
-    private var accessibilityText: String {
-        if item.verified { return item.title + (look.state == .done ? ", verified" : ", ready for review") }
-        guard look.showsInChat, let word = look.word else { return "Task: \(item.title)" }
-        return "Task: \(item.title). \(word)"
-    }
 }
 
-/// A run of task lines in the chat, with a quiet "Show tasks" link under it.
+/// Keep each task attached to its original turn. The shell provides the Tasks shortcut.
 struct TaskLineList: View {
     var items: [TaskItem]
     var onOpen: (TaskItem) -> Void
-    var onShowTasks: () -> Void
+    @Environment(AppStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                TaskLine(item: item, last: index == items.count - 1) { onOpen(item) }
-            }
-            Button(action: onShowTasks) {
-                Text("Show tasks")
-                    .font(.appFootnote.weight(.medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, Theme.Space.xs)
-        }
-    }
-}
-
-/// The line at the end of the chat for a job that waits for the owner. It is drawn from the jobs
-/// list, not stored. The question text is not on the phone yet, so it names the state only.
-struct NeedsInputLine: View {
-    var item: TaskItem
-    var onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            if let question = item.question {
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Label("\(item.repo ?? "Task") · \(question.setup ? "Setup pending" : "Needs input")",
-                          systemImage: question.setup ? "lock.shield" : "bubble.left")
-                        .font(.appFootnote.weight(.semibold)).foregroundStyle(Theme.warning)
-                    HStack {
-                        Text(verbatim: question.title).font(.appBody.weight(.medium)).multilineTextAlignment(.leading)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.appFootnote)
-                    }
-                }
-                .padding(Theme.Space.m)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
-            } else {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Image(systemName: "bubble.left")
-                    .font(.appFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityHidden(true)
-                (Text(verbatim: item.title)
-                    .font(.appBody)
-                    .foregroundStyle(Theme.textPrimary)
-                    .underline(true, color: Theme.textQuaternary)
-                 + Text(verbatim: " ")
-                 + Text(verbatim: "\u{2022}")
-                    .font(.appBody)
-                    .foregroundStyle(Theme.accent)
-                 + Text(" needs your input.")
-                    .font(.appBody)
-                    .foregroundStyle(Theme.textSecondary))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Divider()
+            ForEach(items) { item in
+                let live = item.question == nil ? item.seen(mac: store.activeMac?.id) : item
+                TaskLine(item: live) { onOpen(live) }
+                Divider()
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(item.title) needs your input. \(item.question?.title ?? "")")
-        .accessibilityHint("Opens the task")
     }
 }
 

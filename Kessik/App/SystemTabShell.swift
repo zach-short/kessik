@@ -28,6 +28,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
     /// Opens the Sessions sheet from the round corner button at the trailing end of the tab bar's
     /// line (item 138). Nil draws no button, as in the public edition, where Sessions is a tab.
     var onSessions: (() -> Void)?
+    var composerOnly: Bool = false
     /// The page of a tab, with its push report.
     @ViewBuilder var page: (ShellTab) -> Page
     /// The round buttons over the top of every page.
@@ -98,7 +99,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                             } else if bar.canMinimize {
                                 withAnimation(motion) { bar.minimize() }
                             }
-                        }, isEnabled: item == .chat)
+                        }, isEnabled: item == .chat && !composerOnly)
                         .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in
                             withAnimation(motion) {
                                 if hidden { barsHidden.insert(item) } else { barsHidden.remove(item) }
@@ -117,7 +118,9 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View>: View {
                         .toolbarVisibility(.hidden, for: .tabBar)
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             // Only the selected tab draws the bars, so one text field holds the draft.
-                            if item == selection && !barsHidden.contains(item) && !pushedTabs.contains(item) { bottomBars }
+                            if item == selection && !barsHidden.contains(item) && !pushedTabs.contains(item) {
+                                if composerOnly { composer(0) } else { bottomBars }
+                            }
                         }
                 } label: {
                     // Icon only. The name is the VoiceOver label.

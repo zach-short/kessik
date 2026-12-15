@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Kessik
 
@@ -5,6 +6,27 @@ import XCTest
 /// Today list, the groups, the seen record and the four task verbs.
 @MainActor
 final class TaskUITests: XCTestCase {
+    func testQuietProfileActionContrast() {
+        func luminance(_ color: UIColor, _ traits: UITraitCollection) -> CGFloat {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            XCTAssertTrue(color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a))
+            XCTAssertEqual(a, 1, accuracy: 0.001)
+            func linear(_ v: CGFloat) -> CGFloat {
+                v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        for mode in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: mode)
+            let paper = luminance(Theme.uiBackground, traits)
+            for tone in ChatTone.allCases {
+                let action = luminance(UIColor(QuietStyle.accent(tone.color)), traits)
+                let ratio = (max(paper, action) + 0.05) / (min(paper, action) + 0.05)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(tone.rawValue), style \(mode.rawValue)")
+            }
+        }
+    }
+
     private func job(_ status: String, id: Int = 7, repo: String = "demo-app", task: String = "Fix the sort order",
                      event: String? = nil, updatedAt: String = "2026-12-10T10:00:00Z") -> Assistant.Job {
         Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/work/\(repo)", tier: "Default",
@@ -339,6 +361,30 @@ final class TaskUITests: XCTestCase {
     }
 
     // MARK: Chat rows
+
+    func testQuietChatKeepsQuestionsOnTheirTurnAndShowsMissingLinks() throws {
+        let inline = try XCTUnwrap(TaskItem(job: job("waiting")))
+        let elsewhere = try XCTUnwrap(TaskItem(job: job("waiting", id: 8)))
+        let conversation = [message(1, card: card("started")), message(2, role: "user"), message(3)]
+        let waiting = [inline, elsewhere]
+        XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: conversation), [elsewhere])
+        XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: []), waiting)
+        // A proposal has approval controls but no live link to a waiting question.
+        XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: [message(1, card: card("proposed"))]), waiting)
+        XCTAssertEqual(ChatTaskLookup.waiting.items(messages: conversation,
+            jobs: [job("waiting"), job("waiting", id: 8)], waiting: waiting), waiting)
+    }
+
+    func testQuietChatUsesCurrentArchiveAndRestoreState() {
+        var oldCard = card("started")
+        var archived = job("waiting")
+        archived.archivedAt = archived.updatedAt
+        XCTAssertTrue(TaskChatRow.isArchived(oldCard, job: archived))
+        oldCard.archivedAt = archived.archivedAt
+        XCTAssertTrue(TaskChatRow.isArchived(oldCard, job: nil))
+        XCTAssertTrue(TaskChatRow.isArchived(oldCard, job: job("started", id: 8)))
+        XCTAssertFalse(TaskChatRow.isArchived(oldCard, job: job("started")))
+    }
 
     func testAProposedCardStillDrawsTheFullCardWithItsButtons() {
         let proposed = message(3, card: card("proposed"))

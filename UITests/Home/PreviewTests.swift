@@ -2,6 +2,36 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testQuietConversationAndGallery() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-appearance", "light", "-chat.showTabBar", "NO"])
+        app.launch()
+        defer { app.terminate() }
+        let send = app.buttons["Send"].firstMatch
+        guard send.waitForExistence(timeout: 12) else { return XCTFail("Missing composer") }
+        let tasks = app.buttons["Tasks"].firstMatch
+        XCTAssertTrue(tasks.isHittable)
+        XCTAssertLessThan(tasks.frame.midY, app.frame.height * 0.25)
+        XCTAssertGreaterThan(send.frame.midY, app.frame.height * 0.86)
+        XCTAssertFalse(app.buttons["Chat"].exists)
+        keepScreenshot("profile-quiet")
+        app.buttons["Open the menu"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        let gallery = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Design gallery'")).firstMatch
+        guard gallery.waitForExistence(timeout: 5) else { return XCTFail("No gallery") }
+        if !gallery.isHittable { app.swipeUp() }
+        gallery.tap()
+        let larger = app.switches["Larger preview text"].firstMatch
+        guard larger.waitForExistence(timeout: 6) else { return XCTFail("Missing size control") }
+        keepScreenshot("profile-gallery")
+        larger.tap()
+        keepScreenshot("profile-gallery-large")
+        let retry = app.buttons["Try again"].firstMatch
+        for _ in 0..<4 where !retry.isHittable { app.swipeUp() }
+        XCTAssertTrue(retry.isHittable)
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["Tasks are up to date."].firstMatch.waitForExistence(timeout: 4))
+    }
+
     func testDailySceneReturnsToManualSelection() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "light"])
         app.launch()
@@ -396,6 +426,30 @@ final class PreviewTests: XCTestCase {
         }
     }
 
+    func testQuietJumpKeepsSendInPlace() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark", "-chat.showTabBar", "NO"])
+        app.launch()
+        defer { app.terminate() }
+        let last = app.staticTexts["Message 150."].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 12))
+        let send = app.buttons["Send"].firstMatch
+        let before = send.frame
+        app.scrollPageUp()
+        app.scrollPageUp()
+        let jump = app.buttons["Jump to latest message"].firstMatch
+        guard jump.waitForExistence(timeout: 4) else { return XCTFail("No jump after reading history") }
+        XCTAssertFalse(last.isHittable)
+        XCTAssertLessThan(jump.frame.maxX, send.frame.minX)
+        XCTAssertEqual(send.frame.midY, before.midY, accuracy: 1)
+        jump.tap()
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(send.frame.midY, before.midY, accuracy: 1)
+        XCTAssertLessThan(last.frame.maxY + 8, send.frame.minY)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        keepScreenshot("profile-quiet-dark")
+    }
+
     func testChatReselectionShowsLatestAboveComposer() {
         let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-appearance", "dark", "-chat.showTabBar", "YES"])
         app.launch()
@@ -613,7 +667,7 @@ final class PreviewTests: XCTestCase {
     }
 
     func testBottomPull() throws {
-        let app = XCUIApplication.kessik(["-KessikFixture", "longChat"])
+        let app = XCUIApplication.kessik(["-KessikFixture", "longChat", "-chat.showTabBar", "YES"])
         app.launch()
         defer { app.terminate() }
         let last = app.staticTexts["Message 150."].firstMatch

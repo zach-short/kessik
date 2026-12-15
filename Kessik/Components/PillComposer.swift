@@ -20,6 +20,8 @@ struct PillComposer: View {
     /// True inside the iOS 26 tab bar accessory, which draws the glass and the padding itself:
     /// the box then has no surface of its own and stays one line high.
     var inAccessory = false
+    var quiet = false
+    var onJump: (() -> Void)?
 
     @FocusState private var fieldFocused: Bool
     @State private var sentCount = 0
@@ -28,10 +30,12 @@ struct PillComposer: View {
 
     init(text: Binding<String>, prompt: String = "Message", isFocused: Binding<Bool>? = nil,
          inAccessory: Bool = false, onAdd: (() -> Void)? = nil, onMic: (() -> Void)? = nil, onVoice: (() -> Void)? = nil,
-         onSend: @escaping (String) -> Void) {
+         quiet: Bool = false, onJump: (() -> Void)? = nil, onSend: @escaping (String) -> Void) {
         _text = text
         self.isFocused = isFocused
         self.inAccessory = inAccessory
+        self.quiet = quiet
+        self.onJump = onJump
         self.prompt = prompt
         self.onAdd = onAdd
         self.onMic = onMic
@@ -167,12 +171,24 @@ struct PillComposer: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
             if let onAdd { iconButton(.add, action: onAdd) }
-            TextField(prompt, text: $text, axis: .vertical)
+            if let onJump, text.isEmpty {
+                Button(action: onJump) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.appBody.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: Layout.slot, height: Layout.slot)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Jump to latest message")
+                .accessibilityInputLabels(["Jump to latest message", "Chat"])
+                .buttonStyle(.press)
+            }
+            TextField(prompt, text: $text, prompt: quiet ? Text(prompt).foregroundColor(Theme.textSecondary) : nil, axis: .vertical)
                 .font(.appBody)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1...(inAccessory ? 1 : Self.maxLines))
                 .padding(.vertical, Theme.Space.s)
-                .padding(.leading, onAdd == nil ? Layout.textLeading : Layout.textGap)
+                .padding(.leading, onAdd == nil && (onJump == nil || !text.isEmpty) ? Layout.textLeading : Layout.textGap)
                 .padding(.trailing, Layout.textGap)
                 // One line sits on the center line of the pill, the same line as the circles.
                 .frame(minHeight: Layout.height, alignment: .center)
@@ -188,7 +204,7 @@ struct PillComposer: View {
             trailingButton
         }
         .frame(minHeight: Layout.height)
-        .modifier(ComposerSurface(inAccessory: inAccessory))
+        .modifier(ComposerSurface(inAccessory: inAccessory, quiet: quiet))
         .sensoryFeedback(trigger: sentCount) { _, _ in hapticsEnabled ? .impact(weight: .light) : nil }
         .onChange(of: isFocused?.wrappedValue ?? false) { _, wanted in
             if wanted != fieldFocused { fieldFocused = wanted }
@@ -206,9 +222,26 @@ struct PillComposer: View {
     /// grows with every text size.
     private struct ComposerSurface: ViewModifier {
         var inAccessory: Bool
+        var quiet: Bool
 
         @ViewBuilder
         func body(content: Content) -> some View {
+            #if KESSIK_HOME
+            if quiet {
+                let shape = RoundedRectangle(cornerRadius: PillComposer.corner, style: .continuous)
+                content
+                    .contentShape(shape)
+                    .background(QuietStyle.composerFill, in: shape)
+                    .overlay(shape.strokeBorder(Theme.stroke).allowsHitTesting(false))
+            } else {
+                standard(content)
+            }
+            #else
+            standard(content)
+            #endif
+        }
+
+        @ViewBuilder private func standard(_ content: Content) -> some View {
             if inAccessory {
                 content.dynamicTypeSize(...PillComposer.accessoryTextLimit)
             } else {
@@ -268,7 +301,7 @@ struct PillComposer: View {
             action = { onVoice?() }
         case .send(let isOn):
             control = .send
-            fill = Self.sendFill(enabled: isOn, accent: channelAccent)
+            fill = Self.sendFill(enabled: isOn, accent: quiet ? Theme.textPrimary : channelAccent)
             #if KESSIK_HOME
             ink = isOn ? (scheme == .dark ? .black : .white) : Theme.textTertiary
             #else

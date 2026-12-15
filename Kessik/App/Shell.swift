@@ -584,6 +584,7 @@ struct Shell: View {
     /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
+    @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
     @State private var showsHome = TideFocus.startsAtHome
     @State private var focusTask: TaskItem?
     @State private var suggestions: [HomeSuggestion] = []
@@ -618,13 +619,21 @@ struct Shell: View {
     private var showsComposer: Bool { assistantEnabled && tab.showsComposer && !outbox.boxHidden }
     #endif
 
+    private var quietChat: Bool {
+        #if KESSIK_HOME
+        assistantEnabled && tab == .chat && !chatTabs
+        #else
+        false
+        #endif
+    }
+
     /// The pages of the tabs. iOS 26 and later: `SystemTabShell`, the system tab bar with each
     /// page carrying the round buttons and the chat box itself (item 96). Before that: the pages
     /// stacked under one top layer, with `PillTabBar` in the bottom layer.
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
-            SystemTabShell(tabs: tabs, selection: $tab, onChatReselected: returnToLatestChat, onSessions: sessionsCorner) { item in
+            SystemTabShell(tabs: tabs, selection: $tab, onChatReselected: returnToLatestChat, onSessions: sessionsCorner, composerOnly: quietChat) { item in
                 scrollingPage(item)
             } topBar: {
                 topBar
@@ -781,7 +790,7 @@ struct Shell: View {
             #if KESSIK_HOME
             if showsComposer { sharedComposer }
             #endif
-            if !keyboardShown { bottomBar.transition(.opacity) }
+            if !keyboardShown && !quietChat { bottomBar.transition(.opacity) }
         }
     }
 
@@ -1127,7 +1136,74 @@ struct Shell: View {
         #endif
     }
 
-    private var topBar: some View {
+    @ViewBuilder private var topBar: some View {
+        #if KESSIK_HOME
+        if quietChat {
+            quietHeader
+        } else {
+            standardHeader
+        }
+        #else
+        standardHeader
+        #endif
+    }
+
+    #if KESSIK_HOME
+    private var quietHeader: some View {
+        let name = profiles.name(nil)
+        let tone = ShellStatusTone(connection.status)
+        return HStack(spacing: Theme.Space.s) {
+            Button { drawerOpen = true } label: {
+                Image(systemName: "sidebar.left")
+                    .frame(width: QuietStyle.target, height: QuietStyle.target)
+                    .contentShape(Rectangle())
+            }
+            .overlay(alignment: .topTrailing) { if unreadChannels { UnreadDot() } }
+            .accessibilityLabel("Open the menu")
+            .accessibilityValue(unreadChannels ? "Unread messages" : "")
+            Spacer(minLength: 0)
+            Button { perform(ShellRoute.statusButton) } label: {
+                HStack(spacing: Theme.Space.s) {
+                    StatusMark(tint: tone.color)
+                    Text(verbatim: name)
+                        .font(QuietStyle.identity)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(minHeight: QuietStyle.target)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(name), \(ShellStatusTone.spoken(connection.status))")
+            .accessibilityHint("Open the assistant profile")
+            Spacer(minLength: 0)
+            Button {
+                typingFocus = false
+                typing = false
+                open(.tab(.tasks))
+            } label: {
+                Image(systemName: "checklist")
+                    .frame(width: QuietStyle.target, height: QuietStyle.target)
+                    .contentShape(Rectangle())
+            }
+            .overlay(alignment: .topTrailing) {
+                if tasksWaiting > 0 {
+                    Circle().fill(QuietStyle.accent(navigationTint)).frame(width: 8, height: 8)
+                        .padding(5).allowsHitTesting(false)
+                }
+            }
+            .accessibilityLabel("Tasks")
+            .accessibilityValue(tasksWaiting > 0 ? "\(tasksWaiting) need input" : "")
+        }
+        .font(.system(.title3))
+        .foregroundStyle(Theme.textPrimary)
+        .buttonStyle(.press)
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.vertical, Theme.Space.xs)
+        .background(Theme.background)
+    }
+    #endif
+
+    private var standardHeader: some View {
         let tone = ShellStatusTone(connection.status)
         return ShellGlassGroup {
             // VoiceOver reads the bar from the left: the menu, Connection, Macs, Settings.
@@ -1196,7 +1272,7 @@ struct Shell: View {
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
             composerNotice
-            ShellGlassGroup { composerBox(inAccessory: false) }
+            composerBox(inAccessory: false)
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
@@ -1212,14 +1288,14 @@ struct Shell: View {
             composerNotice
             Group {
                 if typing {
-                    ShellGlassGroup { composerBox(inAccessory: false) }
+                    composerBox(inAccessory: false)
                         .onChange(of: typingFocus) { _, now in if !now { typing = false } }
                         .task { typingFocus = true }
                         // The box is drawn again on a new tab; show it at rest there, so a typing
                         // box never stands without focus (item 96 audit, finding B).
                         .onChange(of: tab) { _, _ in typing = false }
                 } else {
-                    ShellGlassGroup { composerBox(inAccessory: false, atRest: true) }
+                    composerBox(inAccessory: false, atRest: true)
                 }
             }
         }
@@ -1240,8 +1316,15 @@ struct Shell: View {
         let focus: Binding<Bool>? = usesSystemTabBar
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : $typingFocus
-        return PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory) { text in
-            outbox.submit(text, fromComposer: true)
+        return HStack(alignment: .bottom, spacing: Theme.Space.s) {
+            PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory,
+                         quiet: true, onJump: quietChat && outbox.showsJump && chats.state.path.isEmpty
+                            ? returnToLatestChat : nil) { text in
+                outbox.submit(text, fromComposer: true)
+            }
+            if quietChat, let sessionsCorner, !typingFocus {
+                SessionsCornerButton(action: sessionsCorner)
+            }
         }
         .environment(\.channelAccent, profiles.profile(outbox.draftProject).accent)
     }

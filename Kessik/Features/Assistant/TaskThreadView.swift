@@ -36,7 +36,7 @@ struct TaskThreadView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
-                        ThreadBubble(text: item.request, mine: true)
+                        Bubble(text: item.request, mine: true)
                         noteBody
                     }
                     .padding(Theme.Space.l)
@@ -216,45 +216,6 @@ struct TaskThreadView: View {
         withAnimation(Theme.Motion.quick) { done = wanted }
         if await onFinish(id, wanted) == false {
             withAnimation(Theme.Motion.quick) { done = !wanted }
-        }
-    }
-}
-
-/// A plain bubble of the thread. The owner's words sit on the right in a raised bubble; the
-/// agent's side sits on the left on the surface. Text is shown as data, never as markdown.
-struct ThreadBubble<Content: View>: View {
-    var mine: Bool
-    @ViewBuilder var content: () -> Content
-
-    init(mine: Bool, @ViewBuilder content: @escaping () -> Content) {
-        self.mine = mine
-        self.content = content
-    }
-
-    var body: some View {
-        HStack {
-            if mine { Spacer(minLength: 56) }
-            let message = content()
-                .padding(.horizontal, Theme.Space.m)
-                .padding(.vertical, Theme.Space.s)
-            if mine {
-                message.modifier(OwnerBubble())
-            } else {
-                message.background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-            }
-            if !mine { Spacer(minLength: 32) }
-        }
-    }
-}
-
-extension ThreadBubble where Content == AnyView {
-    init(text: String, mine: Bool) {
-        self.init(mine: mine) {
-            AnyView(Text(verbatim: text)
-                .font(.appBody)
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true))
         }
     }
 }

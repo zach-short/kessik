@@ -67,6 +67,13 @@ reliable overnight history. The next step is a record on the Mac for each task, 
 the project, worker, changes, checks and open questions. Use it to recover after a
 restart and to request independent review under the project rules.
 
+### 2026-12-15 Quiet chat
+
+Read the [component rules](docs/design/design-system.md) before changing a screen.
+Quiet is the chosen conversation design. Keep native editing, system permissions
+and task authorization intact. Settings > Tabs restores the optional tab bar.
+Settings > Design gallery uses sample data in Home debug builds only.
+
 ## Code map
 
 - `Kessik/`: the app (App, Components, Features, Models, SSH, Theme).

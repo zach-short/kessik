@@ -90,6 +90,40 @@ enum Theme {
     private static func black(_ alpha: CGFloat) -> UIColor { UIColor(white: 0, alpha: alpha) }
 }
 
+#if KESSIK_HOME
+/// Conversation roles. Layout follows the reading order, not the selected project color.
+/// See docs/design/design-system.md for ownership of controls and their system behavior.
+enum QuietStyle {
+    static let inset: CGFloat = 20
+    static let bubbleInset: CGFloat = 15
+    static let bubbleVertical: CGFloat = 11
+    static let corner = Theme.Radius.card
+    static let tail: CGFloat = 6
+    static let turnGap: CGFloat = 26
+    static let replyGap: CGFloat = 18
+    static let target: CGFloat = 44
+    static let ownerFill = Color.primary.opacity(0.055)
+    static let composerFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : .white
+    })
+    static var identity: Font { .system(.title2, design: .serif) }
+
+    /// Keep the hue of the selected profile. Darken small action text on light paper.
+    static func accent(_ color: Color) -> Color {
+        let base = UIColor(color)
+        return Color(uiColor: UIColor { traits in
+            let value = base.resolvedColor(with: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard value.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .label }
+            let dark = traits.userInterfaceStyle == .dark
+            let mix: CGFloat = dark ? 0.28 : 0.22
+            func toned(_ component: CGFloat) -> CGFloat { component * (1 - mix) + (dark ? mix : 0) }
+            return UIColor(red: toned(r), green: toned(g), blue: toned(b), alpha: a)
+        })
+    }
+}
+#endif
+
 /// The app theme, set in Settings. `system` follows iOS. The default is dark, as before the
 /// light theme existed.
 enum AppAppearance: String, CaseIterable, Identifiable {

@@ -19,6 +19,7 @@ enum SettingsKey {
     /// Shows the Assistant tab. Off by default: it needs the home assistant on the Mac.
     static let assistantEnabled = "assistantEnabled"
     static let pinSessions = "pinSessions"
+    static let chatTabs = "chat.showTabBar"
     /// The Mac user whose key is forced to the assistant command. See `AssistantLink`.
     static let assistantUser = "assistantUser"
     /// Shows the Remote tab. Off by default: it needs Kessik Remote on the Mac.
@@ -87,6 +88,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
+    @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
     @State private var setup: TabSetup?
     /// The pages pushed over the first list. A place card can start Settings on a page.
     @State private var path: [SettingsPage] = []
@@ -127,6 +129,12 @@ struct SettingsView: View {
                     #endif
                     link(.security)
                     link(.about, value: Bundle.main.shortVersion)
+                    #if DEBUG && KESSIK_HOME
+                    NavigationLink { DesignGallery() } label: {
+                        CalmLinkLabel("Design gallery", icon: "square.grid.2x2")
+                    }
+                    .buttonStyle(.plain)
+                    #endif
                 }
                 CalmFootnote("\(edition) \(Bundle.main.shortVersion)")
             }
@@ -233,6 +241,7 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             // The Assistant is Kessik Home only; the public edition does not compile it.
             #if KESSIK_HOME
+            CalmRow { Toggle("Show the tab bar in Chat", isOn: $chatTabs) }
             CalmRow { Toggle("Pin Sessions to the bottom bar", isOn: $pinSessions) }
             NavigationLink {
                 TabSettings(title: "Assistant") {

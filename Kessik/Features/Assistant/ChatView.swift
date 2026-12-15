@@ -13,8 +13,7 @@ struct ChatView: View {
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
     let target: ChatTarget
-    /// True for the chat at the root of the Chat tab: Everything, the primary thread (item 127). It
-    /// has no title, no menu and no pen; the tab bar stays.
+    /// The shell owns navigation and the composer for the primary conversation.
     let root: Bool
     /// True for an earlier chat pushed from the drawer's Earlier chats (item 127): read only, with
     /// no chat box, a line that says so and a way to Everything. A send to it is never tried.
@@ -36,8 +35,7 @@ struct ChatView: View {
     /// The data of the cards that replies name. Fetched with read verbs, never through the model.
     @State private var cards = ChatCardFeed()
     @State private var showHealth = false
-    /// The jobs list, read beside the chat: it gives the task lines their newest state and makes
-    /// the needs-input lines at the end of the chat (item 126). Shown on the phone only.
+    /// Jobs supply the latest state for each task and any unanswered questions from other chats.
     @State private var jobs: [Assistant.Job] = []
     @State private var waiting = WaitingQuestions()
     @State private var questionRead = 0
@@ -147,19 +145,7 @@ struct ChatView: View {
                             }
                         }
                     }
-                    // A job that waits for the owner gets one line at the end of the chat. It is
-                    // drawn from the jobs list, not stored.
-                    if taskLookup == .waiting, !taskMatches.isEmpty {
-                        Bubble(text: "Which task do you want to review?", mine: false)
-                    }
-                    if root && taskLookup != .current {
-                        ForEach(needsInput) { item in
-                            NeedsInputLine(item: item) { openThread(item) }
-                        }
-                    }
-                    if taskLookup == .current, !taskMatches.isEmpty {
-                        TaskLineList(items: taskMatches, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
-                    }
+                    outstandingTasks
                     if !closeChoices.isEmpty { closePicker }
                     if let closeNotice { Bubble(text: closeNotice, mine: false) }
                     if thinking { TypingBubble().id("typing") }
@@ -169,7 +155,7 @@ struct ChatView: View {
                     Color.clear.frame(height: boxOverlap + Theme.Space.xs)
                         .accessibilityHidden(true).id("chat-end")
                 }
-                .padding(.horizontal, Theme.Space.l)
+                .padding(.horizontal, QuietStyle.inset)
                 .padding(.vertical, Theme.Space.m)
             }
             .defaultScrollAnchor(openingPage ? .bottom : nil)
@@ -178,6 +164,9 @@ struct ChatView: View {
             // the box, the list takes it here, so the newest message ends above the box (item 124).
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
             .modifier(ChatEndTracker(atEnd: $atEnd))
+            .onChange(of: atEnd || readOnly) { _, hideJump in
+                if root { outbox.showsJump = !hideJump }
+            }
             .onChange(of: outbox.jumpRevision) {
                 if root && !readOnly { scrollDown(proxy) }
             }
@@ -203,12 +192,12 @@ struct ChatView: View {
                 if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
             }
             // Only a new last message scrolls down; an older page above keeps the place.
-            .onChange(of: messages.last?.id) {
+            .onChange(of: messages.last?.id) { old, _ in
                 taskLookup = nil
-                scrollDown(proxy)
+                if old == nil || atEnd || messages.last?.isUser == true { scrollDown(proxy) }
             }
-            .onChange(of: thinking) { scrollDown(proxy) }
-            .onChange(of: taskMatches) { scrollDown(proxy) }
+            .onChange(of: thinking) { if atEnd { scrollDown(proxy) } }
+            .onChange(of: taskMatches) { if taskLookup != nil { scrollDown(proxy) } }
             .onChange(of: closeChoices) { scrollDown(proxy) }
             .onChange(of: closeNotice) { scrollDown(proxy) }
             .onChange(of: chats.reviewRevision) {
@@ -239,7 +228,11 @@ struct ChatView: View {
             await sendPending()
             await load()
         }
+        .onAppear {
+            if root { outbox.showsJump = !atEnd && !readOnly }
+        }
         .onDisappear {
+            if root { outbox.showsJump = false }
             pollTask?.cancel()
             if let convID {
                 chats.setWriting(convID, false)
@@ -382,30 +375,72 @@ struct ChatView: View {
             .filter { $0.look.state == .needsInput }
     }
 
+    /// Explicit lookups show every match. Otherwise the original turn owns its
+    /// question, even when the owner has moved on to a different subject.
+    @ViewBuilder private var outstandingTasks: some View {
+        if let lookup = taskLookup {
+            let matches = taskMatches
+            if !matches.isEmpty {
+                if lookup == .waiting {
+                    Bubble(text: "Which task do you want to review?", mine: false)
+                }
+                TaskLineList(items: matches, onOpen: openThread)
+            }
+        } else if root {
+            let other = TaskChatRow.unrepresented(needsInput, in: messages)
+            if !other.isEmpty { TaskLineList(items: other, onOpen: openThread) }
+        }
+    }
+
     /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
     /// proposed card and a rejected card keep the full card (`row`).
     @ViewBuilder
     private func chatRow(_ item: TaskChatRow) -> some View {
         switch item {
         case .message(let message):
-            row(message)
+            VStack(alignment: .leading, spacing: QuietStyle.replyGap) {
+                if message.isUser, message.id == messages.first?.id, older == nil,
+                   let date = TaskItem.parse(message.createdAt) {
+                    timeDivider(date)
+                }
+                row(message)
+            }
+            .padding(.top, message.id == messages.first?.id ? 0 :
+                (message.isUser ? QuietStyle.turnGap : QuietStyle.replyGap) - Theme.Space.m)
         case .tasks(let list):
             let items = list.compactMap { message -> TaskItem? in
                 guard let card = message.card else { return nil }
                 let job = jobs.first { $0.id == card.id }
+                guard !TaskChatRow.isArchived(card, job: job) else { return nil }
                 guard let item = TaskItem(card: card, job: job) else { return nil }
-                guard let job, let mac = store.activeMac, mac.id == target.mac else { return item }
-                return TaskRules(mac: mac, user: user).reporting(item, job: job).seen(mac: mac.id)
+                let live = waiting.applying(item, account: questionAccount)
+                guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return live }
+                return TaskRules(mac: mac, user: user).reporting(live, job: job)
             }
             if !items.isEmpty {
-                TaskLineList(items: items, onOpen: openThread, onShowTasks: { openTarget(.tab(.tasks)) })
+                TaskLineList(items: items, onOpen: openThread)
             }
             ForEach(list) { message in
-                if let card = message.card, card.archivedAt != nil, !jobs.contains(where: { $0.id == card.id }) {
+                if let card = message.card,
+                   TaskChatRow.isArchived(card, job: jobs.first { $0.id == card.id }) {
                     Label("\(card.repo) · Archived task #\(card.id)", systemImage: "archivebox")
                         .font(.appFootnote).foregroundStyle(Theme.textSecondary)
                 }
             }
+        }
+    }
+
+    private func timeDivider(_ date: Date) -> some View {
+        let day = Calendar.current.isDateInToday(date) ? "Today" : date.formatted(date: .abbreviated, time: .omitted)
+        return HStack(spacing: Theme.Space.m) {
+            Rectangle().fill(Theme.stroke).frame(height: 1).accessibilityHidden(true)
+            Text(verbatim: day + " · " + date.formatted(date: .omitted, time: .shortened))
+                .font(.appFootnote.weight(.medium))
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            Rectangle().fill(Theme.stroke).frame(height: 1).accessibilityHidden(true)
         }
     }
 
@@ -1073,43 +1108,45 @@ private struct ChatReplies: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(choices.indices, id: \.self) { index in
-                if index > 0 { Divider().padding(.leading, 44) }
+                if index > 0 { Divider() }
                 let choice = choices[index]
                 Button { onTap(choice) } label: {
                     HStack(spacing: Theme.Space.m) {
-                        Image(systemName: "arrowshape.turn.up.left")
-                            .font(.appFootnote.weight(.medium))
-                            .foregroundStyle(accent)
-                            .frame(width: 20)
                         Text(verbatim: choice)
-                            .font(.appSubheadline)
-                            .foregroundStyle(Theme.textPrimary)
+                            .font(.appSubheadline.weight(.medium))
+                            .foregroundStyle(QuietStyle.accent(accent))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right")
+                            .font(.appFootnote.weight(.medium))
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityHidden(true)
                     }
-                    .padding(.horizontal, Theme.Space.m)
                     .padding(.vertical, Theme.Space.s)
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: QuietStyle.target, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Reply: \(choice)")
+                .accessibilityHint("Sends this reply")
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .padding(.leading, QuietStyle.bubbleInset)
+        .overlay(alignment: .leading) {
+            Capsule().fill(QuietStyle.accent(accent)).frame(width: 2)
+        }
     }
 }
 
 struct OwnerBubble: ViewModifier {
-    @Environment(\.channelAccent) private var accent
-    @Environment(\.colorScheme) private var scheme
-
     func body(content: Content) -> some View {
-        content.background {
-            UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20,
-                                   bottomTrailingRadius: 6, topTrailingRadius: 20)
-                .fill(accent.opacity(scheme == .dark ? 0.30 : 0.16))
-        }
+        content
+            .padding(.horizontal, QuietStyle.bubbleInset)
+            .padding(.vertical, QuietStyle.bubbleVertical)
+            .background(QuietStyle.ownerFill, in:
+                UnevenRoundedRectangle(topLeadingRadius: QuietStyle.corner, bottomLeadingRadius: QuietStyle.corner,
+                                       bottomTrailingRadius: QuietStyle.tail, topTrailingRadius: QuietStyle.corner))
     }
 }
 
@@ -1117,19 +1154,19 @@ struct OwnerBubble: ViewModifier {
 struct Bubble: View {
     var text: String
     var mine: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if mine {
-            HStack {
-                Spacer(minLength: 56)
-                Text(LocalizedStringKey(text))
-                    .font(.appBody)
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, Theme.Space.m)
-                    .padding(.vertical, Theme.Space.s)
-                    .modifier(OwnerBubble())
-            }
+            Text(verbatim: text)
+                .font(.appBody)
+                .foregroundStyle(Theme.textPrimary)
+                .lineSpacing(2)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(OwnerBubble())
+                .padding(.leading, typeSize.isAccessibilitySize ? Theme.Space.s : 54)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             Text(LocalizedStringKey(text))
                 .font(.appBody)
