@@ -112,7 +112,7 @@ struct Element {
 /// a lazy list makes or drops as it likes. An element taller than the screen keeps no frame,
 /// because a lazy list guesses its height.
 @MainActor
-private func elements(of app: XCUIApplication) -> [Element] {
+func elements(of app: XCUIApplication) -> [Element] {
     let screen = app.frame.size
     let all = app.debugDescription
     let body = all.components(separatedBy: "Element subtree:").dropFirst().first ?? ""

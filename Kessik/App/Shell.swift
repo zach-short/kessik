@@ -603,7 +603,7 @@ struct Shell: View {
 
     /// True while the page asks for the bottom of the screen (`ShellBottomBarsHidden`), iOS 17 and 18.
     @State private var bottomHidden = false
-    /// The top edge of the chat box in screen coordinates; nil while no box is on screen (item 124).
+    /// Last measured top of the chat box. Keep it through tab changes.
     @State private var composerTop: CGFloat?
 
     /// True when the selected tab shows its root page. A tab that can push and has not reported
@@ -962,7 +962,7 @@ struct Shell: View {
     private func page(_ item: ShellTab) -> some View {
         switch item {
         #if KESSIK_HOME
-        case .chat: assistantGate { AssistantView() }
+        case .chat: assistantGate { AssistantView().environment(\.chatVisible, tab == .chat && !atHome) }
         case .tasks: assistantGate { route(ShellRoute.tasks) }
         #else
         case .chat: AgentChatView()
@@ -1345,11 +1345,10 @@ struct Shell: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, Theme.Space.xs)
-        // Measure the box before its visible drop so the chat margin stays fixed during a swipe.
+        // Measure before the visible drop. An old field can disappear after its
+        // replacement reports its frame, so only a new measurement changes this value.
         .visualEffect { content, _ in content.offset(y: drop) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).minY } action: { composerTop = $0 }
-        // Keep the last inset while Chat is offscreen so its scroll position survives a tab switch.
-        .onDisappear { if tab == .chat { composerTop = nil } }
     }
 
     /// The slot for item 40's `NotificationsNotice` (notifications are off, while a reply is
@@ -1492,7 +1491,7 @@ private struct ShellComposerTopKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The top edge of the shell's chat box in screen coordinates, or nil when no box is shown.
+    /// The last measured top edge of the chat box in screen coordinates.
     /// A scrolling page that the box floats over uses it to keep its last row above the box (item 124).
     var shellComposerTop: CGFloat? {
         get { self[ShellComposerTopKey.self] }
