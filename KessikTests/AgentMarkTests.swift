@@ -288,6 +288,57 @@ final class AgentMarkTests: XCTestCase {
     }
 
     #if KESSIK_HOME
+    func testPersonalChoicesStayLocalToTheirChannel() throws {
+        let suite = "AgentMarkTests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let profiles = ChatProfiles(defaults: defaults)
+        profiles.names[profiles.key(nil)] = "Scout"
+        profiles.names[profiles.key("primary")] = " Garden "
+        profiles.accessories[profiles.key("primary")] = "star.fill"
+        let original = profiles.profile("primary")
+        profiles.shuffle("primary")
+        let fresh = ChatProfiles(defaults: defaults)
+        XCTAssertEqual(fresh.name(nil), "Scout")
+        XCTAssertEqual(fresh.name("primary"), "Garden")
+        XCTAssertEqual(fresh.name("other"), "other")
+        XCTAssertEqual(fresh.accessory("primary"), "star.fill")
+        XCTAssertNil(fresh.accessory(nil))
+        XCTAssertNotEqual(fresh.profile("primary").style, original.style)
+        XCTAssertNotEqual(fresh.profile("primary").tone, original.tone)
+        fresh.names[fresh.key(nil)] = nil
+        XCTAssertEqual(fresh.name(nil), "Kessik")
+        profiles.scene = .plain
+        profiles.rotateDaily = true
+        let daily = ChatProfiles(defaults: defaults)
+        let first = daily.displayScene
+        XCTAssertNotEqual(first, .plain)
+        daily.today = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: daily.today))
+        XCTAssertNotEqual(first, daily.displayScene)
+        daily.rotateDaily = false
+        XCTAssertEqual(daily.displayScene, .plain)
+    }
+
+    func testCompletionRequiresAnActiveJobOnTheSameAccount() throws {
+        var tracker = CompletionTracker()
+        let account = AssistantListAccount(nil, "first")
+        var job = try XCTUnwrap(TaskSamples.jobs.first)
+        job.status = "finished"
+        XCTAssertNil(tracker.observe([job], account: account))
+        job.status = "started"
+        XCTAssertNil(tracker.observe([job], account: account))
+        job.status = "finished"
+        XCTAssertEqual(tracker.observe([job], account: account), job.repo)
+        XCTAssertNil(tracker.observe([job], account: account))
+        job.status = "started"
+        XCTAssertNil(tracker.observe([job], account: account))
+        job.status = "finished"
+        XCTAssertNil(tracker.observe([job], account: AssistantListAccount(nil, "other")))
+        for sound in FinishSound.allCases where sound != .off {
+            XCTAssertNotNil(Bundle.main.url(forResource: sound.rawValue, withExtension: "wav"))
+        }
+    }
+
     func testNewMarksKeepTheirColorAndMoveOnlyWhenEnabled() throws {
         let suite = "AgentMarkTests.\(UUID().uuidString)"
         defer { UserDefaults().removePersistentDomain(forName: suite) }

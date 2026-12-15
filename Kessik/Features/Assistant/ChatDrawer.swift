@@ -590,7 +590,7 @@ struct ChatDrawer: View {
         GeometryReader { proxy in
             let width = Measure.width(in: proxy.size.width)
             let visible = shown > 0
-            let hasScene = !searching && profiles.scene != .plain
+            let hasScene = !searching && profiles.displayScene != .plain
             let top = hasScene ? proxy.safeAreaInsets.top : 0
             ZStack(alignment: .leading) {
                 Theme.scrim.ignoresSafeArea().opacity(shown).allowsHitTesting(false)
@@ -616,7 +616,7 @@ struct ChatDrawer: View {
                         shape.fill(Theme.background)
                             .overlay(alignment: .top) {
                                 if shown > 0, hasScene {
-                                    TideArtwork(scene: profiles.scene, weather: weather)
+                                    TideArtwork(scene: profiles.displayScene, weather: weather)
                                         .overlay(Theme.background.opacity(0.22))
                                         .mask(LinearGradient(stops: [
                                             .init(color: .black, location: 0.42),
@@ -744,6 +744,7 @@ struct ChatDrawer: View {
     private var header: some View {
         stack {
             AgentMark(style: profiles.profile().style, state: .idle, size: 30, colorOverride: accent, isActive: false)
+                .adornment(profiles.accessory(nil), color: accent)
                 .frame(width: 48, height: 48)
                 .background(Theme.background, in: Circle())
                 .overlay(Circle().stroke(accent.opacity(0.25)))
@@ -759,7 +760,7 @@ struct ChatDrawer: View {
         }
         .padding(.horizontal, Theme.Space.s)
         .padding(.bottom, Theme.Space.l)
-        .padding(.top, profiles.scene == .plain ? 16 : 0)
+        .padding(.top, profiles.displayScene == .plain ? 16 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -890,7 +891,8 @@ struct ChatDrawer: View {
             }
             let projects = ChatList.drawerProjects(names)
             let results = searching || showAll ? names : projects.shown
-            let matches = results.filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
+            let matches = results.filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
+                || profiles.name($0).localizedCaseInsensitiveContains(filter) }
             if matches.isEmpty {
                 Text("No matching projects").foregroundStyle(Theme.textSecondary).padding()
             }
@@ -898,13 +900,14 @@ struct ChatDrawer: View {
                 HStack(spacing: 0) {
                     Button { showTasks(repo) } label: {
                         let profile = profiles.profile(repo)
-                        row(label: repo, icon: AgentMark(style: profile.style, state: .idle, size: 22,
+                        row(label: profiles.name(repo), icon: AgentMark(style: profile.style, state: .idle, size: 22,
                                                          colorOverride: profile.accent, isActive: false)
+                            .adornment(profiles.accessory(repo), color: profile.accent)
                             .frame(width: 24)
                             .accessibilityHidden(true)) { EmptyView() }
                     }
                     .buttonStyle(.rowPress(in: rowShape))
-                    .accessibilityLabel(repo)
+                    .accessibilityLabel(profiles.name(repo))
                     .accessibilityHint("Shows the tasks of this project.")
                     .modifier(ChannelMenu(repo: repo) { showTasks(repo) })
                     Button {
@@ -915,7 +918,7 @@ struct ChatDrawer: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .foregroundStyle(Theme.textSecondary)
-                    .accessibilityLabel("Ask about \(repo)")
+                    .accessibilityLabel("Ask about \(profiles.name(repo))")
                     .accessibilityHint("Opens an editable question in Chat.")
                 }
             }

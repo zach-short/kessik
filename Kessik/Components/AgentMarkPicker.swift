@@ -45,6 +45,7 @@ struct AgentMarkPicker: View {
     @Binding var selection: AgentMarkStyle
     /// The channel color.
     var tint: Color
+    var accessory: String? = nil
     var previewSize: CGFloat = 96
 
     @State private var held: AgentMarkStyle?
@@ -60,6 +61,12 @@ struct AgentMarkPicker: View {
             AgentMark(style: held ?? selection, state: held == nil ? .idle : heldMood,
                       size: previewSize, channelColor: tint,
                       colorOverride: held == nil ? tint : nil)
+                .overlay(alignment: .topTrailing) {
+                    if let accessory {
+                        Image(systemName: accessory).font(.system(size: 27)).foregroundStyle(tint)
+                            .offset(x: 5, y: -6)
+                    }
+                }
                 .accessibilityHidden(true)
 
             ViewThatFits(in: .horizontal) {
@@ -234,6 +241,18 @@ struct ChatProfile: Equatable {
 /// A mark remembers its own color when the owner switches away and back.
 @Observable final class ChatProfiles {
     private let defaults: UserDefaults?
+    var names: [String: String] = [:] {
+        didSet { defaults?.set(names, forKey: "appearance.names") }
+    }
+    var accessories: [String: String] = [:] {
+        didSet { defaults?.set(accessories, forKey: "appearance.accessories") }
+    }
+    var rotateDaily = false {
+        didSet { defaults?.set(rotateDaily, forKey: "appearance.daily") }
+    }
+    var today = Date.now
+    var completionRepo: String?
+    var completion = 0
     var scene: TideScene = .harbor {
         didSet { defaults?.set(scene.rawValue, forKey: TideScene.key) }
     }
@@ -245,6 +264,9 @@ struct ChatProfile: Equatable {
         if UITestMode.isOn { self.defaults = nil; return }
         #endif
         self.defaults = defaults
+        names = defaults?.dictionary(forKey: "appearance.names") as? [String: String] ?? [:]
+        accessories = defaults?.dictionary(forKey: "appearance.accessories") as? [String: String] ?? [:]
+        rotateDaily = defaults?.bool(forKey: "appearance.daily") ?? false
         if let name = defaults?.string(forKey: TideScene.key), let saved = TideScene(rawValue: name) {
             scene = saved
         }
@@ -294,7 +316,7 @@ struct ChatAppearance: View {
                 VStack(spacing: Theme.Space.xl) {
                     AgentMarkPicker(selection: Binding(get: { profiles.profile(repo).style }, set: {
                         profiles.select($0, repo: repo)
-                    }), tint: profile.accent, previewSize: 92)
+                    }), tint: profile.accent, accessory: profiles.accessory(repo), previewSize: 92)
                     VStack(spacing: Theme.Space.s) {
                         Text(profile.tone.rawValue.capitalized)
                             .font(.appSubheadline.weight(.medium))
@@ -307,6 +329,7 @@ struct ChatAppearance: View {
                         }
                     }
                     .sensoryFeedback(.selection, trigger: profile.tone)
+                    PersonalChoices(repo: repo)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.Space.l)
@@ -317,6 +340,9 @@ struct ChatAppearance: View {
             .navigationTitle(repo ?? "Chat appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Surprise me", systemImage: "dice") { profiles.shuffle(repo) }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { dismiss() } label: { Image(systemName: "checkmark") }
                         .accessibilityLabel("Close appearance")
@@ -324,7 +350,7 @@ struct ChatAppearance: View {
             }
             .tint(profile.accent)
         }
-        .presentationDetents([.height(520), .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 

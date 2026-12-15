@@ -95,7 +95,7 @@ enum TideFocus {
 }
 
 struct TideHome: View {
-    private var scene: TideScene { profiles.scene }
+    private var scene: TideScene { profiles.displayScene }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -147,7 +147,7 @@ struct TideHome: View {
             if let question = item.question { return question.title }
             if let report = item.workerUpdate { return report }
             switch item.look.state {
-            case .needsInput: return "Kessik needs your answer before work can continue."
+            case .needsInput: return "\(profiles.name(nil)) needs your answer before work can continue."
             case .working: return "Work is in progress. You can keep chatting while this task runs."
             case .ready: return "The result is ready for you to review."
             case .failed: return "This task stopped. Open the activity to see what happened."
@@ -162,7 +162,6 @@ struct TideHome: View {
     }
 
     var body: some View {
-        @Bindable var profiles = profiles
         GeometryReader { proxy in
             let compact = scene == .plain || proxy.size.height < 460 || typeSize.isAccessibilitySize
             let hero = compact ? CGFloat(0) : min(312, max(190, proxy.size.height * 0.36))
@@ -230,7 +229,10 @@ struct TideHome: View {
         }
         .background(paper.ignoresSafeArea())
         .sheet(isPresented: $choosingScene) {
-            SceneChooser(scene: $profiles.scene, weather: $weather, animate: $animateScene)
+            SceneChooser(scene: Binding(get: { profiles.displayScene }, set: { choice in
+                profiles.rotateDaily = false
+                profiles.scene = choice
+            }), weather: $weather, animate: $animateScene)
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
         .statusBarHidden(expanded)
@@ -248,6 +250,11 @@ struct TideHome: View {
             TideArtwork(scene: scene, animate: animateScene, weather: weather,
                         headerHeight: headerHeight)
                 .frame(height: expanded ? proxy.size.height : headerHeight)
+                .overlay {
+                    if animateScene && !reduceMotion && weather == .clear && scene != .plain {
+                        SeasonalDetails(date: profiles.today)
+                    }
+                }
                 .id(reduceMotion && expanded)
                 .transition(.opacity)
                 .overlay(alignment: .topLeading) {
@@ -283,10 +290,11 @@ struct TideHome: View {
             FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
                            tint: accent, action: menu)
             Spacer()
-            FloatingButton(accessibilityLabel: "Kessik, profile and capabilities",
+            FloatingButton(accessibilityLabel: "\(profiles.name(nil)), profile and capabilities",
                            tint: accent, action: profile) {
                 AgentMark(style: current.style, state: mood, size: 28,
                           colorOverride: accent)
+                    .personalMark(profiles, repo: nil)
             }
             Spacer()
             FloatingButton(systemImage: "photo.on.rectangle", accessibilityLabel: "Choose scene",
@@ -302,7 +310,7 @@ struct TideHome: View {
             Button { tasks(repo) } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "folder")
-                    Text(verbatim: repo).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: profiles.name(repo)).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.down").font(.caption2.bold())
                 }
                 .font(.subheadline.weight(.semibold))
@@ -380,7 +388,7 @@ struct TideHome: View {
                                 AgentMark(style: profile.style, state: .idle, size: 14,
                                           colorOverride: profile.accent, isActive: false)
                                     .accessibilityHidden(true)
-                                Text(verbatim: suggestion.repo).font(.appFootnote.weight(.semibold))
+                                Text(verbatim: profiles.name(suggestion.repo)).font(.appFootnote.weight(.semibold))
                                     .foregroundStyle(profile.accent)
                             }
                             Text(verbatim: suggestion.title).font(.appBody.weight(.medium)).lineLimit(2)
@@ -447,7 +455,7 @@ struct TideHome: View {
             .disabled(true)
             .accessibilityLabel("Add attachment")
             Button { openChat(true) } label: {
-                Text(outbox.draft.isEmpty ? "Message Kessik" : outbox.draft)
+                Text(outbox.draft.isEmpty ? "Message \(profiles.name(nil))" : outbox.draft)
                     .font(outbox.draft.isEmpty ? AppFont.font(.body) : .appBody)
                     .foregroundStyle(outbox.draft.isEmpty ? Color.secondary : .primary)
                     .lineLimit(1)
@@ -455,7 +463,7 @@ struct TideHome: View {
                     .contentShape(Rectangle())
                     .padding(.leading, 4)
             }
-            .accessibilityLabel("Message Kessik")
+            .accessibilityLabel("Message \(profiles.name(nil))")
             Button { openChat(false) } label: {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .foregroundStyle(accent)
@@ -480,6 +488,7 @@ private struct SceneChooser: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.channelAccent) private var accent
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(ChatProfiles.self) private var profiles
     @Binding var scene: TideScene
     @Binding var weather: SceneWeather
     @Binding var animate: Bool
@@ -547,6 +556,7 @@ private struct SceneChooser: View {
                 }
                 .padding(20)
                 VStack(spacing: 14) {
+                    Toggle("Change scene daily", isOn: Bindable(profiles).rotateDaily)
                     Toggle("Animate landscapes", isOn: $animate)
                     HStack {
                         Text("Open to")

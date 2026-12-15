@@ -22,7 +22,7 @@ struct CapabilitiesView: View {
     @State private var openReason: String?
 
     /// The agent's name under the mark and in the section title.
-    static let agentName = "Kessik"
+    private var agentName: String { profiles.name(nil) }
 
     var body: some View {
         NavigationStack {
@@ -39,7 +39,7 @@ struct CapabilitiesView: View {
                             Notice("The bridge did not share its levels, so levels show the safe fallback.",
                                    icon: "info.circle", tone: .info)
                         }
-                        SectionLabel("What \(Self.agentName) has access to")
+                        SectionLabel("What \(agentName) has access to")
                         accessCard(table)
                         SectionLabel("What runs proactively")
                             .padding(.top, Theme.Space.s)
@@ -70,6 +70,7 @@ struct CapabilitiesView: View {
             let profile = profiles.profile()
             Button { showAppearance = true } label: {
                 AgentMark(style: profile.style, state: .idle, size: 58, colorOverride: profile.accent)
+                    .adornment(profiles.accessory(nil), color: profile.accent)
                     .frame(width: 96, height: 96)
                     .background(profile.accent.opacity(0.12), in: Circle())
                     .overlay(alignment: .bottomTrailing) {
@@ -85,7 +86,7 @@ struct CapabilitiesView: View {
             .accessibilityLabel("Edit chat appearance")
             .accessibilityValue("\(profile.style.name), \(profile.tone.rawValue)")
             .sheet(isPresented: $showAppearance) { ChatAppearance() }
-            Text(Self.agentName)
+            Text(agentName)
                 .font(.appTitle2)
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)

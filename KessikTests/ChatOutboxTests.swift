@@ -10,12 +10,15 @@ final class ChatOutboxTests: XCTestCase {
     func testPreparingAProjectQuestionNeverSendsOrReplacesADraft() {
         let box = ChatOutbox()
         box.prepareProjectQuestion("sample-app")
+        XCTAssertEqual(box.draftProject, "sample-app")
         XCTAssertEqual(box.draft, "What should we work on next in sample-app?")
         XCTAssertNil(box.pending)
         box.prepareProjectQuestion("another-app")
         XCTAssertEqual(box.draft, "What should we work on next in sample-app?")
         XCTAssertNotNil(box.notice)
+        XCTAssertEqual(box.draftProject, "sample-app")
         box.draft = ""
+        XCTAssertNil(box.draftProject)
         box.submit("Already sent")
         box.prepareProjectQuestion("another-app")
         XCTAssertTrue(box.draft.isEmpty)

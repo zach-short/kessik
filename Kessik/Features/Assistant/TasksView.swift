@@ -105,6 +105,8 @@ struct TasksView<Options: View>: View {
                 .listRowSeparator(.hidden).accessibilityHidden(true)
         }
         .listStyle(.plain)
+        .tint(profiles.profile(groupFilter).accent)
+        .environment(\.channelAccent, profiles.profile(groupFilter).accent)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.defaultMinListRowHeight, 0)
@@ -171,12 +173,12 @@ struct TasksView<Options: View>: View {
             Toggle("Compact rows", isOn: $compact)
             Picker("Project", selection: $groupFilter) {
                 Text("All projects").tag(String?.none)
-                ForEach(repos, id: \.self) { repo in Text(repo).tag(String?.some(repo)) }
+                ForEach(repos, id: \.self) { repo in Text(profiles.name(repo)).tag(String?.some(repo)) }
                 Text("Personal notes").tag(String?.some(""))
             }
         } label: {
             HStack(spacing: Theme.Space.s) {
-                Text(groupFilter.map { $0.isEmpty ? "Personal notes" : $0 } ?? (scope == .today ? "Today" : "All tasks"))
+                Text(groupFilter.map { $0.isEmpty ? "Personal notes" : profiles.name($0) } ?? (scope == .today ? "Today" : "All tasks"))
                     .font(.appTitle3.weight(.semibold))
                     .lineLimit(1).truncationMode(.middle)
                 if groupFilter != nil { Text(scope.title).font(.appFootnote) }
@@ -199,7 +201,7 @@ struct TasksView<Options: View>: View {
                 Label("Ask agent", systemImage: "bubble.left")
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(Theme.textPrimary)
-                    .background(profiles.profile().accent.opacity(0.17), in: Capsule())
+                    .background(profiles.profile(groupFilter).accent.opacity(0.17), in: Capsule())
             }
             .accessibilityHint("Opens Chat without sending a message")
             Button { editingNote = true } label: {
@@ -353,9 +355,14 @@ struct TasksView<Options: View>: View {
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets())
-        .accessibilityLabel("\(group.name), \(group.items.count) tasks")
+        .accessibilityLabel("\(groupName(group)), \(group.items.count) tasks")
         .accessibilityValue(open ? "Open" : "Closed")
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func groupName(_ group: TaskGroup) -> String {
+        guard !group.done, let repo = group.repo else { return group.name }
+        return profiles.name(repo)
     }
 
     private func groupLabel(_ group: TaskGroup, open: Bool) -> some View {
@@ -365,7 +372,7 @@ struct TasksView<Options: View>: View {
                 .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(group.done ? Theme.textTertiary : group.repo.map { profiles.profile($0).accent } ?? Theme.textSecondary)
                 .accessibilityHidden(true)
-            Text(verbatim: group.name)
+            Text(verbatim: groupName(group))
                 .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)

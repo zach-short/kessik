@@ -40,7 +40,12 @@ final class ChatOutbox {
     static let earlierLine = "This is an earlier chat. Send your message in Everything."
 
     /// What is typed in the chat box. It lives here, so a tab change does not lose it.
-    var draft = ""
+    private(set) var draftProject: String?
+    var draft = "" {
+        didSet {
+            if let draftProject, !draft.contains(draftProject) { self.draftProject = nil }
+        }
+    }
     /// Set when a tap puts text in the box, so the shell can focus the box (items 82 and 83).
     var wantsFocus = false
     var pending: PendingSend?
@@ -60,6 +65,7 @@ final class ChatOutbox {
             return
         }
         notice = nil
+        draftProject = repo
         if let topic {
             let title = String(reflecting: topic)
             draft = "In \(repo), is the board item titled \(title) still relevant? Explain only. Do not run the task."

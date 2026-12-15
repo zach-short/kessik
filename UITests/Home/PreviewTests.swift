@@ -2,6 +2,55 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testDailySceneReturnsToManualSelection() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "light"])
+        app.launch()
+        defer { app.terminate() }
+        let scenes = app.buttons["Choose scene"]
+        XCTAssertTrue(scenes.waitForExistence(timeout: 10))
+        scenes.tap()
+        let daily = app.switches["Change scene daily"].firstMatch
+        XCTAssertTrue(daily.waitForExistence(timeout: 4))
+        if !daily.isHittable { app.swipeUp() }
+        daily.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(daily.value as? String, "1")
+        let plain = app.buttons["None"].firstMatch
+        if !plain.isHittable { app.swipeDown() }
+        plain.tap()
+        XCTAssertTrue(plain.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(scenes.value as? String, "None")
+        scenes.tap()
+        XCTAssertTrue(daily.waitForExistence(timeout: 4))
+        XCTAssertEqual(daily.value as? String, "0")
+    }
+
+    func testPersonalAppearance() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome", "-appearance", "dark"])
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["Open the menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["Chat appearance"].tap()
+        app.buttons["Surprise me"].tap()
+        app.buttons["Crown"].tap()
+        keepScreenshot("personal-choices")
+        let field = app.textFields["Agent name"]
+        field.tap()
+        field.typeText("Scout")
+        app.buttons["Close appearance"].tap()
+        XCTAssertTrue(app.staticTexts["Scout"].firstMatch.waitForExistence(timeout: 4))
+        let project = app.buttons["kessik"].firstMatch
+        project.press(forDuration: 1)
+        app.buttons["Edit appearance"].firstMatch.tap()
+        let nickname = app.textFields["Project nickname"]
+        nickname.tap()
+        nickname.typeText("Garden")
+        app.buttons["Close appearance"].tap()
+        XCTAssertTrue(app.buttons["Garden"].firstMatch.waitForExistence(timeout: 4))
+        keepScreenshot("personal-drawer")
+    }
+
     func testChannelMenuAndAttachmentButton() {
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome"])
         app.launch()

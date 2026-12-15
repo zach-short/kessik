@@ -37,7 +37,6 @@ struct TaskThreadView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
                         ThreadBubble(text: item.request, mine: true)
-                            .environment(\.channelAccent, profiles.profile(item.repo).accent)
                         noteBody
                     }
                     .padding(Theme.Space.l)
@@ -67,6 +66,8 @@ struct TaskThreadView: View {
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName, openInReader: reviewInReader)
         }
+        .environment(\.channelAccent, profiles.profile(item.repo).accent)
+        .tint(profiles.profile(item.repo).accent)
         .sheet(isPresented: $showAppearance) { ChatAppearance(repo: item.repo) }
         .modifier(SwipeRightToClose { dismiss() })
     }
@@ -96,6 +97,7 @@ struct TaskThreadView: View {
                     Button { showAppearance = true } label: {
                         AgentMark(style: profile.style, state: projectMood, size: 27,
                                   colorOverride: profile.accent)
+                            .personalMark(profiles, repo: repo)
                             .frame(width: 44, height: 44)
                             .floatingSurface(in: Circle())
                             .contentShape(Circle())
@@ -120,7 +122,7 @@ struct TaskThreadView: View {
                     .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
-                Text(verbatim: item.repo ?? item.title)
+                Text(verbatim: item.repo.map { profiles.name($0) } ?? item.title)
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)

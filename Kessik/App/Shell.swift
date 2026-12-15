@@ -580,6 +580,7 @@ struct Shell: View {
     /// The chats of the drawer and the chat the Chat tab shows (item 110).
     @State private var chats = ChatList()
     @State private var profiles = ChatProfiles()
+    @State private var completions = CompletionTracker()
     /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
@@ -710,7 +711,7 @@ struct Shell: View {
             .overlay {
                 // The drawer passes touches through itself while it is closed, except the edge strip.
                 #if KESSIK_HOME
-                ChatDrawer(isOpen: $drawerOpen, title: "Kessik",
+                ChatDrawer(isOpen: $drawerOpen, title: profiles.name(nil),
                            places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
                            assistantOn: assistantEnabled, edgeSwipe: isRootPage,
                            atHome: atHome, tab: tab, waitingCount: tasksWaiting, onHome: showHome,
@@ -742,6 +743,13 @@ struct Shell: View {
             .onChange(of: typingFocus) { outbox.focused = typingFocus && tab == .chat }
             .environment(chats)
             .environment(profiles)
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                profiles.today = .now
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { profiles.today = .now }
+                else { completions = CompletionTracker() }
+            }
             .environment(\.channelAccent, profiles.profile().accent)
             .tint(profiles.profile().accent)
             // The badge reads the jobs again when the connection, the tab or the app's phase changes.
@@ -1051,6 +1059,11 @@ struct Shell: View {
                     if rules.verify(job, actual: actual) { chats.reviewRevision += 1 }
                 }
                 guard !Task.isCancelled, account == source else { return }
+                if scenePhase == .active, let repo = completions.observe(jobs, account: source) {
+                    profiles.completionRepo = repo
+                    profiles.completion += 1
+                    FinishSound.playSelection()
+                }
                 tasksWaiting = ShellTaskBadge.waiting(jobs)
                 var picked = TideFocus.pick(jobs, mac: mac.id, rules: rules)
                 if atHome, let item = picked, !item.verified, let id = item.jobID,
@@ -1223,6 +1236,7 @@ struct Shell: View {
         return PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory) { text in
             outbox.submit(text, fromComposer: true)
         }
+        .environment(\.channelAccent, profiles.profile(outbox.draftProject).accent)
     }
 
     /// The line that says a send waited or failed. On iOS 26 it floats above the accessory, so the
@@ -1625,6 +1639,7 @@ private struct StatusMark: View {
             let busy = chats.state.shown.convID.map { chats.writing.contains($0) } ?? false
             let mood = AgentMood.resolve(AgentSignals(link: .init(connection.status), working: busy))
             AgentMark(style: profile.style, state: mood, size: 28, colorOverride: profile.accent)
+                .personalMark(profiles, repo: nil)
             #else
             AgentMark(style: AgentMarkStore.style(for: nil), state: .idle, size: 26,
                       colorOverride: Theme.accent, isActive: false)
