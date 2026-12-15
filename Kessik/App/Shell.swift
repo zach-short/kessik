@@ -773,7 +773,7 @@ struct Shell: View {
             .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
                                 enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
                                 review: chats.reviewRevision, projects: atHome ? chats.repos : [],
-                                linked: link.state == .connected)) {
+                                linked: link.state == .connected, watch: chatWatch)) {
                     await loadTaskBadge()
                 }
             #endif
@@ -1039,10 +1039,19 @@ struct Shell: View {
         let review: Int
         let projects: [String]
         let linked: Bool
+        let watch: ChatTaskWatch?
+    }
+
+    private var chatWatch: ChatTaskWatch? {
+        guard tab == .chat, !atHome, chats.state.path.isEmpty, scenePhase == .active,
+              let watch = chats.taskWatch, watch.instance == chats.state.shown.instance,
+              watch.account == account else { return nil }
+        return watch
     }
 
     private func loadTaskBadge() async {
         let source = account
+        let watch = chatWatch
         suggestions = []
         if atHome { focusTask = nil }
         if source != focusAccount || !assistantEnabled {
@@ -1057,6 +1066,10 @@ struct Shell: View {
             let jobs = TaskSamples.on ? TaskSamples.jobs : []
             tasksWaiting = ShellTaskBadge.waiting(jobs)
             #if targetEnvironment(simulator)
+            if let watch, UITestMode.isOn, UITestMode.fixtureName == "liveChatTask" {
+                await UITestFixtures.followTask(watch, chats: chats)
+                return
+            }
             if UITestMode.isOn, SampleFlag.on("-KessikPreviewNext") {
                 var old = jobs.first
                 old?.archivedAt = "archived"
@@ -1081,6 +1094,9 @@ struct Shell: View {
         #endif
         guard scenePhase == .active, let mac = store.activeMac else { return }
         guard assistant.state == .connected else {
+            if let watch {
+                chats.taskUpdate = .init(watch: watch, jobs: [], attempt: 0, failed: true)
+            }
             focusTask = nil
             return
         }
@@ -1089,9 +1105,12 @@ struct Shell: View {
             var notes = [Assistant.Task]()
             var boards = [ProjectInspection.OpenItem]()
             var projects = [String]()
-            for attempt in 0...60 {
+            let followUntil = Date.now.addingTimeInterval(JobFollow.Schedule.maxQuiet)
+            for attempt in 0...300 {
                 let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: assistantUser, "jobs").jobs
-                guard !Task.isCancelled, account == source else { return }
+                guard !Task.isCancelled, account == source, watch == chatWatch else { return }
+                let update = watch.map { ChatTaskWatch.Update(watch: $0, jobs: jobs, attempt: attempt) }
+                if let update { chats.taskUpdate = update }
                 var pending = false
                 for job in jobs {
                     guard let check = rules.check(job), check.verifiedVersion != job.updatedAt else { continue }
@@ -1140,11 +1159,22 @@ struct Shell: View {
                                                         pinned: rules.pins, boards: boards, excluding: picked?.repo)
                 }
                 let following = atHome && focusTask?.look.state == .working
-                guard attempt < 60, pending || following else { return }
-                try await Task.sleep(for: .seconds(pending ? 5 : 30))
+                if let update, let delay = update.delay {
+                    if attempt == 300 || Date.now >= followUntil {
+                        chats.taskUpdate = .init(watch: update.watch, jobs: [], attempt: attempt, failed: true)
+                        return
+                    }
+                    try await Task.sleep(for: .seconds(pending ? 5 : delay))
+                } else {
+                    guard attempt < 60, pending || following else { return }
+                    try await Task.sleep(for: .seconds(pending ? 5 : 30))
+                }
             }
         } catch {
             guard !Task.isCancelled, account == source else { return }
+            if let watch, watch == chatWatch {
+                chats.taskUpdate = .init(watch: watch, jobs: [], attempt: 0, failed: true)
+            }
             focusTask = nil
             taskReadFailed = true
         }

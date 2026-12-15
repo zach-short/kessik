@@ -20,6 +20,12 @@ enum UITestFixtures {
 
     private static var chats: [UITestFixture] {
         [
+            fixture("liveChatTask") {
+                TaskSampleData(jobs: [job(81, "sample-app", "Check the layout", "started", "started")], chat: [
+                    message(1, "user", "Check the layout."),
+                    message(2, "card", "", card: card(81, "started", "Check the layout")),
+                ])
+            },
             fixture("emptyChat") { TaskSampleData() },
             fixture("shortChat") {
                 TaskSampleData(chat: [
@@ -130,6 +136,24 @@ enum UITestFixtures {
     }
 
     // MARK: Parts
+
+    @MainActor
+    static func followTask(_ watch: ChatTaskWatch, chats: ChatList) async {
+        let events = [("started", "started"), ("waiting", "needs"), ("finished", "end")]
+        for (step, event) in events.enumerated() {
+            guard !Task.isCancelled, chats.taskWatch == watch else { return }
+            var current = job(81, "sample-app", "Check the layout", event.0, event.1)
+            current.updatedAt = time(81 + step)
+            let update = ChatTaskWatch.Update(watch: watch, jobs: [current], attempt: step)
+            chats.taskUpdate = update
+            guard update.delay != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if step == 1, !Task.isCancelled, chats.taskWatch == watch {
+                chats.taskUpdate = .init(watch: watch, jobs: [], attempt: step, failed: true)
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
 
     /// A state whose chat, tasks and jobs are `data`.
     private static func fixture(_ name: String, flags: Set<String> = [], tab: ShellTab? = nil,

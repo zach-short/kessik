@@ -1,6 +1,98 @@
 import Foundation
 import Observation
 
+/// The original task cards determine which jobs the open chat can follow.
+/// One jobs read serves every matching card. Sample at most one working pane per read.
+struct ChatTaskWatch: Equatable {
+    let instance: UUID
+    let account: AssistantListAccount
+    let cards: [Assistant.Card]
+
+    init?(instance: UUID, account: AssistantListAccount, messages: [Assistant.Message]) {
+        var seen = Set<Int>()
+        cards = messages.reversed().compactMap(\.card).filter {
+            $0.archivedAt == nil && JobFollow.follows(status: $0.status) && seen.insert($0.id).inserted
+        }
+        guard !cards.isEmpty else { return nil }
+        self.instance = instance
+        self.account = account
+    }
+
+    static func matches(_ job: Assistant.Job, _ card: Assistant.Card) -> Bool {
+        job.id == card.id && job.repo == card.repo && job.path == card.path && job.task == card.task &&
+            job.session == "job-\(job.id)"
+    }
+
+    /// A pull to refresh and a badge read can finish in either order.
+    static func latest(_ incoming: [Assistant.Job], after previous: [Assistant.Job]) -> [Assistant.Job] {
+        incoming.map { job in
+            guard let prior = previous.first(where: { $0.id == job.id }), prior != job,
+                  prior.session == job.session, prior.repo == job.repo, prior.path == job.path,
+                  prior.task == job.task, prior.archivedAt == job.archivedAt else { return job }
+            if prior.status == "finished" && job.status != "finished" { return prior }
+            if let old = TaskItem.parse(prior.updatedAt), let new = TaskItem.parse(job.updatedAt), new < old {
+                return prior
+            }
+            return job
+        }
+    }
+
+    struct Update: Equatable {
+        let watch: ChatTaskWatch
+        let jobs: [Assistant.Job]
+        let attempt: Int
+        var failed = false
+
+        var missing: Bool {
+            watch.cards.contains { card in !jobs.contains { matches($0, card) } }
+        }
+
+        var active: [Assistant.Job] {
+            watch.cards.compactMap { card in
+                jobs.first { matches($0, card) && $0.archivedAt == nil && JobFollow.follows(status: $0.status) }
+            }
+        }
+
+        var delay: Int? {
+            let live = active
+            guard !failed, !live.isEmpty else { return nil }
+            return live.contains { $0.status != "waiting" } ? 6 : 15
+        }
+
+        var worker: Assistant.Job? {
+            let working = active.filter { $0.status == "started" && $0.session == "job-\($0.id)" }
+            guard !failed, !working.isEmpty else { return nil }
+            return working[attempt % working.count]
+        }
+    }
+
+    struct Report: Equatable {
+        let job: Assistant.Job
+        let text: String
+
+        init?(job: Assistant.Job, pane: String) {
+            guard job.status == "started", job.archivedAt == nil, job.session == "job-\(job.id)",
+                  let line = WorkerUpdate.reports(pane).last,
+                  !line.unicodeScalars.contains(where: { JobReply.refusedCategories.contains($0.properties.generalCategory) })
+            else { return nil }
+            self.job = job
+            text = line
+        }
+    }
+
+    /// Pin the capture to a single pane in the expected project. No terminal input.
+    static func command(_ job: Assistant.Job) -> String? {
+        guard job.id > 0, job.session == "job-\(job.id)", job.status == "started", job.archivedAt == nil,
+              job.path.hasPrefix("/"), !job.path.contains("\n"), !job.path.contains("\0") else { return nil }
+        let target = Tmux.quote("=" + job.session + ":")
+        return Tmux.pathPrefix + "pane=$(tmux list-panes -s -t " + target + " -F '#{pane_id}' 2>/dev/null); "
+            + "case \"$pane\" in %*) ;; *) exit 0 ;; esac; case \"${pane#%}\" in ''|*[!0-9]*) exit 0 ;; esac; "
+            + "[ \"$(tmux display-message -p -t \"$pane\" '#{session_name}' 2>/dev/null)\" = " + Tmux.quote(job.session) + " ] && "
+            + "[ \"$(tmux display-message -p -t \"$pane\" '#{session_path}' 2>/dev/null)\" = " + Tmux.quote(job.path) + " ] && "
+            + "tmux capture-pane -p -J -t \"$pane\" 2>/dev/null; true"
+    }
+}
+
 /// Keeps a job card and the job sheet in step with the job while they are on screen (item 122).
 /// The chat reads a card only when the chat loads, so a job that started to wait for a permission
 /// answer kept its "Working" card until the next load. While a job runs or waits, the card and the

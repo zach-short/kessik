@@ -106,8 +106,8 @@ struct AssistantView: View {
         }
         .onChange(of: chats.state.path) { _, now in outbox.boxHidden = now.last?.hidesSharedBox ?? false }
         // A chat belongs to one Mac: another Mac shows a new chat and its own chats.
-        .onChange(of: store.activeMac?.id) { _, now in
-            chats.state.newChat(mac: now)
+        .onChange(of: AssistantListAccount(store.activeMac, user)) { _, now in
+            chats.state.newChat(mac: now.id)
             Task { await chats.refresh(mac: store.activeMac, assistant: assistant, link: link, user: user) }
         }
         .onChange(of: link.state) {

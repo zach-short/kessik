@@ -2,6 +2,32 @@ import XCTest
 
 @MainActor
 final class PreviewTests: XCTestCase {
+    func testLiveTaskStaysInChatThroughCompletion() {
+        let app = XCUIApplication.kessik(["-KessikFixture", "liveChatTask"])
+        app.launch()
+        defer { app.terminate() }
+        func line(_ label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Check the layout'", label)).firstMatch
+        }
+        let report = line("Progress: Checked the empty state.")
+        XCTAssertTrue(report.waitForExistence(timeout: 10))
+        XCTAssertTrue(report.label.contains("Working"))
+        XCTAssertTrue(line("Needs input").waitForExistence(timeout: 8))
+        XCTAssertFalse(report.exists)
+        let paused = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Some task updates are unavailable'")).firstMatch
+        XCTAssertTrue(paused.waitForExistence(timeout: 6))
+        XCTAssertTrue(line("Needs input").exists)
+        let review = line("Ready for review")
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertFalse(paused.exists)
+        XCTAssertFalse(line("Needs input").exists)
+        XCTAssertFalse(line("Verified").exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Check the layout'")).count, 1)
+        review.tap()
+        XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
+    }
+
     func testQuietHeaderNavigation() { checkNavigation(tabs: false) }
     func testOptionalBottomNavigation() { checkNavigation(tabs: true) }
 

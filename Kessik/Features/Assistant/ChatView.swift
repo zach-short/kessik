@@ -37,6 +37,14 @@ struct ChatView: View {
     @State private var showHealth = false
     /// Jobs supply the latest state for each task and any unanswered questions from other chats.
     @State private var jobs: [Assistant.Job] = []
+    @State private var reports: [Int: ChatTaskWatch.Report] = [:]
+    @State private var updatesPaused = false
+    private var taskWatch: ChatTaskWatch? {
+        guard root, !readOnly, !closing, scenePhase == .active, thread == nil, activity == nil,
+              launch == nil, target.instance == chats.state.shown.instance, target.mac == questionAccount.id,
+              target.mac != nil || Self.sampleMode else { return nil }
+        return ChatTaskWatch(instance: target.instance, account: questionAccount, messages: messages)
+    }
     @State private var waiting = WaitingQuestions()
     @State private var questionRead = 0
     @State private var taskLookup: ChatTaskLookup?
@@ -146,6 +154,9 @@ struct ChatView: View {
                         }
                     }
                     outstandingTasks
+                    if updatesPaused, taskWatch != nil {
+                        Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
+                    }
                     if !closeChoices.isEmpty { closePicker }
                     if let closeNotice { Bubble(text: closeNotice, mine: false) }
                     if thinking { TypingBubble().id("typing") }
@@ -182,7 +193,11 @@ struct ChatView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 if root && !readOnly && outbox.focused && atEnd { scrollDown(proxy) }
             }
-            .refreshable { await refresh(); questionRead += 1 }
+            .refreshable {
+                await refresh()
+                questionRead += 1
+                if updatesPaused { chats.reviewRevision += 1 }
+            }
             .onChange(of: thread) { if thread == nil { questionRead += 1 } }
             .onChange(of: link.state) { questionRead += 1 }
             .task(id: questionKey) {
@@ -224,14 +239,23 @@ struct ChatView: View {
         .toolbar(root ? .automatic : .hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle(title)
+        .onChange(of: taskWatch, initial: true) { _, watch in
+            if root, target.instance == chats.state.shown.instance { chats.taskWatch = watch }
+            if watch == nil { reports = [:]; updatesPaused = false }
+        }
+        .task(id: chats.taskUpdate) {
+            if let update = chats.taskUpdate { await apply(update) }
+        }
         .task {
             await sendPending()
             await load()
         }
         .onAppear {
+            if let taskWatch { chats.taskWatch = taskWatch }
             if root { outbox.showsJump = !atEnd && !readOnly }
         }
         .onDisappear {
+            if chats.taskWatch?.instance == target.instance { chats.taskWatch = nil }
             if root { outbox.showsJump = false }
             pollTask?.cancel()
             if let convID {
@@ -410,10 +434,11 @@ struct ChatView: View {
         case .tasks(let list):
             let items = list.compactMap { message -> TaskItem? in
                 guard let card = message.card else { return nil }
-                let job = jobs.first { $0.id == card.id }
+                let job = jobs.first { ChatTaskWatch.matches($0, card) }
                 guard !TaskChatRow.isArchived(card, job: job) else { return nil }
                 guard let item = TaskItem(card: card, job: job) else { return nil }
-                let live = waiting.applying(item, account: questionAccount)
+                var live = waiting.applying(item, account: questionAccount)
+                if let report = reports[card.id], report.job == job { live.workerUpdate = report.text }
                 guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return live }
                 return TaskRules(mac: mac, user: user).reporting(live, job: job)
             }
@@ -595,7 +620,7 @@ struct ChatView: View {
                     closeNotice = "The conversation changed. Please ask again."
                     return
                 }
-                jobs = result.jobs
+                receiveJobs(result.jobs)
             } catch {
                 self.error = describe(error, mac)
                 return
@@ -717,6 +742,42 @@ struct ChatView: View {
     }
 
     // MARK: Requests
+
+    private func apply(_ update: ChatTaskWatch.Update) async {
+        guard !Task.isCancelled, taskWatch == update.watch, chats.taskUpdate == update else { return }
+        updatesPaused = update.failed || update.missing
+        guard !update.failed else { reports = [:]; return }
+        receiveJobs(update.jobs)
+        guard let worker = update.worker, jobs.contains(worker), let command = ChatTaskWatch.command(worker) else { return }
+        let pane: String?
+        #if DEBUG && targetEnvironment(simulator)
+        if Self.sampleMode {
+            pane = UITestMode.fixtureName == "liveChatTask" ? "⏺ Progress: Checked the empty state." : nil
+        } else {
+            pane = await readReport(command)
+        }
+        #else
+        pane = await readReport(command)
+        #endif
+        guard !Task.isCancelled, taskWatch == update.watch, chats.taskUpdate == update,
+              jobs.contains(worker) else { return }
+        reports[worker.id] = pane.flatMap { ChatTaskWatch.Report(job: worker, pane: $0) }
+    }
+
+    private func readReport(_ command: String) async -> String? {
+        guard let mac = store.activeMac, mac.id == link.host.id, mac.sameLogin(as: link.host),
+              mac.jump == link.host.jump, link.state == .connected else { return nil }
+        let output = try? await link.run(command)
+        guard mac.id == link.host.id, mac.sameLogin(as: link.host), mac.jump == link.host.jump else { return nil }
+        return output
+    }
+
+    private func receiveJobs(_ incoming: [Assistant.Job]) {
+        let fresh = ChatTaskWatch.latest(incoming, after: jobs)
+        if jobs != fresh { jobs = fresh }
+        reports = reports.filter { fresh.contains($0.value.job) }
+        if !Self.sampleMode { TaskSeenStore.observe(fresh, mac: target.mac) }
+    }
 
     /// Pull to refresh: new messages (unless a reply is coming, which polls already) and every
     /// card on screen.
@@ -959,8 +1020,7 @@ struct ChatView: View {
         guard let mac = store.activeMac, target.mac == mac.id,
               let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
               !Task.isCancelled, questionAccount == source else { return }
-        jobs = list
-        TaskSeenStore.observe(list, mac: mac.id)
+        receiveJobs(list)
     }
 
     private func reload(card id: Int) async {

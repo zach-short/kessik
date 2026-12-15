@@ -667,6 +667,7 @@ struct TaskLine: View {
     private var accessibilityText: String {
         let title = item.title
         if let question = item.question { return "\(heading). \(title). \(question.title)" }
+        if let update = item.workerUpdate { return "\(heading). \(title). \(update)" }
         return "\(heading). \(title)"
     }
 
@@ -684,6 +685,12 @@ struct TaskLine: View {
                     Text(verbatim: item.question?.title ?? item.title)
                         .font(.appSubheadline.weight(.medium))
                         .foregroundStyle(look.state == .needsInput ? tone : Theme.textPrimary)
+                    if item.question == nil, let update = item.workerUpdate {
+                        Text(verbatim: update)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(3)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)

@@ -187,6 +187,11 @@ final class ChatList {
     /// once, then clears it.
     var tasksGroup: TasksGroupRequest?
     var reviewRevision = 0
+    // The shell shares its existing jobs read with the open conversation.
+    var taskWatch: ChatTaskWatch? {
+        didSet { if taskWatch != oldValue { taskUpdate = nil } }
+    }
+    var taskUpdate: ChatTaskWatch.Update?
     /// Per Mac, the id of Everything, the primary thread, as `convs` last named it (item 127). No
     /// entry for a mini older than home-server item 218.
     private(set) var primaryIDs: [UUID: Int] = [:]

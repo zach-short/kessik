@@ -52,6 +52,90 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(card.writer, ReadmeTest.kind)
     }
 
+    func testChatFollowsTheOriginalJobsAndRotatesOneReportAtATime() throws {
+        let account = AssistantListAccount(nil, "agent")
+        var archived = card("started", id: 6)
+        archived.archivedAt = "earlier"
+        let inactive = [message(1, card: card("proposed")), message(2, card: card("rejected")),
+                        message(3, card: card("finished")), message(4, card: archived)]
+        XCTAssertNil(ChatTaskWatch(instance: UUID(), account: account, messages: inactive))
+        let messages = inactive + [message(5, card: card("started")), message(6, card: card("started", id: 8)),
+                                   message(7, card: card("started", id: 8))]
+        let watch = try XCTUnwrap(ChatTaskWatch(instance: UUID(), account: account, messages: messages))
+        let live = [job("started", id: 99), job("started"), job("started", id: 8)]
+        var read = ChatTaskWatch.Update(watch: watch, jobs: live, attempt: 0)
+        XCTAssertEqual(read.active.map(\.id), [8, 7])
+        XCTAssertEqual(read.worker?.id, 8)
+        XCTAssertEqual(read.delay, 6)
+        XCTAssertEqual(ChatTaskWatch.Update(watch: watch, jobs: live, attempt: 1).worker?.id, 7)
+        read.failed = true
+        XCTAssertNil(read.worker)
+        XCTAssertNil(read.delay)
+        let waiting = ChatTaskWatch.Update(watch: watch, jobs: [job("waiting", event: "needs")], attempt: 3)
+        XCTAssertNil(waiting.worker)
+        XCTAssertEqual(waiting.delay, 15)
+        for status in ["finished", "failed", "rejected"] {
+            XCTAssertNil(ChatTaskWatch.Update(watch: watch, jobs: [job(status)], attempt: 4).delay)
+        }
+    }
+
+    func testChatReportRequiresTheSameLoginProjectAndWorker() throws {
+        var mac = Host(name: "Computer", hostname: "test.invalid", username: "owner")
+        let login = AssistantListAccount(mac, "agent")
+        let instance = UUID()
+        let messages = [message(3, card: card("started"))]
+        let watch = try XCTUnwrap(ChatTaskWatch(instance: instance, account: login, messages: messages))
+        mac.jump = JumpHost(hostname: "jump.invalid", username: "other")
+        for account in [AssistantListAccount(mac, "agent"), AssistantListAccount(mac, "other")] {
+            XCTAssertNotEqual(watch, ChatTaskWatch(instance: instance, account: account, messages: messages))
+        }
+        XCTAssertNotEqual(watch, ChatTaskWatch(instance: UUID(), account: login, messages: messages))
+        var archived = job("started")
+        archived.archivedAt = "earlier"
+        var redirected = job("started")
+        redirected.path = "/elsewhere"
+        var other = job("started")
+        other.session = "job-77"
+        for wrong in [archived, redirected, other, job("started", task: "Different"), job("started", repo: "other")] {
+            XCTAssertNil(ChatTaskWatch.Update(watch: watch, jobs: [wrong], attempt: 0).worker)
+        }
+        XCTAssertNil(ChatTaskWatch.command(other))
+        XCTAssertNil(ChatTaskWatch.command(archived))
+        XCTAssertNil(ChatTaskWatch.command(job("waiting")))
+        let command = try XCTUnwrap(ChatTaskWatch.command(job("started")))
+        XCTAssertTrue(command.contains("capture-pane"))
+        XCTAssertTrue(command.contains("session_path"))
+        XCTAssertFalse(command.contains("send-keys"))
+    }
+
+    func testLateRefreshCannotUndoAQuestionOrCompletion() throws {
+        let early = job("started")
+        let asked = job("waiting", event: "needs", updatedAt: "2026-12-10T10:00:00.700Z")
+        let done = job("finished", event: "end", updatedAt: asked.updatedAt)
+        XCTAssertEqual(ChatTaskWatch.latest([early], after: [asked]), [asked])
+        XCTAssertEqual(ChatTaskWatch.latest([asked], after: [done]), [done])
+        XCTAssertEqual(ChatTaskWatch.latest([done], after: [asked]), [done])
+        let other = job("started", repo: "different-project")
+        XCTAssertEqual(ChatTaskWatch.latest([other], after: [done]), [other])
+        let watch = try XCTUnwrap(ChatTaskWatch(instance: UUID(), account: .init(nil, "agent"),
+                                               messages: [message(1, card: card("started"))]))
+        XCTAssertTrue(ChatTaskWatch.Update(watch: watch, jobs: [other], attempt: 0).missing)
+        XCTAssertFalse(ChatTaskWatch.Update(watch: watch, jobs: [done], attempt: 0).missing)
+    }
+
+    func testWorkerReportIsDisplayOnlyAndNeverProvesCompletion() throws {
+        let running = job("started")
+        let text = "⏺ Progress: Building\n⏺ Result: Tests passed."
+        let report = try XCTUnwrap(ChatTaskWatch.Report(job: running, pane: text))
+        XCTAssertEqual(report.text, "Result: Tests passed.")
+        XCTAssertEqual(TaskItem(job: report.job)?.look.state, .working)
+        XCTAssertFalse(try XCTUnwrap(TaskItem(job: report.job)).verified)
+        XCTAssertNil(ChatTaskWatch.Report(job: running, pane: "❯ Result: Typed text"))
+        XCTAssertNil(ChatTaskWatch.Report(job: running, pane: "⏺ Result: \u{202E}reversed"))
+        XCTAssertNil(ChatTaskWatch.Report(job: job("finished"), pane: text))
+        XCTAssertNil(ChatTaskWatch.Report(job: job("waiting"), pane: text))
+    }
+
     func testRulesInheritAcrossProjectsButNeverAcrossAccounts() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

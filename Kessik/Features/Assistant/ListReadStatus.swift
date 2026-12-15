@@ -4,11 +4,13 @@ import SwiftUI
 struct AssistantListAccount: Hashable {
     let id: UUID?
     let address: String?
+    let jump: JumpHost?
     let user: String
 
     init(_ mac: Host?, _ user: String) {
         id = mac?.id
         address = mac?.address
+        jump = mac?.jump
         self.user = user
     }
 }
