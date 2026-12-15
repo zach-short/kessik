@@ -96,6 +96,13 @@ final class DeskInteractionTests: XCTestCase {
         return gap
     }
 
+    private func checkQuietReturn(_ gap: CGFloat, _ still: CGFloat) {
+        // Quiet uses 11 points of owner bubble padding. Retain the original
+        // eight-point measurement for comparison with the earlier runs.
+        XCTAssertEqual(gap, still, accuracy: 1, "The last message moved after the return")
+        XCTAssertGreaterThan(min(gap, still), 3, "Quiet bubble intersects the composer")
+    }
+
     func testRoundTrip() throws {
         try start()
         defer { app.terminate() }
@@ -120,12 +127,55 @@ final class DeskInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Check again")
         XCTAssertTrue(visible(send) && send.isEnabled)
         try checkTail("recovered")
+        checkQuietReturn(gap, still)
         XCTAssertGreaterThan(min(gap, still), 0, "Return from activity obscured last bubble, gaps \(gap), \(still) pt")
     }
 
-    func testOriginalReturn() throws {
+    func testDelayedReplyAboveComposer() throws {
+        try start("lateReply")
+        defer { app.terminate() }
+        let reply = "One more thing: the draft is ready to read."
+        XCTAssertTrue(app.staticTexts[reply].firstMatch.waitForExistence(timeout: 10))
+        let first = try checkTail("delayed", message: reply)
+        let still = try checkTail("delayedAgain", message: reply)
+        XCTAssertEqual(first, still, accuracy: 1)
+    }
+
+    func testReadingHistoryAfterTasks() throws {
         try start("longChat")
         defer { app.terminate() }
+        let end = app.staticTexts["Message 150."].firstMatch
+        let jump = app.buttons["Jump to latest message"].firstMatch
+        XCTAssertTrue(end.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.scrollPageUp()
+        app.scrollPageUp()
+        XCTAssertTrue(jump.waitForExistence(timeout: 4))
+        XCTAssertFalse(end.isHittable)
+        _ = try record("history", [jump, send])
+        let top = app.buttons["Tasks"].firstMatch.frame.maxY
+        let bottom = send.frame.minY
+        let rows = elements(of: app).filter {
+            $0.text.contains("StaticText,") && $0.frame.count == 4
+                && $0.frame[1] > top && $0.frame[1] + $0.frame[3] < bottom
+        }
+        XCTAssertFalse(rows.isEmpty, "Missing visible history rows")
+        try tap(app.buttons["Tasks"].firstMatch, "switch")
+        XCTAssertTrue(app.buttons["New note"].firstMatch.waitForExistence(timeout: 4))
+        try tap(app.buttons["Chat"].firstMatch, "return")
+        for step in ["historyReturn", "historyAgain"] {
+            _ = try record(step, [jump, send])
+            let current = elements(of: app)
+            for row in rows {
+                XCTAssertTrue(current.contains(where: row.matches), "Moved or missing row: \(row.line)")
+            }
+            XCTAssertTrue(visible(jump))
+            XCTAssertFalse(end.isHittable)
+        }
+        try tap(jump, "latest")
+        try checkTail("afterJump", message: "Message 150.")
+    }
+
+    private func returnWithDraft() throws -> (CGFloat, CGFloat) {
         try type("Check")
         try checkTail("keyboard", message: "Message 150.")
         try tap(app.buttons["Tasks"].firstMatch, "switch")
@@ -134,11 +184,28 @@ final class DeskInteractionTests: XCTestCase {
         let gap = try checkTail("returned", message: "Message 150.")
         let still = try checkTail("returnedAgain", message: "Message 150.")
         XCTAssertEqual(field.value as? String, "Check")
+        return (gap, still)
+    }
+
+    // Isolate the state before any new keyboard event can repair the layout.
+    func testReturnBeforeRefocus() throws {
+        try start("longChat")
+        defer { app.terminate() }
+        let (gap, still) = try returnWithDraft()
+        checkQuietReturn(gap, still)
+        XCTAssertTrue(visible(send) && send.isEnabled)
+    }
+
+    func testOriginalReturn() throws {
+        try start("longChat")
+        defer { app.terminate() }
+        let (gap, still) = try returnWithDraft()
         try tap(field, "refocus")
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         app.typeText(" again")
         try checkTail("recovered", message: "Message 150.")
         XCTAssertEqual(field.value as? String, "Check again")
+        checkQuietReturn(gap, still)
         XCTAssertGreaterThan(min(gap, still), 0, "Return from Tasks obscured Message 150., gaps \(gap), \(still) pt")
     }
 

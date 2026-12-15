@@ -138,8 +138,9 @@ struct ChatView: View {
                     // Keep the measured page outside the lazy history. A single
                     // lazy child as tall as a page can disappear at the end.
                     let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
+                    let missingMac = root && store.activeMac == nil && !Self.sampleMode
                     LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                        if root, store.activeMac == nil, !Self.sampleMode {
+                        if missingMac {
                             Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                    actionTitle: "Open Settings") { showTab(.settings) }
                         }
@@ -156,6 +157,9 @@ struct ChatView: View {
                             chatRow(item).id(item.id)
                         }
                     }
+                    // When the only lazy row is the loader, reserve its actual height.
+                    // A new estimate on return otherwise displaces the measured page.
+                    .frame(height: !missingMac && older != nil && recent == rows.count ? 44 : nil)
                     if recent > 0 {
                         VStack(alignment: .leading, spacing: Theme.Space.m) {
                             ForEach(rows.suffix(recent)) { item in
@@ -200,7 +204,7 @@ struct ChatView: View {
             // A move of the box keeps the newest message above it only for an owner at the end.
             // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
             // chat jumped to its end from anywhere (owner, 2026-12-11).
-            .onChange(of: boxOverlap) { if atEnd { scrollDown(proxy) } }
+            .onChange(of: boxOverlap) { if chatVisible && atEnd { scrollDown(proxy) } }
             // An explicit tap returns to the latest reply. The keyboard can shrink both
             // the scroll view and the composer by the same amount, leaving overlap unchanged.
             .onChange(of: outbox.focused) { _, focused in
