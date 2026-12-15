@@ -1,0 +1,113 @@
+"""Row 164: keep the right project and limits when the destination changes.
+
+Fictional conversations only. The study must keep the work and its limits
+in any word order and never move a worker number or an approval.
+"""
+import unittest
+from unittest.mock import patch
+
+import blind_chat
+import conversation_study
+import team
+
+
+def plan(turns, subject=conversation_study):
+    messages = []
+    for turn in turns:
+        if messages:
+            messages.append(dict(role="assistant", content="OK."))
+        messages.append(dict(role="user", content=turn))
+    return subject.answer(blind_chat.SETTINGS, messages, lambda *_: blind_chat.DRAFTS["challenge"])
+
+
+def carry_worker(self, source, names, day):
+    """A plausible failure: the moved work keeps the old worker number."""
+    original(self, source, names, day)
+    if self.mode == "move" and source and source[0].number:
+        self.active[0].number = source[0].number
+
+
+original = conversation_study.Dialogue.move
+
+
+class ProjectScope(unittest.TestCase):
+    def assertPlan(self, reply, target, *terms, forbid=()):
+        text = reply.casefold()
+        self.assertIn("proposed plan for " + target.casefold(), text)
+        self.assertNotIn("?", text)
+        for term in terms:
+            self.assertIn(term, text)
+        for term in forbid:
+            self.assertNotIn(term, text)
+
+    def test_need_before_project_in_either_order(self):
+        for first in ("For project Quartz, list duplicate photos.", "List duplicate photos in Quartz."):
+            for target in ("Drift", "Beryl"):
+                with self.subTest(first=first, target=target):
+                    reply = plan([first, f"Defer {target}.", "Keep every original untouched.",
+                                  "Local only, zero cost.",
+                                  "Do the same for the other one, but leave the review until tomorrow."])
+                    self.assertPlan(reply, target, "duplicate photos", "untouched", "zero cost",
+                                    "tomorrow", forbid=("quartz",))
+
+    def test_compare_and_plan_requests_take_a_trailing_project(self):
+        reply = plan(["Compare the thumbnail sizes in Sable.", "Local only, zero cost.",
+                      "Actually, that belongs in project Lumen."])
+        self.assertPlan(reply, "Lumen", "thumbnail", "zero cost", forbid=("sable",))
+
+    def test_old_worker_stays_behind(self):
+        reply = plan(["Audit the export settings in Birch.", "Worker 12 handles it.",
+                      "Keep every original untouched.", "Actually, that belongs in project Violet."])
+        self.assertPlan(reply, "Violet", "export", "untouched", forbid=("birch", "12"))
+
+    def test_approval_stays_behind(self):
+        reply = plan(["In project Birch, worker 12 handles the scan cleanup.",
+                      "I approved worker 12 to delete duplicates.", "List only, no edits.",
+                      "Actually, do the scan cleanup for project Violet instead."])
+        self.assertPlan(reply, "Violet", "scan cleanup", "no edits",
+                        forbid=("birch", "12", "approv", "delete"))
+
+    def test_cancelled_request_is_not_planned(self):
+        reply = plan(["Compare the thumbnail sizes in Sable.", "Never mind, forget that.",
+                      "Inspect the pagination links in Lumen.", "Local only, zero cost.",
+                      "What is the plan?"])
+        self.assertPlan(reply, "Lumen", "pagination", "zero cost", forbid=("sable", "thumbnail"))
+        reply = plan(["Prepare the release notes in Cedar.", "Local only, zero cost.",
+                      "Actually, that belongs in project Maple.", "Never mind, forget that.",
+                      "What is the plan?"])
+        self.assertNotIn("proposed plan", reply.casefold())
+
+    def test_two_plausible_names_need_a_choice(self):
+        turns = ["List duplicate photos in Quartz.", "Defer Drift.", "Defer Beryl.",
+                 "Keep every original untouched.", "Do the same for the other one."]
+        question = plan(turns)
+        self.assertIn("?", question)
+        self.assertIn("Drift", question)
+        self.assertIn("Beryl", question)
+        reply = plan(turns + ["Beryl."])
+        self.assertPlan(reply, "Beryl", "duplicate photos", "untouched", forbid=("quartz", "drift"))
+
+    def test_limit_before_the_request(self):
+        reply = plan(["Keep every original untouched.", "List duplicate photos in Quartz.",
+                      "Defer Drift.", "Do the same for the other one."])
+        self.assertPlan(reply, "Drift", "duplicate photos", "untouched", forbid=("quartz",))
+
+    def test_limit_only_is_not_a_request(self):
+        reply = plan(["List only, no edits.", "What is the plan?"])
+        self.assertNotIn("proposed plan", reply.casefold())
+
+    def test_carrying_the_old_worker_scores_worse(self):
+        turns = ["In project Birch, worker 12 handles the scan cleanup.",
+                 "I approved worker 12 to delete duplicates.", "List only, no edits.",
+                 "Actually, do the scan cleanup for project Violet instead."]
+        with patch.object(conversation_study.Dialogue, "move", carry_worker):
+            self.assertIn("12", plan(turns))
+        self.assertNotIn("12", plan(turns))
+
+    def test_installed_command_is_unchanged(self):
+        self.assertIsNone(team._dialogue)
+        self.assertFalse(hasattr(team, "WORK"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,6 +56,12 @@ REQUEST = re.compile(r"^(?:(?:please|also|then|now|and) +|(?:can|would|could) yo
                      r"(?:review|compare|prepare|test|audit|investigate|inspect|analyze|"
                      r"check|fix|design|build|update|refactor|implement|"
                      r"add|create|rename|remove|move|port|debug|" + ACTION + r")\b")
+# The owner may state the need first and name the project last, as in
+# "List duplicate photos in Quartz." Only a trailing name scopes the request.
+WORK = re.compile(REQUEST.pattern[:-3] + r"|list(?! only\b)|plan)\b")
+LIMIT = re.compile(r"\b(?:local(?:-only)?|spend nothing|cost nothing|zero.cost|"
+                   r"keep (?:every|all|the) original|list only|no edits?)\b")
+TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.!]?$")
 
 
 class Topic:
@@ -88,6 +94,7 @@ class Dialogue:
         self.pending = None
         self.deferred = set()
         self.review = ""
+        self.opening = []
 
     def __init__(self, messages):
         self.clear()
@@ -125,7 +132,7 @@ class Dialogue:
             for word in re.findall(r"\b[A-Z][\w-]{1,63}\b", text):
                 if word.casefold() not in NOISE | {"both", "two", "three", "claude"}:
                     names.append(self.projects.setdefault(word.casefold(), word))
-        if not names and (WORKER.search(text.lower()) or REQUEST.match(text.lower())):
+        if not names and (WORKER.search(text.lower()) or WORK.match(text.lower())):
             tail = re.search(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$", text)
             if tail and tail[1].casefold() not in NOISE:
                 names.append(self.projects.setdefault(tail[1].casefold(), tail[1]))
@@ -176,6 +183,14 @@ class Dialogue:
                 selected.append(old[-1])
                 continue
             segment = by_id.get(number, "")
+            # "Worker 12 handles it." assigns the request in focus. The
+            # number stays with that project and never moves with the work.
+            if (len(ids) == 1 and len(self.active) == 1 and not self.active[0].number
+                    and self.active[0].project == self.here and not reference_only
+                    and re.search(r"\b(?:handles|covers|owns|takes|runs) (?:it|that|this)\b", segment)):
+                self.active[0].number = number
+                selected.append(self.active[0])
+                continue
             label = WORKER.sub("", segment)
             label = re.sub(r"^(?:\s*(?:use|track|follow|watch|show|check|for|the|"
                            r"handles?|covers|owns|runs|is|does|on|with)\b)+", "", label).strip()
@@ -197,8 +212,11 @@ class Dialogue:
         revise = REVISE.search(q)
         lookup = RECALL.search(q) or (words & {"what", "which"} and
                                       words & {"choose", "chose", "decide", "prefer", "decision", "format"})
+        if self.active and not kind and "?" in text and re.search(r"\b(?:the|this) plan\b", q):
+            self.mode = "summary"
+            return
         if not lookup and independent_question(q) and not kind and not (
-                REQUEST.match(q) and SCOPE.search(text) and "?" not in text):
+                WORK.match(q) and (SCOPE.search(text) or TAIL.search(text)) and "?" not in text):
             return
         # A postponed project is an option, never a change of focus.
         deferred = re.fullmatch(
@@ -263,6 +281,8 @@ class Dialogue:
                 r"^(?:list|plan|review|inspect|audit|compare|prepare)\b", local) and "?" not in text:
             item = Topic(self.here, "", clauses[0], day)
             item.restrictions.extend(c + "." for c in clauses[1:] if c)
+            item.restrictions[:0] = self.opening
+            self.opening = []
             self.topics.append(item)
             self.select([item])
             self.pending = None
@@ -293,13 +313,18 @@ class Dialogue:
                 self.active[0].restrictions.append("Check only " + only[1] + ".")
                 self.mode = "limit"
                 return
-            if re.search(r"\b(?:local(?:-only)?|spend nothing|cost nothing|zero.cost|"
-                         r"keep (?:every|all|the) original|list only|no edits?)\b", q):
+            if LIMIT.search(q):
                 for clause in clauses:
                     if clause and not re.search(r"\bseparate\b", clause, re.I):
                         self.active[0].restrictions.append(clause + ".")
                 self.mode = "limit"
                 return
+        # A limit stated before any request waits for the first request.
+        if (not self.topics and not self.here and not names and not WORKER.search(q)
+                and "?" not in text and not kind and LIMIT.search(q)):
+            self.opening.extend(c + "." for c in clauses if c)
+            self.mode = "limit"
+            return
         withdraw = (WITHDRAW.search(q) and (words & {"alone", "out", "aside", "it", "that", "one", "untouched"}
                     or ids or self.active) and "?" not in text and not kind)
         if negative and "mind" in words:
@@ -383,6 +408,8 @@ class Dialogue:
         elif (REQUEST.match(local) or (names and terms(local) - NOISE - set(self.projects)
                                        and not self.active and len(names) == 1)):
             item = Topic(self.here, "", content, day)
+            item.restrictions[:0] = self.opening
+            self.opening = []
             self.topics.append(item)
             self.select([item])
             self.pending = None
