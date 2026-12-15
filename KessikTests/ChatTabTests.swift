@@ -703,4 +703,104 @@ final class LooseTaskWorkloadTests: XCTestCase {
         print("LOOSE161 baseline \(base)")
         print("LOOSE161 naive \(naive)")
     }
+
+    /// The phone after item 161, in the order `ChatView.sendPending` tries each reading.
+    static let current: Router = { text, context in
+        if let request = NamedWorkerRequest(text) {
+            guard request.question != nil,
+                  let job = request.resolve(context.jobs, messages: context.messages, root: true) else { return .chat }
+            return .task(job.id)
+        }
+        if ProjectReadIntent.mentionsBoard(text) || BoardAdvice.requested(text) { return .chat }
+        if ChatTaskLookup(text) != nil || ChatTaskClose.requested(text) { return baseline(text, context) }
+        guard let loose = LooseTaskQuestion(text) else { return .chat }
+        switch loose.match(jobs: context.jobs, messages: context.messages, active: context.active, last: context.last) {
+        case .one(let job): return .task(job.id)
+        case .choice(let jobs): return .choice(Set(jobs.map(\.id)))
+        case .none: return .chat
+        }
+    }
+
+    func testTheEveningNeedsNoNumberAndOpensNoWrongTask() {
+        let score = Self.score(Self.current)
+        print("LOOSE161 current \(score)")
+        XCTAssertEqual(score, Score(wrong: 0, avoidable: 0, numbersNeeded: 0))
+        XCTAssertLessThan(Self.score(Self.current).avoidable, Self.score(Self.baseline).avoidable)
+        let naive = Self.score(Self.naive)
+        XCTAssertGreaterThan(naive.wrong + naive.avoidable, score.wrong + score.avoidable)
+    }
+
+    private func route(_ text: String, jobs: [Assistant.Job]? = nil, active: String? = nil, last: Int? = nil) -> Destination {
+        Self.current(text, Context(jobs: jobs ?? Self.jobs, messages: Self.history, active: active, last: last))
+    }
+
+    func testOnlyTheActiveProjectChangesTheDestination() {
+        let text = "did the auth fix pass?"
+        XCTAssertEqual(route(text, active: "kessik"), .task(41))
+        XCTAssertEqual(route(text, active: "home-server"), .task(57))
+        XCTAssertEqual(route(text, active: "site"), .choice([41, 57]))
+        XCTAssertEqual(route(text), .choice([41, 57]))
+    }
+
+    func testOnlyTheArchiveStatusChangesTheDestination() {
+        let text = "did the auth fix pass?"
+        var jobs = Self.jobs
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .task(41))
+        jobs[0].archivedAt = "2026-12-15T19:00:00Z"
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .task(57))
+        jobs[1].archivedAt = "2026-12-15T19:00:00Z"
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .chat)
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .chat)
+        jobs = Self.jobs
+        jobs[4].archivedAt = nil
+        XCTAssertEqual(route("is the image upload fix done?", jobs: jobs), .task(72))
+    }
+
+    func testOnlyTheWorkerNumberChangesTheDestination() {
+        var jobs = Self.jobs
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .task(41))
+        XCTAssertEqual(route("did the login change pass?", jobs: jobs), .task(41))
+        jobs[0].id = 44
+        jobs[0].session = "job-44"
+        // The task the chat discussed is gone, and yesterday's card names a different worker.
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .chat)
+        XCTAssertEqual(route("did the login change pass?", jobs: jobs), .choice([44, 57]))
+        XCTAssertEqual(route("did task 41 pass", jobs: jobs), .chat)
+        XCTAssertEqual(route("did task 44 pass", jobs: jobs), .task(44))
+    }
+
+    func testALookupNeverCarriesAnInstruction() {
+        for text in ["tell the auth fix to rerun its tests", "is the auth fix done? if not, restart it",
+                     "did the auth fix pass. merge it", "rerun the pricing page", "please check the auth fix",
+                     "did the auth fix pass and then push it", "make the dark mode thing finish",
+                     "ask the backup logs worker if it is done", "the auth fix should pass"] {
+            XCTAssertNil(LooseTaskQuestion(text), text)
+            XCTAssertEqual(route(text, active: "kessik"), .chat, text)
+        }
+    }
+
+    func testUnrelatedQuestionsStayInChat() {
+        for text in ["whats the weather tomorrow", "did the dodgers win last night?", "how was dinner",
+                     "is the readme fix done?", "did my flight land?", "how is the new onboarding flow going",
+                     "what time is it?", "did it rain?"] {
+            XCTAssertEqual(route(text), .chat, text)
+        }
+    }
+
+    /// Written before the resolver and never used to tune it. Wrong destinations must stay at zero;
+    /// the avoidable turns are reported as observed.
+    func testHeldOutEveningOpensNoWrongTask() {
+        let questions = ["is the login fix finished?", "did the signin redirect work", "any news on the backup rotation?",
+                         "did the token refresh fail", "whats blocking the dark mode work",
+                         "did the pricng copy update go through", "is it done", "can you rerun the pricing page",
+                         "did the compression speedup pass", "how was dinner", "is the home server login thing done",
+                         "does the colors one need anything from me"]
+        let answers: [Destination] = [.choice([41, 57]), .task(41), .task(75), .task(57), .task(63), .task(70),
+                                      .task(70), .chat, .chat, .chat, .task(57), .task(63)]
+        let score = Self.score(Self.current, questions: questions, answers: answers)
+        let base = Self.score(Self.baseline, questions: questions, answers: answers)
+        print("LOOSE161 heldout current \(score) baseline \(base)")
+        XCTAssertEqual(score.wrong, 0)
+        XCTAssertLessThan(score.avoidable, base.avoidable)
+    }
 }
