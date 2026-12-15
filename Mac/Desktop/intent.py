@@ -127,7 +127,7 @@ def text_action(app, request, document, select):
         if about:
             titles = document.splitlines()
             require(all(re.fullmatch(WORD, item) for item in titles))
-            title = select(f"Which of {', '.join(titles)} is most closely related to {about[1]}?", document)
+            title = select(about[1], document)
             require(title in titles)
             return "replace", title, about[2]
     elif app in ("TextEdit", "Pages"):

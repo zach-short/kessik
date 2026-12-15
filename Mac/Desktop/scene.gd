@@ -9,6 +9,29 @@ func save_scene(root_node: Node3D) -> bool:
 
 func _initialize() -> void:
     var args := OS.get_cmdline_user_args()
+    if args[0] != "session":
+        run_commands(args)
+        return
+    # Complete fixture setup first. Wait for a bounded list of name changes.
+    args[0] = "create"
+    var before := run_commands(args, true)
+    if before.is_empty():
+        return
+    print("SCENE " + JSON.stringify(before))
+    var edits = JSON.parse_string(OS.read_string_from_stdin())
+    if not edits is Array or edits.size() > 6 or edits.size() % 2 != 0:
+        quit(5)
+        return
+    if edits.is_empty():
+        print("SCENE " + JSON.stringify(before))
+        quit(0)
+        return
+    var changes := PackedStringArray(["rename"])
+    for edit in edits:
+        changes.append(edit)
+    run_commands(changes)
+
+func run_commands(args: PackedStringArray, preparing := false) -> Array:
     var root_node: Node3D
     if args.size() == 4 and args[0] == "create" and not FileAccess.file_exists(SCENE):
         root_node = Node3D.new()
@@ -35,14 +58,14 @@ func _initialize() -> void:
             if not found:
                 root_node.free()
                 quit(2)
-                return
+                return []
     else:
         quit(3)
-        return
+        return []
     if not save_scene(root_node):
         root_node.free()
         quit(4)
-        return
+        return []
     root_node.free()
     var saved := ResourceLoader.load(SCENE, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
     var reopened := saved.instantiate()
@@ -53,5 +76,7 @@ func _initialize() -> void:
                       "fov": node.fov if node is Camera3D else 0,
                       "energy": node.light_energy if node is OmniLight3D else 0})
     reopened.free()
-    print("SCENE " + JSON.stringify(items))
-    quit(0)
+    if not preparing:
+        print("SCENE " + JSON.stringify(items))
+        quit(0)
+    return items

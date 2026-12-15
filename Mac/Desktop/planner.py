@@ -27,7 +27,7 @@ def reply(value):
     print("RESULT " + json.dumps(value), flush=True)
 
 
-def serve(root, adapter, bind=False):
+def serve(root, adapter, bind=False, rank=None):
     start = time.perf_counter()
     from mlx_vlm import load, generate
     import mlx.core as mx
@@ -41,6 +41,9 @@ def serve(root, adapter, bind=False):
     reply({"load": time.perf_counter() - start})
     for raw in sys.stdin:
         request = json.loads(raw)
+        if rank is not None and request.get("topic"):
+            reply(rank(model, processor, request["goal"], request["document"].splitlines()))
+            continue
         prompt = render(processor, request["goal"], request["document"])
         before = time.perf_counter()
         response = generate(model, processor, prompt, max_tokens=32, temperature=0.0, verbose=False)

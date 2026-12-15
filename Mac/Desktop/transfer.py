@@ -134,31 +134,41 @@ def bookmarks(worker, folder, goal, initial, resolve=proposal):
 
 def godot(worker, folder, goal, initial, resolve=proposal):
     import shutil
+    import threading
     project = folder / "project"
     project.mkdir()
     shutil.copyfile(HERE/"scene.gd", project/"scene.gd")
     (project/"project.godot").write_text("config_version=5\n")
 
-    def invoke(*args):
-        with tempfile.TemporaryDirectory() as home:
-            text = subprocess.check_output(["/Applications/Godot.app/Contents/MacOS/Godot", "--headless",
-                "--path", project, "--script", "res://scene.gd", "--", *args],
-                text=True, timeout=20, env=dict(os.environ, HOME=home))
-            return json.loads(next(line[6:] for line in text.splitlines() if line.startswith("SCENE ")))
-
     names = initial.splitlines()
-    before = invoke("create", *names)
-    assert [o["name"] for o in before] == names
-    kinds = {"MeshInstance3D": "MESH", "OmniLight3D": "LIGHT", "Camera3D": "CAMERA"}
-    start = time.perf_counter()
-    text = "\n".join(kinds[o["class"]] + " " + o["name"] for o in before)
-    data, command = resolve(worker, folder, goal, text)
-    commands = commands_for(command)
-    if commands and all(c[0] == "replace" and operand(c, initial) and c[2] not in names for c in commands):
-        after = invoke("rename", *(word for c in commands for word in c[1:]))
-    else:
-        data["stop"] = "no unique, authorized object change"
-        after = before
+    args = ["/Applications/Godot.app/Contents/MacOS/Godot", "--headless",
+            "--path", project, "--script", "res://scene.gd", "--", "session", *names]
+    with tempfile.TemporaryDirectory() as home, subprocess.Popen(
+            args, env=dict(os.environ, HOME=home), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        startup = threading.Timer(20, proc.terminate)
+        startup.start()
+        try:
+            before = exchange(proc, "SCENE ")
+            startup.cancel()
+            if [o["name"] for o in before] != names:
+                raise ValueError("Scene differs from setup")
+            kinds = {"MeshInstance3D": "MESH", "OmniLight3D": "LIGHT", "Camera3D": "CAMERA"}
+            start = time.perf_counter()
+            text = "\n".join(kinds[o["class"]] + " " + o["name"] for o in before)
+            data, command = resolve(worker, folder, goal, text)
+            commands = commands_for(command)
+            if not commands or not all(c[0] == "replace" and operand(c, initial) and c[2] not in names
+                                       for c in commands):
+                data["stop"] = "no unique, authorized object change"
+                commands = []
+            final, _ = proc.communicate(json.dumps([v for c in commands for v in c[1:]]) + "\n", timeout=20)
+            if proc.returncode:
+                raise RuntimeError("Godot did not finish")
+            after = json.loads(next(line[6:] for line in final.splitlines() if line.startswith("SCENE ")))
+        finally:
+            startup.cancel()
+            if proc.poll() is None:
+                proc.terminate()
 
     def geometry(items):
         return [{k: v for k, v in obj.items() if k != "name"} for obj in items]

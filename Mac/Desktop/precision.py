@@ -20,10 +20,10 @@ def decide(app, worker, folder, goal, observed):
     choices = []
 
     def choose(question, context):
-        if len(choices) >= 2:
+        if len(choices) >= 4:
             raise Refusal("Too many indirect edits")
         start = time.perf_counter()
-        send(worker, {"goal": question, "document": context})
+        send(worker, {"goal": question, "document": context, "topic": app == "Chrome"})
         result = exchange(worker, "RESULT ")
         choices.append(dict(**result, elapsed=time.perf_counter() - start))
         word = result["answer"].strip()

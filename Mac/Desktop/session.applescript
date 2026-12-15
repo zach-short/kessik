@@ -71,20 +71,20 @@ on run argv
                 set doc to my findNumbers(fileName, leafName, stem)
                 try
                     set grid to table 1 of sheet 1 of doc
-                    set originalState to my sheetState(grid)
+                    set originalState to my rangeState(grid)
                     set {changes, predicted} to my decide(exchangePath, originalState)
-                    my checkState(originalState, my sheetState(grid))
+                    my checkState(originalState, my rangeState(grid))
                     repeat with changeItem in changes
                         set {loc, newValue, fontName} to contents of changeItem
                         if loc < 5 or loc > 9 or loc mod 3 = 1 or fontName is not "" then error "Protected cell"
                         set value of cell (my cellLabelForIndex(loc)) of grid to newValue
                     end repeat
-                    my checkState(predicted, my sheetState(grid))
+                    my checkState(predicted, my rangeState(grid))
                     if changes is not {} then save doc
                     close doc saving no
                     if exists (first document whose name is leafName or name is stem) then error "Document still open"
                     set doc to my findNumbers(fileName, leafName, stem)
-                    set finalState to my sheetState(table 1 of sheet 1 of doc)
+                    set finalState to my rangeState(table 1 of sheet 1 of doc)
                 on error why number codeNumber
                     try
                         close doc saving no
@@ -190,3 +190,13 @@ on findNumbers(fileName, leafName, stem)
     end tell
     error "No matching document"
 end findNumbers
+
+on rangeState(grid)
+    tell application id "com.apple.Numbers" to set allValues to value of cells of range "A1:C3" of grid
+    if (count allValues) is not 9 then error "Unexpected table range"
+    set linesList to {}
+    repeat with n from 1 to 9 by 3
+        set end of linesList to my joinItems(items n thru (n + 2) of allValues, tab)
+    end repeat
+    return (my joinItems(linesList, linefeed)) & linefeed & "##"
+end rangeState
