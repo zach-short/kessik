@@ -91,3 +91,8 @@ The time per case stays about 4 s, which is under the 10-second goal. The gain i
 - N3: `testStaleBoundaryAt29And30Minutes` checks the boundary: 29 minutes is Working and 30 is Needs you.
 - N4: VoiceOver reads the brief as one label with the headline first. Check again stays a separate button.
 - The frozen reader, cases and expected answers are unchanged. Rerun after the fixes: frozen 0/4 wrong and 4/4 first-screen at both sizes (baseline 2/4 and 0/4); held out 0/5 (baseline 5/5); the two plausible failures still score 1/4 wrong. Candidates used: 3 of 6.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, effort not set at launch (row-162-build). Auditors: Opus 5.5, effort not set (row-162-audit, blocking: waiting stage untested), Opus 5.5, medium (row-162-audit-2, clean). Relay passes: 0. Fix rounds: 1.
+- Verdict: clean after fix round 1. Open (non-blocking): quiet time stops growing once reads stop, so a stopped read shows "Cannot confirm" rather than stale (deliberate, tested); the chat-card jobs-list read paths (read fails, job missing) are checked by reading the code only; a slow jobs reply delays the first card result once.
+- Not verified: no human timing; no screenshot at the largest text size on a simulator or device.
