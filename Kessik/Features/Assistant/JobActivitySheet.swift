@@ -404,6 +404,7 @@ struct JobActivitySheet: View {
                     TextField("Draft a message to the worker", text: $draft, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
+                        .accessibilityIdentifier("task.worker.draft")
                 }
             }
             .padding(.horizontal, Theme.Space.l)

@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
+import Vision
 
 @MainActor
 final class TaskAskInteractionTests: XCTestCase {
@@ -72,12 +73,15 @@ final class TaskAskInteractionTests: XCTestCase {
         tap(activity)
         let busy = app.staticTexts["The worker is busy. You can send this draft when the worker pauses."].firstMatch
         XCTAssertTrue(busy.waitForExistence(timeout: 6))
-        XCTAssertTrue(title.isHittable, "Opened the wrong worker")
+        try checkActivityText("Fix the spacing of the chat composer at large text sizes")
         XCTAssertFalse(app.buttons["task.ask.open"].exists)
         XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
         XCTAssertFalse(app.buttons["Stop and archive"].exists)
-        XCTAssertTrue(field.exists)
-        XCTAssertNotEqual(field.value as? String, followUp, "Copied a private question into the worker draft")
+        let workerDraft = app.descendants(matching: .any)["task.worker.draft"].firstMatch
+        tap(workerDraft)
+        XCTAssertNotEqual(workerDraft.value as? String, followUp, "Copied a private question into the worker draft")
+        app.typeText("Separate draft")
+        XCTAssertEqual(workerDraft.value as? String, "Separate draft")
 
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(activity.waitForExistence(timeout: 6))
@@ -119,7 +123,7 @@ final class TaskAskInteractionTests: XCTestCase {
         tap(activity)
         let setup = app.buttons["Review setup"].firstMatch
         XCTAssertTrue(setup.waitForExistence(timeout: 6) && setup.isHittable)
-        XCTAssertTrue(question.waitForExistence(timeout: 6) && question.isHittable)
+        try checkActivityText("Which changes should I include?")
         XCTAssertFalse(app.buttons["task.ask.open"].exists)
         XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
         tap(app.buttons["Back"].firstMatch)
@@ -127,6 +131,19 @@ final class TaskAskInteractionTests: XCTestCase {
         XCTAssertTrue(question.waitForExistence(timeout: 6))
         tap(app.buttons["task.ask.back"].firstMatch)
         XCTAssertTrue(previous.waitForExistence(timeout: 6))
+    }
+
+    // The conversation and its activity page contain the same selectable text.
+    // The first accessibility match can belong to the covered conversation.
+    private func checkActivityText(_ expected: String) throws {
+        let shot = XCUIScreen.main.screenshot()
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(shot.image.cgImage), options: [:]).perform([request])
+        let words = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            .joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        XCTAssertTrue(words.contains(expected), "Expected \(expected) on the task page. Saw \(words)")
     }
 
     private var field: XCUIElement {
