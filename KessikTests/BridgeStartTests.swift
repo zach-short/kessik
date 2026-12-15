@@ -4,6 +4,24 @@ import XCTest
 /// The signed start of a test job (item 144): the app's own target, the checks before signing and the
 /// payloads. The vectors come from the bridge's own `target` in bridge/start.py. Synthetic data only.
 final class BridgeStartTests: XCTestCase {
+    func testUsageRequiresTwoFreshWeeklyReadingsBelowTheStopLimit() throws {
+        func reading(_ all: Int, _ fable: Int, now: Double = 1001) throws -> WeeklyUsage {
+            try WeeklyUsage.checked(#"{"read_at":1000.0,"weekly_all":\#(all),"weekly_fable":\#(fable)}"#, now: now)
+        }
+        XCTAssertEqual(try reading(0, 94).weeklyFable, 94)
+        XCTAssertEqual(try reading(94, 0).weeklyAll, 94)
+        XCTAssertThrowsError(try reading(95, 30))
+        XCTAssertThrowsError(try reading(1, 95))
+        XCTAssertThrowsError(try reading(-1, 0))
+        XCTAssertThrowsError(try reading(1, 1, now: 1061))
+        XCTAssertThrowsError(try reading(1, 1, now: 994))
+        for text in ["{}", #"{"read_at":1000,"weekly_all":10}"#,
+                     #"{"read_at":1000,"weekly_all":true,"weekly_fable":0}"#,
+                     #"{"read_at":1000,"weekly_all":20,"weekly_fable":null}"#] {
+            XCTAssertThrowsError(try WeeklyUsage.checked(text, now: 1001))
+        }
+    }
+
     private let base = "0123456789abcdef0123456789abcdef01234567"
     private let home = "fedcba9876543210fedcba9876543210fedcba98"
     private let path = "/Users/example/Developer/sandbox/kessik-test"

@@ -27,6 +27,7 @@ struct ChatView: View {
     @State private var editing: Assistant.Card?
     @Environment(\.scenePhase) private var scenePhase
     @State private var busyCard: Int?
+    @State private var checkingUsage: Int?
     @State private var launch: SessionLaunch?
     /// The job whose activity sheet is open. A tap on a job card opens this, never the terminal.
     @State private var activity: JobActivityTarget?
@@ -484,6 +485,10 @@ struct ChatView: View {
             // A tap on the card opens the job's activity. The buttons inside keep their own taps.
             .contentShape(Rectangle())
             .onTapGesture { openActivity(card) }
+            if checkingUsage == card.id {
+                ProgressView("Checking weekly Claude usage")
+                    .font(.appFootnote)
+            }
         } else if message.role == "user" || message.role == "assistant" {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Bubble(text: message.text, mine: message.isUser)
@@ -1063,12 +1068,33 @@ struct ChatView: View {
         guard let mac = store.activeMac else { return }
         let owner = user
         busyCard = card.id
-        defer { busyCard = nil }
+        defer { busyCard = nil; checkingUsage = nil }
+        error = nil
         do {
+            if card.repo == "kessik-test" || edits?["repo"] as? String == "kessik-test" {
+                let account = questionAccount
+                let originalChat = convID
+                let last = messages.last?.id
+                checkingUsage = card.id
+                _ = try await WeeklyUsage.refresh(on: mac, link: link)
+                checkingUsage = nil
+                guard !Task.isCancelled, scenePhase == .active, !closing, !readOnly,
+                      account == questionAccount, target.instance == chats.state.shown.instance,
+                      convID == originalChat, messages.last?.id == last,
+                      messages.contains(where: { $0.card == card }), busyCard == card.id,
+                      test?.rules.permitsTest(card.path) != false else {
+                    throw JobStart.Rejected(reason: "the request changed during the usage check. Review it again")
+                }
+            }
             let job = try await assistant.call(AssistantReply.Approved.self, to: mac, user: user, "card-approve", [card.id], payload: edits).job
             let ok: Bool
             var note = ""
             do {
+                if card.repo == "kessik-test" && card.writer == ReadmeTest.kind {
+                    guard job.model == "haiku", job.repo == card.repo, job.path == card.path else {
+                        throw JobStart.Rejected(reason: "the test requires Haiku in the original project")
+                    }
+                }
                 if let test {
                     guard let active = store.activeMac, !Task.isCancelled, scenePhase == .active,
                           test.rules.scope == TaskRules(mac: active, user: user).scope,

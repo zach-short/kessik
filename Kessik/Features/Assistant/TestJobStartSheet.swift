@@ -19,6 +19,8 @@ struct TestJobStartSheet: View {
     @State private var previewed: Bridge.StartFields?
     @State private var preview: Bridge.StartPreview?
     @State private var busy = false
+    @State private var usage: WeeklyUsage?
+    @State private var previewHost: Host?
     @State private var line: String?
     @State private var started: Bridge.StartResult?
 
@@ -64,6 +66,9 @@ struct TestJobStartSheet: View {
                 }
                 if let preview {
                     Section("Preview") {
+                        if let usage {
+                            LabeledContent("Weekly usage", value: usage.summary)
+                        }
                         LabeledContent("Folder", value: Bridge.shownPath(previewed?.path ?? "", home: home))
                         LabeledContent("Base", value: String(preview.base.prefix(10)))
                         LabeledContent("Claude home", value: String(preview.claudeHome.prefix(10)))
@@ -77,6 +82,7 @@ struct TestJobStartSheet: View {
                 if let started {
                     Section { Text("\(started.state == "failed" ? "Job \(started.job) started, then its session ended." : "Started job \(started.job), \(started.state).")").font(.appSubheadline) }
                 }
+                if busy { ProgressView("Checking the test job") }
                 if let line { Section { Text(line).font(.appSubheadline).foregroundStyle(Theme.textSecondary) } }
                 Section {
                     Button("Preview") { Task { await runPreview() } }
@@ -113,8 +119,12 @@ struct TestJobStartSheet: View {
         line = nil
         preview = nil
         previewed = nil
+        previewHost = nil
+        usage = nil
         do {
             guard let repoInfo = Bridge.startRepos.first(where: { $0.name == repo }) else { return }
+            let host = link.host
+            usage = try await WeeklyUsage.refresh(on: host, link: link)
             let path = try await bridge.startPath(for: repoInfo)
             self.path = path
             guard let fields else { return }
@@ -124,6 +134,7 @@ struct TestJobStartSheet: View {
             guard self.fields == asked else { return }
             _ = try Bridge.checkedStartTarget(asked, preview: result)
             previewed = asked
+            previewHost = host
             preview = result
         } catch {
             line = message(error)
@@ -131,11 +142,14 @@ struct TestJobStartSheet: View {
     }
 
     private func start() async {
-        guard !busy, started == nil, let previewed, let preview else { return }
+        guard !busy, started == nil, let previewed, let preview, let previewHost else { return }
         busy = true
         defer { busy = false }
         line = nil
         do {
+            usage = nil
+            usage = try await WeeklyUsage.refresh(on: previewHost, link: link)
+            guard self.previewed == previewed, fields == previewed, !Task.isCancelled else { return }
             started = try await bridge.startTestJob(previewed, preview: preview)
             onStarted()
         } catch {

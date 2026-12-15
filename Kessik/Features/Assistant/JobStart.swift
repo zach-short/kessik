@@ -323,6 +323,40 @@ struct TaskRules {
     }
 }
 
+/// A fresh read on the admin connection. No chat text or task fields go to this command.
+struct WeeklyUsage: Decodable, Equatable {
+    let weeklyAll: Int
+    let weeklyFable: Int
+    let readAt: TimeInterval
+    static let command = #"/usr/bin/python3 -I -B "$HOME/Services/kessik-usage/weekly_usage.py" 2>/dev/null || echo '{}'"#
+    static let unavailable = JobStart.Rejected(reason: "the Mac could not confirm both weekly limits. Check Claude Code /usage on the Mac and try again")
+
+    var summary: String { "All models \(weeklyAll)% · Fable \(weeklyFable)%" }
+
+    static func checked(_ output: String, now: TimeInterval) throws -> Self {
+        guard let value = try? Assistant.decoder().decode(Self.self, from: Data(output.utf8)),
+              (0...100).contains(value.weeklyAll), (0...100).contains(value.weeklyFable),
+              (-5...60).contains(now - value.readAt) else { throw unavailable }
+        guard max(value.weeklyAll, value.weeklyFable) < 95 else {
+            throw JobStart.Rejected(reason: "\(value.summary). The weekly stop limit is 95%")
+        }
+        return value
+    }
+
+    @MainActor
+    static func refresh(on mac: Host, link: MacLink) async throws -> Self {
+        func sameLogin() -> Bool {
+            !Task.isCancelled && link.host.id == mac.id && link.host.sameLogin(as: mac) && link.host.jump == mac.jump
+        }
+        guard sameLogin() else { throw JobStart.Rejected(reason: "the active Mac changed") }
+        _ = try await link.ensureConnected()
+        guard sameLogin() else { throw JobStart.Rejected(reason: "the active Mac changed") }
+        let result = try await link.run(command)
+        guard sameLogin() else { throw JobStart.Rejected(reason: "the active Mac changed") }
+        return try checked(result, now: Date.now.timeIntervalSince1970)
+    }
+}
+
 enum ReadmeTest {
     static let kind = "readme-test"
 
