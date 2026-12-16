@@ -67,3 +67,5 @@ finished task, live.
 **Left owed.** On-device look of the digest line and the "checking now" label: checked by reading
 only, no UI test. The digest's last visit is shared by two logins on one Mac (item 168's note).
 Suggestions from before stay in view during a read (by design: never emptier); they carry no age.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 (Default, board tier), effort medium, branch row-189-build, commit abbed82, no relay, no fix rounds. Risk: standard (Home display state). Review: builder evidence plus the coordinator's check; no independent auditor (standard risk). test-weakening.py: none. Gates at abbed82: Kessik Home 582 tests, 1 skipped, 0 failures; Kessik build ok; check-public clean (generic half); diff --check clean. Not verified: the digest line and the checking-now label on a device.
