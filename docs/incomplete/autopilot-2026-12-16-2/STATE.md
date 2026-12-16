@@ -38,6 +38,16 @@ Decisions on the predecessor's list, then: "Continue prioritizing the complete p
 | 198 results and Close in Tasks (row 12 child) | Opus 5.5 medium | independent | 196, 197 (BridgeLink) | queued |
 | hs233 router vs primary in shadow | Opus 5.5 medium | Deep | hs232 (bridge_selftest) | queued |
 
+## Agents
+
+| Agent | Role | Model, effort | Launched | Lane |
+|---|---|---|---|---|
+| builder 196 fix 3 | row-196-fix3 (merges row-196-build) | Opus 5.5, medium | 15:51 | sim 1 |
+| builder 199 | row-199-build | Opus 5.5, medium | 15:51 | sim 2 |
+| builder hs232 | home-server-row-232-build and claude-home-row-232-build | Sonnet 5.5, medium | 15:51 | none |
+
+Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to QuestionCardView, ChatView, BridgeLink, TaskLine, BridgeTests so 199 can hold AssistantModels). Home-server 3b78cc3 (232 approved and claimed; 233 added), local.
+
 ## Returns
 
 ## Held
