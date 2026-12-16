@@ -15,7 +15,7 @@ my $SPINNER = '^\s*[·✢✳✶✻✽∗*●]\s+\S.*…'; $SPINNER = qr/$SPINNER
 my $STATUS = '^[·✢✳✶✻✽∗*●] (?!\S+ for [0-9])'; $STATUS = qr/$STATUS/;
 my $OPTION = '^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)'; $OPTION = qr/$OPTION/;
 my $RULE = '^\s*─{20,}\s*$'; $RULE = qr/$RULE/;
-my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');
+my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346', '2.1.348');
 my $VERPATH = q'^(?:([0-9]+\.[0-9]+\.[0-9]+)|bundles/([0-9]+\.[0-9]+\.[0-9]+)@[0-9a-f]+\.[0-9a-f]+/claude\.app/Contents/MacOS/claude)\z'; $VERPATH = qr/$VERPATH/;
 my $BOX = "❯\x{A0}";
 sub now { return clock_gettime(CLOCK_MONOTONIC); }

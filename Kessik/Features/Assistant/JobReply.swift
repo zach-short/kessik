@@ -113,9 +113,10 @@ enum JobReply {
     /// the transcript starts at the left edge.
     static let optionPattern = #"^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)"#
     /// The Claude Code versions whose dialogs and keys proof P11 recorded (2.1.345 in item 113,
-    /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2). A pane that runs any other version
+    /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2, 2.1.348 by
+    /// scripts/job-reply/p11.sh in item 140). A pane that runs any other version
     /// gets no reply: the script refuses it, and the sheet shows no field.
-    static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346"]
+    static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346", "2.1.348"]
 
     /// Whether a version read from the pane's process is one that P11 checked. No version, or
     /// one not on the list, is not.

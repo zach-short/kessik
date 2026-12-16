@@ -403,8 +403,8 @@ final class JobReplyTests: XCTestCase {
 
     func testTheScriptAllowsOnlyProvenVersionsAndAPaneNotInCopyMode() {
         // N2 and N6 of fix round 1.
-        XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345", "2.1.346"])
-        XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');"))
+        XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345", "2.1.346", "2.1.348"])
+        XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346', '2.1.348');"))
         XCTAssertTrue(JobReply.script.contains("my $VERPATH = q'" + JobReply.versionPathPattern + "';"))
         XCTAssertTrue(JobReply.script.contains("substr($path, length $dir) =~ $VERPATH ? ($1 // $2) : undef;"))
         XCTAssertTrue(JobReply.script.contains("unless defined $ver && $VERSIONS{$ver};"))
