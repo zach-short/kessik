@@ -98,12 +98,14 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
             }
         case "click":
             let x = json["x"] as? Double ?? 0, y = json["y"] as? Double ?? 0
+            let seen = json["human_seen"] as? Int ?? 0
             if dropClicks { return reply(id, ["ok": true, "dropped": true]) }
             // Synthetic AppKit mouse events do not reach WebKit in a window that is not key,
             // and this window must never take focus from the owner. So the click is hit-tested
             // at the coordinates inside the page and dispatched as DOM pointer events.
             let js = """
-            (() => { window.__op = true; const el = document.elementFromPoint(\(x), \(y));
+            (() => { if ((window.__human || []).length > \(seen)) return 'human';
+              window.__op = true; const el = document.elementFromPoint(\(x), \(y));
               if (!el) { window.__op = false; return 'nothing'; }
               for (const t of ['pointerdown','mousedown','pointerup','mouseup'])
                 el.dispatchEvent(new MouseEvent(t, {bubbles: true, cancelable: true, clientX: \(x), clientY: \(y)}));
@@ -115,7 +117,9 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         case "type":
             let text = json["text"] as? String ?? ""
             let literal = String(data: try! JSONSerialization.data(withJSONObject: [text]), encoding: .utf8)!
-            web.evaluateJavaScript("window.__op = true; const ok = document.execCommand('insertText', false, \(literal)[0]); window.__op = false; ok") { [weak self] r, e in
+            let seen = json["human_seen"] as? Int ?? 0
+            web.evaluateJavaScript("if ((window.__human || []).length > \(seen)) { 'human' } else { window.__op = true; const ok = document.execCommand('insertText', false, \(literal)[0]); window.__op = false; ok }") { [weak self] r, e in
+                if (r as? String) == "human" { return self?.reply(id, ["ok": false, "human": true]) ?? () }
                 self?.reply(id, ["ok": (r as? Bool) ?? false, "error": e.map { "\($0)" } ?? NSNull()])
             }
         case "human_type":
