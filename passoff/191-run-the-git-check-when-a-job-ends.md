@@ -48,3 +48,36 @@ Left owed:
 - A check cut off by the app going to the background reports "could not check" for that end, and is not retried.
 - Not unit tested: the two call sites in Shell and ChatView, and the clock read in ChatView `start` (a mutant there passing the phone's time would not fail a test).
 - Owner question: hold or warn only (`JobGitCheck.holdsReview`).
+
+## Fix round 1, 2026-12-16
+
+- B1: one gate, `reviewOpens(job)` in ChatView, calls `JobGitCheck.opens(job)`. It runs before every chat entry that opens a job's thread, discussion or activity sheet: `openThread`, `openDiscussion` (reached from `askLoose`, `chooseLoose` and a named task with a question), `openJob` and `openActivity`. A held job opens nothing. The warning and "I have looked" show at the end of the chat, with the line "Look at the git check for task #N below first. Nothing was opened."
+- B2: the decisions are now small functions in `JobGitCheck`, tested directly. `reach(mac:chatMac:linkHost:connected:)` decides between ready, another login or Mac, and offline. `toCheck` and `run(_:reach:...)` choose which jobs to check. `opens` is the hold gate. `reporting` keeps a held line at Ready for review. `poll(...)` is the one call that both Shell `checkGit` and ChatView `checkGit` make. A source test, `testGitCheckCallSitesAndEveryChatEntryPassTheGate`, has three checks. Shell's job poll must call `checkGit(jobs, mac: mac)`, and the chat's `receiveJobs` must call `checkGit(fresh)`. Both `checkGit` functions must call `JobGitCheck.poll`. Each of the 4 assignments that open a thread, discussion or activity must sit after `reviewOpens(` in its function.
+- N1: archived jobs are checked.
+- N2: when the check cannot run from here, the chat says "Kessik cannot check this job from this login" (another Mac or login) or "Kessik will check <folder> ... when it is connected to the Mac" (offline), and the hold stays. While a check is pending, the owner can still tap "I have looked", and the chat adds "If the check later finds something, the review is held again."
+- N4: Kessik no longer calls `ensureConnected`. The check runs only while the admin link is already connected; otherwise the end waits for the next poll after the owner reconnects.
+- N5: the first-run time is stored for each Mac and login (`firstRun`). A job end before that time (`updatedAt` parsed with `TaskItem.parse`) that was never checked gets one quiet line, "Not checked: this job ended before Kessik checked jobs for git files.", with no hold. The line is not shown again once it has been on screen (`sawQuiet` on appear). That compares a Mac time with the phone's clock: an end within the skew of the upgrade can fall on either side.
+- N6: a check that did not run (`missed` 1) is due again once. After a second miss it is not retried.
+- N7: the Mac `date` is read after the tmux start, only on `.started` or `.needsTrust`. A failed read stores no start time.
+
+Mutants, round 1 (AssistantTests, lane 1), 7 of 7 caught:
+
+| Mutant | Failures |
+| --- | --- |
+| Reviewer's A (both call sites removed) | 2 |
+| Reviewer's B (openThread gate and done-to-ready override removed) | 2 |
+| Discussion gate removed | 1 |
+| Run while offline | 4 |
+| Skip archived jobs | 1 |
+| Check ends before the first run | 4 |
+| No retry | 3 |
+
+The first round's six mutants were not rerun. Three of their target lines are unchanged (the call, the summary line, the start write). `due` was rewritten, so the "every refresh" mutant was not re-proven.
+
+Tests: 6 new (65 in AssistantTests).
+
+Gates, lane 1: xcodegen generate ok; scripts/check-public.sh clean; Kessik Home suite 659 tests, 1 skipped, 0 failures, TEST SUCCEEDED; Kessik scheme BUILD SUCCEEDED; git diff --check clean.
+
+Follow-up, N3 (item 141's detector, JobGitGuard.swift, not owned): a `.git` moved into the folder keeps its old ctime and mtime, so a start time hides it. The `fresh` filter needs another signal, for example a full read of names called `.git` whatever their times.
+
+Still owed, from the first close-out: the hold outside the chat (TaskThreadView Mark done, TasksView, TideHome, TaskDiscussionView, `TaskRules.reporting`), and the owner's choice of hold or warn only (`JobGitCheck.holdsReview`).

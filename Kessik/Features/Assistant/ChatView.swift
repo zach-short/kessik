@@ -710,12 +710,8 @@ struct ChatView: View {
                 var live = waiting.applying(item, account: questionAccount)
                 if let report = reports[card.id], report.job == job { live.workerUpdate = report.text }
                 guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return live }
-                var shown = TaskRules(mac: mac, user: user).reporting(live, job: job)
                 // Item 191: a held job is not done until the owner has looked at its git check.
-                if shown.look.state == .done, JobGitCheck(mac: mac, user: user).holds(job) {
-                    shown.look = TaskLook(state: .ready)
-                }
-                return shown
+                return JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting(live, job: job), job: job)
             }
             if !items.isEmpty {
                 TaskLineList(items: items, onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
@@ -781,11 +777,7 @@ struct ChatView: View {
     }
 
     private func openThread(_ item: TaskItem) {
-        // Item 191: a job whose git check warned (or has not come back) opens only after the owner has looked.
-        if let id = item.jobID, let job = jobs.first(where: { $0.id == id }), gitChecks()?.holds(job) == true {
-            gitHeld = id
-            return
-        }
+        guard reviewOpens(jobs.first { $0.id == item.jobID }) else { return }
         thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
     }
 
@@ -1254,7 +1246,7 @@ struct ChatView: View {
         if let mac = store.activeMac, active.question == nil {
             active = TaskRules(mac: mac, user: user).reporting(active, job: job)
         }
-        guard let selection = JobActivityTarget(item: active) else { return }
+        guard let selection = JobActivityTarget(item: active), reviewOpens(job) else { return }
         lastAsked = job.id
         taskDiscussion = TaskDiscussion(account: account, target: selection,
                                         opening: question, sourceJob: job)
@@ -1490,15 +1482,28 @@ struct ChatView: View {
         reports = reports.filter { fresh.contains($0.value.job) }
         if !Self.sampleMode { TaskSeenStore.observe(fresh, mac: target.mac) }
         gitRevision += 1
-        if !Self.sampleMode, let mac = store.activeMac, mac.id == target.mac, link.host.id == mac.id,
-           link.host.sameLogin(as: mac), link.host.jump == mac.jump {
-            let link = link
-            gitChecks(mac)?.run(fresh, check: { path, since in
-                guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
-                      (try? await link.ensureConnected()) != nil else { return nil }
-                return await JobGitGuard.check(path: path, since: since, link: link)
-            }, posted: { chats.reviewRevision += 1 })
+        if !Self.sampleMode { checkGit(fresh) }
+    }
+
+    /// Item 191: the read-only git check for each job end, from the chat's job read as from Shell's poll.
+    private func checkGit(_ fresh: [Assistant.Job]) {
+        JobGitCheck.poll(fresh, mac: store.activeMac, chatMac: target.mac, user: user, link: link) {
+            chats.reviewRevision += 1
         }
+    }
+
+    private var gitReach: JobGitCheck.Reach {
+        JobGitCheck.reach(mac: store.activeMac, chatMac: target.mac, linkHost: link.host,
+                          connected: link.state == .connected)
+    }
+
+    /// Item 191, fix round 1: the one gate for every chat entry that opens a job's thread, discussion or activity.
+    /// A held job opens nothing; its warning shows at the end of the chat with "I have looked".
+    private func reviewOpens(_ job: Assistant.Job?) -> Bool {
+        guard let job, let checks = gitChecks(), !checks.opens(job) else { return true }
+        gitHeld = job.id
+        closeNotice = "Look at the git check for task #\(job.id) below first. Nothing was opened."
+        return false
     }
 
     /// Item 191: the stored git check for this chat's Mac and login. Nil for another Mac's chat.
@@ -1512,15 +1517,21 @@ struct ChatView: View {
     @ViewBuilder
     private func gitNote(_ job: Assistant.Job?) -> some View {
         let _ = gitRevision
-        if let job, let checks = gitChecks(), let shown = checks.shown(job) {
+        if let job, let checks = gitChecks(), let shown = checks.shown(job, reach: gitReach) {
             let held = checks.holds(job)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 switch shown {
-                case .checking(let text):
+                case .pending(let text):
                     Label { Text(verbatim: text) } icon: { ProgressView() }
                 case .warning(let text):
                     Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                         .foregroundStyle(Theme.warning)
+                case .quiet(let text):
+                    Text(verbatim: text).foregroundStyle(Theme.textTertiary)
+                        .onAppear { checks.sawQuiet(job) }
+                }
+                if held, case .pending = shown {
+                    Text(verbatim: JobGitCheck.lookedNote).foregroundStyle(Theme.textSecondary)
                 }
                 if held {
                     Button("I have looked") {
@@ -1589,6 +1600,7 @@ struct ChatView: View {
         guard let mac = store.activeMac else { throw AssistantRequest.BadArgument() }
         let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
         guard let job = jobs.first(where: { $0.id == id }) else { throw AssistantRequest.BadArgument() }
+        guard reviewOpens(job) else { return }
         activity = JobActivityTarget(job: job)
     }
 
@@ -2047,10 +2059,11 @@ struct ChatView: View {
         }
         let arguments = try JobStart.claudeArguments(for: job, home: assistant.macHome ?? "", testDigest: testDigest)
         // Item 191: the job's start time for the git check comes from the Mac's clock, never the phone's.
-        let clock = try? await link.run(JobGitCheck.clockCommand)
+        // It is read after the start, so a slow read cannot hold the start up; the 120 s margin covers the gap.
         let output = try await link.run(Tmux.startDetachedCommand(name: job.session, path: job.path, claudeArguments: arguments))
         let parsed = Tmux.parseStart(output)
         if parsed == .started || parsed == .needsTrust {
+            let clock = try? await link.run(JobGitCheck.clockCommand)
             JobGitCheck(mac: mac, user: user).noteStart(job: job.id, path: job.path, clock: clock)
         }
         switch parsed {
@@ -2076,7 +2089,8 @@ struct ChatView: View {
 
     /// A job card tap opens the activity sheet; the terminal opens only from the link inside it.
     private func openActivity(_ card: Assistant.Card) {
-        guard JobActivityTarget.opensSheet(forCardStatus: card.status) else { return }
+        guard JobActivityTarget.opensSheet(forCardStatus: card.status),
+              reviewOpens(jobs.first { ChatTaskWatch.matches($0, card) }) else { return }
         activity = JobActivityTarget(card: card)
     }
 

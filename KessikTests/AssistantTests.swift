@@ -438,12 +438,12 @@ final class AssistantTests: XCTestCase {
 
     /// Runs the store's checks with `check` and waits for them, counting the calls and the start times passed.
     @MainActor
-    private func runChecks(_ checks: JobGitCheck, _ jobs: [Assistant.Job],
+    private func runChecks(_ checks: JobGitCheck, _ jobs: [Assistant.Job], reach: JobGitCheck.Reach = .ready,
                            check: @escaping (String, Date?) throws -> JobGitGuard.Report?) async
         -> (calls: [Date?], posted: Int, task: Bool) {
         var calls = [Date?]()
         var posted = 0
-        let task = checks.run(jobs, check: { path, since in
+        let task = checks.run(jobs, reach: reach, check: { path, since in
             calls.append(since)
             return try? check(path, since)
         }, posted: { posted += 1 })
@@ -461,7 +461,7 @@ final class AssistantTests: XCTestCase {
         try put("gitdir: ../x\n", "sub/.git", in: folder)
         try put("[core]\n\tfsmonitor = true\n", "x/config", in: folder)
         XCTAssertTrue(checks.holds(job), "the review waits while the check has not come back")
-        XCTAssertEqual(checks.shown(job).map { if case .checking = $0 { true } else { false } }, true)
+        XCTAssertEqual(checks.shown(job).map { if case .pending = $0 { true } else { false } }, true)
 
         let first = await runChecks(checks, [job]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
         XCTAssertEqual(first.calls.count, 1)
@@ -567,13 +567,162 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(checks.due(endedJob(91_012, path: path, status: "failed", event: nil)))
         XCTAssertFalse(checks.due(endedJob(91_013, path: path, status: "waiting", event: "notification")))
         XCTAssertFalse(checks.due(endedJob(91_014, path: path, status: "started", event: nil)))
-        XCTAssertFalse(checks.due(endedJob(91_015, path: path, archived: true)))
+        XCTAssertTrue(checks.due(endedJob(91_015, path: path, archived: true)), "fix round 1, N1: archived jobs too")
         let job = endedJob(91_010, path: path)
         checks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3, findings: []))
         XCTAssertFalse(checks.due(job))
         var again = job
         again.updatedAt = "2026-12-16 11:00:00"
         XCTAssertTrue(checks.due(again))
+    }
+
+    // MARK: Item 191, fix round 1
+
+    private let fixtureMac = Host(name: "Fixture", hostname: "example.invalid", username: "owner")
+
+    func testGitCheckRunsOnlyFromTheSameMacAndLoginWhenConnected() throws {
+        let mac = fixtureMac
+        var otherLogin = mac
+        otherLogin.username = "someone"
+        let otherMac = Host(name: "Other", hostname: "other.invalid", username: "owner")
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: mac.id, linkHost: mac, connected: true), .ready)
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: mac, connected: true), .ready)
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: mac.id, linkHost: mac, connected: false), .offline)
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: mac.id, linkHost: otherLogin, connected: true), .otherLogin)
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: mac.id, linkHost: otherMac, connected: true), .otherLogin)
+        XCTAssertEqual(JobGitCheck.reach(mac: mac, chatMac: otherMac.id, linkHost: mac, connected: true), .otherLogin)
+        XCTAssertEqual(JobGitCheck.reach(mac: nil, chatMac: nil, linkHost: mac, connected: true), .otherLogin)
+        let checks = try gitChecks()
+        let job = endedJob(91_020, path: "/work/sample")
+        XCTAssertEqual(checks.toCheck([job], reach: .ready), [job])
+        XCTAssertEqual(checks.toCheck([job], reach: .offline), [], "N4: never connects; the end waits")
+        XCTAssertEqual(checks.toCheck([job], reach: .otherLogin), [])
+    }
+
+    @MainActor
+    func testGitCheckThatCannotRunSaysSoAndKeepsTheHold() async throws {
+        let checks = try gitChecks()
+        let job = endedJob(91_021, path: "/work/sample")
+        for (reach, words) in [(JobGitCheck.Reach.offline, "Kessik will check /work/sample"),
+                               (.otherLogin, "Kessik cannot check this job from this login")] {
+            let run = await runChecks(checks, [job], reach: reach) { _, _ in nil }
+            XCTAssertEqual(run.calls.count, 0)
+            guard case .pending(let text)? = checks.shown(job, reach: reach) else { return XCTFail("\(reach) said nothing") }
+            XCTAssertTrue(text.hasPrefix(words), text)
+            XCTAssertTrue(checks.holds(job))
+            XCTAssertFalse(checks.opens(job))
+        }
+        // N2: "I have looked" while the check is pending frees it; a later warning holds it again.
+        checks.look(job)
+        XCTAssertFalse(checks.holds(job))
+        XCTAssertTrue(checks.opens(job))
+        let run = await runChecks(checks, [job]) { _, _ in
+            JobGitGuard.Report(complete: true, checked: 4, findings: [.init(kind: .gitfile, path: "sub/.git", detail: "")])
+        }
+        XCTAssertEqual(run.calls.count, 1, "checked once the link is back")
+        XCTAssertTrue(checks.holds(job))
+        XCTAssertFalse(checks.opens(job))
+        XCTAssertTrue(checks.opens(nil), "a job the phone has not read is not held")
+    }
+
+    func testGitCheckHoldKeepsADoneLineReadyForReview() throws {
+        let checks = try gitChecks()
+        let job = endedJob(91_022, path: "/work/sample")
+        var item = try XCTUnwrap(TaskItem(job: job))
+        item.look = TaskLook(state: .done)
+        XCTAssertEqual(checks.reporting(item, job: job).look.state, .ready, "held while the check is pending")
+        checks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3, findings: []))
+        XCTAssertEqual(checks.reporting(item, job: job).look.state, .done, "a clean check does not hold")
+    }
+
+    func testGitCheckSkipsEndsBeforeItExistedWithOneQuietLine() throws {
+        let checks = try gitChecks()
+        let first = checks.firstRun(now: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(checks.firstRun(), first, "the first run time is stored")
+        let old = endedJob(91_023, path: "/work/sample", updatedAt: "2027-01-15T07:00:00Z")
+        let new = endedJob(91_024, path: "/work/sample", updatedAt: "2027-01-15T09:00:00Z")
+        XCTAssertLessThan(try XCTUnwrap(TaskItem.parse(old.updatedAt)), first)
+        XCTAssertGreaterThan(try XCTUnwrap(TaskItem.parse(new.updatedAt)), first)
+        XCTAssertFalse(checks.due(old))
+        XCTAssertEqual(checks.shown(old), .quiet(JobGitCheck.notChecked))
+        XCTAssertFalse(checks.holds(old))
+        checks.sawQuiet(old)
+        XCTAssertNil(checks.shown(old), "the quiet line shows once")
+        XCTAssertTrue(checks.due(new))
+        var resumed = old
+        resumed.updatedAt = "2027-01-15T10:00:00Z"
+        XCTAssertTrue(checks.due(resumed), "a later end of an old job is checked")
+    }
+
+    @MainActor
+    func testGitCheckThatDidNotRunIsTriedOnceMore() async throws {
+        let checks = try gitChecks()
+        let job = endedJob(91_025, path: "/work/sample")
+        _ = await runChecks(checks, [job]) { _, _ in nil }
+        guard case .warning(let missed)? = checks.shown(job) else { return XCTFail("no warning") }
+        XCTAssertTrue(missed.hasPrefix("Kessik could not check"), missed)
+        XCTAssertTrue(checks.due(job), "N6: tried again on the next poll")
+        let retry = await runChecks(checks, [job]) { _, _ in JobGitGuard.Report(complete: true, checked: 3, findings: []) }
+        XCTAssertEqual(retry.calls.count, 1)
+        XCTAssertNil(checks.shown(job), "the retry came back clean")
+        XCTAssertFalse(checks.due(job))
+
+        let twice = endedJob(91_026, path: "/work/sample")
+        _ = await runChecks(checks, [twice]) { _, _ in nil }
+        _ = await runChecks(checks, [twice]) { _, _ in nil }
+        XCTAssertFalse(checks.due(twice), "one retry, not one for each refresh")
+        let third = await runChecks(checks, [twice]) { _, _ in nil }
+        XCTAssertEqual(third.calls.count, 0)
+        XCTAssertTrue(checks.holds(twice))
+    }
+
+    /// Source with comments removed, from the repo.
+    private func appSource(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        return text.components(separatedBy: "\n").map { line in
+            line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? line
+        }.joined(separator: "\n")
+    }
+
+    /// From the start of the member that holds `index` to `index`.
+    private func memberPrefix(_ text: String, before index: String.Index) -> String {
+        let head = text[..<index]
+        let start = ["\n    private func ", "\n    func ", "\n    @ViewBuilder private func "]
+            .compactMap { head.range(of: $0, options: .backwards)?.lowerBound }.max() ?? head.startIndex
+        return String(text[start..<index])
+    }
+
+    private func memberBody(_ signature: String, in text: String) throws -> String {
+        let start = try XCTUnwrap(text.range(of: signature), "\(signature) not found")
+        let end = try XCTUnwrap(text.range(of: "\n    }\n", range: start.upperBound..<text.endIndex))
+        return String(text[start.lowerBound..<end.upperBound])
+    }
+
+    /// B2: the pollers call the check, and every chat entry that opens a job's thread, discussion or activity
+    /// passes the one hold gate first.
+    func testGitCheckCallSitesAndEveryChatEntryPassTheGate() throws {
+        let shell = try appSource("Kessik/App/Shell.swift")
+        let chat = try appSource("Kessik/Features/Assistant/ChatView.swift")
+        XCTAssertTrue(try memberBody("private func loadTaskBadge()", in: shell).contains("checkGit(jobs, mac: mac)"))
+        XCTAssertTrue(try memberBody("private func checkGit(_ jobs: [Assistant.Job], mac: Host)", in: shell)
+            .contains("JobGitCheck.poll("))
+        XCTAssertTrue(try memberBody("private func receiveJobs(", in: chat).contains("checkGit(fresh)"))
+        XCTAssertTrue(try memberBody("private func checkGit(_ fresh: [Assistant.Job])", in: chat).contains("JobGitCheck.poll("))
+        XCTAssertTrue(try memberBody("private func reviewOpens(", in: chat).contains(".opens(job)"))
+        XCTAssertTrue(chat.contains("JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting("),
+                      "a held line is not drawn done")
+        var opens = 0
+        for pattern in ["thread = TaskThreadTarget.open(", "taskDiscussion = TaskDiscussion(", "activity = JobActivityTarget("] {
+            var from = chat.startIndex
+            while let hit = chat.range(of: pattern, range: from..<chat.endIndex) {
+                opens += 1
+                XCTAssertTrue(memberPrefix(chat, before: hit.lowerBound).contains("reviewOpens("),
+                              "\(pattern) opens without the git check gate")
+                from = hit.upperBound
+            }
+        }
+        XCTAssertEqual(opens, 4, "openThread, openDiscussion, openJob and openActivity")
     }
 
     func testGitGuardPassesAnOrdinaryRepo() throws {

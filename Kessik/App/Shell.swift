@@ -1057,13 +1057,7 @@ struct Shell: View {
     /// Item 191: the read-only git check, once for each job end, on the admin login for this Mac. It runs beside
     /// the poll, never in its way; its words are stored on the phone and the chat shows them.
     private func checkGit(_ jobs: [Assistant.Job], mac: Host) {
-        guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump else { return }
-        let link = link
-        JobGitCheck(mac: mac, user: assistantUser).run(jobs, check: { path, since in
-            guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
-                  (try? await link.ensureConnected()) != nil else { return nil }
-            return await JobGitGuard.check(path: path, since: since, link: link)
-        }, posted: { chats.reviewRevision += 1 })
+        JobGitCheck.poll(jobs, mac: mac, user: assistantUser, link: link) { chats.reviewRevision += 1 }
     }
 
     private func loadTaskBadge() async {

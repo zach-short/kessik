@@ -1139,8 +1139,10 @@ struct JobGitCheck {
     /// The check reads files changed since the Mac's clock when Kessik started the job, less this margin. Never the
     /// phone's clock: the files' times come from the Mac.
     static let startMargin: TimeInterval = 120
-    /// Read on the admin login just before the job starts. No job or chat text goes to it.
+    /// Read on the admin login just after the job starts. No job or chat text goes to it.
     static let clockCommand = "/bin/date +%s"
+    /// A check that did not run is tried again once, on the next poll (fix round 1, N6).
+    static let tries = 2
 
     struct Record: Codable, Equatable {
         /// The Mac's start time less the margin, in seconds since 1970. Nil: the check reads every file.
@@ -1151,14 +1153,33 @@ struct JobGitCheck {
         var summary: String?
         /// The end the owner looked at.
         var looked: String?
+        /// How many times the check for this end did not run.
+        var missed: Int?
+        /// The quiet "not checked" line for an end before the check was on screen once.
+        var quietShown: Bool?
+    }
+
+    /// Whether this phone can run the check for a job now.
+    enum Reach: Equatable {
+        case ready
+        /// The admin link is for another Mac or login, or the chat is another Mac's: never run it there.
+        case otherLogin
+        /// The admin link is not connected. Kessik never connects for the check (the owner may have tapped
+        /// Disconnect); the end waits and is checked after the link is back.
+        case offline
     }
 
     /// What the chat shows for a job.
     enum Shown: Equatable {
-        /// The job ended and its check has not come back yet.
-        case checking(String)
+        /// The job ended and its check has not come back yet (or cannot run from here).
+        case pending(String)
         case warning(String)
+        /// The job ended before this phone had the check: said once, quietly, with no hold.
+        case quiet(String)
     }
+
+    static let notChecked = "Not checked: this job ended before Kessik checked jobs for git files."
+    static let lookedNote = "If the check later finds something, the review is held again."
 
     let defaults: UserDefaults
     let rules: TaskRules
@@ -1166,6 +1187,12 @@ struct JobGitCheck {
     init(mac: Host, user: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
         rules = TaskRules(mac: mac, user: user, defaults: defaults)
+    }
+
+    static func reach(mac: Host?, chatMac: UUID?, linkHost: Host, connected: Bool) -> Reach {
+        guard let mac, chatMac == nil || chatMac == mac.id, linkHost.id == mac.id, linkHost.sameLogin(as: mac),
+              linkHost.jump == mac.jump else { return .otherLogin }
+        return connected ? .ready : .offline
     }
 
     func key(job: Int, path: String) -> String { rules.key(path) + ".gitCheck.\(job)" }
@@ -1176,6 +1203,14 @@ struct JobGitCheck {
 
     private func save(_ record: Record, job: Int, path: String) {
         defaults.set(try? JSONEncoder().encode(record), forKey: key(job: job, path: path))
+    }
+
+    /// When this phone first had the check for this Mac and login (N5). Job ends before it are not checked.
+    func firstRun(now: Date = .now) -> Date {
+        let key = rules.scope + ".gitCheckFirstRun"
+        if let stored = defaults.object(forKey: key) as? Date { return stored }
+        defaults.set(now, forKey: key)
+        return now
     }
 
     /// The start time from the Mac's `date +%s` output, less the margin. Anything else is nil (a full read).
@@ -1204,36 +1239,78 @@ struct JobGitCheck {
     /// The job stopped working: finished, stopped for the owner, or failed.
     static func ended(_ job: Assistant.Job) -> Bool { TaskRules.canVerify(job) || job.status == "failed" }
 
-    /// True when this end of the job has not been checked. A refresh of the same end is not due.
+    /// True for an end before this phone had the check, that was never checked.
+    func before(_ job: Assistant.Job) -> Bool {
+        guard Self.ended(job), record(job: job.id, path: job.path)?.end == nil,
+              let ended = TaskItem.parse(job.updatedAt) else { return false }
+        return ended < firstRun()
+    }
+
+    /// True when this end of the job has not been checked, or its check did not run once. A refresh of the same end
+    /// is not due. Archived jobs are checked too (N1).
     func due(_ job: Assistant.Job) -> Bool {
-        Self.ended(job) && job.archivedAt == nil && record(job: job.id, path: job.path)?.end != job.updatedAt
+        guard Self.ended(job), !before(job) else { return false }
+        let record = record(job: job.id, path: job.path)
+        return record?.end != job.updatedAt || (record?.missed ?? 0) == 1
     }
 
     /// Stores the check's words for this end. A nil report (the check did not run) gets its own warning.
     @discardableResult
     func finish(_ job: Assistant.Job, report: JobGitGuard.Report?) -> String? {
         var record = record(job: job.id, path: job.path) ?? Record()
+        if record.end != job.updatedAt { record.missed = nil }
         record.end = job.updatedAt
+        record.missed = report == nil ? (record.missed ?? 0) + 1 : nil
         record.summary = JobGitGuard.summary(report, folder: JobGitGuard.plain(job.path))
         if record.summary != nil { record.looked = nil }
         save(record, job: job.id, path: job.path)
         return record.summary
     }
 
-    func shown(_ job: Assistant.Job) -> Shown? {
-        if due(job) {
-            return .checking("Kessik is checking \(JobGitGuard.plain(job.path)) for git files the job left. "
+    func shown(_ job: Assistant.Job, reach: Reach = .ready) -> Shown? {
+        guard Self.ended(job) else { return nil }
+        if before(job) { return record(job: job.id, path: job.path)?.quietShown == true ? nil : .quiet(Self.notChecked) }
+        let record = record(job: job.id, path: job.path)
+        if record?.end == job.updatedAt, let summary = record?.summary { return .warning(summary) }
+        guard due(job) else { return nil }
+        let folder = JobGitGuard.plain(job.path)
+        switch reach {
+        case .ready:
+            return .pending("Kessik is checking \(folder) for git files the job left. "
                 + "Wait for the result before you run git there.")
+        case .otherLogin:
+            return .pending("Kessik cannot check this job from this login. Before you run git in \(folder), look "
+                + "for files named .git below the top folder.")
+        case .offline:
+            return .pending("Kessik will check \(folder) for git files the job left when it is connected to the "
+                + "Mac. Wait for the result before you run git there.")
         }
-        guard Self.ended(job), let summary = record(job: job.id, path: job.path)?.summary else { return nil }
-        return .warning(summary)
     }
 
     /// True while the job's review waits for the owner: its check has not come back, or it warned, and the owner
-    /// has not looked at this end. Always false when the owner chose warn only.
+    /// has not looked at this end. Always false when the owner chose warn only, and for an end before the check.
     func holds(_ job: Assistant.Job) -> Bool {
-        guard Self.holdsReview, shown(job) != nil else { return false }
+        guard Self.holdsReview, !before(job), shown(job) != nil else { return false }
         return record(job: job.id, path: job.path)?.looked != job.updatedAt
+    }
+
+    /// The one gate for every chat entry that opens a job's thread, discussion or activity. Nil (a job the phone has
+    /// not read) opens.
+    func opens(_ job: Assistant.Job?) -> Bool { job.map { !holds($0) } ?? true }
+
+    /// A task line the README rules would mark done stays Ready for review while the job is held.
+    func reporting(_ item: TaskItem, job: Assistant.Job) -> TaskItem {
+        guard item.look.state == .done, holds(job) else { return item }
+        var copy = item
+        copy.look = TaskLook(state: .ready)
+        return copy
+    }
+
+    /// The quiet line was on screen: it is not shown again.
+    func sawQuiet(_ job: Assistant.Job) {
+        var record = record(job: job.id, path: job.path) ?? Record()
+        record.quietShown = true
+        save(record, job: job.id, path: job.path)
     }
 
     func look(_ job: Assistant.Job) {
@@ -1245,13 +1322,21 @@ struct JobGitCheck {
     /// The checks in flight, by record key, so a refresh does not start a second one.
     @MainActor private static var running = Set<String>()
 
+    /// The jobs a poll starts checks for: none unless the check can run from here.
+    func toCheck(_ jobs: [Assistant.Job], reach: Reach) -> [Assistant.Job] {
+        guard reach == .ready else { return [] }
+        return jobs.filter(due)
+    }
+
     /// Starts the check for each job whose end has not been checked, one job at a time, off the caller's path. The
     /// caller supplies `check` (the real one is `JobGitGuard.check` on the admin login for this Mac) and hears
     /// `posted` after each result is stored.
     @MainActor @discardableResult
-    func run(_ jobs: [Assistant.Job], check: @escaping @MainActor (String, Date?) async -> JobGitGuard.Report?,
+    func run(_ jobs: [Assistant.Job], reach: Reach,
+             check: @escaping @MainActor (String, Date?) async -> JobGitGuard.Report?,
              posted: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
-        let due = jobs.filter { due($0) && !Self.running.contains(key(job: $0.id, path: $0.path)) }
+        _ = firstRun()
+        let due = toCheck(jobs, reach: reach).filter { !Self.running.contains(key(job: $0.id, path: $0.path)) }
         guard !due.isEmpty else { return nil }
         for job in due { Self.running.insert(key(job: job.id, path: job.path)) }
         return Task { @MainActor in
@@ -1262,5 +1347,19 @@ struct JobGitCheck {
                 posted()
             }
         }
+    }
+
+    /// The call both pollers make (Shell's job poll and the chat's job read): the check on the admin login, only
+    /// when it is for the chat's Mac and login and already connected. It never connects.
+    @MainActor @discardableResult
+    static func poll(_ jobs: [Assistant.Job], mac: Host?, chatMac: UUID? = nil, user: String, link: MacLink,
+                     posted: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
+        guard let mac else { return nil }
+        let reach = reach(mac: mac, chatMac: chatMac, linkHost: link.host, connected: link.state == .connected)
+        return JobGitCheck(mac: mac, user: user).run(jobs, reach: reach, check: { path, since in
+            guard Self.reach(mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected) == .ready
+            else { return nil }
+            return await JobGitGuard.check(path: path, since: since, link: link)
+        }, posted: posted)
     }
 }
