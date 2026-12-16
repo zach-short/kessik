@@ -119,6 +119,15 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 06:38 EST: claimed 149 and 193 (4214e2e). Builders: 193 Opus 5.5 medium lane 2 (significant; independent review to follow); 149 Sonnet 5.5 medium lane 1 (plus the ChatView ~266 expression split for the MacBook's Xcode 26.6).
 
+- 06:43 EST: hs107 wiring: merge 7e0f17b, 461755e (job-stop install, result/close/stop verbs, daemon results_step in its own process with a per-clone lock), e3f847e (child gets the run's folders: the first daemon test run read the real default state folder and wrote nothing), close-out c2153e4. bridge 1307, assistant 1004, loop 122, boundary 549 PASS; 4 daemon mutants killed. test-weakening: none. Deep review (Fable 5.2 high) launched. Notes for the owner: gate.sb refuses ~/Library/Application Support (an xcodebuild gate shows failed); results wait for the 15-minute run until the plist watches events/.
+
+- 06:56 EST: Deep review hs107 (Fable 5.2 high) at c2153e4: blocking B1 (bridge-side git status ran a nested repo's filter outside the sandbox), B2 (gate escapes via unix socket to the job's tmux server), B3 (skip-worktree, assume-unchanged, HEAD mismatch, exclude give "passed" for a failing commit), B4 (close trusts a result from an older stop event; stale stop.json), B5 (moved-head mutants survive). Non-blocking N1-N5 (read deny list leaks credentials files; orphan gate; summary form; scratch rule; wk exit status). The original builder could not be resumed (its harness worktree was removed); a fresh Opus 5.5 medium relay runs fix round 1 of 2 in the same home-server worktree. Coordinator decisions (reversible): safe git options and sandbox for every bridge-side git call; deny unix sockets and remove tmux from the gate's PATH; gate on a bridge-made copy of the job branch commit; result bound to one stop event.
+
+- 07:04 EST, builder 149 (Sonnet 5.5 medium, lane 1): d88e07f, merge d0e6c27. MotionTrace (one JSON line per frame, simulator DEBUG only; Release binary holds none of it), UIProbe, scrollTo caller tags at 12 ChatView sites, ChatView body split into chatScroll/followsEnd/scrollsOnChange for the MacBook's Xcode 26.6 (unverified there). UI tests 2/2 (1433 frames, median gap 17 ms); replay unit test in KessikTests/TabBarMinimizerTests (runs under the Kessik scheme, not Kessik Home); mutant without the hold expands the bar. After merge: 664 tests 0 failures, public build ok, UI 2/2. test-weakening: none. Accepted (standard; no item file, sign-off here). Landed d0e6c27, pushed. Follow-up: the chat's TabBarMinimizer clamp end is 148 pt too far (harmless today: the chat does not track).
+
+- 07:18 EST, builder 193 (Opus 5.5 medium, lane 2): f18284a, b948e53, close-out 140c92e. GitHold gate on 11 paths outside the chat (baseline 11 -> 0); moved-in .git detector rule (8.0 s on 508,584 files); 668 tests 0 failures; 10 mutants caught. Build decision: no hold before the check's first run for a Mac (an existing UI test). Independent review (Opus 5.5 medium) launched as a fresh agent: the 191 reviewer could not be resumed because wk gc removed its clean worktree.
+- Lesson: wk gc removes a finished agent's clean worktree, so a later SendMessage resume fails. For fix rounds, resume promptly or relay with a full brief; the branch survives.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -157,6 +166,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 07:10 EST: usage 15% weekly. Landed 10 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149) plus hs108 locally. Agents: builder 193 (lane 2, first commit b948e53), hs107 relay fix round 1. Owed: MacBook build of the ChatView split (the MacBook gate script was lost in the restart).
+
+- 06:39 EST: usage 14% weekly. Landed: 189, 140, 190, 141, 128, Kessik 108, 129, 192, 191 (9) plus hs108 locally. Agents: builders 193 (lane 2), 149 (lane 1), hs107 (wiring). No other eligible row: the rest wait on hs107, hs109 or the owner's holds (150, 152).
 
 - 06:07 EST: usage 14% weekly. Three entry times after 05:50 were again estimated late; corrected. From now on each entry takes its time from `date`. Landed: 189, 140, 190, 141, 128, Kessik 108, 129, 192 (8). Agents: hs108 builder polish f08f56d and local land step; builder 191 fix round 1. Next: land hs108 locally, then hs107 (Opus, Deep review); after 191, row 149 and a follow-up row for the hold outside the chat.
 

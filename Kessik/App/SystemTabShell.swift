@@ -88,8 +88,22 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>:
                             DebugState.shared.offset = y
                             #endif
                             let track = userScrolling && item != .chat && !ShellTab.shellOwnsComposer
+                            #if DEBUG && targetEnvironment(simulator)
+                            MotionTrace.shared.byUser = track
+                            #endif
                             withAnimation(motion) { bar.scrolled(to: y, byUser: track) }
                         }
+                        #if DEBUG && targetEnvironment(simulator)
+                        // The motion trace keeps the raw numbers, so a recorded pull past the end can be
+                        // replayed into `TabBarMinimizer.offset`.
+                        .onScrollGeometryChange(for: MotionTrace.Geometry.self) {
+                            MotionTrace.Geometry(y: $0.contentOffset.y, content: $0.contentSize.height,
+                                                 container: $0.containerSize.height,
+                                                 top: $0.contentInsets.top, bottom: $0.contentInsets.bottom)
+                        } action: { _, geometry in
+                            if item == selection { MotionTrace.shared.geometry = geometry }
+                        }
+                        #endif
                         // Only a finger reversal can reopen the chat bar. The elastic return,
                         // a row growing and a programmatic jump all move the content offset.
                         .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
@@ -120,7 +134,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>:
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             // Only the selected tab draws the bars, so one text field holds the draft.
                             if item == selection && !barsHidden.contains(item) && !pushedTabs.contains(item) {
-                                if composerOnly { composer(0) } else { bottomBars }
+                                if composerOnly { composer(0) } else { bottomBars.uiProbe("shell.bars") }
                             }
                         }
                 } label: {
@@ -141,6 +155,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>:
         }
         #if DEBUG && targetEnvironment(simulator)
         .modifier(UITestShellHook(selection: $selection, minimized: bar.minimized, keyboardUp: keyboardUp))
+        .modifier(MotionTraceHook(minimized: bar.minimized, drop: bar.minimized && !keyboardUp ? Self.boxDrop : 0))
         #endif
         .onChange(of: selection) { expand() }
         // The box rides the keyboard, and the tab bar steps aside while it is up.
@@ -153,6 +168,9 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>:
         }
     }
 
+    /// How far the box moves down when the bar is minimized.
+    private static var boxDrop: CGFloat { BottomBarMetrics.height + Theme.Space.s + Theme.Space.xs }
+
     /// The chat box over the tab bar, both as wide as the screen less `BottomBarMetrics.side` and
     /// `BottomBarMetrics.height` high. Minimized: one round button for the current tab, with the box
     /// beside it on the same line. A tap on the round button brings the tab bar back. The Sessions
@@ -164,7 +182,7 @@ struct SystemTabShell<Page: View, TopBar: View, Composer: View, TabStrip: View>:
         // offset, and read as a scroll that undoes the change (the jitter on a scroll up, 2026-12-11).
         // The box carries its own `Theme.Space.xs` bottom padding, so it moves down that much more
         // to sit on the line of the round buttons (owner, 2026-12-11: the three were not aligned).
-        let drop = BottomBarMetrics.height + Theme.Space.s + Theme.Space.xs
+        let drop = Self.boxDrop
         let side = BottomBarMetrics.height + Theme.Space.s
         // Minimized, the Sessions button folds away with the tabs: one round button is left, on
         // the leading side, and the box takes the rest of the line (owner, 2026-12-11).
