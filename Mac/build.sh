@@ -2,6 +2,11 @@
 set -e
 cd "$(dirname "$0")/.."
 app="build/Kessik Mac.app"
+case "$1" in
+    --paired) app="build/Paired/Kessik Mac.app" ;;
+    "") ;;
+    *) echo "Use bash Mac/build.sh [--paired]" >&2; exit 2 ;;
+esac
 icons="build/Kessik.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 for size in 16 32 128 256 512; do
@@ -22,7 +27,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library Mac/MiniLink.swift Mac/ClickTest.swift Mac/ClickWindow.swift Mac/WindowSearch.swift Mac/FindSession.swift Mac/FindWindow.swift Mac/RunPlan.swift Mac/WorkflowDesk.swift Mac/Workflow.swift Mac/Workspace.swift Mac/WorkflowLocal.swift Mac/Handoff.swift Mac/Desk.swift Kessik/Features/Assistant/TideScene.swift -o "$app/Contents/MacOS/KessikMac"
+if [ "$1" = --paired ]; then
+    plutil -replace CFBundleIdentifier -string local.kessik.mac.paired "$app/Contents/Info.plist"
+    plutil -insert KessikPaired -bool YES "$app/Contents/Info.plist"
+    swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library -D MINI_SERVICE \
+        Mac/Workflow.swift Mac/WorkflowLocal.swift Mac/Paired.swift Mac/MiniService.swift -o build/workflows-v1
+fi
+swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library Mac/MiniLink.swift Mac/ClickTest.swift Mac/ClickWindow.swift Mac/WindowSearch.swift Mac/FindSession.swift Mac/FindWindow.swift Mac/RunPlan.swift Mac/WorkflowDesk.swift Mac/Workflow.swift Mac/Workspace.swift Mac/Paired.swift Mac/MiniActivity.swift Mac/WorkflowLocal.swift Mac/Handoff.swift Mac/Desk.swift Kessik/Features/Assistant/TideScene.swift -o "$app/Contents/MacOS/KessikMac"
 swiftc -target "$(uname -m)-apple-macosx26.0" -O -parse-as-library -D HANDOFF_TOOL Mac/Workflow.swift Mac/Handoff.swift -o "$app/Contents/MacOS/KessikReview"
 codesign --force --sign - "$app"
 codesign --verify "$app"

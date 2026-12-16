@@ -2,7 +2,21 @@
 
 Run `bash Mac/build.sh` at the repository root. Open `build/Kessik Mac.app` on macOS 26 or later. The app has an ad hoc signature for local use.
 
-## Prepare a change
+## Use the paired MacBook app
+
+The paired build runs on the MacBook. Choose a MacBook folder with Command-O. The mini stores paired workflows and runs its model when you press Command-Return. A Terminal handoff still runs on the MacBook, in the folder you selected. Mini only keeps the coding agents out of the workflow. It still saves on the mini.
+
+Kessik sends edits over SSH as you work. The mini receives the project path and checkout identity, instructions, request, attached text, suggestion, destination and review state. Selecting a file saves its text immediately. The model receives the request, instructions and any attachment only when you ask for a draft. There is no fallback to another model.
+
+The mini keeps the paired library in `~/Library/Application Support/Kessik Mac/paired-workflows.json`. It is separate from standalone drafts and the private phone database. The MacBook keeps a plain JSON recovery file named `pending.json` in its own application support folder until the mini confirms the save. A save requires the version that the MacBook last read. A conflict lets you keep a copy and reload. Retry or relaunch can complete pending saves. Neither starts an agent or repeats a model request. The paired library has an 8 MB transfer limit.
+
+Press Shift-Command-T to read the latest event per job on the mini. Refresh updates the snapshot. The mini reads only shared event filenames. The list can include old or archived jobs and omit jobs with no retained events. A session end cannot establish success. Use the iPhone for private task text, notes and approvals.
+
+### Build the pair
+
+Run `bash Mac/build.sh --paired` on the mini. Install `build/workflows-v1` as `~/Services/kessik-local/workflows-v1` with mode 700 on the mini. The client uses the existing trusted SSH alias `mini` with noninteractive login and strict host checking. The helper runs once per request and opens no port. Put `build/Paired/Kessik Mac.app` in the MacBook Applications folder. This build uses the mini for drafting and needs no MacBook model.
+
+## Prepare a change in the standalone app
 
 Press Command-O and choose the project folder. Describe the result and how to check it. Add instructions that should apply to later requests in this project. You can attach one UTF-8 text file of up to 12 KB from the folder. Expand the filename to read what will go into the request.
 
@@ -20,7 +34,7 @@ Kessik checks the folder identity, ordinary Git HEAD and loose branch references
 
 ## Check the workflow
 
-Run `bash Mac/check.sh` to test with network access disabled. The checks use a disposable project and substitute executables. The receiving process checks the argument count and writes the prompt in its working directory. The test compares the full text and rejects a missing suggestion. It also exercises the native review sheet and Command-N. Run `build/workflow-check --live` after the checks to send only the synthetic search-filter example to the local model. This still uses the test recipient. Inspect the result for invented constraints. Keyword checks alone cannot prove the brief is useful.
+Run `bash Mac/check.sh` to test with network access disabled. The checks use a disposable project and substitute executables. The receiving process checks the argument count and writes the prompt in its working directory. The test compares the full text and rejects a missing suggestion. It also exercises the native review sheet, Command-N and paired recovery with a temporary store. Run `build/workflow-check --live` after the checks to send only the synthetic search-filter example to the local model. This still uses the test recipient. Inspect the result for invented constraints. Keyword checks alone cannot prove the brief is useful.
 
 The following window tools run separately. Their sample image uses the original preview and has no access to saved workflows.
 

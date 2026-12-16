@@ -3,12 +3,23 @@ import AppKit
 
 @MainActor
 final class Workspace: ObservableObject {
-    private struct Library: Codable {
-        var workflows: [Workflow] = []
-        var selected: UUID?
+    private struct Recovery: Codable {
+        let library: WorkflowLibrary
+        let base: UUID?
+        let inFlight: UUID?
     }
 
-    @Published private var library = Library()
+    private let mini: MiniCall?
+    private var base: UUID?
+    private var inFlight: UUID?
+    private var writer: Task<Void, Never>?
+    @Published private(set) var connected = false
+    @Published private(set) var connecting = false
+    @Published private(set) var saving = false
+    @Published private(set) var conflict = false
+    @Published private(set) var tooLarge = false
+    @Published private(set) var openingTerminal = false
+    @Published private var library = WorkflowLibrary()
     @Published private(set) var busy = false
     @Published private(set) var storageError: String?
     @Published var notice: String?
@@ -20,16 +31,26 @@ final class Workspace: ObservableObject {
 
     var workflows: [Workflow] { library.workflows }
     var current: Workflow? { workflows.first { $0.id == library.selected } }
-    var locked: Bool { unreadable || storageError != nil }
+    var paired: Bool { mini != nil }
+    var locked: Bool { unreadable || storageError != nil || (paired && !connected) }
 
-    init(file: URL = URL.applicationSupportDirectory.appending(path: "Kessik Mac/workflows.json")) {
+    static func configured() -> Workspace {
+        if Bundle.main.object(forInfoDictionaryKey: "KessikPaired") as? Bool == true {
+            return Workspace(file: URL.applicationSupportDirectory.appending(path: "Kessik Mac/pending.json"),
+                             mini: { try await PairedLink.call($0) })
+        }
+        return Workspace()
+    }
+
+    init(file: URL = URL.applicationSupportDirectory.appending(path: "Kessik Mac/workflows.json"), mini: MiniCall? = nil) {
         self.file = file
-        load()
+        self.mini = mini
+        if mini == nil { load() }
     }
 
     private func load() {
         do {
-            library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: file))
+            library = try JSONDecoder().decode(WorkflowLibrary.self, from: Data(contentsOf: file))
             storageError = nil
             unreadable = false
         } catch CocoaError.fileReadNoSuchFile {
@@ -41,11 +62,18 @@ final class Workspace: ObservableObject {
     }
 
     func retryStorage() {
-        if unreadable { load() } else { save() }
+        if paired {
+            Task { await connect() }
+        } else if unreadable { load() } else { save() }
     }
 
     private func save() {
         guard !unreadable else { return }
+        if paired {
+            library.revision = UUID()
+            queueSave()
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -54,6 +82,111 @@ final class Workspace: ObservableObject {
         } catch {
             storageError = "Changes are in memory only. Check \(file.path) before closing Kessik."
         }
+    }
+
+    // A durable outbox covers quitting mid-save, including a lost acknowledgement.
+    // Never retry model requests or launches when reconnecting.
+    func connect() async {
+        guard let mini, !connecting, writer == nil, !busy, !openingTerminal, review == nil else { return }
+        connecting = true
+        connected = false
+        storageError = nil
+        defer { connecting = false }
+        do {
+            let recovery: Recovery?
+            if saving {
+                recovery = Recovery(library: library, base: base, inFlight: inFlight)
+            } else {
+                do { recovery = try JSONDecoder().decode(Recovery.self, from: Data(contentsOf: file)) }
+                catch CocoaError.fileReadNoSuchFile { recovery = nil }
+            }
+            guard case .library(let remote) = try await mini(.read) else { throw PairError.connection }
+            if let recovery, recovery.library.revision != remote.revision {
+                library = recovery.library
+                base = recovery.base
+                inFlight = recovery.inFlight
+                saving = true
+                guard base == remote.revision || (inFlight != nil && inFlight == remote.revision) else {
+                    throw PairError.stale
+                }
+                base = remote.revision
+                inFlight = nil
+                connected = true
+                queueSave()
+            } else {
+                if recovery != nil { try FileManager.default.removeItem(at: file) }
+                library = remote
+                base = remote.revision
+                inFlight = nil
+                saving = false
+                connected = true
+            }
+            conflict = false
+        } catch { failSync(error) }
+    }
+
+    func keepCopyAndReload() {
+        guard conflict, !connecting else { return }
+        do {
+            let copy = file.deletingLastPathComponent().appending(path: "Recovery-\(UUID().uuidString).json")
+            try FileManager.default.moveItem(at: file, to: copy)
+            notice = "Your unsent copy is at \(copy.path)."
+            saving = false
+            conflict = false
+            Task { await connect() }
+        } catch { storageError = "Cannot preserve the local copy. Check disk space." }
+    }
+
+    private func failSync(_ error: Error) {
+        if busy { cancel() }
+        connected = false
+        conflict = (error as? PairError) == .stale
+        storageError = error.localizedDescription
+    }
+
+    private func checkpoint() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let pending = Recovery(library: library, base: base, inFlight: inFlight)
+        try JSONEncoder().encode(pending).write(to: file, options: .atomic)
+    }
+
+    private func queueSave() {
+        guard let mini else { return }
+        saving = true
+        tooLarge = false
+        do { try checkpoint() } catch { failSync(error); return }
+        guard writer == nil else { return }
+        writer = Task {
+            defer { writer = nil }
+            do {
+                while connected, library.revision != base {
+                    try await Task.sleep(for: .milliseconds(350))
+                    guard connected else { return }
+                    let snapshot = library
+                    inFlight = snapshot.revision
+                    try checkpoint()
+                    switch try await mini(.save(snapshot, previous: base)) {
+                    case .saved(let version) where version == snapshot.revision: base = version
+                    case .conflict: throw PairError.stale
+                    default: throw PairError.connection
+                    }
+                    inFlight = nil
+                    if snapshot.revision != library.revision { try checkpoint() }
+                }
+                guard connected else { return }
+                try FileManager.default.removeItem(at: file)
+                saving = false
+            } catch PairError.tooLarge {
+                tooLarge = true
+                inFlight = nil
+            } catch { failSync(error) }
+        }
+    }
+
+    func events() async throws -> [MiniEvent] {
+        guard let mini, case .events(let events) = try await mini(.events) else { throw PairError.connection }
+        return events
     }
 
     func select(_ id: UUID) {
@@ -107,8 +240,19 @@ final class Workspace: ObservableObject {
         busy = false
     }
 
-    func draft(using ask: @escaping @Sendable (String) async throws -> String = { try await WorkflowLocal.ask($0) }) {
-        guard !locked, !busy, review == nil, let work = current, work.terminalReview == nil else { return }
+    func draft() {
+        guard let mini else { draft { try await WorkflowLocal.ask($0) }; return }
+        draft { prompt in
+            switch try await mini(.draft(prompt)) {
+            case .answer(let text): return text
+            case .modelUnavailable: throw PairError.model
+            default: throw PairError.connection
+            }
+        }
+    }
+
+    func draft(using ask: @escaping @Sendable (String) async throws -> String) {
+        guard !locked, !busy, !tooLarge, !openingTerminal, review == nil, let work = current, work.terminalReview == nil else { return }
         do { try work.validate(work.prompt) } catch { notice = error.localizedDescription; return }
         notice = nil
         busy = true
@@ -132,7 +276,7 @@ final class Workspace: ObservableObject {
     }
 
     func beginReview() {
-        guard !locked, !busy, review == nil, let work = current, work.terminalReview == nil else { return }
+        guard !locked, !busy, !tooLarge, !openingTerminal, review == nil, let work = current, work.terminalReview == nil else { return }
         do {
             review = try Handoff(work)
             notice = nil
@@ -152,6 +296,8 @@ final class Workspace: ObservableObject {
                     try? FileManager.default.removeItem(at: dir)
                 }
             }
+            openingTerminal = true
+            defer { openingTerminal = false }
             edit(ticket.workflow.id) { $0.terminalReview = Date() }
             guard !locked else { try? FileManager.default.removeItem(at: dir); return }
             do { try await open(executable) } catch {
