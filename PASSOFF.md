@@ -184,7 +184,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 187 | Offer both tasks when a number and a title disagree | `COMMITTED, 2026-12-16, 974283e` | Default (Opus 5.5) | DK | 185 | Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/ChatTabTests.swift |
 | 188 | Keep unfinished notes on the phone with device protection | `COMMITTED, 2026-12-15, d492a5d` | Default (Opus 5.5) | DL | - | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 | 189 | Make Home show the real state at once: no empty flash, true ages, the overnight digest | `COMMITTED, 2026-12-16, 9cfd948` | Default (Opus 5.5) | DN | - | Kessik/Features/Assistant/TideHome.swift, Kessik/App/Shell.swift, KessikTests/TaskUITests.swift |
-| 190 | Let chat search match numbers written either way | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DO | - | Kessik/Features/Assistant/EarlierChatsView.swift, KessikTests/ChatTabTests.swift |
+| 190 | Let chat search match numbers written either way | `COMMITTED, 2026-12-16, 2114c8b` | Mechanical (Sonnet 5.5) | DO | - | Kessik/Features/Assistant/EarlierChatsView.swift, KessikTests/ChatTabTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with

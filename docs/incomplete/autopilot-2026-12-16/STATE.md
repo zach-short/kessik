@@ -77,6 +77,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 04:00 EST, owner: "free up space and continue. recommendation on the first question". Decisions: (1) the answer pill appears only after a tap on Answer (changes design 4.4's automatic pill; reviewer's recommendation); (2) delete DerivedData folders older than one day (list: scratchpad/dd-delete-list.txt). Usage 11%.
 - 04:00 EST, owner asked whether supervision is needed: told no, while this session keeps running; wake timer set again (04:34).
 
+- ~04:05 EST, builder 190 (Sonnet 5.5 medium, one resume after the restart): commit b3aa62c. Number queries first row 10/20 -> 20/20, wrong opens 8 -> 0; row 176 frozen 12/12 kept; unseen 14/14. Mutants: off, one direction, substring all fail. test-weakening: none. Accepted (standard). Landed: sign-off e678768, merge 2114c8b (brought row 140 code; suite rerun 590 tests 0 failures 1 skipped, build ok). Main fast-forwarded, pushed.
+- 04:03 EST: DerivedData cleanup removed 128 folders; free disk 8.7 GiB -> 172 GiB.
+- 04:05 EST: hs108 relay builder (Opus 5.5 medium, 100-turn limit) to finish wiring, gates and mutants; item 108 now also owns bridge/cli.py, bridge/daemon.py, scripts/17-bridge.sh (home-server 7dc899e, local).
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
