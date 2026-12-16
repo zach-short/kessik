@@ -114,6 +114,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 06:09 EST: hs108 landed locally on home-server main: polish f08f56d (F1 exec behind a guard, F2 surrogate refusal; bridge-test 1213 PASS), sign-off 46b48c5, merge 2430b9b; board fc8921a. test-weakening: none. Not pushed (deploy remote). Claimed hs107 (9b5ef8b), worktree /Users/zachshort/Developer/home-server-row-107-build; builder Opus 5.5 medium launched. hs109 and hs210 share eval/assistant_selftest.py with hs107, so they wait.
 
+- 06:38 EST: 191 verified non-blocking at f519713 (reviewer's mutants A, B, every-refresh caught; mutant C survived the source scan). Polish 37efc89 (snapshot keyed by Mac id instead of the phone clock; heldJob pure gate, mutant C caught), sign-off 3e8c11a, merge 50fcfa0 (664 tests 0 failures; build ok). test-weakening: none. Landed 50fcfa0, pushed. Added row 193 (hold outside the chat; N3 moved-in .git ctime). Owner call pending: hold or warn only.
+- 06:38 EST: hs107 builder: 55879ad, fdbded4, close-out fd7f964 (result, gate under sandbox-exec, close rules; 4 gates PASS, bridge 1291; 8 mutants killed; a scratch live run with real claude -p haiku and stop_hook gave 1 commit, diff stat, gate passed). Wiring files added to the row (home-server 54016f9); builder resumed for cli verbs, daemon call and job-stop install. One denied call (a test that would delete paths under the test HOME); rewritten, not retried.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
