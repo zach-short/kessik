@@ -33,7 +33,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Mac lead | Opus 5.5 | Evaluate T3 Code, make the first-result path work for real | ~/Developer/zach-short/kessik-desk, `kessik/candidate` | running |
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | running |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | running |
-| Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | running |
+| Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
@@ -50,6 +50,12 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - wk/91502 is a Reach challenge evaluator; wk/91504 the phone Home briefing; wk/91505 independent review reports of the old Mac client; wk/91506 a comment removal sweep. None blocks this cycle.
 - Home host: the phone reaches the mini only through SSH forced commands (`bridge <verb> <base64url json>`, one JSON line back). No listener, no push; the phone polls. Provider-neutral and worth keeping: signature.py, admission limits, request_id receipts, once-only pending and reply decisions, results from git facts. Claude-specific: start.py flags, ask and stop hooks, pane typing replies. Codex appears nowhere in the bridge.
 - Minimum for the phone to attach to a Mac-hosted ledger: projects, stable task ids, idempotent send with request_id, task state with result facts and read age, pending questions, once-only reply, stop, and a monotonically increasing event cursor.
+
+### Hidden conversation evaluation (Sonnet 5.5)
+
+- 52 cases in 13 categories at opportunity-research `eval/cycle-2026-12-16` 495cc2a. Manifest sha256 a630a6f0...8ce5. The coordinator verified the manifest from a separate archive copy (exit 0).
+- Controls, 15 judged cases: reference 14/15 passed, trusting control 0/15 (factual 0.00), cautious control 3/15 (usefulness 0.34). The grader rejects both blunt failures.
+- Known weakness: expectations sit beside the cases. Grade only from an archive copy in a scratch folder so a candidate cannot find them by path. Regex checks are brittle; the judge carries usefulness.
 
 ## Next actions
 
