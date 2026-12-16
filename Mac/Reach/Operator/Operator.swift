@@ -8,8 +8,6 @@ private struct End: Error {
     init(_ status: String, _ text: String) { self.status = status; self.text = text }
 }
 
-// Only the wire format lives here. The product decides which snapshot it needs,
-// what to search for, whether to ask, and what a local preview contains.
 @main
 private enum Operator {
     static func receive() throws -> Object {
@@ -221,7 +219,14 @@ private enum Operator {
                 guard turn.project.sources[missing] == nil else {
                     throw End("blocked", "The selected \(missing.rawValue) source is unavailable.")
                 }
-                turn.projects[0].sources[missing] = try snapshot(missing, desktop, requests, received)
+                do {
+                    turn.projects[0].sources[missing] = try snapshot(missing, desktop, requests, received)
+                } catch let end as End {
+                    if let partial = next.partial, end.status != "stopped" {
+                        throw End(end.status, partial + " " + end.text)
+                    }
+                    throw end
+                }
                 next = turn
                 next.ask(request)
             }
@@ -239,6 +244,16 @@ private enum Operator {
         guard let answer = turn.answer else {
             if turn.status.hasPrefix("Stopped.") { throw End("stopped", turn.status) }
             throw End("blocked", turn.status)
+        }
+        if let review = turn.review {
+            do {
+                if let field = try field(for: review, desktop: desktop, requests: requests) {
+                    return try reviewField(field, review, turn.project, desktop, requests, received)
+                }
+            } catch let end as End {
+                guard end.status != "stopped" else { throw end }
+                throw End(end.status, end.text + "\nUnsent preview for " + review.destination.rawValue + "\n" + review.text)
+            }
         }
         if let destination = answer.destination {
             try say("Local preview for \(destination)\n" + answer.body, level: "preview")
@@ -260,7 +275,7 @@ private enum Operator {
         var desktop = try call(["op": "observe"])
         var received = try messages(desktop)
         for _ in 0..<5 {
-            let requests = [request] + received
+            let requests = [request] + received.filter { $0.key != DraftReview.confirmation.key }
             if requests.contains(where: { ["stop", "stop recording", "cancel", "never mind", "please stop"].contains($0.terms.joined(separator: " ")) }) {
                 throw End("stopped", "Stopped. Nothing changed.")
             }
@@ -279,8 +294,142 @@ private enum Operator {
         do { result = try run() }
         catch let end as End { result = ["op": "finish", "status": end.status, "text": end.text] }
         catch { result = ["op": "finish", "status": "blocked", "text": "Invalid desktop response."] }
-        result["pending_action"] = "none"
+        if result["pending_action"] == nil { result["pending_action"] = "none" }
         try? send(result)
         _ = try? receive()
+    }
+}
+
+private extension Operator {
+    struct Field {
+        let window: String
+        let item: String
+        let identity: String
+        let name: String
+
+        func matches(_ target: Object?) -> Bool {
+            target?["window"] as? String == window && target?["item"] as? String == item
+        }
+
+        func read() throws -> Object {
+            let reply = try Operator.call(["op": "read", "window": window, "item": item])
+            if let target = reply["target"] as? Object, !matches(target) {
+                throw End("stopped", "The draft reply belongs to another field.")
+            }
+            let content = reply["content"] as? Object ?? reply
+            guard let draft = content["draft"] as? String,
+                  let sent = (content["sent"] ?? content["sent_messages"]) as? [Any],
+                  content["editable"] as? Bool != false, content["read_only"] as? Bool != true else {
+                throw End("blocked", "Cannot verify an editable test draft in \(name).")
+            }
+            return ["draft": draft, "sent": sent]
+        }
+    }
+
+    static func field(for review: DraftReview, desktop: Object, requests: [String]) throws -> Field? {
+        let app = review.destination
+        guard app.chat, let windows = desktop["windows"] as? [Object],
+              windows.contains(where: { ($0["app"] as? String)?.key == app.rawValue.key }) else { return nil }
+        let window = try choose(app, in: desktop, for: requests)
+        let active = window["active_item"] ?? window["active"]
+        guard let id = window["id"] as? String, !id.isEmpty,
+              windows.filter({ $0["id"] as? String == id }).count == 1,
+              let identity = window["identity"] as? String, !identity.isEmpty,
+              let item = ((active as? Object)?["id"] ?? active) as? String, !item.isEmpty else { return nil }
+        if let items = window["items"] as? [Object], !items.isEmpty {
+            let options = candidates(items, requests)
+            guard options.count == 1, options[0]["id"] as? String == item else {
+                throw End("asked", "Select the intended \(app.rawValue) test field in \(label(window)). " +
+                          options.map(label).joined(separator: " or ") + "?")
+            }
+        }
+        return Field(window: id, item: item, identity: identity, name: "\(app.rawValue) / \(label(window)) / \(item)")
+    }
+
+    static func reviewField(_ field: Field, _ review: DraftReview, _ project: Project, _ desktop: Object,
+                            _ requests: [String], _ received: [String]) throws -> Object {
+        try checkStable(desktop, received)
+        let before = try field.read()
+        try checkStable(desktop, received)
+        let focused = (desktop["focus"] as? Object)?["window"] ?? desktop["focus"]
+        let empty = before["draft"] as? String == ""
+        let ready = focused as? String == field.window && empty
+        let instruction = ready ? "Confirm with \"\(DraftReview.confirmation)\" to place this unsent draft." :
+            (empty ? "This field lacks focus. Entry is disabled." : "Existing draft preserved. Entry is disabled.")
+        try say("Preview for \(field.name)\n\(review.text)\n\(instruction)", level: "preview")
+        let confirmed: [String]
+        do {
+            try checkStable(desktop, received)
+            if !ready { throw End("blocked", instruction) }
+            throw End("asked", "Place the reviewed draft in \(field.name)? No text entered.")
+        } catch let revision as Revision {
+            let changes = revision.messages.dropFirst(received.count)
+            guard changes.count == 1, changes.first?.key == DraftReview.confirmation.key else { throw revision }
+            guard ready else { throw End("blocked", instruction) }
+            confirmed = revision.messages
+        }
+        for app in [Product.terminal, .browser] {
+            guard let source = project.sources[app] else { continue }
+            let current = try snapshot(app, desktop, requests, confirmed)
+            guard source.title == current.title, source.lines == current.lines,
+                  source.sectionDetails == current.sectionDetails else {
+                throw End("stopped", "The evidence changed. Review it again. No text entered.")
+            }
+        }
+        try say("Place the reviewed text in \(field.name). No submission.", level: "intent")
+        try checkStable(desktop, confirmed)
+        guard NSDictionary(dictionary: before).isEqual(to: try field.read()) else {
+            throw End("stopped", "The test draft changed. No text entered.")
+        }
+        try checkStable(desktop, confirmed)
+        return try place(field, review.text, before, desktop, confirmed)
+    }
+
+    static func place(_ field: Field, _ text: String, _ before: Object, _ desktop: Object,
+                      _ confirmed: [String]) throws -> Object {
+        guard let originalSent = before["sent"] as? [Any] else {
+            throw End("blocked", "The sent list is unavailable.")
+        }
+        var handle: Any?
+        do {
+            try send(["op": "act", "kind": "type_text", "args": ["text": text, "expect_identity": field.identity]])
+            var receipt = try receive()
+            handle = receipt["handle"]
+            for _ in 0..<8 {
+                guard receipt["ok"] as? Bool == true, !present(receipt["error"]),
+                      !present(receipt["stop_requested"]), !present(receipt["user_activity"]),
+                      field.matches(receipt["target"] as? Object) else {
+                    throw End("stopped", "Unverified action.")
+                }
+                let status = (receipt["status"] as? String)?.key ?? ""
+                if !["pending", "typing", "in_progress", "running"].contains(status) {
+                    guard ["done", "completed", "landed", "ok", "success"].contains(status) else {
+                        throw End("stopped", "Unverified action.")
+                    }
+                    handle = nil
+                    try checkStable(desktop, confirmed)
+                    let after = try field.read()
+                    try checkStable(desktop, confirmed)
+                    guard NSDictionary(dictionary: after).isEqual(to: ["draft": text, "sent": originalSent]) else {
+                        throw End("blocked", "The draft does not match.")
+                    }
+                    return ["op": "finish", "status": "done", "pending_action": "landed",
+                            "text": "Verified the unsent draft in \(field.name).", "answer": text]
+                }
+                guard let pending = handle else { throw End("stopped", "Unknown action.") }
+                try checkStable(desktop, confirmed)
+                try send(["op": "act", "kind": "poll", "args": ["handle": pending]])
+                receipt = try receive()
+            }
+        } catch {}
+        if let handle {
+            try send(["op": "act", "kind": "cancel", "args": ["handle": handle]])
+            let receipt = try receive()
+            if receipt["ok"] as? Bool == true && receipt["status"] as? String == "cancelled" {
+                return ["op": "finish", "status": "stopped", "pending_action": "cancelled",
+                        "text": "Cancelled pending entry. Check \(field.name) for partial text."]
+            }
+        }
+        throw End("stopped", "Entry could not be verified. Inspect \(field.name) for partial text. No retry.")
     }
 }

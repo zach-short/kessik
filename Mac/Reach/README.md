@@ -4,7 +4,7 @@ Open `Mac/Reach/build/91503/Reach.app`. For a quick test, select Record and then
 
 ## Place a test draft
 
-Open Reach with the request box empty. Click **Test handoff**. Check the failed line, highlighted guide and named field in offline Chrome. Click **Place draft** once. You can edit the result in the local test field. Close the test window to discard it. See [Test handoff](DailyHandoff.md) for corrections, limits and measured results. All other destinations require manual transfer.
+Open Reach with the request box empty. Click **Test handoff**. Check the failed line, highlighted guide and named field in offline Chrome. Click **Place draft** once. You can edit the result in the local test field. Close the test window to discard it. For a different reference, open **Choose a test guide** and select [Reporting-guide.txt](Checks/Reporting-guide.txt). Ask "Which check just failed? Use the matching guide entry and draft a concise question for Claude." See [From a failed check to an unsent draft](Journey.md) for the full path and the [earlier handoff](DailyHandoff.md) for the original measurements. All other destinations require manual transfer.
 
 ## Record one window
 
