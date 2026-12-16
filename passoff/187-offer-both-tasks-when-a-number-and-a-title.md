@@ -1,5 +1,7 @@
 # 187. Offer both tasks when a number and a title disagree
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 Opened 2026-12-15 from the owner's decision of 2026-12-15 22:47 EST ("Conflicting task identifiers: Present both candidates for selection"). Row 181 found the defect.
 
 **Model: Default (Opus 5.5). Lane DK. Waits on 185.**
@@ -22,7 +24,7 @@ Freeze a set of questions before editing: conflicts, agreements, numbers alone, 
 
 ## Files it owns
 
-Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/TaskIdentifierConflictTests.swift
+Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/ChatTabTests.swift (the unit test target lists its files in project.yml, which Codex reserves; a new test file would not run)
 
 ## Hand back
 
