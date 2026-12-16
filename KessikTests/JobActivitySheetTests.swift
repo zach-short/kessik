@@ -1468,3 +1468,146 @@ final class CompletedTaskAnswerTests: XCTestCase {
         XCTAssertEqual(clean.unverified, TaskBrief.screenOnly)
     }
 }
+
+/// Item 186. The owner decided on 2026-12-15: "Retry: Always read-only." A Tasks list read sends a
+/// write only on the ordinary first load; every retry only reads.
+@MainActor
+final class ReadOnlyRetryTests: XCTestCase {
+    private let mac = UUID()
+    private let now = Date(timeIntervalSince1970: 1_797_000_000)
+    private let suite = "ReadOnlyRetryTests186"
+
+    private func freshDefaults() throws -> UserDefaults {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func job(_ id: Int, _ status: String) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: "demo-app", path: "/work/demo-app", tier: "Default",
+                      model: "opus", task: "Fixture task \(id)", status: status, lastEvent: nil,
+                      updatedAt: "2026-12-01T09:00:00Z", archivedAt: nil)
+    }
+
+    /// A list where job 1 is Done and was seen 8 days ago, so the 7-day archive is due; job 2 runs.
+    private func dueList(_ defaults: UserDefaults) -> [Assistant.Job] {
+        TaskSeenStore.markSeen(mac: mac, job: 1, updatedAt: "2026-12-01T09:00:00Z",
+                               now: now.addingTimeInterval(-8 * 86_400), defaults: defaults)
+        return [job(1, "finished"), job(2, "started")]
+    }
+
+    /// The writes one read sends, by cause.
+    private func writes(_ cause: JobsReadCause, afterFailure: Bool, failing: Bool = false) async throws -> [[Int]] {
+        let defaults = try freshDefaults()
+        var sent: [[Int]] = []
+        _ = await JobsAutoArchive.run(cause: cause, afterFailure: afterFailure, jobs: dueList(defaults), mac: mac,
+                                      now: now, defaults: defaults) { ids in
+            sent.append(ids)
+            if failing { throw URLError(.timedOut) }
+        }
+        return sent
+    }
+
+    /// Every cause, after a success and after a failure. Only the first load with no failure before it
+    /// archives; the rest send nothing.
+    func testEveryRetrySendsNoWrite() async throws {
+        var wrong: [String] = []
+        for cause in JobsReadCause.allCases {
+            for afterFailure in [false, true] {
+                let want: [[Int]] = cause == .appear && !afterFailure ? [[1]] : []
+                let have = try await writes(cause, afterFailure: afterFailure)
+                if have != want { wrong.append("\(cause) afterFailure=\(afterFailure): sent \(have), want \(want)") }
+            }
+        }
+        XCTAssertEqual(wrong, [], wrong.joined(separator: "\n"))
+    }
+
+    /// The ordinary first load keeps the 7-day archive, and a failed archive stays quiet and archives nothing.
+    func testTheFirstLoadStillArchives() async throws {
+        let defaults = try freshDefaults()
+        var sent: [[Int]] = []
+        let archived = await JobsAutoArchive.run(cause: .appear, afterFailure: false, jobs: dueList(defaults), mac: mac,
+                                                 now: now, defaults: defaults) { sent.append($0) }
+        XCTAssertEqual(sent, [[1]])
+        XCTAssertEqual(archived, [1])
+        XCTAssertNil(TaskSeenStore.seenAt(mac: mac, job: 1, defaults: defaults))
+
+        let again = try freshDefaults()
+        let none = await JobsAutoArchive.run(cause: .appear, afterFailure: false, jobs: dueList(again), mac: mac,
+                                             now: now, defaults: again) { _ in throw URLError(.timedOut) }
+        XCTAssertEqual(none, [])
+        XCTAssertNotNil(TaskSeenStore.seenAt(mac: mac, job: 1, defaults: again))
+    }
+
+    /// A retry leaves the phone's seen records as they were: it starts no 7-day clock and forgets nothing.
+    func testARetryChangesNoSeenRecord() async throws {
+        let defaults = try freshDefaults()
+        let jobs = dueList(defaults) + [job(3, "finished")]
+        let before = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("taskSeen") }.description
+        for cause in JobsReadCause.allCases where cause != .appear {
+            _ = await JobsAutoArchive.run(cause: cause, afterFailure: false, jobs: jobs, mac: mac, now: now,
+                                          defaults: defaults) { _ in XCTFail("\(cause) sent a write") }
+        }
+        let after = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("taskSeen") }.description
+        XCTAssertEqual(before, after)
+    }
+
+    // MARK: Every entry point (stretch)
+
+    /// JobsView's code with its comments removed.
+    private func source() throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/JobsView.swift"),
+                              encoding: .utf8)
+        return text.components(separatedBy: "\n").map { line in
+            line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? line
+        }.joined(separator: "\n")
+    }
+
+    /// The body of a member at four spaces of indent: from its signature to the first closing brace
+    /// at that indent.
+    private func body(_ signature: String, in text: String) throws -> String {
+        let start = try XCTUnwrap(text.range(of: signature), "\(signature) not found")
+        let end = try XCTUnwrap(text.range(of: "\n    }\n", range: start.upperBound..<text.endIndex))
+        return String(text[start.lowerBound..<end.upperBound])
+    }
+
+    private func matches(_ pattern: String, in text: String) throws -> [String] {
+        let regex = try NSRegularExpression(pattern: pattern)
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range, in: text).map { String(text[$0]) }
+        }
+    }
+
+    /// Each read in JobsView names its cause, no read is passed as a bare function, and only the
+    /// page's `.task` reads as the first load.
+    func testEveryReadEntryPointNamesItsCause() throws {
+        let text = try source()
+        let calls = try matches(#"\bload\b(\([^)]*\))?"#, in: text)
+        XCTAssertGreaterThanOrEqual(calls.count, 9, "fewer reads than the page has")
+        let named = Set(JobsReadCause.allCases.map { "load(.\($0))" } + ["load(_ cause: JobsReadCause)"])
+        XCTAssertEqual(calls.filter { !named.contains($0) }, [], "a read with no cause, or passed as a bare function")
+        XCTAssertEqual(try matches(#"\.task \{ await load\(\.appear\) \}"#, in: text).count, 1)
+        XCTAssertEqual(calls.filter { $0 == "load(.appear)" }.count, 1, "only the page's appearance is a first load")
+    }
+
+    /// The read itself sends only read verbs. Its one write goes through `JobsAutoArchive`, which the
+    /// tests above hold to the first load.
+    func testTheReadSendsNoOtherWrite() throws {
+        let text = try source()
+        let load = try body("private func load(_ cause: JobsReadCause) async", in: text)
+        let verbs = try matches(#"assistant\.call\([^\n]*"#, in: load).flatMap { try matches(#""[a-z-]+""#, in: $0) }
+        XCTAssertEqual(Set(verbs), [#""jobs""#, #""archived-jobs""#, #""tasks""#], "load sends: \(verbs)")
+        XCTAssertEqual(try matches(#"await [A-Za-z]+\("#, in: load).filter { !["await archiveDone(", "await load("].contains($0) }, [],
+                       "load awaits a function other than archiveDone")
+        let archive = try body("private func archiveDone(", in: text)
+        XCTAssertTrue(archive.contains("JobsAutoArchive.run(cause: cause, afterFailure: afterFailure"))
+        XCTAssertEqual(try matches(#"assistant\.call\("#, in: archive).count, 1)
+        XCTAssertEqual(try matches(#""job-[a-z]+""#, in: archive), [#""job-archive""#])
+    }
+}
