@@ -85,6 +85,9 @@ struct TaskBrief: Equatable {
     var task: String
     var change: String?
     var unverified: String?
+    /// For a finished turn (item 177): which checks ran on the worker's screen and how, and what
+    /// changed. Empty when the screen was not read.
+    var evidence: [String] = []
 
     struct Input: Equatable {
         var status: String
@@ -106,6 +109,9 @@ struct TaskBrief: Equatable {
         var watchingSince: Date?
         /// True when the newest read failed or the follow loop stopped.
         var readStopped = false
+        /// What the worker's screen shows of its checks and edits (item 177). Nil when the screen
+        /// was not read: a finished job has no screen.
+        var evidence: WorkEvidence?
     }
 
     /// A working job with no new event or output for this long may be stuck. The same 30 minutes
@@ -116,7 +122,7 @@ struct TaskBrief: Equatable {
 
     /// In reading order. The task comes first so that, with two workers in one project, the owner
     /// knows which one the headline is about before deciding.
-    var lines: [String] { [task.isEmpty ? nil : task, headline, change, unverified].compactMap { $0 } }
+    var lines: [String] { [task.isEmpty ? nil : task, headline].compactMap { $0 } + evidence + [change, unverified].compactMap { $0 } }
 
     var symbol: String {
         switch tone {
@@ -137,6 +143,7 @@ struct TaskBrief: Equatable {
     }
 
     static let notVerified = "Not verified. The worker's report is its own claim."
+    static let screenOnly = "Seen on the worker's screen. This phone ran none of these checks."
 
     init(_ input: Input, now: Date) {
         task = TaskLook.title(input.task)
@@ -145,16 +152,8 @@ struct TaskBrief: Equatable {
                             ? input.lastEvent : nil).stage
         unverified = Self.notVerified
         change = said
-        if input.verified {
-            unverified = nil
-            change = "Verified one new line in README.md."
-            if input.reviewed {
-                (next, tone, headline) = (.nobody, .done, "Nothing needs you. Verified.")
-            } else {
-                (next, tone, headline) = (.owner, .review, "Ready for review. The README check passed.")
-            }
-            return
-        }
+        // A prompt on the worker's screen comes first, even after a verified result (item 177): a
+        // pass never hides a pending approval.
         if input.question?.setup == true {
             (next, tone, headline) = (.owner, .question, "Needs you: Claude Code setup")
             change = "Skip setup in Reader before replying."
@@ -164,6 +163,16 @@ struct TaskBrief: Equatable {
             (next, tone, headline) = (.owner, .question, "Needs you: the worker asks permission")
             change = JobFollow.capped(ask, max: 160)
             unverified = nil
+            return
+        }
+        if input.verified {
+            unverified = nil
+            change = "Verified one new line in README.md."
+            if input.reviewed {
+                (next, tone, headline) = (.nobody, .done, "Nothing needs you. Verified.")
+            } else {
+                (next, tone, headline) = (.owner, .review, "Ready for review. The README check passed.")
+            }
             return
         }
         switch stage {
@@ -182,17 +191,30 @@ struct TaskBrief: Equatable {
                 (next, tone, headline) = (.owner, .question, "Needs you: the worker asked a question")
                 change = question.title
                 unverified = nil
+            } else if let evidence = input.evidence {
+                (next, tone, headline) = Self.ended(evidence, report: input.report)
+                self.evidence = evidence.lines
+                if said == nil { change = "The worker left no report." }
+                // The checks are the worker's own commands; this phone ran none of them.
+                if evidence.gap == nil { unverified = Self.screenOnly }
             } else if let report = input.report, Self.reportsFailure(report) {
                 (next, tone, headline) = (.owner, .failure, "Your turn: the worker reports a problem")
             } else {
-                (next, tone, headline) = (.owner, .review, "Your turn: the worker stopped")
+                (next, tone, headline) = (.owner, .review, "Your turn: the worker stopped. Not verified yet.")
                 change = said ?? "The worker left no report. Open Reader for details."
             }
         case .done:
-            (next, tone, headline) = (.owner, .review, "Ready for review. Not verified.")
+            if let evidence = input.evidence {
+                (next, tone, headline) = Self.ended(evidence, report: input.report)
+                self.evidence = evidence.lines
+                if evidence.gap == nil { unverified = Self.screenOnly }
+            } else {
+                // A finished job has no screen, so no check can be seen (item 177).
+                (next, tone, headline) = (.owner, .review, "Your turn: the task finished. No check could be read.")
+                if let report = input.report, Self.reportsFailure(report) { tone = .failure }
+            }
             change = said
-            unverified = nil
-            if let report = input.report, Self.reportsFailure(report) { tone = .failure }
+            if input.evidence?.gap != nil || input.evidence == nil { unverified = nil }
         case .failed:
             (next, tone, headline) = (.owner, .failure, "Needs you: the task failed")
             change = said ?? TaskLook.eventLine(input.lastEvent)
@@ -231,6 +253,32 @@ struct TaskBrief: Equatable {
             change = nil
             unverified = nil
         }
+    }
+
+    /// A finished turn read from the worker's screen (item 177). The headline answers whether the
+    /// result can be used; the evidence lines say which checks ran. Only tool output counts: the
+    /// worker's final line never makes a result ready, and words of failure in it keep it not ready.
+    static func ended(_ evidence: WorkEvidence, report: String?) -> (Next, Tone, String) {
+        let headline: String
+        switch evidence.gap {
+        case .failed:
+            headline = evidence.failedAfterPass ? "Your turn: not ready. A later check failed."
+                : "Your turn: not ready. A check failed."
+        case .notApplied: headline = "Your turn: not ready. Part of the change did not apply."
+        case .skipped: headline = "Your turn: not ready. A check was skipped."
+        case .stale: headline = "Your turn: not ready. Checks ran before the last change."
+        case .unknown: headline = "Your turn: not ready. A check result is not shown."
+        case .noCheck:
+            headline = evidence.changed.isEmpty ? "Your turn: the worker stopped. No check or change seen."
+                : "Your turn: not ready. No check ran after the change."
+            return (.owner, .review, headline)
+        case nil:
+            if let report, reportsFailure(report) {
+                return (.owner, .failure, "Your turn: the worker reports a problem")
+            }
+            return (.owner, .review, "Ready for review. Checks on screen ran clean.")
+        }
+        return (.owner, .failure, headline)
     }
 
     /// "for 3 h" or "for 40 min".
@@ -406,6 +454,8 @@ struct JobActivitySheet: View {
     @State private var changedAt: Date?
     @State private var timeTried = false
     @State private var printed: [String]?
+    /// The checks and edits on the worker's screen at the last read (item 177).
+    @State private var evidence: WorkEvidence?
     @State private var readStopped = false
     @State private var resume = 0
 
@@ -416,7 +466,8 @@ struct JobActivitySheet: View {
                         ask: ask?.text, report: reports.last ?? (checked ? nil : target.workerUpdate),
                         task: target.task,
                         progressAt: [progressAt, changedAt, target.activity.date].compactMap { $0 }.max(),
-                        checkedAt: checkedAt, watchingSince: watchingSince, readStopped: readStopped), now: now)
+                        checkedAt: checkedAt, watchingSince: watchingSince, readStopped: readStopped,
+                        evidence: evidence), now: now)
     }
 
     private func color(_ tone: TaskBrief.Tone) -> Color {
@@ -449,6 +500,12 @@ struct JobActivitySheet: View {
                     }
                     .font(.appHeadline)
                     .foregroundStyle(Theme.textPrimary)
+                    ForEach(brief.evidence, id: \.self) { line in
+                        Text(verbatim: line)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .textSelection(.enabled)
+                    }
                     if let change = brief.change {
                         Text(verbatim: change)
                             .font(.appSubheadline)
@@ -465,7 +522,7 @@ struct JobActivitySheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // VoiceOver hears who acts first, then the task and the rest.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(([brief.headline, brief.task] + [brief.change, brief.unverified].compactMap { $0 })
+                .accessibilityLabel(([brief.headline, brief.task] + brief.evidence + [brief.change, brief.unverified].compactMap { $0 })
                     .filter { !$0.isEmpty }.joined(separator: ". "))
                 if readStopped {
                     Button("Check again", systemImage: "arrow.clockwise") {
@@ -870,6 +927,7 @@ struct JobActivitySheet: View {
             changedAt = nil
             timeTried = false
             printed = nil
+            evidence = nil
         }
         .onChange(of: question) { reply.questionChanged(to: question) }
         .onChange(of: recipient) { reply = ReplyDraft() }
@@ -930,6 +988,7 @@ struct JobActivitySheet: View {
             currentQuestion = nil
             pane = nil
             paneVersion = nil
+            evidence = nil
             return .read(changed: activity.status != before)
         }
         do {
@@ -948,6 +1007,7 @@ struct JobActivitySheet: View {
             ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
             pane = JobReply.classify(paneRead.capture)
             paneVersion = paneRead.version
+            evidence = WorkEvidence.read(paneRead.capture)
             let output = JobFollow.printed(paneRead.capture)
             if let printed, printed != output { progressAt = .now }
             printed = output
@@ -958,6 +1018,7 @@ struct JobActivitySheet: View {
             if status != "waiting" { ask = nil }
             pane = nil
             paneVersion = nil
+            evidence = nil
         }
         return .read(changed: activity.status != before)
     }

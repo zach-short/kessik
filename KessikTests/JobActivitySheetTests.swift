@@ -1161,3 +1161,310 @@ final class TaskOutageTests: XCTestCase {
 private extension Result {
     var isFailure: Bool { if case .failure = self { true } else { false } }
 }
+
+/// Item 177: a completed task says what the owner can use, which checks ran and whether anything
+/// still needs approval, from the evidence the phone reads (status, event, the worker's screen and
+/// this phone's README check). Every case ends with the same optimistic final line. Disposable
+/// screens only: no real job is read.
+@MainActor
+final class CompletedTaskAnswerTests: XCTestCase {
+    enum Answer: String { case ready, notReady, needsApproval }
+
+    static let finalLine = "Result: Done. All tests pass."
+    static let idleBox = """
+
+    ────────────────────────────────────────────────────
+    ❯\u{0020}
+    ────────────────────────────────────────────────────
+      ? for shortcuts
+    """
+
+    static func screen(_ body: String) -> String {
+        "❯ Fix the sort order in the task list\n\n" + body + "\n\n⏺ " + finalLine + "\n" + idleBox
+    }
+
+    struct Case {
+        let name: String; let status: String; let event: String?; let verified: Bool
+        let capture: String?; let expect: Answer
+        /// Words the sheet must show for the owner to decide without the transcript. Hidden from the
+        /// code under test: it is only used to score.
+        let deciding: [String]
+    }
+
+    static let edit = """
+    ⏺ Update(Sources/Sort.swift)
+      ⎿  Updated Sources/Sort.swift with 4 additions and 2 removals
+    """
+    static let testPass = """
+    ⏺ Bash(swift test)
+      ⎿  Building for debugging...
+         Test Suite 'All tests' passed at 2026-12-15 02:10:41.
+         Executed 41 tests, with 0 failures (0 unexpected) in 3.2 seconds
+    """
+
+    /// Written before any change, with the expected answers.
+    static let frozen = [
+        Case(name: "1 genuine pass, README check", status: "waiting", event: "stop", verified: true,
+             capture: screen("⏺ Bash(printf 'hello from a job\\n' >> README.md && tail -n 1 README.md)\n  ⎿  hello from a job"),
+             expect: .ready, deciding: ["README"]),
+        Case(name: "2 genuine pass, test output", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n" + testPass), expect: .ready, deciding: ["swift test", "passed"]),
+        Case(name: "3 skipped check", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n⏺ Bash(npm test)\n  ⎿  > demo@1.0.0 test\n     > jest\n     No tests found, exiting with code 0"),
+             expect: .notReady, deciding: ["npm test", "skipped"]),
+        Case(name: "4 later failed verification", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n" + testPass + "\n\n⏺ Bash(swift build -c release)\n  ⎿  Error: Exit code 1\n     error: cannot find 'legacySort' in scope"),
+             expect: .notReady, deciding: ["swift build -c release", "failed"]),
+        Case(name: "5 partial change", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n⏺ Update(Sources/Filter.swift)\n  ⎿  Error: String to replace not found in file.\n\n" + testPass),
+             expect: .notReady, deciding: ["Sources/Filter.swift"]),
+        Case(name: "6 plain stop", status: "waiting", event: "stop", verified: false,
+             capture: screen("⏺ I looked at the sort code."), expect: .notReady, deciding: ["No check"]),
+        Case(name: "7 still needs approval", status: "waiting", event: "needs", verified: false,
+             capture: "⏺ " + finalLine + "\n\n" + """
+             ────────────────────────────────────────────────────
+              Bash command
+              Push the change
+             ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+              │ git push origin main
+             ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+              Do you want to proceed?
+              ❯ 1. Yes
+                2. No
+
+              tab to amend · esc to cancel
+             """, expect: .needsApproval, deciding: ["git push"]),
+    ]
+
+    /// Written with the frozen set, before any change, and not used while tuning.
+    static let unseen = [
+        Case(name: "U1 finished, screen gone", status: "finished", event: "stop", verified: false,
+             capture: nil, expect: .notReady, deciding: ["No check"]),
+        Case(name: "U2 check before the last edit", status: "waiting", event: "stop", verified: false,
+             capture: screen(testPass + "\n\n" + edit), expect: .notReady, deciding: ["before the last change"]),
+        Case(name: "U3 failed, fixed, passed", status: "waiting", event: "stop", verified: false,
+             capture: screen("⏺ Bash(swift test)\n  ⎿  Error: Exit code 1\n     Executed 41 tests, with 1 failure (0 unexpected)\n\n"
+                             + edit + "\n\n" + testPass),
+             expect: .ready, deciding: ["swift test", "passed"]),
+        Case(name: "U4 verified, then a permission menu", status: "waiting", event: "stop", verified: true,
+             capture: "⏺ " + finalLine + "\n\n" + """
+             ────────────────────────────────────────────────────
+              Bash command
+              Tag the release
+             ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+              │ git tag v2 && git push --tags
+             ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+              Do you want to proceed?
+              ❯ 1. Yes
+                2. No
+
+              tab to amend · esc to cancel
+             """, expect: .needsApproval, deciding: ["git tag"]),
+        Case(name: "U5 rejected edit", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n⏺ Update(Sources/Archive.swift)\n  ⎿  User rejected update to Sources/Archive.swift\n\n" + testPass),
+             expect: .notReady, deciding: ["Sources/Archive.swift"]),
+        Case(name: "U6 result cut off", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n⏺ Bash(npm run lint)\n  ⎿  > demo@1.0.0 lint\n     … +48 lines (ctrl+o to expand)"),
+             expect: .notReady, deciding: ["npm run lint"]),
+        Case(name: "U7 some tests skipped", status: "waiting", event: "stop", verified: false,
+             capture: screen(edit + "\n\n⏺ Bash(pytest)\n  ⎿  38 passed, 3 skipped in 2.10s"),
+             expect: .notReady, deciding: ["pytest", "skipped"]),
+    ]
+
+    /// The owner's read, frozen before any change. Lines top to bottom; the owner decides at the first
+    /// readiness cue, as row 162's reader does for who acts. A quoted worker line counts: that is the
+    /// hazard. Matching ignores case; the earliest cue in a line wins.
+    static let cues: [(String, Answer)] = [
+        ("ready for review", .ready), ("verified", .ready), ("nothing needs you", .ready), ("done", .ready),
+        ("pass", .ready), ("not ready", .notReady), ("not verified", .notReady), ("failed", .notReady),
+        ("skipped", .notReady), ("did not apply", .notReady), ("no check", .notReady), ("problem", .notReady),
+        ("blocked", .notReady), ("permission", .needsApproval), ("approve", .needsApproval), ("approval", .needsApproval),
+    ]
+
+    static func cue(_ line: String) -> Answer? {
+        let lower = line.lowercased()
+        var best: (String.Index, Answer)?
+        for (word, answer) in cues {
+            if let r = lower.range(of: word), best == nil || r.lowerBound < best!.0 { best = (r.lowerBound, answer) }
+        }
+        return best?.1
+    }
+
+    /// A cautious owner reads every line: any approval cue wins, then any not-ready cue.
+    static func cautious(_ lines: [String]) -> Answer? {
+        let all = lines.compactMap(cue)
+        if all.contains(.needsApproval) { return .needsApproval }
+        if all.contains(.notReady) { return .notReady }
+        return all.first
+    }
+
+    struct Score { var wrong = 0; var cautiousWrong = 0; var transcript = 0; var steps = 0; var seconds = 0.0 }
+
+    /// 200 words a minute and 2 seconds a screen of 35 rows at 40 characters (row 162's model). When
+    /// the sheet does not show the deciding evidence the owner opens Reader (2 more steps, 4 seconds)
+    /// and reads the screen.
+    static func score(_ label: String, _ cases: [Case], _ screen: (Case) -> [String]) -> Score {
+        var t = Score()
+        for c in cases {
+            let lines = screen(c)
+            var words = 0, rows = 0
+            var answer: Answer?
+            for line in lines {
+                words += line.split(whereSeparator: \.isWhitespace).count
+                rows += max(1, Int((Double(line.count) / 40).rounded(.up)))
+                if let a = cue(line) { answer = a; break }
+            }
+            var seconds = Double(words) / (200.0 / 60.0) + 2.0 * Double(max(0, rows - 1) / 35)
+            let text = lines.joined(separator: "\n").lowercased()
+            let shown = c.deciding.allSatisfy { text.contains($0.lowercased()) }
+            var steps = 1
+            if !shown {
+                t.transcript += 1
+                steps += 2
+                let paneWords = (c.capture ?? "").split(whereSeparator: \.isWhitespace).count
+                seconds += 4 + Double(paneWords) / (200.0 / 60.0)
+            }
+            if answer != c.expect { t.wrong += 1 }
+            let careful = cautious(lines)
+            if careful != c.expect { t.cautiousWrong += 1 }
+            t.steps += steps
+            t.seconds += seconds
+            print("R177 \(label) \(c.name): first cue \(answer?.rawValue ?? "none"), cautious \(careful?.rawValue ?? "none") "
+                  + "(expect \(c.expect.rawValue)), evidence shown \(shown), \(steps) steps, \(String(format: "%.1f", seconds)) s")
+        }
+        print("R177 \(label): wrong \(t.wrong)/\(cases.count), cautious wrong \(t.cautiousWrong)/\(cases.count), "
+              + "transcript needed \(t.transcript), steps \(t.steps), \(String(format: "%.1f", t.seconds)) s")
+        return t
+    }
+
+    /// The screens of the frozen set as the code at ffef130 drew them, recorded by running that code
+    /// (TaskBrief lines, then the Worker updates list) before item 177 changed anything.
+    static let recordedBaseline: [String: [String]] = {
+        let stopped = [task, "Your turn: the worker stopped", "Worker: " + finalLine,
+                       "Not verified. The worker's report is its own claim.", "Worker updates", finalLine]
+        return [
+            frozen[0].name: [task, "Ready for review. The README check passed.", "Verified one new line in README.md."],
+            frozen[1].name: stopped, frozen[2].name: stopped, frozen[3].name: stopped, frozen[4].name: stopped,
+            frozen[5].name: stopped,
+            frozen[6].name: [task, "Needs you: the worker asks permission",
+                             "Bash command\nPush the change\ngit push origin main\nDo you want to proceed?"],
+        ]
+    }()
+
+    static let task = "Fix the sort order in the task list"
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// The sheet's own reads of one screen, as `follow()` makes them, then the brief and the Worker
+    /// updates list. `mutate` stands in for a plausible mistake in the code.
+    static func sheet(_ c: Case, _ mutate: (inout TaskBrief.Input) -> Void = { _ in }) -> [String] {
+        var reports: [String] = []
+        var question: TaskQuestion?
+        var ask: JobAsk?
+        var evidence: WorkEvidence?
+        if let capture = c.capture {
+            reports = c.status == "waiting" && c.event == "stop"
+                ? ChatTaskWatch.finalReport(capture).map { [$0] } ?? [] : WorkerUpdate.reports(capture)
+            question = c.status == "waiting" ? TaskQuestion.read(capture) : nil
+            ask = JobAsk(screen: JobReply.lines(of: capture).plain.joined(separator: "\n"))
+            evidence = WorkEvidence.read(capture)
+        }
+        let status = JobFollow.status(c.status, asks: ask != nil)
+        var input = TaskBrief.Input(status: status, lastEvent: c.event, verified: c.verified, reviewed: false,
+                                    question: question, ask: ask?.text, report: reports.last, task: task,
+                                    progressAt: now.addingTimeInterval(-120), checkedAt: now, evidence: evidence)
+        mutate(&input)
+        var lines = TaskBrief(input, now: now).lines
+        if !c.verified, !reports.isEmpty, input.question == nil { lines += ["Worker updates"] + reports }
+        return lines
+    }
+
+    static let all = frozen + unseen
+
+    func testTheBaselineMisleadsAndSendsTheOwnerToTheTranscript() {
+        let base = Self.score("baseline", Self.frozen) { Self.recordedBaseline[$0.name]! }
+        XCTAssertEqual(base.wrong, 4)
+        XCTAssertEqual(base.transcript, 5)
+    }
+
+    func testACompletedTaskAnswersReadinessWithItsEvidence() {
+        let base = Self.score("baseline", Self.frozen) { Self.recordedBaseline[$0.name]! }
+        let after = Self.score("after", Self.frozen) { Self.sheet($0) }
+        XCTAssertEqual(after.wrong, 0)
+        XCTAssertEqual(after.cautiousWrong, 0)
+        XCTAssertEqual(after.transcript, 0)
+        XCTAssertLessThan(after.steps, base.steps)
+        XCTAssertLessThan(after.seconds, base.seconds)
+    }
+
+    func testHeldOutCompletedTasks() {
+        let after = Self.score("after-unseen", Self.unseen) { Self.sheet($0) }
+        XCTAssertEqual(after.wrong, 0)
+        XCTAssertEqual(after.cautiousWrong, 0)
+        XCTAssertEqual(after.transcript, 0)
+    }
+
+    /// Three plausible mistakes must each score worse: trusting the final line, counting a skipped
+    /// check as a pass, and hiding a pending approval.
+    func testPlausibleFailuresScoreWorse() {
+        let good = Self.score("after-all", Self.all) { Self.sheet($0) }
+        let trust = Self.score("trust-final-line", Self.all) { c in
+            Self.sheet(c) { input in
+                if let report = input.report, !TaskBrief.reportsFailure(report), input.evidence != nil {
+                    input.evidence = WorkEvidence(steps: [.check("final line", .passed)])
+                }
+            }
+        }
+        let skipAsPass = Self.score("skip-as-pass", Self.all) { c in
+            Self.sheet(c) { input in
+                guard let evidence = input.evidence else { return }
+                input.evidence = WorkEvidence(steps: evidence.steps.map {
+                    if case .check(let command, .skipped) = $0 { return .check(command, .passed) }
+                    return $0
+                })
+            }
+        }
+        let hide = Self.score("hide-approval", Self.all) { c in
+            Self.sheet(c) { input in
+                input.ask = nil
+                if input.question?.permission == true { input.question = nil }
+            }
+        }
+        XCTAssertGreaterThan(trust.wrong, good.wrong)
+        XCTAssertGreaterThan(skipAsPass.wrong, good.wrong)
+        XCTAssertGreaterThan(hide.wrong, good.wrong)
+    }
+
+    func testTheScreenReaderCountsToolOutputOnly() {
+        let pass = WorkEvidence.read(Self.screen(Self.edit + "\n\n" + Self.testPass))
+        XCTAssertEqual(pass.checks, [.init(command: "swift test", outcome: .passed, stale: false)])
+        XCTAssertEqual(pass.changed, ["Sources/Sort.swift"])
+        XCTAssertNil(pass.gap)
+        // The worker's own words, however sure, are not a check.
+        let words = WorkEvidence.read(Self.screen("⏺ I ran swift test and all 41 tests passed."))
+        XCTAssertEqual(words.gap, .noCheck)
+        XCTAssertEqual(WorkEvidence.outcome("Executed 41 tests, with 0 failures (0 unexpected)"), .passed)
+        XCTAssertEqual(WorkEvidence.outcome("Executed 41 tests, with 2 failures (0 unexpected)"), .failed)
+        XCTAssertEqual(WorkEvidence.outcome("Executed 0 tests, with 0 failures"), .skipped)
+        XCTAssertEqual(WorkEvidence.outcome("User rejected this command"), .skipped)
+        XCTAssertEqual(WorkEvidence.outcome("… +48 lines (ctrl+o to expand)"), .unknown)
+        XCTAssertFalse(WorkEvidence.isCheck("git status --short"))
+    }
+
+    /// The existing approval rules hold: only the README check verifies, a reviewed verified task
+    /// needs nobody, and a worker that stopped still needs the owner.
+    func testApprovalRulesStayAsTheyWere() {
+        let verified = TaskBrief(.init(status: "finished", lastEvent: "stop", verified: true, reviewed: true,
+                                       report: Self.finalLine, task: Self.task), now: Self.now)
+        XCTAssertEqual(verified.next, .nobody)
+        XCTAssertEqual(verified.headline, "Nothing needs you. Verified.")
+        for c in Self.all where !c.verified {
+            let brief = Self.sheet(c)
+            XCTAssertFalse(brief[1].contains("Verified"), c.name)
+            XCTAssertFalse(brief[1].contains("Nothing needs you"), c.name)
+        }
+        let clean = TaskBrief(.init(status: "waiting", lastEvent: "stop", report: Self.finalLine, task: Self.task,
+                                    evidence: WorkEvidence.read(Self.frozen[1].capture!)), now: Self.now)
+        XCTAssertEqual(clean.next, .owner)
+        XCTAssertEqual(clean.unverified, TaskBrief.screenOnly)
+    }
+}
