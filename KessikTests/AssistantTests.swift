@@ -425,8 +425,11 @@ final class AssistantTests: XCTestCase {
         let suite = "gitcheck-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        return JobGitCheck(mac: Host(name: "Fixture", hostname: "example.invalid", username: "owner"),
-                           user: "agent", defaults: defaults)
+        let checks = JobGitCheck(mac: Host(name: "Fixture", hostname: "example.invalid", username: "owner"),
+                                 user: "agent", defaults: defaults)
+        // A phone whose first job list held no ended job, so every end in these tests is new (N5 has its own test).
+        checks.takeSnapshot([])
+        return checks
     }
 
     private func endedJob(_ id: Int, path: String, status: String = "finished", event: String? = "stop",
@@ -635,23 +638,66 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(checks.reporting(item, job: job).look.state, .done, "a clean check does not hold")
     }
 
-    func testGitCheckSkipsEndsBeforeItExistedWithOneQuietLine() throws {
-        let checks = try gitChecks()
-        let first = checks.firstRun(now: Date(timeIntervalSince1970: 1_800_000_000))
-        XCTAssertEqual(checks.firstRun(), first, "the first run time is stored")
-        let old = endedJob(91_023, path: "/work/sample", updatedAt: "2027-01-15T07:00:00Z")
-        let new = endedJob(91_024, path: "/work/sample", updatedAt: "2027-01-15T09:00:00Z")
-        XCTAssertLessThan(try XCTUnwrap(TaskItem.parse(old.updatedAt)), first)
-        XCTAssertGreaterThan(try XCTUnwrap(TaskItem.parse(new.updatedAt)), first)
+    @MainActor
+    func testGitCheckSkipsOnlyEndsInTheFirstRunSnapshotWithOneQuietLine() async throws {
+        let suite = "gitcheck-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let mac = fixtureMac
+        let checks = JobGitCheck(mac: mac, user: "agent", defaults: defaults)
+        // Ends with old and new times: no clock decides, only the first job list.
+        let old = endedJob(91_030, path: "/work/sample", updatedAt: "2020-01-01T07:00:00Z")
+        let working = endedJob(91_031, path: "/work/sample", status: "started", event: nil, updatedAt: "2020-01-01T07:00:00Z")
+        XCTAssertNil(checks.snapshot)
+        let first = await runChecks(checks, [old, working]) { _, _ in nil }
+        XCTAssertEqual(first.calls.count, 0, "an end in the first job list is not checked")
+        XCTAssertEqual(checks.snapshot, ["91030|2020-01-01T07:00:00Z"])
         XCTAssertFalse(checks.due(old))
-        XCTAssertEqual(checks.shown(old), .quiet(JobGitCheck.notChecked))
+        XCTAssertEqual(checks.shown(old), .quiet("Not checked: task #91030 ended before Kessik checked jobs for git files."))
         XCTAssertFalse(checks.holds(old))
+        XCTAssertTrue(checks.opens(old))
         checks.sawQuiet(old)
         XCTAssertNil(checks.shown(old), "the quiet line shows once")
-        XCTAssertTrue(checks.due(new))
+
+        // The job that was working ends later, with a time older than this test: it is checked and held.
+        var ended = working
+        ended.status = "finished"
+        XCTAssertTrue(checks.due(ended), "not in the snapshot, whatever its time")
+        XCTAssertTrue(checks.holds(ended))
         var resumed = old
-        resumed.updatedAt = "2027-01-15T10:00:00Z"
-        XCTAssertTrue(checks.due(resumed), "a later end of an old job is checked")
+        resumed.updatedAt = "2020-01-01T08:00:00Z"
+        XCTAssertTrue(checks.due(resumed), "a later end of a snapshot job is checked")
+
+        // A scope edit (another user or address for the same Mac) keeps the snapshot: a later end is still checked.
+        var edited = mac
+        edited.username = "renamed"
+        edited.hostname = "renamed.invalid"
+        let after = JobGitCheck(mac: edited, user: "other", defaults: defaults)
+        XCTAssertNotEqual(after.rules.scope, checks.rules.scope)
+        let later = endedJob(91_032, path: "/work/sample", updatedAt: "2020-01-01T09:00:00Z")
+        let run = await runChecks(after, [old, ended, later]) { _, _ in
+            JobGitGuard.Report(complete: true, checked: 1, findings: [.init(kind: .gitfile, path: "sub/.git", detail: "")])
+        }
+        XCTAssertEqual(run.calls.count, 2, "the two ends after the snapshot, not the snapshot's end")
+        guard case .warning? = after.shown(later) else { return XCTFail("a later end turned into Not checked") }
+        XCTAssertTrue(after.holds(later))
+        XCTAssertEqual(after.shown(old), .quiet(JobGitCheck.notChecked(91_030)))
+    }
+
+    func testGitCheckGateOpensNothingForAHeldJob() throws {
+        let checks = try gitChecks()
+        let job = endedJob(91_033, path: "/work/sample")
+        XCTAssertEqual(JobGitCheck.heldJob(job, checks: checks), job.id, "pending: held")
+        checks.finish(job, report: JobGitGuard.Report(complete: true, checked: 1,
+                                                      findings: [.init(kind: .hook, path: ".git/hooks/pre-commit", detail: "")]))
+        XCTAssertEqual(JobGitCheck.heldJob(job, checks: checks), job.id, "a warning: held")
+        checks.look(job)
+        XCTAssertNil(JobGitCheck.heldJob(job, checks: checks), "looked: opens")
+        XCTAssertNil(JobGitCheck.heldJob(nil, checks: checks))
+        XCTAssertNil(JobGitCheck.heldJob(job, checks: nil), "another Mac's chat holds nothing")
+        let clean = endedJob(91_034, path: "/work/sample")
+        checks.finish(clean, report: JobGitGuard.Report(complete: true, checked: 1, findings: []))
+        XCTAssertNil(JobGitCheck.heldJob(clean, checks: checks))
     }
 
     @MainActor
@@ -709,7 +755,9 @@ final class AssistantTests: XCTestCase {
             .contains("JobGitCheck.poll("))
         XCTAssertTrue(try memberBody("private func receiveJobs(", in: chat).contains("checkGit(fresh)"))
         XCTAssertTrue(try memberBody("private func checkGit(_ fresh: [Assistant.Job])", in: chat).contains("JobGitCheck.poll("))
-        XCTAssertTrue(try memberBody("private func reviewOpens(", in: chat).contains(".opens(job)"))
+        let gate = try memberBody("private func reviewOpens(", in: chat)
+        XCTAssertTrue(gate.contains("guard let held = JobGitCheck.heldJob(job, checks: gitChecks()) else { return true }"), gate)
+        XCTAssertTrue(gate.contains("gitHeld = held") && gate.contains("return false"), gate)
         XCTAssertTrue(chat.contains("JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting("),
                       "a held line is not drawn done")
         var opens = 0

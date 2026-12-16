@@ -81,3 +81,11 @@ Gates, lane 1: xcodegen generate ok; scripts/check-public.sh clean; Kessik Home 
 Follow-up, N3 (item 141's detector, JobGitGuard.swift, not owned): a `.git` moved into the folder keeps its old ctime and mtime, so a start time hides it. The `fresh` filter needs another signal, for example a full read of names called `.git` whatever their times.
 
 Still owed, from the first close-out: the hold outside the chat (TaskThreadView Mark done, TasksView, TideHome, TaskDiscussionView, `TaskRules.reporting`), and the owner's choice of hold or warn only (`JobGitCheck.holdsReview`).
+
+## Polish, 2026-12-16 (after the verified review of f519713)
+
+- N5, safer rule: the first-run time is replaced by a snapshot. On the first `run` for a Mac, Kessik saves the ended jobs' `id|updatedAt` pairs from that job list. The snapshot is keyed by the Mac's id only, so an edit of its address, jump host or user keeps it. No clock is read. The quiet line ("Not checked: task #N ended before Kessik checked jobs for git files.") applies only to an end in the snapshot that was never checked, and it shows once. Any other end is checked and held as normal, including after a scope edit.
+- `reviewOpens` now takes its decision from the pure `JobGitCheck.heldJob(job, checks:)`, tested directly: a held job (pending or warned) returns its id and opens nothing; after "I have looked", a clean check, a nil job or another Mac's chat, it opens. The source test pins the exact guard line in `reviewOpens`.
+- Tests: 2 new (`testGitCheckSkipsOnlyEndsInTheFirstRunSnapshotWithOneQuietLine`, `testGitCheckGateOpensNothingForAHeldJob`), which replace the first-run-time test (66 in AssistantTests). The shared test helper starts each store with an empty snapshot (a phone whose first job list had no ended job); the N5 test uses its own store without it.
+- Mutants (AssistantTests, lane 1): C1, a condition added to the guard in `reviewOpens` so it never holds (1 failure); C2, the reviewer's mutant C carried into `heldJob` (`job.id < 0`, 2 failures); the phone clock deciding "before" (5 failures); the snapshot keyed by scope (2 failures). 4 of 4 caught.
+- Gaps: a discussion opened before the job ended is not checked again at its "Open task". `reviewOpens(nil)`, for a job the phone has not listed yet, opens. That case reaches only the activity sheet from a card.

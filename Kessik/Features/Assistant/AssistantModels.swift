@@ -1178,15 +1178,20 @@ struct JobGitCheck {
         case quiet(String)
     }
 
-    static let notChecked = "Not checked: this job ended before Kessik checked jobs for git files."
+    static func notChecked(_ job: Int) -> String {
+        "Not checked: task #\(job) ended before Kessik checked jobs for git files."
+    }
     static let lookedNote = "If the check later finds something, the review is held again."
 
     let defaults: UserDefaults
     let rules: TaskRules
+    /// The Mac's id only: an edit of its address, jump host or user keeps the first-run snapshot.
+    let macID: UUID
 
     init(mac: Host, user: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
         rules = TaskRules(mac: mac, user: user, defaults: defaults)
+        macID = mac.id
     }
 
     static func reach(mac: Host?, chatMac: UUID?, linkHost: Host, connected: Bool) -> Reach {
@@ -1205,12 +1210,19 @@ struct JobGitCheck {
         defaults.set(try? JSONEncoder().encode(record), forKey: key(job: job, path: path))
     }
 
-    /// When this phone first had the check for this Mac and login (N5). Job ends before it are not checked.
-    func firstRun(now: Date = .now) -> Date {
-        let key = rules.scope + ".gitCheckFirstRun"
-        if let stored = defaults.object(forKey: key) as? Date { return stored }
-        defaults.set(now, forKey: key)
-        return now
+    /// The ended jobs in the first job list this phone checked for this Mac (polish, N5): `id|updatedAt`. Keyed by the
+    /// Mac's id only, and no clock: an end not in it is checked and held as normal. Nil before the first run.
+    var snapshot: Set<String>? {
+        (defaults.stringArray(forKey: "jobGitCheck.snapshot." + macID.uuidString)).map(Set.init)
+    }
+
+    static func snapshotEntry(_ job: Assistant.Job) -> String { "\(job.id)|\(job.updatedAt)" }
+
+    /// Saves the snapshot from the first job list, once.
+    func takeSnapshot(_ jobs: [Assistant.Job]) {
+        guard snapshot == nil else { return }
+        defaults.set(jobs.filter(Self.ended).map(Self.snapshotEntry).sorted(),
+                     forKey: "jobGitCheck.snapshot." + macID.uuidString)
     }
 
     /// The start time from the Mac's `date +%s` output, less the margin. Anything else is nil (a full read).
@@ -1239,11 +1251,10 @@ struct JobGitCheck {
     /// The job stopped working: finished, stopped for the owner, or failed.
     static func ended(_ job: Assistant.Job) -> Bool { TaskRules.canVerify(job) || job.status == "failed" }
 
-    /// True for an end before this phone had the check, that was never checked.
+    /// True for an end in the first-run snapshot that was never checked.
     func before(_ job: Assistant.Job) -> Bool {
-        guard Self.ended(job), record(job: job.id, path: job.path)?.end == nil,
-              let ended = TaskItem.parse(job.updatedAt) else { return false }
-        return ended < firstRun()
+        guard Self.ended(job), record(job: job.id, path: job.path)?.end == nil else { return false }
+        return snapshot?.contains(Self.snapshotEntry(job)) == true
     }
 
     /// True when this end of the job has not been checked, or its check did not run once. A refresh of the same end
@@ -1269,7 +1280,7 @@ struct JobGitCheck {
 
     func shown(_ job: Assistant.Job, reach: Reach = .ready) -> Shown? {
         guard Self.ended(job) else { return nil }
-        if before(job) { return record(job: job.id, path: job.path)?.quietShown == true ? nil : .quiet(Self.notChecked) }
+        if before(job) { return record(job: job.id, path: job.path)?.quietShown == true ? nil : .quiet(Self.notChecked(job.id)) }
         let record = record(job: job.id, path: job.path)
         if record?.end == job.updatedAt, let summary = record?.summary { return .warning(summary) }
         guard due(job) else { return nil }
@@ -1292,6 +1303,12 @@ struct JobGitCheck {
     func holds(_ job: Assistant.Job) -> Bool {
         guard Self.holdsReview, !before(job), shown(job) != nil else { return false }
         return record(job: job.id, path: job.path)?.looked != job.updatedAt
+    }
+
+    /// The job a chat entry must not open, or nil when it opens. Every chat entry uses this through `reviewOpens`.
+    static func heldJob(_ job: Assistant.Job?, checks: JobGitCheck?) -> Int? {
+        guard let job, let checks, !checks.opens(job) else { return nil }
+        return job.id
     }
 
     /// The one gate for every chat entry that opens a job's thread, discussion or activity. Nil (a job the phone has
@@ -1335,7 +1352,7 @@ struct JobGitCheck {
     func run(_ jobs: [Assistant.Job], reach: Reach,
              check: @escaping @MainActor (String, Date?) async -> JobGitGuard.Report?,
              posted: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
-        _ = firstRun()
+        takeSnapshot(jobs)
         let due = toCheck(jobs, reach: reach).filter { !Self.running.contains(key(job: $0.id, path: $0.path)) }
         guard !due.isEmpty else { return nil }
         for job in due { Self.running.insert(key(job: job.id, path: job.path)) }

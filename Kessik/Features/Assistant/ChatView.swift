@@ -1500,9 +1500,9 @@ struct ChatView: View {
     /// Item 191, fix round 1: the one gate for every chat entry that opens a job's thread, discussion or activity.
     /// A held job opens nothing; its warning shows at the end of the chat with "I have looked".
     private func reviewOpens(_ job: Assistant.Job?) -> Bool {
-        guard let job, let checks = gitChecks(), !checks.opens(job) else { return true }
-        gitHeld = job.id
-        closeNotice = "Look at the git check for task #\(job.id) below first. Nothing was opened."
+        guard let held = JobGitCheck.heldJob(job, checks: gitChecks()) else { return true }
+        gitHeld = held
+        closeNotice = "Look at the git check for task #\(held) below first. Nothing was opened."
         return false
     }
 
