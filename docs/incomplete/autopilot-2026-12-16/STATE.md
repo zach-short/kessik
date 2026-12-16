@@ -135,6 +135,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 07:56 EST, builder 194 (Sonnet 5.5 medium, lane 1): bdabf10, close-out 0f2047f, sign-off abf1991, merge 6dc0f97 (docs only). Chat line and Tasks line differ in 4/7 states on main -> 0/7; mutant fails 5 assertions; 671 tests 0 failures; build ok. test-weakening: none. Accepted (standard). Landed 6dc0f97, pushed. Owed: TaskLine word override so HeldTaskLine can go; item 191's source pin keeps a redundant reporting call.
 
+- 07:58 EST: reconciliation scout (Sonnet 5.5 medium) of rows 12 and 13: chat, drawer, toolbar pages present; JobCardView and QuestionCardView absent; Approve still builds tmux itself (main gap); result/close/stop verbs only on hs107's branch; question card, reply via bridge, signed Allow/Deny and Answer on the Mac absent (buildable on hs108). Split: child row 195 (bridge start behind a setting that ships OFF) added and claimed; builder Opus 5.5 medium, lane 1, independent review to follow. Item 12 stays OPEN as the integration row. Coordinator choice: a setting defaulting OFF keeps the owner's live start path unchanged until they turn it on.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -158,6 +160,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
 
 ## Owner decisions waiting
+
+- Row 12 vs item 126: one in-place job card in the chat, or the task-line model (detail in the Tasks tab)? Recommendation: the task-line model (the later approved design).
+- Row 13: automatic "Answered for you" lines vs the tap-only Answer rule; signed Allow and Deny in the app vs item 113's no-buttons choice. Recommendation: the question card opens from the Answer tap; Allow and Deny only through the bridge's pending path for bridge jobs.
+- Row 195: when to turn on "Start jobs through the bridge" (after make bridge-install with item 107 and one live job in kessik-test).
 
 - hs107 live check: set `gateCommand` in ~/Developer/sandbox/kessik-test/.personal-config.json (the item forbids the builder writing it). Recommendation: the test repo's own test command.
 
