@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+import CryptoKit
 @testable import Kessik
 
 /// The chat cards of item 78 (Kessik Home only): the `view` name on a reply, the verb behind each
@@ -539,4 +540,203 @@ final class ChatSuggestionTests: XCTestCase {
 
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+// MARK: - Item 199: a job's effort, Medium by default, the owner's choice signed
+
+/// Records the calls one bridge start makes and answers like the bridge: the preview's target is the app's own
+/// SHA-256 of what it was sent, as bridge/start.py `target` builds it. Synthetic paths and replies only.
+@MainActor
+private final class EffortStartCalls: JobStartCalls {
+    var calls: [String] = []
+    let signature: [String: Any] = ["v": 1, "kind": "start-freetext", "sig": "c2lnbmF0dXJl", "key": "approval-biometric"]
+
+    func connect() async throws { calls.append("connect") }
+
+    func run(_ command: String) async throws -> String {
+        calls.append(command)
+        if command == JobStart.reposCommand { return "/Users/owner\n\(JobEffortTests.path)\n" }
+        if command == JobGitCheck.clockCommand { return "1765900000\n" }
+        if command.hasPrefix(Bridge.program + " start-preview ") {
+            let p = try JobStartCallTests.payload(command, verb: "start-preview")
+            let target = Bridge.startTarget(card: p["card"] as! Int, repo: p["repo"] as! String, path: p["path"] as! String,
+                                            model: p["model"] as! String, effort: p["effort"] as! String,
+                                            base: JobEffortTests.base, claudeHome: JobEffortTests.home, task: p["task"] as! String)
+            return #"{"ok": true, "card": 41, "base": "\#(JobEffortTests.base)", "claude_home": "\#(JobEffortTests.home)", "level": 2, "target": "\#(target)"}"#
+        }
+        if command.hasPrefix(Bridge.program + " start ") {
+            return #"{"ok": true, "job": 41, "session": "job-41", "clone": "/Users/owner/Developer/sandbox/jobs/job-41", "branch": "job/41", "base": "aaaa", "level": 2, "state": "started"}"#
+        }
+        if command.contains(Tmux.startedMarker) { return Tmux.startedMarker + "\n" }
+        return ""
+    }
+
+    func sign(target: String, level: Int, job: Int) async throws -> [String: Any] {
+        calls.append("sign \(target) \(level) \(job)")
+        return signature
+    }
+}
+
+@MainActor
+final class JobEffortTests: XCTestCase {
+    static let path = "/Users/owner/Developer/acme/widget"
+    static let base = String(repeating: "a", count: 40)
+    static let home = String(repeating: "b", count: 40)
+    static let task = "Fix the broken link in the README."
+    /// Printed by the bridge's own `target` (home-server bridge/start.py:458-467, imported read-only, 2026-12-16)
+    /// for card 41, repo widget, `path`, model opus, `task`, base a*40, claude-home b*40 and each effort. Typed here,
+    /// never computed by the app, so the app's target must match the bridge byte for byte.
+    static let bridgeTargets = [
+        "low": "start:41:f5ae6e4784e2a9ef45f7e8db721cb307500142716936ad25c660a40e1edaca9d",
+        "medium": "start:41:0d734112b92df2d1f063be05f8f843fa3bc98d06f542fe9a6a6c8ef2d285caa8",
+        "high": "start:41:7e27f8310478c137ae4dd011c4fac21bde017c4c2e90584d7f3a4efde21f1aef",
+    ]
+
+    private func job(_ effort: String?) -> Assistant.JobSpec {
+        Assistant.JobSpec(id: 41, session: "job-41", repo: "widget", path: Self.path, tier: "Default", model: "opus",
+                          task: Self.task, effort: effort)
+    }
+
+    private func card(_ effort: String?, status: String = "proposed", writer: String? = nil) -> Assistant.Card {
+        Assistant.Card(id: 41, repo: "widget", path: Self.path, tier: "Default", task: Self.task, warnings: [],
+                       status: status, lastEvent: nil, writer: writer, effort: effort)
+    }
+
+    override func setUp() {
+        super.setUp()
+        JobStart.remember(repos: [Self.path], home: "/Users/owner")
+    }
+
+    /// Starts `job` through the bridge and returns the start-preview payload, the signed target and the start payload.
+    private func bridgeStart(_ job: Assistant.JobSpec) async throws -> (preview: [String: Any], signed: String, start: [String: Any]) {
+        let calls = EffortStartCalls()
+        _ = try await JobStart.launch(job, throughBridge: true, home: "/Users/owner", testDigest: nil, calls: calls,
+                                      checks: nil, current: { true }, learned: { _ in })
+        XCTAssertEqual(calls.calls.count, 5, "\(calls.calls)")
+        let preview = try JobStartCallTests.payload(calls.calls[1], verb: "start-preview")
+        let sign = calls.calls[2]
+        XCTAssertTrue(sign.hasPrefix("sign start:41:") && sign.hasSuffix(" 2 41"), sign)
+        var start = try JobStartCallTests.payload(calls.calls[3], verb: "start")
+        start.removeValue(forKey: "approval")
+        return (preview, String(sign.dropFirst("sign ".count).dropLast(" 2 41".count)), start)
+    }
+
+    func testTheAppsTargetIsTheBridgesForEachLevel() {
+        for (effort, expected) in Self.bridgeTargets {
+            XCTAssertEqual(Bridge.startTarget(card: 41, repo: "widget", path: Self.path, model: "opus", effort: effort,
+                                              base: Self.base, claudeHome: Self.home, task: Self.task), expected, effort)
+        }
+        XCTAssertEqual(Set(Self.bridgeTargets.values).count, 3, "the effort changes the target")
+    }
+
+    func testNoChoiceStartsAtMediumAndSignsMedium() async throws {
+        XCTAssertEqual(Bridge.jobEffort, "medium")
+        let started = try await bridgeStart(job(nil))
+        XCTAssertEqual(started.preview["effort"] as? String, "medium")
+        XCTAssertEqual(started.start["effort"] as? String, "medium")
+        XCTAssertEqual(started.signed, Self.bridgeTargets["medium"], "the signature covers Medium, byte for byte with the bridge")
+        XCTAssertEqual(NSDictionary(dictionary: started.start), NSDictionary(dictionary: started.preview))
+    }
+
+    func testEachChoiceIsTheStartsEffortAndInTheSignedTarget() async throws {
+        for effort in JobEffortChoice.offered {
+            let started = try await bridgeStart(job(effort))
+            XCTAssertEqual(started.preview["effort"] as? String, effort)
+            XCTAssertEqual(started.start["effort"] as? String, effort)
+            XCTAssertEqual(started.signed, Self.bridgeTargets[effort], "the signed target holds \(effort)")
+        }
+    }
+
+    func testAnExplicitLevelOnTheJobWinsAndABadOneStopsTheStart() async throws {
+        let max = try await bridgeStart(job("max"))
+        XCTAssertEqual(max.preview["effort"] as? String, "max", "a level the job names is never swapped for Medium")
+        XCTAssertEqual(max.signed, Bridge.startTarget(card: 41, repo: "widget", path: Self.path, model: "opus", effort: "max",
+                                                      base: Self.base, claudeHome: Self.home, task: Self.task))
+        for bad in ["turbo", "", "High"] {
+            let calls = EffortStartCalls()
+            do {
+                _ = try await JobStart.launch(job(bad), throughBridge: true, home: "/Users/owner", testDigest: nil, calls: calls,
+                                              checks: nil, current: { true }, learned: { _ in })
+                XCTFail("an effort of \(bad.debugDescription) started")
+            } catch {}
+            XCTAssertFalse(calls.calls.contains { $0.hasPrefix("sign") || $0.contains("home-bridge") }, "nothing signed or sent")
+        }
+    }
+
+    func testTheTmuxPathIsUnchangedWhateverTheEffort() async throws {
+        for effort in [nil, "low", "high", "max"] {
+            let calls = EffortStartCalls()
+            _ = try await JobStart.launch(job(effort), throughBridge: false, home: nil, testDigest: nil, calls: calls,
+                                          checks: nil, current: { true }, learned: { _ in })
+            let transcript = calls.calls.dropFirst().joined(separator: "\n--\n")
+            let digest = SHA256Digest.hex(transcript)
+            XCTAssertEqual(digest, JobStartCallTests.mainTranscript, "the tmux path makes main's calls at \(effort ?? "nil")")
+        }
+    }
+
+    func testTheReviewRefusesAJobThatDropsTheCardsLevel() {
+        XCTAssertTrue(JobStart.reviewed(job("high"), card: card("high"), edits: nil))
+        XCTAssertFalse(JobStart.reviewed(job(nil), card: card("high"), edits: nil), "High on the card would start at Medium")
+        XCTAssertFalse(JobStart.reviewed(job("medium"), card: card("high"), edits: nil))
+        XCTAssertTrue(JobStart.reviewed(job("low"), card: card("high"), edits: ["effort": "low"]))
+        XCTAssertTrue(JobStart.reviewed(job("medium"), card: card(nil), edits: nil), "an agent before item 201 sends no card level")
+        XCTAssertTrue(JobStart.reviewed(job(nil), card: card(nil), edits: nil))
+    }
+
+    func testTheCardAndTheJobDecodeTheirLevel() throws {
+        let cardJSON = #"{"id": 41, "repo": "widget", "path": "/p", "tier": "Default", "task": "Fix it now", "warnings": [], "status": "proposed", "last_event": null, "effort": "high"}"#
+        XCTAssertEqual(try Assistant.decoder().decode(Assistant.Card.self, from: Data(cardJSON.utf8)).effort, "high")
+        let old = cardJSON.replacingOccurrences(of: #", "effort": "high""#, with: "")
+        XCTAssertNil(try Assistant.decoder().decode(Assistant.Card.self, from: Data(old.utf8)).effort)
+        let spec = #"{"job": {"id": 41, "session": "job-41", "repo": "widget", "path": "/p", "tier": "Default", "model": "opus", "effort": "low", "task": "Fix it now"}}"#
+        XCTAssertEqual(try Assistant.decoder().decode(AssistantReply.Approved.self, from: Data(spec.utf8)).job.effort, "low")
+    }
+
+    func testTheControlOffersThreeLevelsAndKeepsAnExplicitOne() {
+        XCTAssertEqual(JobEffortChoice.shown(card(nil)), "medium")
+        XCTAssertEqual(JobEffortChoice.options(for: card(nil)), ["low", "medium", "high"])
+        XCTAssertEqual(JobEffortChoice.options(for: card("high")), ["low", "medium", "high"])
+        XCTAssertEqual(JobEffortChoice.options(for: card("max")), ["low", "medium", "high", "max"], "the owner's Max stays visible")
+        XCTAssertEqual(JobEffortChoice.options(for: card("turbo")), ["low", "medium", "high"])
+        XCTAssertEqual(JobEffortChoice.edit(card("medium"), to: "high") as? [String: String], ["effort": "high"])
+        XCTAssertEqual(JobEffortChoice.edit(card(nil), to: "low") as? [String: String], ["effort": "low"])
+        XCTAssertNil(JobEffortChoice.edit(card("medium"), to: "medium"), "the shown level is no change")
+        XCTAssertNil(JobEffortChoice.edit(card(nil), to: "medium"))
+        XCTAssertNil(JobEffortChoice.edit(card("medium"), to: "turbo"))
+        XCTAssertNil(JobEffortChoice.edit(card("medium", status: "started"), to: "high"), "a started job keeps its level")
+        XCTAssertNil(JobEffortChoice.edit(card("medium", writer: "board-row"), to: "high"), "the board assigns a row's worker")
+        XCTAssertEqual(JobEffortChoice.verb, "card-edit")
+        XCTAssertEqual(JobEffortChoice.offered.map(JobEffortChoice.title), ["Low", "Medium", "High"])
+    }
+
+    /// Renders the control on a card-like block at the default size and the largest, for the item's screenshots.
+    func testTheControlRendersAtDefaultAndLargestText() throws {
+        for (name, size, effort) in [("default", DynamicTypeSize.large, nil), ("ax5", .accessibility5, nil),
+                                     ("default-high", .large, "high"), ("ax5-max", .accessibility5, "max")] as [(String, DynamicTypeSize, String?)] {
+            let view = VStack(alignment: .leading, spacing: 12) {
+                Text("Job in widget").font(.appHeadline)
+                Text(Self.task).font(.appBody).fixedSize(horizontal: false, vertical: true)
+                JobEffortControl(card: card(effort)) { _ in }
+            }
+            .padding(16)
+            .frame(width: 390, alignment: .leading)
+            .background(Theme.surface)
+            .environment(\.dynamicTypeSize, size)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.uiImage, name)
+            XCTAssertGreaterThan(image.size.height, 0)
+            // The item's evidence folder on the build Mac; absent elsewhere, so nothing is written.
+            let dir = "/private/tmp/claude-503/s/342914871781/scratchpad/199"
+            if FileManager.default.fileExists(atPath: dir) {
+                try image.pngData()?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("199-control-\(name).png"))
+            }
+        }
+    }
+}
+
+private enum SHA256Digest {
+    static func hex(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 }

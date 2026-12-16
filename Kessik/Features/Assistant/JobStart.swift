@@ -11,13 +11,17 @@ enum JobStart {
 
     static let models: Set<String> = ["haiku", "sonnet", "opus", "fable"]
 
+    /// Item 199: when the card names an effort, the job must carry the same one, so a level the owner saw (or chose)
+    /// is never dropped for the default between the card and the signed start.
     static func reviewed(_ job: Assistant.JobSpec, card: Assistant.Card, edits: [String: Any]?) -> Bool {
         let tier = edits?["tier"] as? String ?? card.tier
         let text = edits?["task"] as? String ?? card.task
+        let effort = edits?["effort"] as? String ?? card.effort
         return card.status == "proposed" && card.archivedAt == nil && job.id == card.id &&
             job.repo == card.repo && job.path == card.path && job.session == "job-\(card.id)" &&
             job.task.utf8.elementsEqual(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8) &&
-            job.tier == tier && Assistant.tiers.contains { $0.name == tier && $0.model == job.model }
+            job.tier == tier && Assistant.tiers.contains { $0.name == tier && $0.model == job.model } &&
+            (effort == nil || job.effort == effort)
     }
 
     /// The hook every job runs. scripts/16-assistant.sh installs it; it writes an event file with no content.
@@ -373,7 +377,7 @@ extension JobStart {
         guard current() else { throw Rejected(reason: "the active Mac changed") }
         try check(job, home: home ?? "")
         let fields = Bridge.StartFields(card: job.id, repo: job.repo, path: job.path, model: job.model,
-                                        effort: Bridge.jobEffort, task: job.task)
+                                        effort: Bridge.jobEffort(for: job), task: job.task)
         let start: String
         do {
             let ask = try Bridge.line("start-preview", payload: try Bridge.startPreviewPayload(fields, scope: .job))

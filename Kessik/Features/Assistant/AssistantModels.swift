@@ -156,6 +156,9 @@ enum Assistant {
         var writer: String? = nil
         var messageId: Int? = nil
         var boardRef: String? = nil
+        /// The job's thinking level (home-server item 201: every card has one, `medium` unless something set it).
+        /// Nil from an agent before item 201.
+        var effort: String? = nil
     }
 
     /// What Approve returns: the fields the app needs to start the job in tmux.
@@ -167,6 +170,9 @@ enum Assistant {
         var tier: String
         var model: String
         var task: String
+        /// The job's thinking level from the approved card (home-server `jobs.spec`, item 201). A bridge start signs
+        /// it; nil (an agent before item 201) gives `Bridge.jobEffort`. The tmux path does not pass an effort.
+        var effort: String? = nil
     }
 
     struct Job: Decodable, Identifiable, Equatable {
@@ -863,9 +869,17 @@ extension Bridge {
     /// `.job` is an approved chat job: the bridge checks the folder itself, and the app checks the shape here.
     enum StartScope { case test, job }
 
-    /// The thinking level of an approved job started through the bridge (item 195). The bridge needs one (item
-    /// 201) and a job card carries none, so this one constant is it until a card names its own level.
-    static let jobEffort = "high"
+    /// The thinking level of a bridge job whose approved card names none (item 199, the owner's decision 3 of
+    /// 2026-12-16, which replaces item 195's fixed "high"): Medium until adaptive selection exists. Nothing here
+    /// picks a higher level on its own.
+    static let jobEffort = "medium"
+
+    /// The level a bridge start signs for `job`: the job's own (the card's, after any choice the owner made on
+    /// it), else the default. An effort the job names is passed on as it is; `checkedStartFields` refuses one
+    /// outside `startEfforts`, so a bad value stops the start and is never swapped for the default.
+    static func jobEffort(for job: Assistant.JobSpec) -> String {
+        job.effort ?? jobEffort
+    }
 
     /// The reply of `start` for an approved job (bridge/start.py `run`): the job number, its tmux session, its
     /// clone and branch, and the state the pane showed (`started`, `needs-trust` or `exited`).
@@ -1430,5 +1444,46 @@ struct JobGitCheck {
             else { return nil }
             return await JobGitGuard.check(path: path, since: since, link: link)
         }, posted: posted)
+    }
+}
+
+/// Item 199: the effort control on a proposed job card. Low, Medium and High are offered, Medium is the default,
+/// and a level the card already names (one the owner asked for in the chat, kept by the home agent) is shown and
+/// kept, never swapped for the default. A tap is the home agent's `card-edit` verb (home-server item 201): the
+/// card stays proposed, and Approve then returns the chosen level in its job, which the bridge start signs.
+enum JobEffortChoice {
+    static let offered = ["low", "medium", "high"]
+    static let verb = "card-edit"
+
+    /// The level the card shows: its own, else the default.
+    static func shown(_ card: Assistant.Card) -> String { card.effort ?? Bridge.jobEffort }
+
+    /// The choices to draw: the three, then the card's own level when it is another allowed one (xhigh, max).
+    static func options(for card: Assistant.Card) -> [String] {
+        let own = shown(card)
+        return offered.contains(own) || !Bridge.startEfforts.contains(own) ? offered : offered + [own]
+    }
+
+    static func title(_ effort: String) -> String {
+        switch effort {
+        case "low": "Low"
+        case "medium": "Medium"
+        case "high": "High"
+        case "xhigh": "Extra high"
+        case "max": "Max"
+        default: effort
+        }
+    }
+
+    /// True when the card can take a choice: a proposed chat job. A board row's worker comes from the board, and
+    /// the home agent refuses `card-edit` for it, so its card shows the level without the control.
+    static func editable(_ card: Assistant.Card) -> Bool {
+        card.status == "proposed" && card.archivedAt == nil && card.writer != "board-row"
+    }
+
+    /// The `card-edit` payload for a tap, or nil when the tap changes nothing or the card cannot take it.
+    static func edit(_ card: Assistant.Card, to effort: String) -> [String: Any]? {
+        guard editable(card), Bridge.startEfforts.contains(effort), effort != shown(card) else { return nil }
+        return ["effort": effort]
     }
 }

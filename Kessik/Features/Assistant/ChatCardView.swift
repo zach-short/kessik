@@ -945,3 +945,67 @@ struct ChatSuggestionButton: View {
         }
     }
 }
+
+// MARK: - Item 199: the job's effort, one quiet control before Approve
+
+/// Low, Medium and High as one row of small capsules under a proposed job's task. The level the card names is
+/// selected (Medium unless something set it); a level outside the three that the card already names (Extra high,
+/// Max) shows as a fourth capsule, so it is visible and kept. A tap on another level calls `onPick` once; the
+/// caller sends it as `JobEffortChoice.edit`. A card that cannot take a choice shows the level as one line.
+/// At accessibility sizes the capsules stack, so no title is cut.
+struct JobEffortControl: View {
+    var card: Assistant.Card
+    var busy: Bool = false
+    var onPick: (String) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var selected: String { JobEffortChoice.shown(card) }
+
+    var body: some View {
+        if JobEffortChoice.editable(card) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xs))
+                : AnyLayout(HStackLayout(spacing: Theme.Space.xs))
+            layout {
+                Text("Effort")
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.trailing, Theme.Space.xs)
+                ForEach(JobEffortChoice.options(for: card), id: \.self) { effort in
+                    capsule(effort)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Effort")
+        } else {
+            Text("Effort: \(JobEffortChoice.title(selected))")
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func capsule(_ effort: String) -> some View {
+        let on = effort == selected
+        return Button {
+            if JobEffortChoice.edit(card, to: effort) != nil { onPick(effort) }
+        } label: {
+            Text(JobEffortChoice.title(effort))
+                .font(.appFootnote.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.textPrimary : Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: 32)
+                .padding(.horizontal, Theme.Space.s)
+                .background(on ? Theme.surfaceRaised : Color.clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? Theme.cardStroke : Theme.stroke))
+                .padding(.vertical, 6)          // a 44 point target around a 32 point capsule
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(busy)
+        .accessibilityLabel(JobEffortChoice.title(effort))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
