@@ -113,3 +113,9 @@ break, over 500 characters), the reply falls back to the bare "Option N". Tests 
 were updated, and a fallback case was added. The frozen-visit scoring now reads the option number from
 either form. The outcome table above is unchanged: the full suite reran with 484 tests, 1 skipped, 0
 failures, and every ITEM167 total matched the earlier run.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-167-build). Auditor: Opus 5.5, medium (row-167-audit, non-blocking). Relay passes: 0. Fix rounds: 0. Coordinator decision: the reply is "Option N: <option text>", bare "Option N" when the text fails the reply check; reversal: bare "Option N".
+- Verdict: non-blocking. Supported by the code: an option tap now makes a sendable reply (8 to 6 actions per visit), and a stale choice cannot be sent (all three send paths check ReplyDraft.sendable twice). Unproven: "lost context 7 to 0 and 8 to 0" is true by construction (the before model adds lost context by rule, and the after score checks that the new elements exist); the before model assumes the owner never notices the new question, which fe6aabf already showed.
+- Open (non-blocking): testAdviceNeverReachesTheReply is close to a tautology (separation holds by structure); Recipient omits Mac and account (send() checks the account and a recipient change resets the draft); a failed or slightly different pane re-read drops a valid choice (errs toward not sending).
+- Not verified: no simulator walkthrough at the largest text size or with VoiceOver; no real worker pane read "Option N: text".
