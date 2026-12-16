@@ -141,8 +141,8 @@ struct HandoffCardView: View {
 
             stateBlock
 
-            if look.stage == .needsOK, let tier = Assistant.tiers.first(where: { $0.name == card.tier }) {
-                Text("\(card.repo) · \(tier.model.capitalized) · \(tier.name)")
+            if look.stage == .needsOK, let summary = Self.summary(repo: card.repo, tier: card.tier) {
+                Text(summary)
                     .font(.appCaption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -271,6 +271,13 @@ struct HandoffCardView: View {
             case nil: break
             }
         }
+    }
+
+    /// The line under a proposed card: repo, model and tier. The tier is named as one ("Default tier"), so it is
+    /// not read as the effort, which the control below shows (item 199). Nil for a tier the app does not know.
+    static func summary(repo: String, tier name: String) -> String? {
+        guard let tier = Assistant.tiers.first(where: { $0.name == name }) else { return nil }
+        return "\(repo) · \(tier.model.capitalized) · \(tier.name) tier"
     }
 
     private func approveTapped() {

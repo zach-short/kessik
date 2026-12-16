@@ -771,6 +771,18 @@ final class JobEffortTests: XCTestCase {
         XCTAssertEqual(calls, 0)
     }
 
+    func testTheCardsSummaryNamesTheTierAndNoEffort() {
+        XCTAssertEqual(HandoffCardView.summary(repo: "sample-app", tier: "Default"), "sample-app · Opus · Default tier")
+        for tier in Assistant.tiers {
+            let line = HandoffCardView.summary(repo: "widget", tier: tier.name) ?? ""
+            XCTAssertTrue(line.hasSuffix(" tier"), line)
+            for effort in Bridge.startEfforts.map(JobEffortChoice.title) {
+                XCTAssertFalse(line.contains(effort), "the effort shows only in the control: \(line)")
+            }
+        }
+        XCTAssertNil(HandoffCardView.summary(repo: "widget", tier: "Turbo"))
+    }
+
     /// Renders the control on a card-like block at the default size and the largest, for the item's screenshots.
     func testTheControlRendersAtDefaultAndLargestText() throws {
         for (name, size, effort) in [("default", DynamicTypeSize.large, nil), ("ax5", .accessibility5, nil),
