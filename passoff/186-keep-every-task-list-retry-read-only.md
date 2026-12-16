@@ -24,7 +24,7 @@ A test fails when any retry path sends a write. Run it against the current code 
 
 ## Files it owns
 
-Kessik/Features/Assistant/JobsView.swift, KessikTests/ReadOnlyRetryTests.swift
+Kessik/Features/Assistant/JobsView.swift, KessikTests/JobActivitySheetTests.swift (the test target lists its files in project.yml, which Codex reserves; a new test file would not run)
 
 ## Hand back
 

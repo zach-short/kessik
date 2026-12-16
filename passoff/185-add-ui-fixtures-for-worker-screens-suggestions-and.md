@@ -25,7 +25,7 @@ Each fixture opens to the screen it promises. Prove it with one UI smoke test pe
 
 ## Files it owns
 
-Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/JobActivitySheet.swift, UITests/Home/FixtureSmokeTests.swift
+Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/JobActivitySheet.swift, UITests/Home/FixtureSmokeTests.swift, UITests/Home/StateTests.swift, Kessik/Features/Assistant/ChatView.swift (added 2026-12-15 by the coordinator: the state name list must include the new fixtures, and the task, project and draft-number suggestions need sample data in ChatView)
 
 ## Hand back
 
