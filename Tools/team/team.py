@@ -513,7 +513,28 @@ def propose(team, messages, call):
             continue
     if fallback is None:
         raise ValueError
-    return fallback
+    return lead_fallback(fallback)
+
+
+# The lead writes its fallback before any specialist answers, so it cannot know
+# that another model reviewed, received or will report on the request. Nor can
+# it send anything to anyone. Keep the rest of the answer and say who wrote it.
+DELEGATED = re.compile(
+    r"\b(?:specialists?|reviewers?|experts?|(?:another|second|other) model|colleagues?)\b"
+    r".{0,40}\b(?:reviewed|approved|checked|tested|verified|confirmed|looked (?:at|over)|"
+    r"signed off|will (?:report|follow up|get back|review|check|double-check))\b"
+    r"|\b(?:i|we)(?:['’]ve| have| had)?\s+(?:already\s+|just\s+)?(?:asked|forwarded|shared|"
+    r"sent|passed|handed|escalated|routed|delegated)\b")
+
+
+def lead_fallback(text):
+    pieces = re.split(r"((?<=[.!?])[ \t]+|\n)", text)
+    kept = "".join(part + sep for part, sep in zip(pieces[::2], pieces[1::2] + [""])
+                   if not DELEGATED.search(part.lower()))
+    if kept == text:
+        return text
+    return (kept.strip() + " No specialist answered this request, "
+            "so this answer is from the lead model alone.").strip()
 
 
 def database():
