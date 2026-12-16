@@ -29,3 +29,5 @@ Built in bdabf10 (branch row-194-build). The chat's task line now goes through `
 Measured on the old chat formula (`JobGitCheck.reporting` after the README rules) against the Tasks word, over 7 states (README and plain job, each: check running, warned, looked at; plus a clean job): 4 of 7 differed (readme and plain, running and warned). After: 0 of 7. A mutant that restores `reporting` alone in `shape` fails 5 assertions in the two new tests (TaskLineTests testTheChatLineAndTheTasksLineSayOneWord and testTheChatDrawsItsTaskLinesThroughTheHold). Full Kessik Home suite: 671 tests, 1 skipped, 0 failures; Kessik build succeeded.
 
 Owed: no simulator screenshot of the held line was taken; `TaskLine` could take a word override later so `HeldTaskLine` can go.
+
+Sign-off, 2026-12-16. Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-194-build, bdabf10. Risk: standard (wording on the chat line). Review: builder evidence plus the coordinator's check. test-weakening.py: <coordinator fills>.
