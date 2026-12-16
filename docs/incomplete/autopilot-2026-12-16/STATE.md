@@ -100,6 +100,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~05:50 EST, builder Kessik 108 (Sonnet 5.5 medium, lane 2): a2ba8a0 (AgentIntents.swift: open and change intents from AgentSurface; change via the card's action, system confirmation, UndoableIntent on iOS 26), routing line fd2bb4a (Shell.swift, ownership added 31f51f7), sign-off 21f127c. 627 tests 0 failures; build ok; mutant .act exposed fails 3 assertions. test-weakening: none. Accepted (standard). Landed 21f127c, pushed. Not verified on a device: Siri phrases, confirmation, Undo, the Shortcuts list.
 - ~05:50 EST, builder 129 (Sonnet 5.5 medium, lane 1): 3054752 (marker, sheet, verbs; reply shapes match home-server agent/assistant/cli.py:454,458). 17 tests passed only in a standalone harness, because a new test file needed project.yml (held by 108); auto mode refused its temporary project.yml edit (not retried). After 108 landed, 129 got KessikTests/CompactionMarkerTests.swift and the two project.yml lines; resumed to add and run them.
 
+- ~06:15 EST, builder 129 tests: 199f567 (CompactionMarkerTests.swift, 20 tests; markedRows pure function), sign-off ea04c47, merge 68864e1 (docs only). 647 tests 0 failures; build ok; mutants taint, first-record, chars-0, draw-all each fail. test-weakening: none. Accepted (standard). Landed 68864e1, pushed.
+- ~06:00 EST: added and claimed row 192 (list and page agree on "Ready for review", from the 12-15 defect); builder Sonnet 5.5 medium, lane 2.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
