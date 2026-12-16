@@ -67,3 +67,6 @@ Run `xcodegen generate`, `scripts/check-public.sh`, `xcodebuild test -scheme "Ke
 - Coordinator decisions: StateTests.swift and ChatView.swift added to the row so the state list stays whole and every suggestion kind has a fixture (reversal: move the ChatView sample data to its own row).
 - Release proof: no sample text, sentinel or sample symbols in a Release build.
 - Not verified: rows 181, 182 and 184's own checks; no real Mac.
+
+### Coordinator note, 2026-12-16
+- testEachStateTwice also fails on main abadb0d (jobsList and jobsMany do not come to rest; waitingJob and connectedAssistant picture differences), run on a separate simulator with nothing else on it. Pre-existing; a separate row. The 12 states this row added hold still.
