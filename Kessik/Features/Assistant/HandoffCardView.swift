@@ -41,6 +41,10 @@ struct HandoffCardView: View {
     @State private var approveFailed = false
     /// Counts failures, so the error haptic fires on each one.
     @State private var failures = 0
+    /// True while a tap on the effort control waits for the home agent (item 199). Approve waits too.
+    @State private var effortSending = false
+    /// The quiet line after an effort change that did not go through. Nil otherwise.
+    @State private var effortNote: String?
 
     init(card: Assistant.Card, busy: Bool, onApprove: @escaping () -> Void, onEdit: @escaping () -> Void,
          onReject: @escaping () -> Void, onOpen: @escaping () -> Void) {
@@ -143,6 +147,17 @@ struct HandoffCardView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
+            if look.stage == .needsOK {
+                // Item 199: the job's effort, one tap before Approve. A board row shows its level as a line.
+                JobEffortControl(card: current, busy: busy || approving || approved || effortSending) { pickEffort($0) }
+                if let effortNote {
+                    Text(effortNote)
+                        .font(.appCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             ForEach(card.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.shield")
                     .font(.appCaption)
@@ -233,6 +248,31 @@ struct HandoffCardView: View {
         return .read(changed: liveStatus != before)
     }
 
+    /// Sends the level as `card-edit`; the card then shows the card the home agent returns. A failure keeps the
+    /// old level and shows one quiet line.
+    private func pickEffort(_ effort: String) {
+        guard !effortSending else { return }
+        let before = current
+        effortNote = nil
+        guard let mac = store.activeMac else {
+            effortNote = "Effort not changed. It stays \(JobEffortChoice.title(JobEffortChoice.shown(before)))."
+            return
+        }
+        let owner = user
+        effortSending = true
+        Task {
+            let outcome = await JobEffortChoice.send(before, to: effort) { verb, numbers, payload in
+                try await assistant.call(JobFollow.CardReply.self, to: mac, user: owner, verb, numbers, payload: payload).card
+            }
+            effortSending = false
+            switch outcome {
+            case .changed(let fresh)?: read = fresh
+            case .failed(let line)?: effortNote = line; failures += 1
+            case nil: break
+            }
+        }
+    }
+
     private func approveTapped() {
         approveFailed = false
         approving = true
@@ -256,7 +296,7 @@ struct HandoffCardView: View {
                     }
                 }
                 .buttonStyle(JobPillButtonStyle())
-                .disabled(busy || approved)
+                .disabled(busy || approved || effortSending)
                 if approveFailed && !busy {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Could not start the job.")

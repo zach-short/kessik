@@ -1486,4 +1486,34 @@ enum JobEffortChoice {
         guard editable(card), Bridge.startEfforts.contains(effort), effort != shown(card) else { return nil }
         return ["effort": effort]
     }
+
+    /// What a tap did: the card as the home agent now holds it, or one quiet line and the old level kept.
+    enum Outcome: Equatable {
+        case changed(Assistant.Card)
+        case failed(String)
+    }
+
+    /// The levels the home agent confirmed for a card on this phone, by card number. The chat's copy of a card
+    /// is read again only after Approve, so `JobStart.reviewed` takes the confirmed level over the chat's.
+    /// Touched on the main actor only (the card's tap and the chat's approve).
+    nonisolated(unsafe) private static var confirmedLevels: [Int: String] = [:]
+
+    static func confirmed(_ card: Int) -> String? { confirmedLevels[card] }
+
+    /// One tap: sends `card-edit` through `call` (verb, card number, payload) and reads the card it returns.
+    /// Nil when the tap changes nothing (no call is made). The reply must be this card, still proposed, at the
+    /// chosen level; anything else, or an error, keeps the old level and says so.
+    static func send(_ card: Assistant.Card, to effort: String,
+                     call: (String, [Int], [String: Any]) async throws -> Assistant.Card?) async -> Outcome? {
+        guard let payload = edit(card, to: effort) else { return nil }
+        let kept = "Effort not changed. It stays \(title(shown(card)))."
+        do {
+            guard let fresh = try await call(verb, [card.id], payload), fresh.id == card.id,
+                  fresh.status == "proposed", fresh.effort == effort else { return .failed(kept) }
+            confirmedLevels[card.id] = effort
+            return .changed(fresh)
+        } catch {
+            return .failed(kept)
+        }
+    }
 }

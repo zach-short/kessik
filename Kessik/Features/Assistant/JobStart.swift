@@ -12,11 +12,12 @@ enum JobStart {
     static let models: Set<String> = ["haiku", "sonnet", "opus", "fable"]
 
     /// Item 199: when the card names an effort, the job must carry the same one, so a level the owner saw (or chose)
-    /// is never dropped for the default between the card and the signed start.
+    /// is never dropped for the default between the card and the signed start. A level the owner chose on the card
+    /// and the home agent confirmed wins over the chat's older copy of the card.
     static func reviewed(_ job: Assistant.JobSpec, card: Assistant.Card, edits: [String: Any]?) -> Bool {
         let tier = edits?["tier"] as? String ?? card.tier
         let text = edits?["task"] as? String ?? card.task
-        let effort = edits?["effort"] as? String ?? card.effort
+        let effort = edits?["effort"] as? String ?? JobEffortChoice.confirmed(card.id) ?? card.effort
         return card.status == "proposed" && card.archivedAt == nil && job.id == card.id &&
             job.repo == card.repo && job.path == card.path && job.session == "job-\(card.id)" &&
             job.task.utf8.elementsEqual(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8) &&

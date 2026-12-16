@@ -709,6 +709,68 @@ final class JobEffortTests: XCTestCase {
         XCTAssertEqual(JobEffortChoice.offered.map(JobEffortChoice.title), ["Low", "Medium", "High"])
     }
 
+    // The tap: `card-edit` with the level, the reply read, a failure keeps the old level. Card numbers 70-79 are
+    // used here only, since a confirmed level is kept for the card's number.
+
+    private func tapCard(_ id: Int, _ effort: String?, status: String = "proposed", writer: String? = nil) -> Assistant.Card {
+        var c = card(effort, status: status, writer: writer)
+        c.id = id
+        return c
+    }
+
+    func testATapSendsCardEditWithTheLevelAndTheCardReadsTheReply() async {
+        let before = tapCard(71, "medium")
+        var after = before
+        after.effort = "high"
+        var sent: [(String, [Int], [String: String])] = []
+        let outcome = await JobEffortChoice.send(before, to: "high") { verb, numbers, payload in
+            sent.append((verb, numbers, payload as? [String: String] ?? [:]))
+            return after
+        }
+        XCTAssertEqual(outcome, .changed(after))
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.0, "card-edit")
+        XCTAssertEqual(sent.first?.1, [71])
+        XCTAssertEqual(sent.first?.2, ["effort": "high"], "only the level, nothing else on the card")
+        XCTAssertEqual(JobEffortChoice.confirmed(71), "high")
+        var job = job("high")
+        job.id = 71
+        job.session = "job-71"
+        XCTAssertTrue(JobStart.reviewed(job, card: before, edits: nil), "the confirmed level wins over the chat's older card")
+        job.effort = "medium"
+        XCTAssertFalse(JobStart.reviewed(job, card: before, edits: nil), "the old Medium may not start after High was confirmed")
+    }
+
+    func testAFailedTapKeepsTheOldLevelAndSaysSo() async {
+        struct Down: Error {}
+        let before = tapCard(72, "low")
+        var wrongLevel = before
+        wrongLevel.effort = "medium"
+        var otherCard = before
+        otherCard.id = 9
+        otherCard.effort = "high"
+        var started = before
+        started.status = "approved"
+        started.effort = "high"
+        let replies: [() throws -> Assistant.Card?] = [{ throw Down() }, { nil }, { wrongLevel }, { otherCard }, { started }]
+        for reply in replies {
+            let outcome = await JobEffortChoice.send(before, to: "high") { _, _, _ in try reply() }
+            XCTAssertEqual(outcome, .failed("Effort not changed. It stays Low."))
+        }
+        XCTAssertNil(JobEffortChoice.confirmed(72), "nothing confirmed, so the start keeps Low")
+        XCTAssertEqual(JobEffortChoice.shown(before), "low")
+    }
+
+    func testNoCallForTheShownLevelAStartedCardOrABoardRow() async {
+        var calls = 0
+        let call: (String, [Int], [String: Any]) async throws -> Assistant.Card? = { _, _, _ in calls += 1; return nil }
+        let none1 = await JobEffortChoice.send(tapCard(73, "medium"), to: "medium", call: call)
+        let none2 = await JobEffortChoice.send(tapCard(74, "medium", status: "started"), to: "high", call: call)
+        let none3 = await JobEffortChoice.send(tapCard(75, "medium", writer: "board-row"), to: "high", call: call)
+        XCTAssertNil(none1); XCTAssertNil(none2); XCTAssertNil(none3)
+        XCTAssertEqual(calls, 0)
+    }
+
     /// Renders the control on a card-like block at the default size and the largest, for the item's screenshots.
     func testTheControlRendersAtDefaultAndLargestText() throws {
         for (name, size, effort) in [("default", DynamicTypeSize.large, nil), ("ax5", .accessibility5, nil),
