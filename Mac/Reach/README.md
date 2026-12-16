@@ -2,6 +2,8 @@
 
 Open [Reach.app](build/91503/Reach.app) on the Mini. The waveform in the menu bar shows or hides the request bar. Escape hides it while the bar has focus. The waveform inside the bar opens the workspace. Click Reach in the Dock to return to the bar.
 
+To return to Chrome, type "Bring Chrome forward" and press Return. Click **Switch to Chrome**. Reach checks that the same running app came to the front and hides the bar on success. Chrome chooses the window. This command needs no snapshot. If you pinned a Chrome window, use the Raise button for that window instead. Chrome must already be running.
+
 Start with synthetic output. Drag the next line onto the bar, over the waveform so the text field does not take the drop as typing.
 
 ~~~text

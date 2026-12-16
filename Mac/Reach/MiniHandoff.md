@@ -13,6 +13,14 @@ This is a local evaluation build. Try the [first-use walkthrough](README.md) wit
 
 Use the [current verification record](FreefallUpdate.md) for this build. The previous panel build, source archive and logs are in build/91503/freefall-before. The earlier [Mini evidence](MiniEvidence.md) records the original language limits and the closed performance budget. Zach authorized a local commit only. Run `git log -1 --format=%H -- FreefallUpdate.md` in Mac/Reach to identify the update.
 
+## Returning to Chrome
+
+The original bar showed an instruction to check the window even if the project had no pin. The December 16 correction adds **Switch to Chrome** for "Bring Chrome forward" and other simple app requests. A specific project or window still needs a pin. With no pin the action needs one running Chrome process and a separate click. Reach rechecks that process, yields activation once and checks the foreground app for up to half a second. It reads no Chrome tabs, window titles or page text. A successful check dismisses the floating panel. The app may have no visible window even when it is active. No extension or new permission is needed for this operation.
+
+For a test with no personal windows, use `wk run --slot xcode -- bash Checks/Mini/switch.sh`. The test build replaces the Chrome bundle identifier with the identifier of its disposable target. It exercises the panel and confirmation handler. Check Chrome separately with the installed app. The build under build/91503/before-chrome-switch is the earlier one from 73df4ad.
+
+The signed correction has SHA-256 `7e218731f04babf1fecd8e4b38c9e2d0bbdaef4e0608d3d7bd184c54084fb3d3`. [Both native runs](build/91503/mini/switch-build.log) had zero misses. The [switch check](build/91503/mini/switch-focus.log) verified the initial foreground process and the final target process, dismissal and the guards against stale approval. Early tests showed that a panel can have keyboard focus while another app owns the foreground. When the switch cannot be verified, Reach reports the failure and leaves the bar available. Try clicking the Reach Dock icon before asking again. The independent reviewer checked source only. The actual Chrome session was left untouched. The new build initially reported no Accessibility access after replacement. Recheck access before testing selection or pins.
+
 ## Changes for this trial
 
 The [Freefall fork](https://github.com/zach-short/freefall/tree/9f629e494186bab87a19731037c3d03981a15d91) suggested preparing work during review, checking a specific control again and showing the intended target early. Reach uses its own implementation. No Freefall code or new runtime dependency was added.

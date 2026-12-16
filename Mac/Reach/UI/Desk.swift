@@ -11,7 +11,10 @@ final class Desk: NSObject, ObservableObject {
     @Published var expanded = false
     @Published var focusID = UUID()
     var waitingQuestion: String?
+    @Published private(set) var chromeSwitch: ChromeSwitch?
     var sourceLabel: String {
+        if chromeSwitch != nil { return "Google Chrome" }
+        if let app = turn.show { return app.rawValue + (pin == nil ? " / No pinned window" : " / Pinned window") }
         if !custom { return "Sample / " + project.name }
         let app = turn.answer?.sectionApp ?? .terminal
         guard let source = project.sources[app] else { return "No snapshot" }
@@ -28,7 +31,7 @@ final class Desk: NSObject, ObservableObject {
         coolDown()
         let draft = input
         voice.stop()
-        if busy || selection != nil || pendingSnapshot != nil || handoff != nil || movie != nil || turn.show != nil || !turn.choices.isEmpty {
+        if busy || chromeSwitch != nil || selection != nil || pendingSnapshot != nil || handoff != nil || movie != nil || turn.show != nil || !turn.choices.isEmpty {
             interrupt()
         }
         input = draft
@@ -37,6 +40,11 @@ final class Desk: NSObject, ObservableObject {
 
     @Published var input = "" {
         willSet {
+            if newValue != input && (turn.show != nil || chromeSwitch != nil) {
+                chromeSwitch = nil
+                turn.stop("Window request canceled.")
+                message = nil
+            }
             guard !voice.updating else { return }
             if voice.active { voice.stop() }
             if newValue != input {
@@ -109,6 +117,7 @@ final class Desk: NSObject, ObservableObject {
         waitingQuestion = nil
         coolDown()
         selection = nil
+        chromeSwitch = nil
         pendingSnapshot = nil
         cancelReview()
         if voice.active { voice.stop() }
@@ -211,8 +220,53 @@ final class Desk: NSObject, ObservableObject {
         invalidate(keepMovie: true)
         input = ""
         pausedRequest.ask(query, in: &turn)
+        if let app = turn.show, pin == nil {
+            if app == .browser, ChromeSwitch.matches(words) {
+                chromeSwitch = .proposal(ChromeSwitch.candidates)
+            } else {
+                message = "Open the waveform on the left and choose Pin test window. Pin the " + app.rawValue + " window, then ask again."
+            }
+        }
         waitingQuestion = turn.missingSource != nil ? query : nil
         prepareGuide()
+    }
+
+    func switchToChrome(_ target: NSRunningApplication, request: UUID) {
+        guard generation == request, turn.show == .browser, pin == nil, chromeSwitch?.target == target,
+              input.isEmpty, !voice.active, !busy, handoff == nil, movie == nil,
+              let sender = NSApp.keyWindow, sender.isVisible else { return }
+
+        // Consume the confirmation before yielding focus. A replacement process
+        // must get its own review. No delayed task can issue another activation.
+        turn.stop()
+        func result(_ text: String) {
+            chromeSwitch = ChromeSwitch(target: nil, detail: text)
+        }
+        guard !target.isTerminated, ChromeSwitch.candidates == [target] else {
+            result("Chrome changed. Ask again to check the running app.")
+            return
+        }
+        result("Checking whether Chrome is in front...")
+        if NSWorkspace.shared.frontmostApplication != target {
+            NSApp.yieldActivation(to: target)
+            target.activate()
+        }
+        job = Task { [weak self, weak sender] in
+            for _ in 0..<20 {
+                guard !Task.isCancelled, let self, generation == request, chromeSwitch != nil else { return }
+                if !target.isTerminated, target.isActive, NSWorkspace.shared.frontmostApplication == target {
+                    result("Verified that Chrome was in front.")
+                    if let bar = sender as? RequestPanel {
+                        bar.orderOut(nil)
+                        expanded = false
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            guard !Task.isCancelled, let self, generation == request, chromeSwitch != nil else { return }
+            result("Could not verify that Chrome is in front. Choose Chrome in the Dock.")
+        }
     }
 
     func takeNote(_ text: String) {
@@ -564,7 +618,7 @@ struct Workspace: View {
                     Label(desk.movieStatus, systemImage: "record.circle.fill").foregroundStyle(.red)
                 } else {
                     HStack {
-                        Text(desk.message ?? desk.turn.status).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(desk.chromeSwitch?.detail ?? desk.message ?? desk.turn.status).foregroundStyle(.secondary).textSelection(.enabled)
                         if let url = desk.savedVideo {
                             Button("Show video") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                         }
@@ -631,8 +685,8 @@ struct Workspace: View {
                                 guard desk.input.isEmpty, desk.pin?.window == pin.window else { return }
                                 desk.message = pin.raise()
                             }.disabled(!desk.input.isEmpty)
-                        } else if let app = desk.turn.show {
-                            Text("Pin a \(app.rawValue) test window first.")
+                        } else if let target = desk.chromeSwitch?.target {
+                            ChromeSwitchButton(desk: desk, target: target, request: desk.generation)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
                 }

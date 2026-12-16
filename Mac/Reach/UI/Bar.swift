@@ -144,13 +144,13 @@ struct Bar: View {
         }.foregroundStyle(.secondary)
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                if let message = desk.message { Text(message) }
+                if let message = desk.chromeSwitch?.detail ?? desk.message { Text(message) }
                 if let answer {
                     Text(verbatim: answer.body).font(.system(size: 15)).textSelection(.enabled)
                     if let topic = desk.topic {
                         Text("Possible cause / " + topic.reference).foregroundStyle(.secondary)
                     }
-                } else if desk.message == nil {
+                } else if desk.message == nil && desk.chromeSwitch == nil {
                     Text(desk.turn.status)
                 }
                 ForEach(desk.turn.choices.indices, id: \.self) { i in
@@ -163,6 +163,11 @@ struct Bar: View {
             HStack(spacing: 15) {
                 if desk.handoff != nil {
                     Button("Stop review") { desk.interrupt() }
+                } else if let target = desk.chromeSwitch?.target {
+                    ChromeSwitchButton(desk: desk, target: target, request: desk.generation)
+                    Button("Cancel") { desk.interrupt() }
+                } else if desk.turn.show != nil && desk.pin == nil && desk.chromeSwitch == nil {
+                    Button("Open workspace", action: workspace)
                 } else if desk.pausedRequest.canResume {
                     Button("Continue") { desk.submit("Continue") }
                 } else if let answer {
@@ -190,5 +195,17 @@ struct Bar: View {
                 }
             }.fontWeight(.medium).foregroundStyle(Color.accentColor)
         }
+    }
+}
+
+
+struct ChromeSwitchButton: View {
+    @ObservedObject var desk: Desk
+    let target: NSRunningApplication
+    let request: UUID
+
+    var body: some View {
+        Button("Switch to Chrome") { desk.switchToChrome(target, request: request) }
+            .disabled(!desk.input.isEmpty || desk.busy || desk.movie != nil || desk.handoff != nil)
     }
 }
