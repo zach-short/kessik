@@ -4,7 +4,45 @@
 
 I start a group of changes on the Mac and close the window. On my phone I can see what finished, what evidence supports it and what needs my decision. I answer one question. When I return to the Mac, I can try one version, ask about a result and request changes without repeating the original brief.
 
-This is planned work. Keep the [shared task test](README.md#next-integration) first. The mini owns the task record and enforces project policy. The Mac and phone show the same work. Closing a model session must never lose a decision.
+This is planned work. Keep the [shared task test](README.md#next-integration) first for live coordination. The mini owns the task record and enforces project policy. The Mac and phone show the same work. Closing a model session must never lose a decision.
+
+## Start the three-provider comparison during the overlap
+
+Use the [implementation handoff](ROUTING-HANDOFF.md) while Claude Code, Codex and Gemini can still be compared. The isolated trial can start alongside the shared task work. It informs rows 170 and 175. It cannot release a hold or take control of production dispatch.
+
+Preserve a Claude baseline first if access ends soon. Confirm actual access, remaining allowance and reset times on the machine doing the work. Freeze the comparison before collecting an answer. If a provider is missing, keep the same challenge available for later and mark that result pending. Show the date and version of any earlier result.
+
+### Candidate routes
+
+| Route | First question to test | Integration boundary |
+|---|---|---|
+| Local service or model | Which checks, status replies and private lookups need no cloud call? | Keep private records local. A local model cannot authorize work or invent a result. |
+| Gemini 4 Neon through Google Antigravity | Can it deliver a verified performance gain with fewer corrections and less allowance? | Use the [official runtime](https://antigravity.google/docs/faq/) and [supported quota readings](https://antigravity.google/docs/cli/commands/usage/). Keep paid overflow off. |
+| GPT-6.3 Astra through Codex | Does Medium retain the quality of High on routine engineering and UI work? | Preserve direct handoff and [read actual account limits](https://learn.chatgpt.com/docs/app-server). Test effort separately from changing provider. |
+| Claude Code | What does the established workflow still do better on long repairs and review? | Record the actual model, effort and [available limits](https://code.claude.com/docs/en/statusline). Keep mandatory reviewers independent and authorized. |
+
+These are hypotheses. Start with direct workers. Later compare a manager with direct execution using the same worker. Count the manager's context and every downstream attempt. Keep xKiro outside the initial trial. A future opt-in comparison must distinguish its [separate allowance](https://docs.xkiro.com/guides/pricing/) and [data handling](https://xkiro.com/privacy) from direct Google access. Never treat an intermediary as an equivalent fallback.
+
+### The first decision the Mac must support
+
+Open a disposable project and compare the same bounded task across all three cloud providers. See the destination, exact scope, effort, data to be shared and applicable limits before any send. Compare independently verified outcomes side by side. Explain which route Kessik would choose for the next similar task and why it might abstain. A user can choose a different eligible route once, pin a project preference or pause recommendations.
+
+Use one performance problem with an observable regression guard first. Next test a precise repair with a misleading success case and a queue interrupted by a hold. Judge design separately with blind owner choices. Each comparison uses the same starting revision, allowed tools, acceptance criteria, resource limits and hidden checks. Vary one decision at a time. Record unavoidable differences between provider tools. Never attribute a whole workflow's result to the model alone.
+
+Keep a small, stable brief with the goal, constraints, relevant changes, evidence and unresolved questions. Let the worker recover authorized details when needed. Measure repeated reads, omitted constraints, cache reuse and repair costs before deciding whether a shorter brief helped.
+
+### How recommendations change
+
+1. Filter by owner policy, task risk, privacy, actual availability, required review and budget before ranking. An explicit choice still needs to pass these checks. A refusal cannot trigger a bypass through another provider.
+2. Keep dated evidence by task family, risk, provider, model version, tool, effort and context policy. Use release information and outside benchmarks to nominate challengers. Use local results to decide. Keep the current approved route when evidence is sparse, stale or conflicting.
+3. Start with recommendations only. Before an automatic change, require repeated independent wins on comparable unseen cases, no material regression, sufficient complete evidence and a predeclared quality standard. Keep later defect checks open. Requalify changed versions and suspend a recommendation after a serious regression.
+4. After explicit activation, only proven low-risk routes may switch automatically within approved policy. Ask the owner before any critical change. Preserve a reason, evidence and rollback for every switch. Never redirect an in-flight job or repeat an uncertain send.
+
+### Capacity and renewal
+
+Keep plan prices, renewal dates, spending ceilings and protected capacity in private user settings. Track each provider's windows separately. A shared account delta with concurrent work stays unattributed. Report unknown or stale readings explicitly. Never turn token counts into subscription percentages or assume that a plan has been purchased.
+
+Before access ends, show which accepted outcomes still require Claude, whether another approved reviewer exists, what volume each route sustained and what remains unproven. Compare keeping, reducing or dropping a plan against observed work and full renewal prices. Reserve room for interactive requests. Changing a subscription or enabling paid usage always needs a separate owner decision.
 
 ## Delivery order
 
@@ -43,7 +81,7 @@ Keep required reviewers independent. Ask them to examine related failure cases t
 
 Extend the [independent recorder](../Tools/Performance/README.md) to associate each outcome with its coordinator, workers, checks, reviews, repairs and final disposition. Preserve unknown or incomplete attribution. Keep private content out of reports. Agents under evaluation cannot edit the observations or award themselves a pass.
 
-Compare matched work with fixed starting revisions, tasks, checks, models and effort. Include a routine change and a difficult repair. Use unseen cases and keep expected answers separate. Start with one workflow change at a time. A replay can establish correct scheduling. Only measured model runs can establish token savings.
+For a workflow comparison, fix the starting revision, task, checks, models and effort. For a provider comparison, change the route and record its actual model and effort. Use the same workload and quality requirements. Include a routine change and a difficult repair. Use unseen cases and keep expected answers separate. A replay can establish correct scheduling. Only measured model runs can establish token savings.
 
 1. Compare quality first. Include first-pass acceptance, missed blockers, owner corrections and regressions at 7 and 30 days. Keep later outcomes pending until observed. Reject a saving that weakens verification.
 2. Compare total tokens per accepted outcome, including held work, handoffs and repairs. Show input, output, cache reads and writes separately. Report provider allowance from its own reading only.
