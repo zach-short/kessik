@@ -124,4 +124,6 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Wakes
 
+- 04:34 EST: usage 12% weekly; disk 315 GiB free. Agents: hs108 relay builder (4 commits so far: wiring 9c27ce4, ae50e62), Fable verifier of 128 (b60210a). Landed: 189, 140, 190, 141. No launch: every eligible Kessik row shares files with 128 (ChatView, TaskLine, AssistantModels, Shell, project.yml), and home-server 107 shares eval/bridge_selftest.py with 108. Next: land 128, then 129, 191, Kessik 108 and the Answer/question-card parts of 13/114.
+
 - 03:05 EST: usage 9% weekly. Agents: builders 128, 141 (2nd), 189, hs108; auditor 140 (Fable). 5 of 6 agents, 4 of 5 builders. No launch: the free place is kept for the reviews of 128 and 141. Next: their returns.
