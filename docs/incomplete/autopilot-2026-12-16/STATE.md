@@ -93,6 +93,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - ~05:10 EST, Deep verification of 128 round 2: non-blocking (T1, N1, N3 closed). test-weakening: none. Landed: sign-off b52bf84, merge f21ec17 (615 tests 0 failures 1 skipped lane 1; build ok). Main fast-forwarded, pushed. Owed to the owner's phone review: design 10.2 screenshots of the pill.
 
+- ~05:15 EST: claimed 129 and Kessik 108 (9983829). Launched builder 129 (Sonnet 5.5 medium, lane 1, owns ChatView.swift, AssistantModels.swift) and builder 108 (Sonnet 5.5 medium, lane 2, owns AgentIntents.swift, project.yml, one new test file). Prerequisites verified: HS 220 code (compact.py, 5a6dd32), Kessik 106 code (39e8811). 191 waits on 129 (shared files).
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
