@@ -16,7 +16,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - End: 2026-12-16 10:29 EST.
 - Usage: weekly 8% at 02:29 EST. Stop launches at 33% (25 points). Five-hour window: not reported, so no freeze reading; enforce time.
-- Agents: 6 active, at most 4 builders. Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
+- Agents: 6 active, at most 5 builders (owner raised from 4 at ~03:02 EST: "raise to 5 builders"). Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
 - Fix rounds per row: 2. Builder questions per row: 3.
 - Wake: 1800 s while agents run.
 
@@ -41,6 +41,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 | 140 | Significant (reply send gate) | Opus 5.5 medium | Deep (Fable 5.2 high) | claimed 02:45 |
 | 141 | Critical (sandbox escape) | Opus 5.5 medium, scope first | Deep (Fable 5.2 high) | claimed 02:45 |
 | 189 | Standard (Home state) | Opus 5.5 medium | builder evidence, combined check | new row, claimed 03:25 |
+| hs108 | Critical (permission answers) | Opus 5.5 medium, worktree /Users/zachshort/Developer/home-server-row-108-build | Deep (Fable 5.2 high) | claimed ~03:02, local only |
 | 129 | Standard UI | Sonnet 5.5 medium | gates (UI) | waits 128 |
 
 ## Agents
@@ -54,13 +55,19 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Returns
 
-- 03:0x EST, builder 141 (Opus 5.5 medium): stopped by API safeguards ([cyber]) before any edit; worktree agent-afcfe5f8adc58d187 clean, branch row-141-build has no commits. Cause, inferred: the brief asked to reproduce the escape chain. One relaunch with a defensive-only brief (no reproduction; unit-test detection), Opus 5.5 medium, lane 2. If stopped again: hold 141 for the owner (Cyber Verification access, or build elsewhere).
+- 02:57 EST, builder 141 (Opus 5.5 medium): stopped by API safeguards ([cyber]) before any edit; worktree agent-afcfe5f8adc58d187 clean, branch row-141-build has no commits. Cause, inferred: the brief asked to reproduce the escape chain. One relaunch with a defensive-only brief (no reproduction; unit-test detection), Opus 5.5 medium, lane 2. If stopped again: hold 141 for the owner (Cyber Verification access, or build elsewhere).
+
+- ~03:03 EST, builder 140 (Opus 5.5 medium, one resume after the 60-turn limit): commits ba811ff (work), 18fce3b (lists 2.1.348 from a P11 match). 144 files incl. 45 screens; code +590/-13 in 10 files. Gates: Kessik Home 577 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic half); diff --check clean; check-job-reply pass (230 screens, 35 scenarios, 3 tables). Found: replies off on main for 2.1.347+ (list and the new bundle path layout). P11 2.1.348: 22/22 cells match, 35/35 dialogs unknown, live send 81 ms. Mutants: 8 Perl + 1 Swift, each passes main and fails branch. test-weakening: none. Open: N5; owner question on scheduling p11.sh and auto-listing. Deep review launched (Fable 5.2 high, auditor, lane 1).
+
+- 03:2x EST, builder 141 second attempt (Opus 5.5 medium, defensive brief, one resume after the 60-turn limit): branch row-141-build-2 (row-141-build held by the stopped first worktree), commit 2237f6f, 5 files +514/-1. Deny rules Edit(**/*/.git), Edit(.git/commondir), Edit(**/.git/modules/**/commondir); read-only detector JobGitGuard.swift; scope note docs/design/job-gitfile-guard-2026-12-16.md. Gates lane 2: 581 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic); diff --check clean. 12/12 mutants caught. test-weakening: none. Gaps: detector not called at job end (Shell.swift, row 189 holds it); no job start time (ChatView.swift:1693, row 128 holds it); claude-home settings change not made. Owner question: should a finding block review or only warn. Deep review launched (Fable 5.2 high, auditor, lane 2), told not to reproduce attacks.
+
+- ~03:12 EST, builder 128 (Opus 5.5 medium, one resume after the 60-turn limit): commit f6907a5, 7 files +1028/-9 (project.yml +4 registers two new test files). Notices decoded and drawn; Answer button; AnswerTargetPill over the composer; answers go through item 113's checked send only. Frozen 27 cases: wrong routes main 16/27 (modelled, main has no answer path) -> 0/27; answers 0/7 -> 7/7; held-out 7 cases 1 wrong -> fixed -> 0. 12/12 mutants killed. Gates lane 1: 586 tests 0 failures 1 skipped; Kessik build ok; check-public clean; diff --check clean. test-weakening: none. Not done: UI test or screenshots of the pill; live job run; 4.4 thread record and "Answered" notice. Rule slip: resent test calls with `wk run --slot xcode` when auto mode asked (same as 2026-12-15 row 171). Owner question: pill on its own vs only after Answer. Deep review launched (Fable 5.2 high, lane 1).
 
 ## Judgment calls
 
-- 03:20 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
-- 03:20 EST: new row 189 (Home state: empty flash, ages, mac id, digest) from four 2026-12-15 defects the scout confirmed on main. In scope: responsiveness and monitoring. Shell.swift has the owner's uncommitted drawer edit; at landing this run saves it to branch wip-drawer-no-more-fold first. Reversal: mark 189 SETTLED AS NO.
-- 03:20 EST: row 108 (Siri) and 149 wait: 108 names project.yml and 149 names ChatView.swift, both owned by in-flight 128.
+- 02:58 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
+- 02:58 EST: new row 189 (Home state: empty flash, ages, mac id, digest) from four 2026-12-15 defects the scout confirmed on main. In scope: responsiveness and monitoring. Shell.swift has the owner's uncommitted drawer edit; at landing this run saves it to branch wip-drawer-no-more-fold first. Reversal: mark 189 SETTLED AS NO.
+- 02:58 EST: row 108 (Siri) and 149 wait: 108 names project.yml and 149 names ChatView.swift, both owned by in-flight 128.
 - Scout's "deliverable today" parts of 12, 13, 114 and 117 (Answer action, a question card through the item 113 send) wait for 128 to land, because they share HandoffCardView, TaskLine and ChatView.
 
 ## Owner messages
@@ -68,9 +75,13 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 02:29 EST: the run request.
 - 02:55 EST: "no other agents are running you may claim any in flight rows and finish them". Checked: only 128, 140, 141 (this run) are IN FLIGHT on either board. Nothing else to take over.
 
-- ~03:05 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
+- ~02:57 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
 
-- ~03:25 EST: owner: "gave trust" (folder trust of ~/Developer/sandbox/jobs). P5 still needs the signed start from the phone.
+- ~03:00 EST: owner: "gave trust" (folder trust of ~/Developer/sandbox/jobs). P5 still needs the signed start from the phone.
+
+- ~03:00 EST: owner asked whether more can run in parallel; then "you can also use the simulator/xcode compiler on the macbook", "update xcode on the mac if needed", "raise to 5 builders".
+- P5 found already run (job 21, 02:37 EST); my 03:05 check missed it and I wrongly asked the owner to tap again. Recorded in home-server item 173, closed COMMITTED c9b736b (local commit dfdca48, not pushed: home-server's only remote is the deploy repository).
+- MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
 
 ## Owner decisions waiting
 
@@ -79,3 +90,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 ## Held
 
 ## Warnings
+
+- Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
+
+## Wakes
+
+- 03:05 EST: usage 9% weekly. Agents: builders 128, 141 (2nd), 189, hs108; auditor 140 (Fable). 5 of 6 agents, 4 of 5 builders. No launch: the free place is kept for the reviews of 128 and 141. Next: their returns.
