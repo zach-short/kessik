@@ -176,7 +176,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 179 | Preserve the real goal when a long conversation drifts | `OPEN` | Default (Opus 5.5) | DD | 174 | Tools/team/conversation_study.py, Tools/team/test_resume_context.py |
 | 180 | Resume a Mac work queue after a forced interruption | `OPEN` | Default (Opus 5.5) | DE | 175 | Mac/ |
 | 181 | Try to fool task selection with nearly identical requests | `COMMITTED, 2026-12-15, ed89db0` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
-| 182 | Catch a convincing but false overnight success | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DG | 177 | UITests/Home/OvernightResultChallengeTests.swift |
+| 182 | Catch a convincing but false overnight success | `HELD, 2026-12-15: needs a worker-screen sample fixture (row 147 and product debug hook); see passoff/182 held note` | Mechanical (Sonnet 5.5) | DG | 177 | UITests/Home/OvernightResultChallengeTests.swift |
 | 183 | Test the assistant on unfamiliar changes of plan | `OPEN` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
 | 184 | Verify that one tap always reaches the promised place | `HELD, 2026-12-15: needs a suggestion fixture in UITestFixtures.swift (row 147); see passoff/184 held note` | Mechanical (Sonnet 5.5) | DI | 166 | UITests/Home/SuggestedActionChallengeTests.swift |
 
