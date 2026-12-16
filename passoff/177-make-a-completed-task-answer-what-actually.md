@@ -95,3 +95,10 @@ least about 25 s against a baseline of 140 s, which caps the ratio at about 5.6x
 - A worker can still print fake tool output with `echo`.
 - Nothing here has been tested on a phone. The next test is a real haiku job in the sandbox that
   stops after a skipped check, opened on the phone.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-177-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 530 tests, 1 skipped, 0 failures; Kessik build succeeded). Frozen 7 tasks with the same optimistic final line: wrong first-cue readiness 4/7 -> 0/7, careful reader 1/7 -> 0/7, Reader opens 5 -> 0, steps 17 -> 7, modelled time 140.3 -> 34.2 s; 7 unseen cases 0/7 wrong. Mutants (trust final line 8 wrong, skipped as passed 2, hidden approval 2) fail testPlausibleFailuresScoreWorse.
+- Coordinator decisions: keep "Ready for review. Checks on screen ran clean." with "This phone ran none of these checks." (reversal: only the README check says ready); the task list still says "Ready for review" for a finished job with no readable check, a follow-up for a row that owns TasksView.
+- Open: only the visible screen is read (scrolled-off checks count as none); detection relies on command words; a worker could fake output with echo; the reading model and fixture screens are the builder's own; a 10x time cut is unproven and estimated near a 5.6x cap.
+- Not verified: no phone test; no independent review.
