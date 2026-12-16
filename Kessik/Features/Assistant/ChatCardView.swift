@@ -859,7 +859,7 @@ enum ChatSuggestion {
                 return .unavailable("Task #\(id) has no page to open.")
             }
             var detail = [job.repo, look.word].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            if look.state == .ready { detail += ". Opening does not accept it" }
+            if look.state == .ready || look.state == .finished { detail += ". Opening does not accept it" }
             return ready("Open task #\(id)", detail, "checklist")
         case .draft(let id):
             guard let drafts = context.drafts else { return .checking }
