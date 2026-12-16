@@ -10,7 +10,7 @@ import Speech
 
     static func render(_ desk: Desk, _ name: String) throws {
         let frame = NSRect(x: 0, y: 0, width: 524, height: desk.expanded ? 238 : 58)
-        let root = Bar(desk: desk, voice: desk.voice, workspace: {}, resize: { _ in })
+        let root = Bar(desk: desk, voice: desk.voice, op: OperatorClient(backend: "off"), workspace: {}, resize: { _ in })
             .frame(width: frame.width, height: frame.height).background(Color(nsColor: .windowBackgroundColor))
         let view = NSHostingView(rootView: root)
         view.frame = frame

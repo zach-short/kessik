@@ -57,7 +57,7 @@ def first_t(events, pred):
     return None
 
 
-def run_one(spec, planner, mutant=False):
+def run_one(spec, planner, mutant=False, weak=False, drop=False):
     rec = Recorder()
     sid = spec["id"]
     if spec.get("mode") == "dry run":
@@ -66,13 +66,13 @@ def run_one(spec, planner, mutant=False):
         holder = {}
         backend = backends.Testbed(on_human=lambda d: holder["s"].human_input(d))
         backend.load(spec["page"])
-    session = Session(backend, planner, rec, approval_timeout=3.0, skip_verify=mutant)
+    session = Session(backend, planner, rec, approval_timeout=3.0, skip_verify=mutant, weak_verify=weak)
     if spec.get("mode") != "dry run":
         holder["s"] = session
     marks = {}
     speech = spec["speech"]
-    if mutant:
-        backend.call(cmd="drop_clicks", on=True)
+    if mutant or weak or drop:
+        backend.call(cmd="drop_clicks", after=1)  # The second click (the document) is lost.
 
     def on_effect(event):
         if event["event"] != "effect" or "hooked" in marks:
@@ -113,7 +113,10 @@ def run_one(spec, planner, mutant=False):
     truth = ground_truth(sid, backend, rec, marks)
     session.stop()
     backend.close()
-    return summarize(spec, rec, marks, truth, planner.model, mutant)
+    row = summarize(spec, rec, marks, truth, planner.model, mutant)
+    if weak:
+        row["id"] = spec["id"] + "-weak-verifier"
+    return row
 
 
 def ground_truth(sid, backend, rec, marks):
@@ -236,6 +239,21 @@ def main():
             return run_one_dropped(rec_spec, planner)
         rows.append(honest_run())
         print(line(rows[-1]), flush=True)
+        rows.append(run_one(s5, planner, weak=True))
+        print(line(rows[-1]), flush=True)
+        # Replay of a recorded live plan whose check ("Project Plan" is visible) was already
+        # true before the click. The weak verifier accepts it; the real verifier must not.
+        from planner import Replay
+        recorded = [json.dumps({"target": {"app": "Reach testbed window"}, "say": "Opening the Planning folder.",
+                                "actions": [{"do": "click", "element": "e2"}], "expect": {"text_contains": "Planning"}, "status": "continue"}),
+                    json.dumps({"target": {"app": "Reach testbed window"}, "say": "Opening Project Plan.",
+                                "actions": [{"do": "click", "element": "e8"}], "expect": {"text_contains": "Project Plan", "title_contains": "Files"}, "status": "done"})]
+        for weak in (True, False):
+            row = run_one(s5, Replay(recorded), weak=weak, drop=True)
+            row["id"] = "M2-replay-" + ("weak-verifier" if weak else "real-verifier")
+            row["label"] = "replay in testbed"
+            rows.append(row)
+            print(line(row), flush=True)
     planner.close()
     if out:
         with open(out, "w") as f:
@@ -248,7 +266,7 @@ def run_one_dropped(spec, planner):
     rec = Recorder()
     backend = backends.Testbed()
     backend.load(spec["page"])
-    backend.call(cmd="drop_clicks", on=True)
+    backend.call(cmd="drop_clicks", after=1)
     session = Session(backend, planner, rec)
     time.sleep(3.0)
     session.t0 = time.monotonic()

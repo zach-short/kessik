@@ -36,7 +36,8 @@ let observeJS = """
 final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     var window: NSWindow!
     var web: WKWebView!
-    var dropClicks = false
+    var dropAfter = -1  // Test fault: clicks after this many are dropped.
+    var clicks = 0
     var loading: ((Bool) -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -99,7 +100,8 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         case "click":
             let x = json["x"] as? Double ?? 0, y = json["y"] as? Double ?? 0
             let seen = json["human_seen"] as? Int ?? 0
-            if dropClicks { return reply(id, ["ok": true, "dropped": true]) }
+            clicks += 1
+            if dropAfter >= 0 && clicks > dropAfter { return reply(id, ["ok": true, "hit": "dropped"]) }
             // Synthetic AppKit mouse events do not reach WebKit in a window that is not key,
             // and this window must never take focus from the owner. So the click is hit-tested
             // at the coordinates inside the page and dispatched as DOM pointer events.
@@ -135,7 +137,7 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 self?.reply(id, ["ok": true, "value": r as? String ?? "null"])
             }
         case "drop_clicks":
-            dropClicks = json["on"] as? Bool ?? false
+            dropAfter = json["after"] as? Int ?? -1
             reply(id, ["ok": true])
         case "quit":
             reply(id, ["ok": true])

@@ -50,7 +50,8 @@ Rules:
   on a fresh observation after acting and asks you again only if the check fails. Use
   "continue" when you need to see the result before the next step (for example a list that opens).
 - "expect" must be checkable in the observation format you see (app, window title, address,
-  element names and values). Keep it specific to the goal, never trivially true.
+  element names and values). It must be false now and true only after the goal is reached:
+  text that is already visible proves nothing. Prefer the window title or address.
 """
 
 

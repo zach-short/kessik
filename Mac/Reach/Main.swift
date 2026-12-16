@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let desk = Desk()
+    let op = OperatorClient()
     var window: NSWindow!
     var panel: NSPanel?
     var voice: Voice { desk.voice }
@@ -53,7 +54,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let bar = self?.bar else { return false }
             return bar.isVisible && bar.isKeyWindow && !bar.isMiniaturized && bar.occlusionState.contains(.visible)
         }
-        let content = NSHostingView(rootView: Bar(desk: desk, voice: voice, workspace: { [weak self] in
+        let content = NSHostingView(rootView: Bar(desk: desk, voice: voice, op: op, workspace: { [weak self] in
             self?.hideBar()
             NSApp.activate()
             self?.window.makeKeyAndOrderFront(nil)
@@ -73,6 +74,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showBar() {
+        op.prepare()  // Warm the planner while the person starts to speak. Hiding the bar never stops work.
         position(desk.expanded)
         bar.makeKeyAndOrderFront(nil)
         desk.focusID = UUID()
@@ -158,6 +160,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        op.shutdown()
         voice.stop()
         desk.stop()
         desk.handoff?.close()

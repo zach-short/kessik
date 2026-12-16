@@ -25,7 +25,7 @@ MAX_TURNS = 4
 
 
 class Session:
-    def __init__(self, backend, planner, emit=None, approval_timeout=8.0, skip_verify=False):
+    def __init__(self, backend, planner, emit=None, approval_timeout=8.0, skip_verify=False, weak_verify=False):
         self.backend = backend
         self.planner = planner
         self.emit_fn = emit or (lambda e: None)
@@ -38,7 +38,8 @@ class Session:
         self.approval = threading.Event()
         self.approved = False
         self.approval_timeout = approval_timeout
-        self.skip_verify = skip_verify  # Deliberately broken mode for the verifier check only.
+        self.skip_verify = skip_verify  # Deliberately broken modes, for the verifier check only.
+        self.weak_verify = weak_verify
         self.t0 = time.monotonic()
         self.state = "idle"
 
@@ -149,6 +150,7 @@ class Session:
                     return
                 note = "You said done, but the check failed: " + why
                 continue
+            before = obs
             failure = self._perform(gen, actions, obs)
             if gen != self.gen:
                 return
@@ -160,6 +162,9 @@ class Session:
                 return
             obs = self.backend.observe()
             ok, why = check(plan.get("expect") or {}, obs)
+            if ok and actions and not self.weak_verify and check(plan.get("expect") or {}, before)[0]:
+                # The check was already true before acting, so it proves nothing about the actions.
+                ok, why = False, "expect was already true before acting, so it cannot show the actions worked; give an expect that only the finished goal makes true"
             if failure:
                 note = "An action failed: " + failure
             elif ok and plan.get("status") == "done":

@@ -15,6 +15,7 @@ final class RequestPanel: NSPanel {
 struct Bar: View {
     @ObservedObject var desk: Desk
     @ObservedObject var voice: Voice
+    @ObservedObject var op: OperatorClient
     let workspace: () -> Void
     let resize: (Bool) -> Void
     @FocusState private var editing: Bool
@@ -26,7 +27,16 @@ struct Bar: View {
         guard !query.isEmpty, !voice.active else { return }
         voice.stop()
         desk.expanded = true
-        desk.submit(query)
+        // Narrow verified skills keep their path when they apply. Everything else,
+        // and every correction while the operator works, goes to the general operator.
+        let skill = ChromeSwitch.matches(query.lowercased()) && !ChromeSwitch.candidates.isEmpty
+        if op.backend == "off" || (skill && !op.busy) {
+            op.phase = .idle
+            desk.submit(query)
+        } else {
+            op.ask(query)
+            desk.input = ""
+        }
         editing = true
     }
 
@@ -40,7 +50,9 @@ struct Bar: View {
                 TextField(dropping ? "Use selected test output" : "Ask Reach or drop test output", text: $desk.input)
                     .textFieldStyle(.plain).font(.system(size: 16))
                     .focused($editing).onSubmit(send)
-                if desk.busy || desk.movie != nil {
+                if op.busy {
+                    Button("Stop") { op.stop() }.foregroundStyle(.red).accessibilityLabel("Stop Reach")
+                } else if desk.busy || desk.movie != nil {
                     Button("Stop") { desk.interrupt() }.foregroundStyle(.red)
                 } else {
                     if desk.selection == nil && desk.pendingSnapshot == nil && desk.handoff == nil {
@@ -101,6 +113,8 @@ struct Bar: View {
                             Button("Choose window...") { desk.choose() }
                             Button("Discard") { desk.interrupt() }
                         }.foregroundStyle(Color.accentColor)
+                    } else if op.phase != .idle {
+                        OperatorView(op: op)
                     } else if desk.busy {
                         HStack {
                             ProgressView().controlSize(.small)
@@ -207,5 +221,44 @@ struct ChromeSwitchButton: View {
     var body: some View {
         Button("Switch to Chrome") { desk.switchToChrome(target, request: request) }
             .disabled(!desk.input.isEmpty || desk.busy || desk.movie != nil || desk.handoff != nil)
+    }
+}
+
+
+struct OperatorView: View {
+    @ObservedObject var op: OperatorClient
+
+    private var label: (String, String, Color) {
+        switch op.phase {
+        case .thinking: ("Thinking", "ellipsis", .secondary)
+        case .acting: ("Acting", "cursorarrow.motionlines", .teal)
+        case .waiting: ("Waiting for you", "hand.raised", .orange)
+        case .stopped: ("Stopped", "stop.circle", .red)
+        case .suspended: ("Paused, you have control", "hand.point.up.left", .orange)
+        case .done: (op.verified == true ? "Done, verified" : "Done", "checkmark.circle", .green)
+        case .unavailable: ("Unavailable", "exclamationmark.triangle", .red)
+        case .listening: ("Listening", "waveform", .teal)
+        case .idle: ("Ready", "circle", .secondary)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(label.0, systemImage: label.1).foregroundStyle(label.2).fontWeight(.semibold)
+                if op.busy && op.phase != .waiting { ProgressView().controlSize(.small) }
+                Spacer()
+                if !op.target.isEmpty { Text(op.target).lineLimit(1).foregroundStyle(.secondary).help("Computer / app / window Reach will affect") }
+            }
+            if !op.say.isEmpty { Text(op.say) }
+            if let answer = op.answer { Text(verbatim: answer).textSelection(.enabled) }
+            if !op.detail.isEmpty { Text(op.detail).foregroundStyle(.secondary).lineLimit(3) }
+            if op.needsApproval {
+                HStack(spacing: 15) {
+                    Button("Approve") { op.approve(true) }
+                    Button("Not now") { op.approve(false) }
+                }.fontWeight(.medium).foregroundStyle(Color.accentColor)
+            }
+        }
     }
 }
