@@ -1,5 +1,7 @@
 # 196. Answer a bridge job's question or permission request from the phone
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator as a child of item 13, after a reconciliation of items 12 and 13 against main (12a692b). Item 13 stays OPEN for the "Answered for you" lines, which need home-server item 109 and an owner decision.*
 
 **Model: Default (Opus 5.5); Deep review (a permission Allow from the phone). Lane C2. Waits on 195 and home-server item 108 (landed on home-server main 2430b9b, locally).**
