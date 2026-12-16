@@ -1,5 +1,7 @@
 # 193. Hold the review outside the chat while a git check warns, and catch a moved-in .git
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator, from item 191's close-out and its independent review.*
 
 **Model: Default (Opus 5.5). Lane DP. Waits on 191.**
