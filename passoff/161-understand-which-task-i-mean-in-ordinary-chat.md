@@ -150,3 +150,8 @@ Tuning counter: 3 of 6 candidates used (1 this round), stopped at the first veri
 **Left owed.** The phone test with the live mini. Word forms beyond simple stems. The synonym
 list is fixed. N5 above. The routing seam between `LooseTaskRoute` and the view is checked by
 reading the source, not by driving the view.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builders: Opus 5.5, effort not set at launch (row-161-build, worktree lost before fix round, branch kept at 4bde667); Opus 5.5, medium (row-161-build-pass2, fix round 1). Auditors: Opus 5.5, effort not set (row-161-audit, blocking: typo cue consumed content words), Opus 5.5, medium (row-161-audit-2, non-blocking). Relay passes: 1. Fix rounds: 1.
+- Verdict: non-blocking after fix round 1. Auditor's 22 routes: 6 silent wrong opens on 4bde667, 0 now. Open (non-blocking): "is it blokced?" with a task discussed now stays in Chat (one avoidable turn, never a wrong open); the source-reading routing test would miss a renamed or wrapped call; askLoose shows no notice on some failed fresh reads (same as prepareTasks); duplicate words in the `stop` set; looseJobs not cleared after a failed choice.
+- Not verified: the SwiftUI dispatch by driving the view; a phone test with the live mini.
