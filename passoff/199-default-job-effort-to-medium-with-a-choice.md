@@ -49,3 +49,7 @@ Round 2 (the coordinator gave this row HandoffCardView.swift and AssistantLink.s
 What is left owed.
 1. Not verified: a live card-edit against the home agent and a live start through the bridge (bridge starts stay off by default). The tap path is tested against a fake reply only.
 2. The confirmed level is kept by card number in memory, not by Mac: a card with the same number on another Mac after a choice would be refused at Approve (a safe refusal, never a wrong level). It is cleared on app restart.
+
+Polish (991019b). The card's summary line "sample-app · Opus · Default" named the worker tier (Assistant.tiers: Default runs Opus), not the effort, but it read as a level next to the control. It now reads "sample-app · Opus · Default tier" (`HandoffCardView.summary`); test `testTheCardsSummaryNamesTheTierAndNoEffort`. Screenshot: /private/tmp/claude-503/s/342914871781/scratchpad/199/199-card-light-default-polish.png.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 medium (2cd213e, rebased 90e3e6f, da82edd, 3a5212f, polish 991019b). Review: standard risk; builder evidence (byte match with start.py's target, 3 mutants plus 1 on the tap path, screenshots at default and largest size in light and dark) and a coordinator check of the screenshots. Owner decision 3 of 2026-12-16 applied: default Medium, Low and High on the card, an explicit level kept, nothing picks High on its own. test-weakening.py: none. Not verified: a live card-edit against the home agent and a live bridge start (bridge starts stay off).
