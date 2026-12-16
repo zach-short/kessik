@@ -65,3 +65,11 @@ Run 3 (261 s of probes): key table 22 of 22 cells match 2.1.346; dialog screens 
 - N5 (the sheet reads the active pane, the script needs one pane) stays open.
 - The trust answer for each scratch clone path is kept by Claude Code in its own config.
 - The bundle layout is not seen on the phone; the version line is checked by test only.
+
+### Fix round after the Deep review, 2026-12-16
+
+- F1: `JobReply.paneRead` no longer trims the version path, so "2.1.346 " and "2.1.346" plus a zero-width space read as no version on the phone, as in the script. Test `testThePaneReadDoesNotTrimTheVersionPath`; with the 18fce3b trim restored it fails 4 times (exit 65).
+- F2: scenario `version-outside-folder` (a listed 2.1.346 outside the versions folder, expected `not-sent identity`). A mutant that accepts any `/versions/` path passes the gate at 18fce3b (exit 0) and fails it now on that scenario (exit 1).
+- Gates at 1ff01be: `scripts/check-job-reply.sh` pass (230 screens, 36 scenarios, 3 tables); Kessik Home 578 tests, 0 failures, 1 skipped; Kessik build succeeded; check-public clean; `git diff --check` clean.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 (Default, board tier), effort medium, branch row-140-build, one resume after the turn limit. Deep review: Fable 5.2, effort high, at 18fce3b: non-blocking (F1 trim parity and F2 folder-check scenario fixed in 1ff01be; F3 build-hash pattern breadth, F4 81 ms of 150 ms with one sample, F5 p11.sh substring clone check left open). 55 adversarial paths refused; seven reviewer mutants each pass main's gate and fail this branch's. 18fce3b lists 2.1.348 from a P11 match (22/22 cells, 35/35 dialogs, live send 81 ms). test-weakening.py: none.
