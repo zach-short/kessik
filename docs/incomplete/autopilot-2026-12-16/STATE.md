@@ -154,6 +154,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 09:17 EST, Fable verification of 196 round 1: B1 closed; BLOCKING B1b: a plain right-to-left letter reorders digits and punctuation (`echo א ; . ./2 # 1` draws as an echo with a comment) and still gets Allow; invisible non-format marks pass. Fix round 2 of 2 (last) sent with the land step: decision Allow only for a printable ASCII input (U+0020-007E). If the round 2 verification finds a blocker, HOLD the row as pending.
 
+- 09:21 EST, hs109 polish 8c017a1 (N1-N5 with mutants), sign-off 3ec69ad; 4 gates PASS; test-weakening none (one existing check changed from ["why"] to .get("why"): same assertion, reports instead of crashing; coordinator reviewed). Landed locally on home-server main 3ec69ad; board committed; not pushed. Open: N6 (matcher reads the job-writable export; close before any kind is turned on), N7.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
