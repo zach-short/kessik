@@ -1,5 +1,7 @@
 # 141. Stop a job from planting a gitfile or a git config that the owner's git status runs
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-11 by the Kessik coordinator session, from blocking finding B1 of the item 134 Deep review (pre-existing; item 134 landed with it open).*
 
 **Model: Default (Opus 5.5); scope first; Deep review. Lane CG. Waits on nothing.**

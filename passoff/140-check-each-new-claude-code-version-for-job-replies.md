@@ -1,5 +1,7 @@
 # 140. Check each new Claude Code version for job replies, and close the item 113 gate gaps
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-11 by the Kessik coordinator session, from the Deep review 3 findings of item 113.*
 
 **Model: Default (Opus 5.5); Deep review. Lane CF. Waits on nothing.**
