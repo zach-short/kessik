@@ -1,5 +1,7 @@
 # 195. Start jobs through the bridge, behind a setting that ships off
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator as a child of item 12, after a reconciliation of items 12 and 13 against main (12a692b). Item 12 stays OPEN as the integration row for the job card, results and close, which wait on home-server item 107.*
 
 **Model: Default (Opus 5.5); independent review (significant risk). Lane C2. Waits on: home-server items 101, 106 (both landed), 108 (landed on home-server main 2430b9b, locally).**
