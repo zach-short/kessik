@@ -104,3 +104,4 @@ Read each worker result, verify its central claim directly, then assign the next
 ## Lessons about coordination
 
 - 2026-12-16, Antigravity headless runs: `agy -p --mode auto` without `--sandbox` auto-denies file reads in print mode, so the worker ends at once with a plausible "SUCCESS" status and no work (first N1 run: 14.5 s, 23.7k tokens wasted). `--mode auto --sandbox` allows edits, shell, and nested `agy -p` and `claude -p` calls. A coordinator must check commits, not the status field.
+- 2026-12-16, Antigravity sandbox: `--mode auto --sandbox` still auto-denies some shell commands in print mode ("command" permission). The Desk Antigravity worker ran 225 s and 224k tokens, then ended "SUCCESS" with no commits. Add `--settings '{"permissions":{"allow":["command(*)"]}}'` with `--sandbox`. Inside the sandbox PATH node is v22, not the mise node 26.
