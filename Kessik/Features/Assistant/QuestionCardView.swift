@@ -301,7 +301,7 @@ struct QuestionCardView: View {
     @ViewBuilder private func permission(_ request: Bridge.PendingRequest) -> some View {
         let refusal = Bridge.allowRefusal(request)
         Text(verbatim: "Task #\(request.job) asks to use \(request.tool ?? "a tool")").font(.appHeadline)
-        Text(refusal == nil ? "Input, in full" : "Start of the input").font(.appFootnote).foregroundStyle(Theme.textSecondary)
+        Text(request.inputCut == false ? "Input, in full" : "Start of the input").font(.appFootnote).foregroundStyle(Theme.textSecondary)
         Text(verbatim: Bridge.visibleInput(request.input ?? ""))
             .font(.system(.footnote, design: .monospaced))
             .textSelection(.enabled)

@@ -875,7 +875,7 @@ final class QuestionCardTests: XCTestCase {
     static let bigShown = #"{\"file_path\": \"/tmp/x.txt\", \"content\": \""# + String(repeating: "a", count: 3960)
     /// `bridge pending` as the CLI prints it for a choice question and a small permission request of job 7 and a
     /// permission request of job 8 whose input (5042 characters) is cut at 4000.
-    static let pendingLine = #"{"ok": true, "requests": [{"request_id": "Rq_question_000001", "job": 7, "kind": "question", "created": 1765400000, "seconds_left": 550, "questions": [{"question": "Which UI framework?", "header": "Framework", "multiSelect": false, "options": [{"label": "SwiftUI", "description": "Declarative"}, {"label": "UIKit", "description": "Imperative"}]}]}, {"request_id": "Rq_perm_small_0002", "job": 7, "kind": "permission", "created": 1765400001, "seconds_left": 551, "tool": "Bash", "input": "{\"command\": \"ls -la ~/Developer/sandbox/kessik-test\", \"description\": \"List files é\"}", "input_chars": 84, "input_cut": false, "input_sha256": "5a792f20f391306352570f48b97c70a769fd69bcdaa1d01e8e6c0c987562aeb7", "target": "job-7:Rq_perm_small_0002"}, {"request_id": "Rq_perm_big_000003", "job": 8, "kind": "permission", "created": 1765400002, "seconds_left": 552, "tool": "Write", "input": "\#(bigShown)", "input_chars": 5042, "input_cut": true, "input_sha256": "f60ee28b3f40b3713ac8fdf67fc135f2409346ad537a1b7c8723f7cb9c4fb0bb", "target": "job-8:Rq_perm_big_000003"}]}"#
+    static let pendingLine = #"{"ok": true, "requests": [{"request_id": "Rq_question_000001", "job": 7, "kind": "question", "created": 1765400000, "seconds_left": 550, "questions": [{"question": "Which UI framework?", "header": "Framework", "multiSelect": false, "options": [{"label": "SwiftUI", "description": "Declarative"}, {"label": "UIKit", "description": "Imperative"}]}]}, {"request_id": "Rq_perm_small_0002", "job": 7, "kind": "permission", "created": 1765400001, "seconds_left": 551, "tool": "Bash", "input": "{\"command\": \"ls -la ~/Developer/sandbox/kessik-test\", \"description\": \"List files\"}", "input_chars": 82, "input_cut": false, "input_sha256": "c77b63dd74b9148023f9ebd091ac46b13cad09005a965cd59735d8f9970088b6", "target": "job-7:Rq_perm_small_0002"}, {"request_id": "Rq_perm_big_000003", "job": 8, "kind": "permission", "created": 1765400002, "seconds_left": 552, "tool": "Write", "input": "\#(bigShown)", "input_chars": 5042, "input_cut": true, "input_sha256": "f60ee28b3f40b3713ac8fdf67fc135f2409346ad537a1b7c8723f7cb9c4fb0bb", "target": "job-8:Rq_perm_big_000003"}]}"#
 
     private func requests(_ job: Int) throws -> [Bridge.PendingRequest] {
         Bridge.requests(try Bridge.pending(fromReply: Self.pendingLine), job: job)
@@ -888,7 +888,7 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(try requests(7).map(\.requestId), ["Rq_question_000001", "Rq_perm_small_0002"])
         XCTAssertEqual(try requests(8).map(\.requestId), ["Rq_perm_big_000003"])
         XCTAssertEqual(try requests(9), [], "another job's requests never show")
-        XCTAssertEqual(try small().input, #"{"command": "ls -la ~/Developer/sandbox/kessik-test", "description": "List files é"}"#)
+        XCTAssertEqual(try small().input, #"{"command": "ls -la ~/Developer/sandbox/kessik-test", "description": "List files"}"#)
         XCTAssertEqual(try cut().input?.unicodeScalars.count, Bridge.inputShow)
         XCTAssertEqual(Bridge.waitingJobs(try Bridge.pending(fromReply: Self.pendingLine), among: [7, 9]), [7])
         XCTAssertThrowsError(try Bridge.pending(fromReply: #"{"ok": false, "error": "ValueError: pending takes no argument"}"#))
@@ -1129,7 +1129,7 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined(), request.inputSha256,
                        "the bridge's hash: every other Allow check passes")
         XCTAssertFalse(Bridge.mayAllow(request))
-        XCTAssertEqual(Bridge.allowRefusal(request)?.hasPrefix("The input holds characters that do not show as written"), true)
+        XCTAssertEqual(Bridge.allowRefusal(request)?.hasPrefix("The input has characters that may not show as they run"), true)
         XCTAssertEqual(Bridge.visibleInput(input),
                        #"{"command": "echo ok <U+2067><U+2066>; echo RAN-THE-SECOND-COMMAND #<U+2069><U+2066> # note: <U+2069><U+2069>"}"#)
         let calls = RecordedQuestionCalls()
@@ -1143,7 +1143,8 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(calls.calls, ["sign permission-deny job-7:Rq_perm_bidi_00010", "reply"])
         XCTAssertEqual(deny.word, "Denied")
         // Each hidden kind alone refuses the Allow; a plain input (accents included) still allows, drawn unchanged.
-        for scalar in ["\u{200B}", "\u{202E}", "\u{0007}", "\u{0085}", "\u{2028}", "\u{E000}", "\n", "\t"] {
+        for scalar in ["\u{200B}", "\u{202E}", "\u{0007}", "\u{0085}", "\u{2028}", "\u{E000}", "\n", "\t",
+                       "\u{034F}", "\u{FE0F}", "\u{180B}", "\u{3164}", "\u{00A0}", "\u{05D0}", "\u{0301}", "\u{0430}", "é", "\u{7F}"] {
             var bad = try small()
             bad.input = bad.input! + scalar
             bad.inputChars = bad.input!.unicodeScalars.count
@@ -1168,6 +1169,43 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertNotNil(checks.record(job: 41, path: path)?.start)
         checks.noteStart(job: 42, path: path, clock: nil)
         XCTAssertNil(checks.record(job: 42, path: path), "nothing to note makes no record")
+    }
+
+    /// Fix round 2, B1b: the bridge's own pending line for Bash `echo א ; . ./2 # 1`. Core Text draws it as
+    /// `echo 1 # 2/. . ; א`, an echo with a comment, while bash sources ./2. No Allow; a signed Deny works.
+    static let rtlLine = #"{"ok": true, "requests": [{"request_id": "Rq_perm_rtl_000011", "job": 7, "kind": "permission", "created": 1797430235, "seconds_left": 555, "tool": "Bash", "input": "{\"command\": \"echo א ; . ./2 # 1\"}", "input_chars": 33, "input_cut": false, "input_sha256": "d83e5023ebf2d1d76226682927f987171d807b6a7bb1ed5ec3b3e686562891d6", "target": "job-7:Rq_perm_rtl_000011"}]}"#
+
+    func testOnlyAPrintableASCIIInputOffersAllow() async throws {
+        let rtl = try XCTUnwrap(Bridge.requests(try Bridge.pending(fromReply: Self.rtlLine), job: 7).first)
+        XCTAssertEqual(SHA256.hash(data: Data(rtl.input!.utf8)).map { String(format: "%02x", $0) }.joined(), rtl.inputSha256)
+        XCTAssertEqual(rtl.input!.unicodeScalars.count, rtl.inputChars, "every round 1 check passes")
+        XCTAssertFalse(rtl.input!.unicodeScalars.contains(where: Bridge.hiddenScalar), "no format character in it")
+        XCTAssertEqual(Bridge.visibleInput(rtl.input!), #"{"command": "echo <U+05D0> ; . ./2 # 1"}"#)
+        var cases = [rtl]
+        // The five invisible marks the verifier found, each in an otherwise good input with the bridge's length and hash.
+        for mark in ["\u{034F}", "\u{FE0F}", "\u{180B}", "\u{3164}", "\u{00A0}"] {
+            var bad = try small()
+            bad.input = bad.input!.replacingOccurrences(of: "List", with: "List" + mark)
+            bad.inputChars = bad.input!.unicodeScalars.count
+            bad.inputSha256 = SHA256.hash(data: Data(bad.input!.utf8)).map { String(format: "%02x", $0) }.joined()
+            cases.append(bad)
+        }
+        for request in cases {
+            XCTAssertFalse(Bridge.mayAllow(request), request.input!)
+            XCTAssertEqual(Bridge.allowRefusal(request)?.hasPrefix("The input has characters that may not show as they run"), true)
+            let calls = RecordedQuestionCalls()
+            let allow = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls, [], "no signature and no reply")
+            XCTAssertEqual(allow.word, "Not sent")
+            XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true,
+                                                              approval: ["kind": "permission-allow", "target": request.target!]))
+            let deny = await QuestionCardSend.send(.deny, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls, ["sign permission-deny \(request.target!)", "reply"])
+            XCTAssertEqual((calls.payloads.first?["approval"] as? [String: Any])?["kind"] as? String, "permission-deny")
+            XCTAssertEqual(deny.word, "Denied")
+        }
+        XCTAssertTrue(Bridge.mayAllow(try small()), "a plain ASCII input still allows")
+        XCTAssertTrue(try small().input!.unicodeScalars.allSatisfy(Bridge.printableASCII))
     }
 
     func testReplyAndPendingAreBridgeVerbs() throws {

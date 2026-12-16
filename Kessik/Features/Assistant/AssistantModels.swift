@@ -1129,8 +1129,10 @@ extension Bridge {
         }
         // Fix round 1, B1: a scalar that draws as nothing or reorders the text (a direction mark, a zero-width
         // character, a control) could make the card show another command than the bytes the bridge runs.
-        if input.unicodeScalars.contains(where: hiddenScalar) {
-            return "The input holds characters that do not show as written, such as direction marks, so you can allow it only on the Mac. Deny still works here."
+        // Fix round 2, B1b: a right-to-left letter, an invisible mark, a combining mark or a look-alike can make the card
+        // draw another command than the bytes the bridge runs. Allow only an input of printable ASCII (U+0020 to U+007E).
+        if !input.unicodeScalars.allSatisfy(printableASCII) {
+            return "The input has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
         }
         let hash = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
         guard r.inputChars == input.unicodeScalars.count, r.inputSha256 == hash,
@@ -1152,12 +1154,16 @@ extension Bridge {
         }
     }
 
-    /// The input as the card draws it: each hidden scalar as a visible `<U+XXXX>`, so nothing in it draws as
-    /// nothing or turns the text around. An input with none is drawn unchanged.
+    /// The only scalars an input that can be allowed holds: printable ASCII, U+0020 to U+007E.
+    static func printableASCII(_ scalar: Unicode.Scalar) -> Bool { (0x20...0x7E).contains(scalar.value) }
+
+    /// The input as the card draws it: every scalar outside printable ASCII as a visible `<U+XXXX>`, so nothing in it
+    /// draws as nothing, turns the text around or looks like another letter. An input that can be allowed is drawn
+    /// unchanged, since it holds none.
     static func visibleInput(_ input: String) -> String {
         var out = ""
         for scalar in input.unicodeScalars {
-            if hiddenScalar(scalar) { out += String(format: "<U+%04X>", scalar.value) } else { out.unicodeScalars.append(scalar) }
+            if !printableASCII(scalar) { out += String(format: "<U+%04X>", scalar.value) } else { out.unicodeScalars.append(scalar) }
         }
         return out
     }
