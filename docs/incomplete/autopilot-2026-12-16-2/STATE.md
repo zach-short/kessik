@@ -54,6 +54,8 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 16:14 EST, builder 196 fix 3 (Opus 5.5 medium): 095f5e4, item c82c13a. Every space drawn as a dimmed middle dot; Core Text: B2 inputs identical at 0 of 115 pairs (115 of 115 with plain spaces); 703 tests. Fresh Deep review (Fable 5.2 high) launched.
 - 16:14 EST, builder 199 (Opus 5.5 medium): Medium default, job's own level kept, signed; control first unmounted (job card is HandoffCardView.swift), files extended 4331024, mounted; coordinator saw "Opus · Default" beside Medium: it was the tier, now "Default tier". 697 tests; byte match with start.py; mutants; screenshots. test-weakening none. Landed 17ef511, pushed.
 
+- 16:16 EST, fresh Deep review 196 (Fable 5.2 high) at c82c13a: B2 closed through SwiftUI Text; dot readable; replay 13/13. BLOCKING B3: SwiftUI Text hyphenates inside a word, drawing a "-" that is not in the input (representative vs representa-tive gave identical full-screen PNGs). Non-blocking: N1 use ␣, N2 tool name unchecked, N3 Read again keeps typed text. Fix round 4 (owner decision) sent: rows the card controls, one-line Text per row, tests that render the card's own view.
+
 ## Held
 
 ## Wakes
