@@ -322,20 +322,24 @@ extension JobStart {
     }
 
     /// The one choice of path for an approved job: the bridge when the owner's setting is on, else tmux. Either path's
-    /// failure is the start's failure; nothing here retries on the other path.
+    /// failure is the start's failure; nothing here retries on the other path. `checks` hears the start time and, for a
+    /// bridge job, its clone (items 191 and 195), also when the start fails after the bridge may have started it.
     @MainActor static func launch(_ job: Assistant.JobSpec, throughBridge: Bool, home: String?, testDigest: String?,
-                                  calls: JobStartCalls, current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+                                  calls: JobStartCalls, checks: JobGitCheck?, current: () -> Bool,
+                                  learned: (String) -> Void) async throws -> Launched {
         if throughBridge {
-            return try await startThroughBridge(job, home: home, calls: calls, current: current, learned: learned)
+            return try await startThroughBridge(job, home: home, calls: calls, checks: checks, current: current, learned: learned)
         }
-        return try await startDirect(job, home: home, testDigest: testDigest, calls: calls, current: current, learned: learned)
+        return try await startDirect(job, home: home, testDigest: testDigest, calls: calls, checks: checks,
+                                     current: current, learned: learned)
     }
 
     /// The start in tmux, as Kessik did it before item 195, call for call: the repo list when the home folder is
     /// not known yet, the tmux command, then the clock. `current` is the caller's active-Mac check; `learned` hears
     /// the home folder as soon as it is read.
     @MainActor static func startDirect(_ job: Assistant.JobSpec, home: String?, testDigest: String?, calls: JobStartCalls,
-                            current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+                                       checks: JobGitCheck? = nil, current: () -> Bool,
+                                       learned: (String) -> Void) async throws -> Launched {
         try await calls.connect()
         let home = await knownHome(home, calls: calls, learned: learned)
         guard current() else { throw Rejected(reason: "the active Mac changed") }
@@ -347,6 +351,7 @@ extension JobStart {
         var clock: String?
         if parsed == .started || parsed == .needsTrust {
             clock = try? await calls.run(JobGitCheck.clockCommand)
+            checks?.noteStart(job: job.id, path: job.path, clock: clock)
         }
         switch parsed {
         case .started, .alreadyRunning, .needsTrust: break
@@ -361,14 +366,15 @@ extension JobStart {
     /// signature, then `start`, and the clock after a start the bridge reports. Kessik's `check` runs first, as a
     /// second layer. A refusal, a bad reply or any other failure throws: this never falls back to `startDirect`.
     @MainActor static func startThroughBridge(_ job: Assistant.JobSpec, home: String?, calls: JobStartCalls,
-                                   current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+                                              checks: JobGitCheck? = nil, current: () -> Bool,
+                                              learned: (String) -> Void) async throws -> Launched {
         try await calls.connect()
         let home = await knownHome(home, calls: calls, learned: learned)
         guard current() else { throw Rejected(reason: "the active Mac changed") }
         try check(job, home: home ?? "")
         let fields = Bridge.StartFields(card: job.id, repo: job.repo, path: job.path, model: job.model,
                                         effort: Bridge.jobEffort, task: job.task)
-        let reply: Bridge.JobStarted
+        let start: String
         do {
             let ask = try Bridge.line("start-preview", payload: try Bridge.startPreviewPayload(fields, scope: .job))
             let preview = try Bridge.decode(Bridge.StartPreview.self, from: try await calls.run(Bridge.command(ask)))
@@ -377,19 +383,44 @@ extension JobStart {
                 try await calls.sign(target: target, level: level, job: job.id)
             }
             guard current() else { throw Rejected(reason: "the active Mac changed. Nothing was started") }
-            let start = try Bridge.line("start", payload: payload)
-            reply = try Bridge.decode(Bridge.JobStarted.self, from: try await calls.run(Bridge.command(start)))
+            start = Bridge.command(try Bridge.line("start", payload: payload))
         } catch let refused as Bridge.Refused {
             throw Rejected(reason: refusal(refused, home: home))
         }
-        let clone = try Bridge.checkedJobStarted(reply, job: job.id, session: job.session)
+        // From here the job may run whatever the phone hears: a timeout, a reply it cannot read, or one for another
+        // job leaves the card failed, so the git check is pointed at the clone the bridge makes (bridge/worktree.py
+        // `names`) and the note says to look (review N1). Only the bridge's own refusal means nothing runs.
+        let expected = (home ?? "") + "/Developer/sandbox/jobs/job-\(job.id)"
+        let reply: Bridge.JobStarted
+        do {
+            reply = try Bridge.decode(Bridge.JobStarted.self, from: try await calls.run(start))
+        } catch let refused as Bridge.Refused {
+            throw Rejected(reason: refusal(refused, home: home))
+        } catch {
+            checks?.noteStart(job: job.id, path: job.path, clock: nil, clone: expected)
+            throw Rejected(reason: mayRun(job.id, "the bridge did not answer in time"))
+        }
+        guard let clone = try? Bridge.checkedJobStarted(reply, job: job.id, session: job.session) else {
+            checks?.noteStart(job: job.id, path: job.path, clock: nil, clone: expected)
+            throw Rejected(reason: mayRun(job.id, "the bridge's reply did not name job \(job.id)"))
+        }
         switch reply.state {
         case "started", "needs-trust": break
-        case "exited": throw Rejected(reason: "Claude Code ended as soon as it started")
-        default: throw Rejected(reason: "the bridge did not say whether it started")
+        case "exited":
+            checks?.noteStart(job: job.id, path: job.path, clock: nil, clone: clone)
+            throw Rejected(reason: "Claude Code ended as soon as it started")
+        default:
+            checks?.noteStart(job: job.id, path: job.path, clock: nil, clone: clone)
+            throw Rejected(reason: mayRun(job.id, "the bridge did not say whether it started"))
         }
         let clock = try? await calls.run(JobGitCheck.clockCommand)
+        checks?.noteStart(job: job.id, path: job.path, clock: clock, clone: clone)
         return Launched(session: reply.session, folder: clone, clone: clone, needsTrust: reply.state == "needs-trust", clock: clock)
+    }
+
+    /// A failure after `start` was sent: the job may be running, so the owner looks first.
+    static func mayRun(_ job: Int, _ lead: String) -> String {
+        "\(lead); job \(job) may be running on the Mac in session job-\(job). Look before you do anything else"
     }
 
     /// The bridge's own reason, short enough that the card's note (200 characters) keeps all of it.

@@ -2117,8 +2117,8 @@ struct ChatView: View {
         }
         let learned = { (home: String) in assistant.macHome = home }
         let launched = try await JobStart.launch(job, throughBridge: throughBridge, home: assistant.macHome,
-                                                 testDigest: testDigest, calls: calls, current: current, learned: learned)
-        JobGitCheck(mac: mac, user: user).noteStart(job: job.id, path: job.path, clock: launched.clock, clone: launched.clone)
+                                                 testDigest: testDigest, calls: calls, checks: JobGitCheck(mac: mac, user: user),
+                                                 current: current, learned: learned)
         if launched.needsTrust { open(job: job.id) }   // Claude Code asks to trust a new folder; only a person can answer
     }
 

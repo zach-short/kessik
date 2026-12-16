@@ -530,6 +530,8 @@ private final class RecordedStartCalls: JobStartCalls {
     var previewReply: String?
     var startReply: String?
     var badTarget = false
+    /// Thrown by the `start` run, as MacLink's 20 s limit throws after the command was sent.
+    var startError: Error?
     let signature: [String: Any] = ["v": 1, "kind": "start-freetext", "sig": "c2lnbmF0dXJl", "key": "approval-biometric"]
 
     func connect() async throws { calls.append("connect") }
@@ -548,6 +550,7 @@ private final class RecordedStartCalls: JobStartCalls {
             return #"{"ok": true, "card": 41, "base": "\#(base)", "claude_home": "\#(home)", "level": 2, "target": "\#(target)"}"#
         }
         if command.hasPrefix(Bridge.program + " start ") {
+            if let startError { throw startError }
             return startReply ?? #"{"ok": true, "job": 41, "session": "job-41", "clone": "/Users/owner/Developer/sandbox/jobs/job-41", "branch": "job/41", "base": "aaaa", "level": 2, "state": "started"}"#
         }
         if command.contains(Tmux.startedMarker) { return Tmux.startedMarker + "\n" }
@@ -581,10 +584,24 @@ final class JobStartCallTests: XCTestCase {
         return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func launch(_ calls: RecordedStartCalls, bridge: Bool, home: String? = "/Users/owner",
+    private func launch(_ calls: RecordedStartCalls, bridge: Bool, home: String? = "/Users/owner", checks: JobGitCheck? = nil,
                         current: @escaping () -> Bool = { true }) async throws -> JobStart.Launched {
         try await JobStart.launch(Self.job, throughBridge: bridge, home: home, testDigest: nil, calls: calls,
-                                  current: current, learned: { _ in })
+                                  checks: checks, current: current, learned: { _ in })
+    }
+
+    private func gitChecks() throws -> JobGitCheck {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "item195-\(UUID().uuidString)"))
+        var mac = Host(name: "Mac", hostname: "example.invalid", username: "owner")
+        mac.id = UUID()
+        let checks = JobGitCheck(mac: mac, user: "agent", defaults: defaults)
+        checks.takeSnapshot([])
+        return checks
+    }
+
+    private func ended(_ id: Int, status: String = "finished") -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: "widget", path: Self.path, tier: "Default", model: "opus",
+                      task: "Fix it", status: status, lastEvent: "stop", updatedAt: "2026-12-16T09:00:00Z", archivedAt: nil)
     }
 
     override func setUp() {
@@ -598,7 +615,7 @@ final class JobStartCallTests: XCTestCase {
         let calls = RecordedStartCalls()
         var learned: String?
         let launched = try await JobStart.launch(Self.job, throughBridge: false, home: nil, testDigest: nil, calls: calls,
-                                                 current: { true }, learned: { learned = $0 })
+                                                 checks: nil, current: { true }, learned: { learned = $0 })
         XCTAssertEqual(calls.calls.first, "connect")
         let transcript = calls.calls.dropFirst().joined(separator: "\n--\n")
         let digest = SHA256.hash(data: Data(transcript.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -702,13 +719,65 @@ final class JobStartCallTests: XCTestCase {
         job.task = "/compact everything"
         do {
             _ = try await JobStart.launch(job, throughBridge: true, home: Self.home, testDigest: nil, calls: calls,
-                                          current: { true }, learned: { _ in })
+                                          checks: nil, current: { true }, learned: { _ in })
             XCTFail("must throw")
         } catch {}
         XCTAssertEqual(calls.calls, ["connect"], "JobStart.check refuses before any bridge call")
         let other = RecordedStartCalls()
         do { _ = try await launch(other, bridge: true, current: { false }); XCTFail("must throw") } catch {}
         XCTAssertEqual(other.calls, ["connect"], "another active Mac: nothing sent")
+    }
+
+    // Review N1: after `start` was sent, a timeout or a reply the app cannot use may hide a running job.
+
+    func testATimeoutAfterStartSaysLookAndPointsTheGitCheckAtTheClone() async throws {
+        let calls = RecordedStartCalls()
+        calls.startError = TimedOut()
+        let checks = try gitChecks()
+        do {
+            _ = try await launch(calls, bridge: true, checks: checks)
+            XCTFail("must throw")
+        } catch {
+            XCTAssertTrue(error is JobStart.Rejected)
+            XCTAssertTrue(error.localizedDescription.contains("the bridge did not answer in time; job 41 may be running on the Mac in session job-41. Look before you do anything else"), error.localizedDescription)
+            XCTAssertLessThanOrEqual(error.localizedDescription.count, 200)
+        }
+        XCTAssertFalse(calls.calls.contains { $0.contains("tmux") || $0.contains(Tmux.startedMarker) }, "\(calls.calls)")
+        XCTAssertEqual(calls.calls.filter { $0.hasPrefix(Bridge.program + " start ") }.count, 1, "no second start")
+        XCTAssertEqual(checks.folder(ended(41, status: "failed")), Self.clone, "the failed card's check reads the clone")
+    }
+
+    func testAMismatchedReplyAlsoPointsTheGitCheckAtTheClone() async throws {
+        let calls = RecordedStartCalls()
+        calls.startReply = #"{"ok": true, "job": 42, "session": "job-42", "clone": "/Users/owner/Developer/sandbox/jobs/job-42", "branch": "job/42", "state": "started"}"#
+        let checks = try gitChecks()
+        do { _ = try await launch(calls, bridge: true, checks: checks); XCTFail("must throw") } catch {
+            XCTAssertTrue(error.localizedDescription.contains("job 41 may be running on the Mac in session job-41"), error.localizedDescription)
+        }
+        XCTAssertEqual(checks.folder(ended(41, status: "failed")), Self.clone)
+    }
+
+    func testARefusalNotesNoClone() async throws {
+        let calls = RecordedStartCalls()
+        calls.startReply = #"{"ok": false, "error": "Refused: the breaker is on"}"#
+        let checks = try gitChecks()
+        do { _ = try await launch(calls, bridge: true, checks: checks); XCTFail("must throw") } catch {}
+        XCTAssertEqual(checks.folder(ended(41, status: "failed")), Self.path)
+        XCTAssertNil(checks.start(ended(41, status: "failed")))
+    }
+
+    // Review N2: the glue ChatView had (`noteStart` with the clone and the clock) is in `launch` now; ChatView passes
+    // the setting and its `JobGitCheck` only.
+
+    func testLaunchNotesTheCloneAndClockOnlyForABridgeStart() async throws {
+        let on = try gitChecks()
+        _ = try await launch(RecordedStartCalls(), bridge: true, checks: on)
+        XCTAssertEqual(on.folder(ended(41)), Self.clone)
+        XCTAssertNotNil(on.start(ended(41)))
+        let off = try gitChecks()
+        _ = try await launch(RecordedStartCalls(), bridge: false, checks: off)
+        XCTAssertEqual(off.folder(ended(41)), Self.path)
+        XCTAssertNotNil(off.start(ended(41)), "the tmux start still dates the check")
     }
 
     // The setting.
