@@ -89,3 +89,9 @@ wrong destinations (C5, C6, C7, U4 quoted; C14, C21, U6 other account).
 
 **Owed.** Drafts has no route to one draft, so a draft suggestion lands on the Drafts list with
 the draft named on the button. Row 184 owns the independent interaction check. No phone test.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-166-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 514 tests, 1 skipped, 0 failures; Kessik build succeeded). Frozen 30 replies: one-tap correct 1 -> 14, retype 13 -> 0, wrong destinations 0 -> 0; three mutants together fail 17 assertions.
+- Coordinator decisions: a draft suggestion opens the Drafts list with the draft named (a single-draft route needs DraftsView, another row; reversal: add that route); replies from an older mini that do not say whether outside text was read keep their buttons, as the board offer does (reversal: hide them).
+- Not verified: no device, screen walk or VoiceOver; the ChatView tap flow is covered by a source-reading test only; the held-out replies were written by the builder; no independent review.
