@@ -972,3 +972,30 @@ final class LooseTaskWordTests: XCTestCase {
         XCTAssertNil(LooseTaskRoute.confirm(57, offered: offered, fresh: fresh.filter { $0.id != 57 }))
     }
 }
+
+/// Item 166: a suggestion tap in Chat only opens a page. Mutation guard: a tap that approves,
+/// sends or changes anything fails here.
+@MainActor
+final class ChatSuggestionTapTests: XCTestCase {
+    func testASuggestionTapOnlyOpensAPageAfterAFreshConfirm() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
+                              encoding: .utf8)
+        func body(_ name: String) -> String {
+            guard let start = text.range(of: "private func \(name)(") else { return "" }
+            let rest = text[start.upperBound...]
+            guard let end = rest.range(of: "\n    }\n") else { return "" }
+            return String(rest[..<end.lowerBound])
+        }
+        let tap = body("openSuggestion")
+        XCTAssertFalse(tap.isEmpty)
+        for action in ["approve(", "reject(", "send(", "submit(", "closeTask(", "start(", "write(", "restore(",
+                       "runRequestedTest(", "openActivity(", "outbox.submit", "outbox.draft", "outbox.restore", "prepareProjectDraft", "task-ask", "openDiscussion("] {
+            XCTAssertFalse(tap.contains(action), "a suggestion tap reaches \(action)")
+        }
+        XCTAssertTrue(tap.contains("stamp.account == account, offer.account == account"))
+        XCTAssertTrue(tap.contains("let destination = ChatSuggestion.confirm(offer, fresh: fresh)"))
+        XCTAssertTrue(body("suggestionsLive").contains("suggestionStamp == SuggestionStamp(message: message.id, account: questionAccount)"))
+        XCTAssertTrue(text.contains("// A reply read under another account offers nothing here.\n            suggestionStamp = nil"))
+    }
+}
