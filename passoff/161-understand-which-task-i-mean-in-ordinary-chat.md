@@ -80,3 +80,73 @@ Tuning counter: 2 of 6 candidates, stopped at the first verified target.
 **Left owed.** A phone test with the live mini: ask a loose question, check that the discussion
 opens on the right task and that the worker receives nothing. Word forms beyond simple stems
 (rotation and rotate) are not matched. The synonym list is small and fixed.
+
+## Close-out, 2026-12-15 (fix round 1)
+
+Continued on `row-161-build-pass2` (row-161-build plus main; main had only non-Swift commits).
+
+**B1, fixed.** The typo-tolerant progress check removed any 5+ letter word one letter away from a
+progress word, and a question with no words left fell back to the task discussed last. "Did the
+stack fix land?", "did the parsing fix pass?" and "did the broker fix work?" each opened #41. Now
+(TaskLine.swift, `LooseTaskQuestion`):
+- A word one letter away from a progress word ("stack", "parsing", "broker", "finsh") is never
+  dropped while reading the text. It counts as a word that names work when a plain progress word
+  stands beside it or when a current task uses it. Only otherwise is it read as a mistyped
+  progress word.
+- The task discussed last is used only when the question points back ("it", "its", "this",
+  "that") and no word was left unexplained. "Did the stack fix land?" never means #41.
+- A plain progress word that is also in a task's name ("the stuck fix", a job "Fix stuck uploads")
+  names that task when another progress word remains. When the question points back and such a
+  word names another task, the question stays in Chat.
+- A word as written beats a word one letter away when two tasks fit ("stack" is #90's word, not
+  #91's "stuck").
+The three questions are tests (#90 "Add stack trace to crash reports" present in the first, and
+also absent, where the question stays in Chat). On 4bde667 they fail: each returns #41
+(commit 41d5a55 holds the tests alone; run log shows 4 assertion failures).
+
+**N1, made real.** `sendPending` now keeps the board read last (`let boardRead = boardProject`)
+before it clears the board state, and the loose route uses it. The project of the task discussed
+last still comes first. Test: with no task discussed, a home-server board read opens #57, a
+kessik read opens #41, a site read offers both; with #63 discussed, kessik wins over a home-server
+read.
+
+**N2, made testable.** `LooseTaskRoute.of(...)` (TaskLine.swift) is a pure function that returns
+the destination: `.taskAsk(job)`, `.choose(jobs)` or `.chat`. It has no worker case. ChatView
+calls it before and after the fresh read and performs the result. Tests: a resolved question
+returns `.taskAsk`; the frozen evening and the probes score the same through this route as
+through the frozen router; a source check fails if `askLoose` or `chooseLoose` names
+`openThread`, `TaskThreadTarget`, `send(`, `openActivity` or `approve(`, or if the `.taskAsk` case
+does not call `openDiscussion`. The auditor's mutation (`.taskAsk` to `openThread(item)`) was
+applied and run: 3 assertions in `testChatOpensOnlyTheReadOnlyDiscussionForALooseQuestion` failed, then the file was restored.
+
+**N3, fixed.** A tapped choice now reads the jobs again (`freshJobs`) and opens only if
+`LooseTaskRoute.confirm` finds the same job as offered: same number, project, path, task and
+session, current and unarchived. Tested for a match, a task not offered, an archived task, a
+changed task and a missing task.
+
+**N4, disclosed.** The held-out evening arrived in 4bde667 together with the resolver. Git cannot
+show that it was written before the resolver; that claim in the first close-out is unproven.
+The round 1 probes below were committed alone in 41d5a55, before the fix commit.
+
+**N5, open.** The refusal list is fixed words. "Did the auth fix pass, kick it off again" is
+accepted as a question. It can reach only the read-only task-ask, never the worker.
+
+**Measured.** The frozen evening, its expected answers and the scorer are byte-identical to 3e93311
+and 4bde667. Unseen typo probes (18, written before this fix, in `LooseTaskWordTests.probes`, run
+with #41 discussed last and kessik active, jobs #90 and #91 added):
+
+| Set | Before (4bde667) | After |
+|---|---|---|
+| Frozen evening (16) | 0 wrong, 0 avoidable, 0 numbers | 0 wrong, 0 avoidable, 0 numbers |
+| Held-out evening (12) | 0 wrong, 1 avoidable | 0 wrong, 1 avoidable |
+| Baseline / naive on frozen | 0/12/12, 1/7/6 | 0/12/12, 1/7/6 (unchanged) |
+| Round 1 probes (18) | 8 silent wrong opens (all #41), 1 avoidable | 0 wrong, 2 avoidable |
+
+The two avoidable probes stay safe: "is the backup log thing runing?" stays in Chat, and "is that
+stuck fix done?" stays in Chat because it points back while "stuck" names #91. Timings: loose-test
+run before the fix 242 s (with build); candidate 3 (this fix) 108 s; full suite 140 s (478 tests, 1 skipped, 0 failures; 471 before plus 7 new).
+Tuning counter: 3 of 6 candidates used (1 this round), stopped at the first verified target.
+
+**Left owed.** The phone test with the live mini. Word forms beyond simple stems. The synonym
+list is fixed. N5 above. The routing seam between `LooseTaskRoute` and the view is checked by
+reading the source, not by driving the view.

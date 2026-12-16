@@ -1099,6 +1099,12 @@ struct LooseTaskQuestion: Equatable {
     let generic: [String]
     /// An explicit task number, as in "did task 57 pass".
     let number: Int?
+    /// Words one letter away from a progress word, such as "stack" (stuck) or "finsh" (finish).
+    let near: [String]
+    /// The plain progress words in the question.
+    let cueWords: [String]
+    /// The question says "it", "this" or "that", so it may mean the task discussed last.
+    let pointsBack: Bool
 
     static let maxChoices = 3
 
@@ -1131,6 +1137,7 @@ struct LooseTaskQuestion: Equatable {
         "them", "they", "those", "these", "which", "who", "when", "can", "could", "would", "will",
         "not", "no", "yes",
     ]
+    private static let pointers: Set<String> = ["it", "its", "this", "that", "thats"]
     private static let genericWords: Set<String> = [
         "fix", "fixes", "change", "changes", "update", "updates", "bug", "issue", "patch", "pr",
         "request", "task", "job", "worker", "thing", "things", "stuff", "work", "number",
@@ -1164,7 +1171,7 @@ struct LooseTaskQuestion: Equatable {
         let words = Self.words(clean)
         guard !words.isEmpty, words.allSatisfy({ !Self.actions.contains($0) }),
               clean.hasSuffix("?") || words.contains(where: Self.questionWords.contains),
-              words.contains(where: Self.isCue) else { return nil }
+              words.contains(where: { Self.cues.contains($0) || Self.nearCue($0) }) else { return nil }
         var number: Int?
         for (index, word) in words.enumerated() where word.allSatisfy(\.isNumber) {
             let before = index > 0 ? words[index - 1] : ""
@@ -1174,27 +1181,37 @@ struct LooseTaskQuestion: Equatable {
         }
         self.number = number
         let rest = words.filter {
-            !Self.stop.contains($0) && !Self.questionWords.contains($0) && !Self.isCue($0) && !$0.allSatisfy(\.isNumber)
+            !Self.stop.contains($0) && !Self.questionWords.contains($0) && !Self.cues.contains($0)
+                && !$0.allSatisfy(\.isNumber)
         }
-        terms = rest.filter { !Self.genericWords.contains($0) }
+        // A word one letter away from a progress word ("stack" and "stuck") may name the work.
+        // It is never dropped here; `match` decides with the jobs in view.
+        near = rest.filter(Self.nearCue)
+        terms = rest.filter { !Self.genericWords.contains($0) && !Self.nearCue($0) }
         generic = rest.filter { Self.genericWords.contains($0) }
+        cueWords = words.filter(Self.cues.contains)
+        pointsBack = words.contains(where: Self.pointers.contains)
     }
 
-    private static func isCue(_ word: String) -> Bool {
-        if cues.contains(word) { return true }
-        // A typing error in a cue counts, but "change" is a name for a task, not "changed".
-        guard word.count >= 5, !genericWords.contains(word) else { return false }
+    /// One letter away from a progress word, as in "finsh". "Change" names a task, not "changed".
+    private static func nearCue(_ word: String) -> Bool {
+        guard word.count >= 5, !cues.contains(word), !genericWords.contains(word) else { return false }
         return cues.contains { $0.count >= 5 && distance($0, word) <= 1 }
     }
 
     /// True when the owner's word names the evidence word: the same word, a stem, a synonym,
     /// a clear abbreviation or a one-letter typing error.
     static func same(_ said: String, _ known: String) -> Bool {
-        if said == known || stem(said) == stem(known) { return true }
-        if synonyms.contains(where: { $0.contains(said) && $0.contains(known) }) { return true }
-        if said.count >= 4, known.count > said.count, known.hasPrefix(said) { return true }
+        if plain(said, known) { return true }
         guard said.count >= 4, known.count >= 4, said.first == known.first else { return false }
         return distance(said, known) <= (said.count >= 8 ? 2 : 1)
+    }
+
+    /// The same word, a stem, a synonym or a clear abbreviation: no typing error.
+    static func plain(_ said: String, _ known: String) -> Bool {
+        if said == known || stem(said) == stem(known) { return true }
+        if synonyms.contains(where: { $0.contains(said) && $0.contains(known) }) { return true }
+        return said.count >= 4 && known.count > said.count && known.hasPrefix(said)
     }
 
     private static func stem(_ word: String) -> String {
@@ -1249,22 +1266,51 @@ struct LooseTaskQuestion: Equatable {
             let found = open.filter { $0.id == number }
             return found.count == 1 ? .one(found[0]) : .none
         }
+        let known = open.map { (job: $0, words: Self.evidence($0, messages: messages)) }
+        // A near word names the work when a plain progress word stands beside it ("did the stack
+        // fix land?") or when a current task uses it. Only otherwise is it a mistyped progress word.
+        let named = near.filter { word in
+            !cueWords.isEmpty || known.contains { $0.words.contains { Self.same(word, $0) } }
+        }
+        let misspelled = near.count - named.count
+        let terms = self.terms + named
         if terms.isEmpty {
-            // "Did it pass?" names the task this chat discussed last, and nothing else.
-            guard let last else { return .none }
+            // A progress word that is also in a task's name ("the stuck fix") may name that task.
+            let naming = Set(cueWords.filter { word in
+                known.contains { $0.words.contains { Self.stem($0) == Self.stem(word) } }
+            })
+            let another = cueWords.filter { !naming.contains($0) }.count + misspelled > 0
+            guard pointsBack else {
+                // "Did the stack fix land?" names a task. It never means the task discussed last.
+                guard another, !naming.isEmpty else { return .none }
+                return Self.best(terms: cueWords.filter(naming.contains), generic: generic, known: known, active: active)
+            }
+            // "Did it pass?" names the task this chat discussed last, and nothing else. A word left
+            // unexplained, or a progress word that names another task, makes that uncertain.
+            guard misspelled == 0, let last else { return .none }
+            if another, known.contains(where: { item in
+                item.job.id != last && naming.contains { word in item.words.contains { Self.stem($0) == Self.stem(word) } }
+            }) { return .none }
             let found = open.filter { $0.id == last }
             return found.count == 1 ? .one(found[0]) : .none
         }
-        let scored: [(job: Assistant.Job, hits: Int, extra: Int)] = open.compactMap { job in
-            let known = Self.evidence(job, messages: messages)
-            let hits = terms.filter { term in known.contains { Self.same(term, $0) } }.count
+        return Self.best(terms: terms, generic: generic, known: known, active: active)
+    }
+
+    private static func best(terms: [String], generic: [String], known: [(job: Assistant.Job, words: Set<String>)],
+                             active: String?) -> Match {
+        let scored: [(job: Assistant.Job, hits: Int, plain: Int, extra: Int)] = known.compactMap { job, words in
+            let hits = terms.filter { term in words.contains { Self.same(term, $0) } }.count
             let fits = hits == terms.count || (terms.count >= 3 && hits >= terms.count - 1)
             guard fits else { return nil }
-            let extra = generic.filter { word in known.contains { Self.same(word, $0) } }.count
-            return (job, hits, extra)
+            // A word as written beats a word one letter away: "stack" is #90's word, not "stuck".
+            let plain = terms.filter { term in words.contains { Self.plain(term, $0) } }.count
+            let extra = generic.filter { word in words.contains { Self.same(word, $0) } }.count
+            return (job, hits, plain, extra)
         }
         guard let best = scored.map(\.hits).max() else { return .none }
         var fitting = scored.filter { $0.hits == best }
+        if let top = fitting.map(\.plain).max() { fitting = fitting.filter { $0.plain == top } }
         if let top = fitting.map(\.extra).max() { fitting = fitting.filter { $0.extra == top } }
         if fitting.count > 1, let active {
             let here = fitting.filter { $0.job.repo == active }
@@ -1272,8 +1318,46 @@ struct LooseTaskQuestion: Equatable {
         }
         switch fitting.count {
         case 1: return .one(fitting[0].job)
-        case 2...Self.maxChoices: return .choice(fitting.map(\.job).sorted { $0.id < $1.id })
+        case 2...maxChoices: return .choice(fitting.map(\.job).sorted { $0.id < $1.id })
         default: return .none
         }
+    }
+}
+
+/// Item 161: where Chat sends a question in loose words. ChatView performs exactly this result,
+/// so the tests check the real destination. No case reaches the worker.
+enum LooseTaskRoute: Equatable {
+    /// The read-only discussion (`task-ask`) for this job. Never the worker's own thread.
+    case taskAsk(Assistant.Job)
+    /// Two or three tasks fit. The owner chooses; each line shows its project and number.
+    case choose([Assistant.Job])
+    /// Not a question about a task, or no current task fits. The text goes to Chat.
+    case chat
+
+    static func of(_ text: String, root: Bool, fromComposer: Bool, jobs: [Assistant.Job],
+                   messages: [Assistant.Message], lastAsked: Int?, boardRead: String?) -> Self {
+        guard root, fromComposer, let loose = LooseTaskQuestion(text) else { return .chat }
+        let active = activeProject(lastAsked: lastAsked, jobs: jobs, boardRead: boardRead)
+        switch loose.match(jobs: jobs, messages: messages, active: active, last: lastAsked) {
+        case .one(let job): return .taskAsk(job)
+        case .choice(let fitting): return .choose(fitting)
+        case .none: return .chat
+        }
+    }
+
+    /// The project that breaks a tie: the task this chat discussed last, else the board read last.
+    static func activeProject(lastAsked: Int?, jobs: [Assistant.Job], boardRead: String?) -> String? {
+        lastAsked.flatMap { id in jobs.first { $0.id == id }?.repo } ?? boardRead
+    }
+
+    /// The owner tapped one of the offered tasks. It opens only if a fresh read still shows that
+    /// same task, current and unarchived.
+    static func confirm(_ id: Int, offered: [Assistant.Job], fresh: [Assistant.Job]) -> Assistant.Job? {
+        guard let before = offered.first(where: { $0.id == id }) else { return nil }
+        let now = fresh.filter { $0.id == id }
+        guard now.count == 1, let job = now.first, job.archivedAt == nil, TaskItem(job: job) != nil,
+              job.repo == before.repo, job.path == before.path, job.task == before.task,
+              job.session == before.session else { return nil }
+        return job
     }
 }
