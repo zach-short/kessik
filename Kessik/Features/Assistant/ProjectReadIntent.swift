@@ -53,7 +53,8 @@ enum ProjectReadIntent {
     }
 
     /// Use only a listed project. Ignore spaces and separators after checking the literal spelling.
-    private static func project(_ phrase: String, names: [String]) -> String {
+    /// Empty when no single listed project matches.
+    static func project(_ phrase: String, names: [String]) -> String {
         func key(_ name: String) -> String {
             name.lowercased().filter { $0.isLetter || $0.isNumber }
         }

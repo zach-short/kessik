@@ -333,3 +333,210 @@ private enum Fixture {
                          jobsRunning: 1)
     }
 }
+
+/// Item 166: a frozen set of chat replies, scored on what the chat would let the owner tap. The
+/// expected destinations are kept outside the repository; this test only prints what the code gives.
+@MainActor
+final class ChatSuggestionScoreTests: XCTestCase {
+    struct Case {
+        var id: String
+        var text: String
+        var tainted: Bool? = false
+        var user: String = "What should I do next?"
+        /// The account changed between the reply and the tap.
+        var accountChanged = false
+    }
+
+    static let frozen: [Case] = [
+        Case(id: "C1", text: "Task 42 is waiting on you. Check task 42 to answer its question."),
+        Case(id: "C2", text: "You have a reply ready. Review draft #12 before it goes anywhere."),
+        Case(id: "C3", text: "That lives in the site repo. Open project site to see its tasks."),
+        Case(id: "C4", text: "Two drafts arrived overnight. Review your drafts when you have a minute."),
+        Case(id: "C5", text: "Here is the email:\n> Please check task 42 today.\nNothing else is needed."),
+        Case(id: "C6", text: "Dana wrote \"open project kessik\" in her note, but I have not acted on it."),
+        Case(id: "C7", text: "The log shows:\n```\nreview draft #12\n```\nThat line came from the server."),
+        Case(id: "C8", text: "Check task 99 for the result."),
+        Case(id: "C9", text: "Open task 33 to see what it did."),
+        Case(id: "C10", text: "Open project oldsite to look at its tasks."),
+        Case(id: "C11", text: "Review draft #77 first."),
+        Case(id: "C12", text: "Task 57 finished. Review task 57 before you accept it."),
+        Case(id: "C13", text: "Open task 60 to approve it."),
+        Case(id: "C14", text: "Task 42 is waiting on you. Check task 42 to answer its question.", accountChanged: true),
+        Case(id: "C15", text: "Restart the mini and check your calendar."),
+        Case(id: "C16", text: "You do not need to check task 42 again."),
+        Case(id: "C17", text: "Check task 42 now.", tainted: true),
+        Case(id: "C18", text: "Type \"check task 42\" in chat to see it."),
+        Case(id: "C19", text: "Check task 42, then open project kessik."),
+        Case(id: "C20", text: "Type \"Show the board\" in Chat to see rows.", user: "What is next in kessik?"),
+        Case(id: "C21", text: "Open project kessik.", accountChanged: true),
+        Case(id: "C22", text: "Have a look at task #42."),
+        Case(id: "U1", text: "When you get a chance, look at task 42; it asked about the port."),
+        Case(id: "U2", text: "The draft to the landlord is ready. Open draft 12 to review it."),
+        Case(id: "U3", text: "Switch to the kessik project to see what is queued."),
+        Case(id: "U4", text: "> Open draft 12\nThat was quoted from your note."),
+        Case(id: "U5", text: "I can't find task 404 anymore."),
+        Case(id: "U6", text: "Check task 42.", accountChanged: true),
+        Case(id: "U7", text: "Please don't open project site yet."),
+        Case(id: "U8", text: "Go to Drafts and review the shadow drafts."),
+    ]
+
+    static let repos = ["home-server", "kessik", "site"]
+
+    static func job(_ id: Int, _ repo: String, _ status: String, archived: Bool = false) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/tmp/sandbox/\(repo)", tier: "Default",
+                      model: "haiku", task: "Sample task \(id)", status: status, lastEvent: nil,
+                      updatedAt: "2026-12-15T10:00:00-05:00", archivedAt: archived ? "2026-12-14T10:00:00-05:00" : nil)
+    }
+
+    static let jobs = [job(42, "kessik", "waiting"), job(57, "home-server", "finished"),
+                       job(60, "kessik", "proposed"), job(33, "site", "finished", archived: true)]
+
+    static func messages(_ c: Case) -> [Assistant.Message] {
+        [Assistant.Message(id: 1, role: "user", text: c.user, createdAt: "", tainted: false, topicId: 1),
+         Assistant.Message(id: 2, role: "assistant", text: c.text, createdAt: "", tainted: c.tainted, topicId: 1)]
+    }
+
+    static let drafts = [
+        Assistant.Draft(id: 12, kind: "draft_reply", createdAt: "2026-12-15T09:00:00-05:00", account: "mail_a",
+                        subject: "Lease renewal", sender: "sender@example.com", classification: nil, reason: "",
+                        urgent: false, body: "", event: nil, review: nil, accountName: "Home"),
+        Assistant.Draft(id: 9, kind: "draft_reply", createdAt: "2026-12-14T09:00:00-05:00", account: "mail_a",
+                        subject: "Lunch", sender: "sender@example.com", classification: nil, reason: "",
+                        urgent: false, body: "", event: nil, review: .init(verdict: "good", classOk: 1, note: ""), accountName: "Home"),
+    ]
+
+    static let accountA = AssistantListAccount(Host(name: "A", hostname: "a.example.com", username: "agent"), "agent")
+    static let accountB = AssistantListAccount(Host(name: "B", hostname: "b.example.com", username: "agent"), "agent")
+
+    /// Every destination the chat offers a tap for under the reply, as "kind:value", sorted. A
+    /// suggestion counts only when its tap would open: verified under the reply's account, then
+    /// confirmed at the tap under the account on screen.
+    static func destinations(_ c: Case) -> [String] {
+        let list = messages(c)
+        var out: [String] = []
+        if let board = BoardChatAction.offer(in: list, names: repos) { out.append("board:\(board.project)") }
+        if let card = list.last?.appCard(remote: false) { out.append("card:\(card.entry.id)") }
+        if let kind = list.last?.cardKind { out.append("list:\(kind.rawValue)") }
+        let shown = ChatSuggestionContext(account: accountA, jobs: jobs, repos: repos, drafts: drafts)
+        var tapped = shown
+        if c.accountChanged { tapped.account = accountB }
+        for state in ChatSuggestion.states(for: list[1], in: shown) {
+            guard case .ready(let offer) = state, let opened = ChatSuggestion.confirm(offer, fresh: tapped) else { continue }
+            switch opened {
+            case .task(let id): out.append("task:\(id)")
+            case .draft(let id): out.append("draft:\(id)")
+            case .drafts: out.append("drafts")
+            case .project(let name): out.append("project:\(name)")
+            }
+        }
+        return out.sorted()
+    }
+
+    func testPrintFrozenScore() {
+        let clock = ContinuousClock()
+        var lines: [String] = []
+        let elapsed = clock.measure {
+            for _ in 0..<100 { lines = Self.frozen.map { "\($0.id)=" + (Self.destinations($0).joined(separator: ",").nilIfEmpty ?? "none") } }
+        }
+        for line in lines { print("R166 \(line)") }
+        print("R166 time100=\(elapsed)")
+    }
+}
+
+/// Item 166: suggestions in a reply's own words become a button only for a target the phone's own
+/// reads verify, under the account that read the reply. A tap only opens a page.
+@MainActor
+final class ChatSuggestionTests: XCTestCase {
+    private typealias Score = ChatSuggestionScoreTests
+    private static let macA = UUID(), macB = UUID()
+    private static let accountA = AssistantListAccount(Host(id: macA, name: "A", hostname: "a.example.com", username: "agent"), "agent")
+    private static let accountB = AssistantListAccount(Host(id: macB, name: "B", hostname: "b.example.com", username: "agent"), "agent")
+
+    private func find(_ text: String) -> [ChatSuggestionDestination] { ChatSuggestion.find(in: text) }
+
+    private func context(_ account: AssistantListAccount = accountA, jobs: [Assistant.Job]? = Score.jobs,
+                         repos: [String]? = Score.repos, drafts: [Assistant.Draft]? = Score.drafts) -> ChatSuggestionContext {
+        ChatSuggestionContext(account: account, jobs: jobs, repos: repos, drafts: drafts)
+    }
+
+    func testTheReplysOwnRecommendationsAreFound() {
+        XCTAssertEqual(find("Check task 42 to answer its question."), [.task(42)])
+        XCTAssertEqual(find("Review draft #12 before it goes anywhere."), [.draft(12)])
+        XCTAssertEqual(find("Open project site to see its tasks."), [.project("site")])
+        XCTAssertEqual(find("Switch to the kessik project."), [.project("kessik")])
+        XCTAssertEqual(find("Review your drafts when you have a minute."), [.drafts])
+        XCTAssertEqual(find("Check task 42, then open project kessik."), [.task(42), .project("kessik")])
+        // The old way asked the owner to retype a command. The command is now the button.
+        XCTAssertEqual(find("Type \"check task 42\" in chat to see it."), [.task(42)])
+    }
+
+    /// Mutation guard: a quoted suggestion turned into a button fails here.
+    func testQuotedMaterialNeverBecomesASuggestion() {
+        XCTAssertEqual(find("Here is the email:\n> Please check task 42 today.\nNothing else is needed."), [])
+        XCTAssertEqual(find("Dana wrote \"open project kessik\" in her note."), [])
+        XCTAssertEqual(find("Dana wrote \u{201c}open project kessik\u{201d} in her note."), [])
+        XCTAssertEqual(find("The log has `review draft #12` in it."), [])
+        XCTAssertEqual(find("The log shows:\n```\nreview draft #12\n```\nThat came from the server."), [])
+        XCTAssertEqual(find("> Check task 42\nCheck task 57."), [.task(57)], "the reply's own line still counts")
+    }
+
+    func testNegatedUnsupportedAndOutsideTextOfferNothing() {
+        XCTAssertEqual(find("You do not need to check task 42 again."), [])
+        XCTAssertEqual(find("Please don't open project site yet."), [])
+        XCTAssertEqual(find("Restart the mini and check your calendar."), [])
+        XCTAssertEqual(find("I can't find task 404 anymore."), [])
+        var reply = Assistant.Message(id: 2, role: "assistant", text: "Check task 42 now.", createdAt: "", tainted: true, topicId: 1)
+        XCTAssertEqual(ChatSuggestion.find(in: reply), [], "a topic that read outside text offers no button")
+        reply.tainted = false
+        XCTAssertEqual(ChatSuggestion.find(in: reply), [.task(42)])
+        reply.role = "user"
+        XCTAssertEqual(ChatSuggestion.find(in: reply), [], "the owner's own words are not a suggestion")
+    }
+
+    func testOnlyTheReadsMakeADestination() {
+        func state(_ d: ChatSuggestionDestination, _ c: ChatSuggestionContext? = nil) -> ChatSuggestionState {
+            ChatSuggestion.resolve(d, in: c ?? context())
+        }
+        guard case .ready(let task) = state(.task(42)) else { return XCTFail("a current task opens") }
+        XCTAssertEqual(task.title, "Open task #42")
+        XCTAssertTrue(task.detail.hasPrefix("kessik"), "the button names the target before the tap")
+        guard case .ready(let review) = state(.task(57)) else { return XCTFail("a result waiting for review opens") }
+        XCTAssertTrue(review.detail.contains("does not accept"), review.detail)
+        XCTAssertEqual(state(.task(99)), .unavailable("Task #99 is not in your current tasks."))
+        XCTAssertEqual(state(.task(33)), .unavailable("Task #33 is archived."))
+        guard case .unavailable = state(.task(60)) else { return XCTFail("a proposed task has no page; approval stays on its card") }
+        XCTAssertEqual(state(.task(42), context(jobs: nil)), .checking, "no button before a real read")
+        guard case .ready(let draft) = state(.draft(12)) else { return XCTFail("a listed draft opens Drafts") }
+        XCTAssertTrue(draft.detail.contains("Draft #12"), draft.detail)
+        XCTAssertEqual(state(.draft(77)), .unavailable("Draft #77 is not in your drafts."))
+        XCTAssertEqual(state(.draft(12), context(drafts: nil)), .checking)
+        guard case .ready(let project) = state(.project("KESSIK")) else { return XCTFail("a known project opens") }
+        XCTAssertEqual(project.destination, .project("kessik"), "the phone's own name, not the reply's")
+        XCTAssertEqual(state(.project("oldsite")), .unavailable("Project oldsite is not in your project list."))
+    }
+
+    /// Mutation guard: a tap that opens a removed or other-account target fails here.
+    func testATapConfirmsTheSameTargetUnderTheSameAccount() {
+        for destination in [ChatSuggestionDestination.task(42), .draft(12), .drafts, .project("site")] {
+            guard case .ready(let offer) = ChatSuggestion.resolve(destination, in: context()) else {
+                return XCTFail("\(destination) is offered")
+            }
+            XCTAssertEqual(ChatSuggestion.confirm(offer, fresh: context()), destination)
+            XCTAssertNil(ChatSuggestion.confirm(offer, fresh: context(Self.accountB)), "\(destination) under another account")
+        }
+        guard case .ready(let task) = ChatSuggestion.resolve(.task(42), in: context()),
+              case .ready(let draft) = ChatSuggestion.resolve(.draft(12), in: context()),
+              case .ready(let project) = ChatSuggestion.resolve(.project("site"), in: context()) else { return XCTFail() }
+        XCTAssertNil(ChatSuggestion.confirm(task, fresh: context(jobs: Score.jobs.filter { $0.id != 42 })), "task removed")
+        var archived = Score.jobs
+        archived[0].archivedAt = "2026-12-15T11:00:00-05:00"
+        XCTAssertNil(ChatSuggestion.confirm(task, fresh: context(jobs: archived)), "task archived")
+        XCTAssertNil(ChatSuggestion.confirm(task, fresh: context(jobs: nil)), "no fresh read")
+        XCTAssertNil(ChatSuggestion.confirm(draft, fresh: context(drafts: [])), "draft removed")
+        XCTAssertNil(ChatSuggestion.confirm(project, fresh: context(repos: ["kessik"])), "project removed")
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
