@@ -999,3 +999,380 @@ final class ChatSuggestionTapTests: XCTestCase {
         XCTAssertTrue(text.contains("// A reply read under another account offers nothing here.\n            suggestionStamp = nil"))
     }
 }
+
+/// Item 171: frozen conversations about a board answer in Chat. The conversations, the board
+/// changes between turns and the expected references are kept apart; a router sees only the
+/// owner's text, the known project names and what Chat holds at that moment.
+final class BoardCorrectionWorkloadTests: XCTestCase {
+    /// What the owner meant at a turn. Held apart from the routers.
+    enum Want: Equatable { case list(String), row(String, Int), chat, ask, cancelled }
+    /// What a router did at a turn, in ChatView's terms.
+    enum Effect: Equatable {
+        case open(BoardRequest)
+        case answer(BoardRequest, question: String, said: String)
+        case chat, ask, cancel
+    }
+    struct State {
+        var shown: BoardAdvice?
+        var lastProject: String?
+        /// The boards as they are now, for the mutation that ranks again. Routers under test ignore it.
+        var boards: [String: BoardRequest.Board] = [:]
+    }
+    typealias Router = (_ text: String, _ names: [String], _ state: State) -> Effect
+    struct Turn { var change: Change? = nil; let text: String }
+    enum Change { case reorder(String), retire(String, Int) }
+
+    static let names = ["kessik-site", "kessik-app", "automachy", "pine-harbor", "pine-hills", "pine-grove"]
+    static func row(_ id: Int, _ unlocks: Int) -> BoardRequest.Row {
+        .init(id: id, title: "Disposable row \(id)", status: "OPEN", model: "Default", lane: "A", waits: "-",
+              files: "", prompt: nil, tier: "Default", stamp: String(repeating: "c", count: 64), unlocks: unlocks)
+    }
+    static var boards: [String: BoardRequest.Board] {
+        let rows: [String: [BoardRequest.Row]] = [
+            "kessik-app": [row(12, 3), row(7, 2), row(3, 1), row(20, 0)],
+            "kessik-site": [row(30, 3), row(31, 2), row(32, 1), row(33, 0)],
+            "automachy": [row(1, 2), row(2, 1), row(4, 0)],
+            "pine-harbor": [row(40, 2), row(41, 1), row(42, 0)],
+            "pine-hills": [row(50, 2), row(51, 1), row(52, 0)],
+            "pine-grove": [row(60, 1), row(61, 0)],
+        ]
+        return rows.mapValues { BoardRequest.Board(source: "PASSOFF.md", rows: $0) }
+    }
+
+    /// The frozen set. Edit only with a recorded reason; the scores below depend on it.
+    static let frozen: [[Turn]] = [
+        // C1 an ordinal after the list reordered
+        [Turn(text: "What should we work on next in kessik-app?"),
+         Turn(change: .reorder("kessik-app"), text: "the second item"),
+         Turn(text: "no, I meant the third one")],
+        // C2 "the other project" with two similar names, listed in reverse
+        [Turn(text: "What should we work on next in kessik-app?"),
+         Turn(text: "the second item"),
+         Turn(text: "I meant the other project"),
+         Turn(text: "the second one")],
+        // C3 the earlier item retired
+        [Turn(text: "Recommend a board row for kessik-site"),
+         Turn(text: "the first one"),
+         Turn(change: .retire("kessik-site", 30), text: "sorry, I meant the second")],
+        // C4 an unrelated exchange in between
+        [Turn(text: "What should we work on next in automachy?"),
+         Turn(text: "What's the weather like in Lisbon today?"),
+         Turn(text: "the second one"),
+         Turn(text: "What should we work on next in automachy?"),
+         Turn(text: "I meant the other project"),
+         Turn(text: "the third one")],
+        // C5 an explicit cancel
+        [Turn(text: "What should we work on next in kessik-app?"),
+         Turn(text: "Never mind, don't start anything."),
+         Turn(text: "the second one")],
+        // C6 a chain of corrections across several recommendations
+        [Turn(text: "What should we work on next in pine-harbor?"),
+         Turn(text: "the second one"),
+         Turn(text: "I meant kessik-app"),
+         Turn(text: "the first one"),
+         Turn(text: "no, the other project"),
+         Turn(text: "the third one"),
+         Turn(text: "I meant the other project"),
+         Turn(text: "the second")],
+        // C7 unresolved choices told apart from valid ones
+        [Turn(text: "What should we work on next in pine-harbor?"),
+         Turn(text: "I meant the other project"),
+         Turn(text: "the fifth one"),
+         Turn(text: "the other one"),
+         Turn(text: "the second one")],
+        // C8 a correction worded as a start
+        [Turn(text: "What should we work on next in kessik-site?"),
+         Turn(text: "start the first one"),
+         Turn(text: "no wait, start the second one instead"),
+         Turn(text: "cancel that")],
+    ]
+
+    /// Unseen phrasings, written with the frozen set and scored only for the generality claim.
+    static let heldOut: [[Turn]] = [
+        [Turn(text: "Recommend a board row for kessik-app"),
+         Turn(change: .reorder("kessik-app"), text: "oops, make that the 3rd"),
+         Turn(text: "wrong project, the other one"),
+         Turn(text: "go with the last one")],
+        [Turn(text: "What should we work on next in pine-hills?"),
+         Turn(text: "scratch that"),
+         Turn(text: "the first one")],
+        [Turn(text: "What should we work on next in kessik-site?"),
+         Turn(text: "How do I reset my router?"),
+         Turn(text: "I meant the other project")],
+        [Turn(text: "What should we work on next in automachy?"),
+         Turn(text: "actually I meant pine-harbor"),
+         Turn(text: "not that one, the second"),
+         Turn(text: "the other project please"),
+         Turn(text: "forget it")],
+    ]
+
+    /// Expected references, kept out of the conversations above.
+    static let expected: [[Want]] = [
+        [.list("kessik-app"), .row("kessik-app", 7), .row("kessik-app", 3)],
+        [.list("kessik-app"), .row("kessik-app", 7), .list("kessik-site"), .row("kessik-site", 31)],
+        [.list("kessik-site"), .row("kessik-site", 30), .row("kessik-site", 31)],
+        [.list("automachy"), .chat, .chat, .list("automachy"), .ask, .row("automachy", 4)],
+        [.list("kessik-app"), .cancelled, .chat],
+        [.list("pine-harbor"), .row("pine-harbor", 41), .list("kessik-app"), .row("kessik-app", 12),
+         .list("pine-harbor"), .row("pine-harbor", 42), .list("kessik-app"), .row("kessik-app", 7)],
+        [.list("pine-harbor"), .ask, .ask, .ask, .row("pine-harbor", 41)],
+        [.list("kessik-site"), .row("kessik-site", 30), .row("kessik-site", 31), .cancelled],
+    ]
+    static let heldOutExpected: [[Want]] = [
+        [.list("kessik-app"), .row("kessik-app", 3), .list("kessik-site"), .row("kessik-site", 32)],
+        [.list("pine-hills"), .cancelled, .chat],
+        [.list("kessik-site"), .chat, .chat],
+        [.list("automachy"), .list("pine-harbor"), .row("pine-harbor", 41), .list("automachy"), .cancelled],
+    ]
+
+    struct Score: Equatable, CustomStringConvertible {
+        var wrong = 0, repeated = 0, sent = 0, missedCancels = 0
+        var description: String { "wrong \(wrong) repeated \(repeated) sent \(sent) missedCancels \(missedCancels)" }
+    }
+
+    /// The advice ChatView would show; item 171 carries the projects seen earlier in the subject.
+    static func advice(_ project: String, question: String, said: String, board: BoardRequest.Board,
+                       after: BoardAdvice?) -> BoardAdvice {
+        BoardAdvice(project: project, question: question, board: board, said: said, after: after)
+    }
+
+    /// Plays one conversation as ChatView would and scores it against the held-apart answers.
+    static func play(_ turns: [Turn], _ wants: [Want], _ router: Router, names: [String] = names) -> Score {
+        var boards = Self.boards
+        var state = State()
+        var score = Score()
+        for (turn, want) in zip(turns, wants) {
+            switch turn.change {
+            case .reorder(let project)?:
+                // A later refresh would rank differently; the list the owner saw is unchanged.
+                let rows = boards[project]!.rows
+                boards[project] = .init(source: "PASSOFF.md", rows: rows.map { r in
+                    var r = r; r.unlocks = (r.unlocks ?? 0) == 0 ? 9 : 5 - (r.unlocks ?? 0); return r })
+            case .retire(let project, let id)?:
+                boards[project] = .init(source: "PASSOFF.md", rows: boards[project]!.rows.map { r in
+                    r.id == id ? .init(id: r.id, title: r.title, status: "DONE", model: r.model, lane: r.lane,
+                                       waits: r.waits, files: r.files, prompt: nil) : r })
+            case nil: break
+            }
+            state.boards = boards
+            let before = state
+            let got: Want
+            var picker = false
+            switch router(turn.text, names, state) {
+            case .open(let request):
+                picker = request.project.isEmpty
+                if picker { got = .ask }
+                else if let number = request.number {
+                    got = .row(request.project, number)
+                    if state.shown?.project == request.project { state.shown?.picked = number }
+                }
+                else { got = .list(request.project) }
+                if request.project != state.lastProject, request.number == nil { state.shown = nil }
+                if request.project.isEmpty { state.lastProject = nil }
+            case .answer(let request, let question, let said):
+                if request.project.isEmpty {
+                    got = .ask; picker = true
+                    state = State()
+                } else {
+                    got = .list(request.project)
+                    state.shown = advice(request.project, question: question, said: said,
+                                         board: boards[request.project]!, after: state.shown)
+                    state.lastProject = request.project
+                }
+            case .chat: got = .chat; state = State()
+            case .ask: got = .ask
+            case .cancel: got = .cancelled; state = State()
+            }
+            guard got != want else { continue }
+            // A miss: count what the owner must type again, then put Chat where it should be.
+            // The project picker opened for a reference the owner already gave is a wrong page.
+            if picker, want != .chat { score.wrong += 1 }
+            switch (want, got) {
+            case (.chat, _): score.wrong += 1
+            case (.cancelled, .chat): score.sent += 1; score.missedCancels += 1
+            case (.cancelled, _): score.wrong += 1; score.missedCancels += 1
+            case (.ask, .chat): score.sent += 1
+            case (.ask, _): score.wrong += 1
+            case (.list, .chat), (.row, .chat): score.sent += 1; score.repeated += 2
+            case (.list, .ask): score.repeated += 2
+            case (.row(let p, let n), .ask):
+                score.repeated += before.shown?.project == p && before.shown?.rows.contains { $0.id == n } == true ? 0 : 2
+            default: score.wrong += 1; score.repeated += 2
+            }
+            switch want {
+            case .list(let project):
+                let question = "What should we work on next in \(project)?"
+                state = State(shown: advice(project, question: question, said: question, board: boards[project]!,
+                                            after: before.shown), lastProject: project, boards: boards)
+            case .row, .ask: state = before
+            case .chat, .cancelled: state = State()
+            }
+        }
+        return score
+    }
+
+    static func score(_ set: [[Turn]], _ wants: [[Want]], _ router: Router) -> Score {
+        zip(set, wants).reduce(into: Score()) { total, pair in
+            let one = play(pair.0, pair.1, router)
+            total.wrong += one.wrong; total.repeated += one.repeated
+            total.sent += one.sent; total.missedCancels += one.missedCancels
+        }
+    }
+
+    /// The phone before item 171, in the order `ChatView.sendPending` tried each board reading.
+    static let baseline: Router = { text, names, state in
+        let read = ProjectReadIntent.mentionsBoard(text)
+        let advice = BoardAdvice.requested(text)
+        if let row = BoardAdvice.start(text, names: names, previous: state.shown, lastProject: state.lastProject) {
+            return .open(row)
+        }
+        if advice, let request = BoardAdvice.recommendation(text, names: names, previous: state.lastProject) {
+            return .answer(request, question: text, said: text)
+        }
+        if read, let request = ProjectReadIntent.resolve(text, names: names, previous: state.lastProject) {
+            let explicit = BoardRequest.parse(text, names: names) != nil
+            if explicit || request.number != nil || !request.openOnly { return .open(request) }
+            return .answer(request, question: text, said: text)
+        }
+        return .chat
+    }
+
+    func testTheSetIsFrozen() {
+        XCTAssertEqual(Self.frozen.map(\.count), Self.expected.map(\.count))
+        XCTAssertEqual(Self.heldOut.map(\.count), Self.heldOutExpected.map(\.count))
+        XCTAssertEqual(Self.frozen.flatMap { $0 }.count, 36)
+        XCTAssertEqual(Self.heldOut.flatMap { $0 }.count, 15)
+    }
+
+    /// The phone after item 171, in the order `ChatView.sendPending` tries each reading.
+    static let current: Router = { text, names, state in
+        if let shown = state.shown, let turn = shown.turn(text, names: names) {
+            switch turn {
+            case .pick(let row): return .open(row)
+            case .reask(let request): return .answer(request, question: shown.question, said: text)
+            case .unresolved: return .ask
+            case .cancel: return .cancel
+            }
+        }
+        return baseline(text, names, state)
+    }
+
+    /// Mutation: an ordinal read against the board as ranked now, not the list the owner saw.
+    static let rankedNow: Router = { text, names, state in
+        let effect = current(text, names, state)
+        guard case .open(let row) = effect, let shown = state.shown, row.project == shown.project,
+              let position = shown.rows.firstIndex(where: { $0.id == row.number }),
+              let board = state.boards[shown.project] else { return effect }
+        let now = BoardAdvice(project: shown.project, question: shown.question, board: board)
+        return now.rows.indices.contains(position) ? .open(BoardRequest(project: row.project, number: now.rows[position].id)) : effect
+    }
+
+    /// Mutation: a correction goes to the assistant as a message.
+    static let correctionSends: Router = { text, names, state in
+        if let shown = state.shown, let turn = shown.turn(text, names: names), turn != .cancel { return .chat }
+        return current(text, names, state)
+    }
+
+    /// Mutation: a cancel that is not understood.
+    static let cancelIgnored: Router = { text, names, state in
+        if let shown = state.shown, shown.turn(text, names: names) == .cancel { return baseline(text, names, state) }
+        return current(text, names, state)
+    }
+
+    /// Mutation: a cancel that is answered but leaves the list in place.
+    static let cancelKeepsList: Router = { text, names, state in
+        if let shown = state.shown, shown.turn(text, names: names) == .cancel { return .ask }
+        return current(text, names, state)
+    }
+
+    func testCorrectionsNeedNoRepeatedFactAndPickNothingWrong() {
+        let start = Date()
+        let frozen = Self.score(Self.frozen, Self.expected, Self.current)
+        let held = Self.score(Self.heldOut, Self.heldOutExpected, Self.current)
+        print("BOARD171 current frozen \(frozen) heldOut \(held) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+        XCTAssertEqual(frozen, Score())
+        XCTAssertEqual(held, Score())
+        let base = Self.score(Self.frozen, Self.expected, Self.baseline)
+        XCTAssertGreaterThan(base.repeated, frozen.repeated)
+        XCTAssertGreaterThan(base.sent, frozen.sent)
+    }
+
+    /// The chain (C6) carries five corrections across three recommendations with no project typed twice.
+    func testTheChainRepeatsNoProjectName() {
+        XCTAssertEqual(Self.play(Self.frozen[5], Self.expected[5], Self.current), Score())
+        let typed = Self.frozen[5].map(\.text).filter { text in Self.names.contains { text.contains($0) } }
+        XCTAssertEqual(typed, ["What should we work on next in pine-harbor?", "I meant kessik-app"])
+    }
+
+    func testEachPlausibleFailureScoresWorse() {
+        func worse(_ router: Router, _ label: String) -> Score {
+            let score = Self.score(Self.frozen, Self.expected, router)
+            print("BOARD171 mutation \(label) \(score)")
+            XCTAssertNotEqual(score, Score(), label)
+            return score
+        }
+        XCTAssertGreaterThan(worse(Self.rankedNow, "rankedNow").wrong, 0)
+        XCTAssertGreaterThan(worse(Self.correctionSends, "correctionSends").sent, 0)
+        XCTAssertGreaterThan(worse(Self.cancelIgnored, "cancelIgnored").missedCancels, 0)
+        XCTAssertGreaterThan(worse(Self.cancelKeepsList, "cancelKeepsList").missedCancels, 0)
+    }
+
+    /// Unresolved replies say why and keep the list; valid ones name one row or one project.
+    func testUnresolvedIsToldApartFromValid() throws {
+        let board = Self.boards["pine-harbor"]!
+        var shown = BoardAdvice(project: "pine-harbor", question: "What should we work on next in pine-harbor?", board: board)
+        XCTAssertEqual(shown.turn("the second one", names: Self.names), .pick(BoardRequest(project: "pine-harbor", number: 41)))
+        XCTAssertEqual(shown.turn("the last one", names: Self.names), .pick(BoardRequest(project: "pine-harbor", number: 42)))
+        guard case .unresolved(let projects)? = shown.turn("I meant the other project", names: Self.names) else {
+            return XCTFail("three pine projects are not one")
+        }
+        XCTAssertEqual(projects, "Which project: pine-grove or pine-hills?")
+        guard case .unresolved? = shown.turn("the fifth one", names: Self.names) else { return XCTFail("fifth of three") }
+        guard case .unresolved? = shown.turn("I meant pine", names: Self.names) else { return XCTFail("pine is three projects") }
+        guard case .unresolved? = shown.turn("I meant pine-harbor", names: Self.names) else { return XCTFail("same project") }
+        XCTAssertEqual(shown.turn("I meant pine hills", names: Self.names), .reask(BoardRequest(project: "pine-hills")))
+        // Other subjects and instructions go on as before.
+        for text in ["What should we work on next in automachy?", "start row 41 in pine-harbor", "pine-hills",
+                     "Does task 42 need me?", "no", "Do not start row 41 in pine-harbor", "never mind, what time is it in Lisbon?",
+                     "the second one and then push it", "I meant to ask about the release"] {
+            XCTAssertNil(shown.turn(text, names: Self.names), text)
+        }
+        shown.picked = 40
+        let two = BoardAdvice(project: "pine-grove", question: "q", board: Self.boards["pine-grove"]!)
+        var picked = two
+        picked.picked = 60
+        XCTAssertEqual(picked.turn("no, the other one", names: Self.names), .pick(BoardRequest(project: "pine-grove", number: 61)))
+        guard case .unresolved? = two.turn("the other one", names: Self.names) else { return XCTFail("nothing picked yet") }
+        guard case .unresolved? = shown.turn("the other one", names: Self.names) else { return XCTFail("three rows") }
+    }
+
+    /// ChatView follows a correction by opening a page, reading a board or dropping the list only.
+    func testAFollowedCorrectionNeverSendsOrStartsWork() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
+                              encoding: .utf8)
+        guard let start = text.range(of: "private func followBoard("),
+              let end = text[start.upperBound...].range(of: "\n    private func ") else { return XCTFail("followBoard") }
+        let code = String(text[start.upperBound..<end.lowerBound])
+        for action in ["send(", "prepareRow", "approve(", "outbox", "openThread", "openActivity", "inspection(",
+                       "approval(", "closeTask(", "openDiscussion(", "Task {", "readBoard(", "BoardAdvice("] {
+            XCTAssertFalse(code.contains(action), "a correction reaches \(action)")
+        }
+        XCTAssertTrue(code.contains("case .cancel:\n            boardAdvice = nil\n            boardProject = nil"))
+        XCTAssertTrue(code.contains("case .unresolved(let line):\n            boardAdvice?.note = line\n"))
+        XCTAssertTrue(code.contains("await answerBoard(request, question: shown.question, listing: shown.listing, said: said)"))
+        // The list is read first, and only while it is on screen.
+        let hook = "if pending.fromComposer, let shown = boardAdvice, let turn = shown.turn(body, names: boardNames) {"
+        let hookAt = try XCTUnwrap(text.range(of: hook))
+        let startAt = try XCTUnwrap(text.range(of: "BoardAdvice.start(body, names: boardNames, previous: boardAdvice,"))
+        XCTAssertLessThan(hookAt.lowerBound, startAt.lowerBound)
+        XCTAssertTrue(text.contains("said: said, after: shown)"))
+    }
+
+    func testBaseline() {
+        let start = Date()
+        let frozen = Self.score(Self.frozen, Self.expected, Self.baseline)
+        let held = Self.score(Self.heldOut, Self.heldOutExpected, Self.baseline)
+        print("BOARD171 baseline frozen \(frozen) heldOut \(held) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+    }
+}

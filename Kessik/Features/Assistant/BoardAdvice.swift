@@ -38,12 +38,22 @@ struct BoardAdvice: Identifiable {
     let openCount: Int
     let readyCount: Int
     let listing: Bool
+    /// What the owner typed for this answer. A correction keeps the original question for ranking.
+    let said: String
+    /// Projects answered earlier in this board subject, oldest first. A topic change clears them.
+    let earlier: [String]
+    /// The row the owner last opened from this list.
+    var picked: Int?
+    /// Why the last short reply could not be resolved. Nothing was sent or opened.
+    var note: String?
 
     init(project: String, question: String, board: BoardRequest.Board, jobs: [Assistant.Job] = [],
-         listing: Bool = false) {
+         listing: Bool = false, said: String? = nil, after shown: BoardAdvice? = nil) {
         self.listing = listing
         self.project = project
         self.question = question
+        self.said = said ?? question
+        earlier = shown.map { ($0.earlier + [$0.project]).filter { $0 != project } } ?? []
         let open = board.rows.filter { $0.status == "OPEN" }
         openCount = open.count
         let candidates = open.filter { row in
@@ -150,13 +160,123 @@ struct BoardAdvice: Identifiable {
     }
 }
 
+/// Item 171: a short reply about the list on screen. Each case only opens a page, reads a board or
+/// changes what Chat shows. None of them sends a message, prepares a row or starts work.
+enum BoardTurn: Equatable {
+    /// A row from the list as the owner saw it. Opens that row's page.
+    case pick(BoardRequest)
+    /// The same question for another project. Reads that board only.
+    case reask(BoardRequest)
+    /// The reference has no single answer. Say why and keep the list.
+    case unresolved(String)
+    /// The owner dropped the request.
+    case cancel
+}
+
+extension BoardAdvice {
+    /// Reads a reply against this list. Nil means another subject, which goes on as before.
+    func turn(_ text: String, names: [String]) -> BoardTurn? {
+        var body = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacingOccurrences(of: #"[.!?]+$"#, with: "", options: .regularExpression)
+        guard !body.isEmpty, body.utf8.count <= 160 else { return nil }
+        let cancel = #"^(?:never ?mind|cancel(?: (?:that|it|this|the request))?|forget (?:it|that|about it)|scratch that|skip (?:it|that)|leave it|drop it|none of (?:them|these|those)|(?:don't|do not) (?:start|do|open|run) (?:it|that|anything|any of (?:it|them|these|those)))(?:[,;.] |$)"#
+        var cancelled = false
+        while let hit = body.range(of: cancel, options: .regularExpression) {
+            cancelled = true
+            body = String(body[hit.upperBound...])
+        }
+        if cancelled { return body.isEmpty ? .cancel : nil }
+        // Strip the words that mark a correction. Only what is left names the reference.
+        let lead = #"^(?:no|nope|sorry|oops|oh|actually|wait|ok|okay|hmm|instead|rather|i mean|i meant|make (?:it|that)|not (?:that|this)(?: one)?|wrong (?:one|row|item|project|board|repo)|change (?:it|that) to|switch to)(?:[,;:.]? |$)"#
+        var corrected = false
+        var aboutProject = false
+        while let hit = body.range(of: lead, options: .regularExpression) {
+            corrected = true
+            aboutProject = aboutProject || body[hit].range(of: #"project|board|repo"#, options: .regularExpression) != nil
+            body = String(body[hit.upperBound...])
+        }
+        let tail = #"(?:,? (?:instead|please|then))+$"#
+        if body.range(of: tail, options: .regularExpression) != nil {
+            corrected = true
+            body = body.replacingOccurrences(of: tail, with: "", options: .regularExpression)
+        }
+        guard !body.isEmpty else { return nil }
+        let verb = #"^(?:(?:start|do|take|run|open|show|choose|pick|use|try|read|check|go with) )?(?:the |that )?"#
+        let otherProject = verb + #"other (?:project|board|repo)(?:'s (?:board|rows|list))?$"#
+        let otherOne = verb + #"other (?:one|row|item|option)$"#
+        if body.range(of: otherProject, options: .regularExpression) != nil ||
+            (aboutProject && body.range(of: otherOne, options: .regularExpression) != nil) {
+            return other(names: names)
+        }
+        if body.range(of: otherOne, options: .regularExpression) != nil {
+            if rows.count == 2, let picked, let row = rows.first(where: { $0.id != picked }), rows.contains(where: { $0.id == picked }) {
+                return .pick(BoardRequest(project: project, number: row.id))
+            }
+            return .unresolved("Which row? Say first, second or third, or tap a row.")
+        }
+        let words = ["first|one|1|1st", "second|two|2|2nd", "third|three|3|3rd", "fourth|four|4|4th", "fifth|five|5|5th"]
+        let noun = #"(?: (?:one|row|item|option|suggestion|recommendation|on the list|in the list|from the list))?$"#
+        for (index, form) in (words + ["last"]).enumerated() {
+            guard body.range(of: verb + #"(?:option |number |no\.? )?(?:"# + form + ")" + noun,
+                             options: .regularExpression) != nil else { continue }
+            let position = index == words.count ? rows.count - 1 : index
+            guard rows.indices.contains(position) else {
+                return .unresolved(rows.count == 1 ? "This list shows one row. Tap it or name another project." :
+                    "This list shows \(rows.count) rows. Say which one, or tap it.")
+            }
+            return .pick(BoardRequest(project: project, number: rows[position].id))
+        }
+        // A named project counts only as a correction, so a plain project word stays in chat.
+        guard corrected else { return nil }
+        let phrase = body.replacingOccurrences(of: verb + #"(?:(?:board|rows|list) )?(?:for |in |on |of )?(?:the )?"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?:'s)?(?: (?:project|board|repo|one|rows|list))?$"#, with: "", options: .regularExpression)
+        guard phrase.range(of: #"^[\p{L}0-9][\p{L}0-9._-]*(?: [\p{L}0-9][\p{L}0-9._-]*)?$"#, options: .regularExpression) != nil else { return nil }
+        let name = ProjectReadIntent.project(phrase, names: names)
+        if name.isEmpty {
+            let close = names.filter { ProjectReadIntent.project(phrase, names: [$0]) == $0 }
+            return close.count > 1 ? .unresolved("Which project: \(Self.choices(close))?") : nil
+        }
+        guard name != project else { return .unresolved("This list is already for \(project).") }
+        return .reask(BoardRequest(project: name))
+    }
+
+    /// The project asked about earlier in this subject wins. Without one, the only similar name.
+    private func other(names: [String]) -> BoardTurn {
+        if let earlier = earlier.last, names.contains(earlier) {
+            return .reask(BoardRequest(project: earlier))
+        }
+        let similar = names.filter { $0 != project && Self.similar($0, project) }
+        if similar.count == 1 { return .reask(BoardRequest(project: similar[0])) }
+        if similar.isEmpty { return .unresolved("Which project did you mean? Name it and I will read its board.") }
+        return .unresolved("Which project: \(Self.choices(similar))?")
+    }
+
+    private static func choices(_ names: [String]) -> String {
+        let sorted = names.sorted()
+        return sorted.count > 1 ? sorted.dropLast().joined(separator: ", ") + " or " + sorted.last! : sorted.joined()
+    }
+
+    /// Shares the first word of at least three letters, or one name extends the other.
+    static func similar(_ lhs: String, _ rhs: String) -> Bool {
+        func parts(_ name: String) -> [String] {
+            name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        let a = parts(lhs), b = parts(rhs)
+        guard let x = a.first, let y = b.first else { return false }
+        if x == y { return x.count >= 3 }
+        let (short, long) = x.count < y.count ? (x, y) : (y, x)
+        return short.count >= 3 && long.hasPrefix(short)
+    }
+}
+
 struct BoardSuggestions: View {
     let advice: BoardAdvice
     let show: (BoardRequest) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            if !advice.question.isEmpty { Bubble(text: advice.question, mine: true) }
+            if !advice.said.isEmpty { Bubble(text: advice.said, mine: true) }
             Text("\(advice.project) · \(advice.openCount) open · \(advice.readyCount) available")
                 .font(.appFootnote).foregroundStyle(Theme.textSecondary)
             if advice.openCount == 0 {
@@ -192,6 +312,7 @@ struct BoardSuggestions: View {
                 }
                 .buttonStyle(.plain)
             }
+            if let note = advice.note { Text(verbatim: note).font(.appBody) }
             if !advice.question.isEmpty {
                 BoardOpenButton(project: advice.project) { show(BoardRequest(project: advice.project)) }
             }

@@ -77,6 +77,8 @@ struct ChatView: View {
     @State private var lastAsked: Int?
     @State private var closeAccount: AssistantListAccount?
     @State private var closeNotice: String?
+    /// Item 171: the line after a cancelled board request. Nothing was sent.
+    @State private var boardNote: String?
     @State private var processingClose = false
     private var questionAccount: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
     private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
@@ -188,13 +190,13 @@ struct ChatView: View {
                     }
                     outstandingTasks
                     if let boardAdvice {
-                        BoardSuggestions(advice: boardAdvice) { boardRequest = $0 }
+                        BoardSuggestions(advice: boardAdvice, show: showBoardRow)
                     }
                     if updatesPaused, taskWatch != nil {
                         Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
                     }
                     if !closeChoices.isEmpty { closePicker }
-                    if let closeNotice { Bubble(text: closeNotice, mine: false) }
+                    if let closeNotice = closeNotice ?? boardNote { Bubble(text: closeNotice, mine: false) }
                     if let receipt = delivery.receipt, receipt.message > (messages.last?.id ?? 0) {
                         Bubble(text: receipt.text, mine: true)
                     }
@@ -796,6 +798,7 @@ struct ChatView: View {
         }
         guard !processingClose, busyCard == nil else { outbox.bounce(body); return }
         closeNotice = nil
+        boardNote = nil
         closeChoices = []
         taskLookup = nil
         looseChoices = []
@@ -809,6 +812,11 @@ struct ChatView: View {
                 return
             }
             await prepareTasks(nil, named: request, question: question)
+            return
+        }
+        // A short reply about the list on screen is read against that list as the owner saw it.
+        if pending.fromComposer, let shown = boardAdvice, let turn = shown.turn(body, names: boardNames) {
+            await followBoard(turn, shown: shown, said: body)
             return
         }
         if pending.fromComposer || BoardChatAction.isChoice(body) {
@@ -877,9 +885,35 @@ struct ChatView: View {
         Self.sampleMode || chats.repoAccount == questionAccount ? chats.repos : []
     }
 
-    private func answerBoard(_ request: BoardRequest, question: String, listing: Bool) async {
+    /// A tapped row from the list on screen. A later "the other one" means the row not tapped.
+    private func showBoardRow(_ request: BoardRequest) {
+        boardAdvice?.picked = request.number
+        boardRequest = request
+    }
+
+    /// Item 171: a correction opens a page, reads a board or drops the list. It never sends or starts work.
+    private func followBoard(_ turn: BoardTurn, shown: BoardAdvice, said: String) async {
+        switch turn {
+        case .pick(let row):
+            boardAdvice?.note = nil
+            boardAdvice?.picked = row.number
+            boardRequest = row
+        case .reask(let request):
+            await answerBoard(request, question: shown.question, listing: shown.listing, said: said)
+        case .unresolved(let line):
+            boardAdvice?.note = line
+        case .cancel:
+            boardAdvice = nil
+            boardProject = nil
+            boardNote = "Cancelled. Nothing was started."
+        }
+    }
+
+    private func answerBoard(_ request: BoardRequest, question: String, listing: Bool, said: String? = nil) async {
         let source = questionAccount
         let last = messages.last?.id
+        // Projects answered earlier in this subject let "the other project" name one of them.
+        let shown = boardAdvice
         boardAdvice = nil
         boardProject = nil
         guard !request.project.isEmpty else { boardRequest = request; return }
@@ -895,7 +929,8 @@ struct ChatView: View {
             return
         }
         boardProject = request.project
-        boardAdvice = BoardAdvice(project: request.project, question: question, board: board, jobs: jobs, listing: listing)
+        boardAdvice = BoardAdvice(project: request.project, question: question, board: board, jobs: jobs, listing: listing,
+                                  said: said, after: shown)
     }
 
     private func readBoard(_ request: BoardRequest, for source: AssistantListAccount) async -> BoardRequest.Board? {
