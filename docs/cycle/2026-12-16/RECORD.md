@@ -45,6 +45,8 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Desk verified state | Gemini 4 Neon high | Truthful task states across projects from recorded events, task header, reopen last task on launch | .worktrees/verified-state, `kessik/verified-state` | running |
 | Desk safety defaults | Gemini 4 Neon medium | Default policy below Full access without needless prompts, previews on 127.0.0.1, remove T3 privacy and download links | .worktrees/safety-defaults, `kessik/safety-defaults` | done at 44fb5c57c6. 10.7 min, 312k tokens. Default `auto` with per-provider fallback that never escalates (Claude auto mode, Codex workspace-write on-request, Antigravity auto or auto_edit); loopback server exposure; T3 privacy and download links neutralized; docs/kessik/SAFETY.md. Focused tests reported passing; no live turn. |
 | Desk Antigravity | Gemini 4 Neon high | Use the system agy sign-in, one real Neon turn through the app | .worktrees/antigravity-local, `kessik/antigravity-local` | running |
+| Neon P1 | Gemini 4 Neon high | iPhone follows and steers Desk tasks through kessik-phone, beside the existing bridge; fake-transport tests | wk-304, `phone/desk-tasks` | running |
+| Neon N2 | Gemini 4 Neon high | Front door speed (target median 2.5 s from 6.5 s, keep 45/52) and three behavior classes; at most 6 candidates | wk-301, `assistant/front-door-neon` | running |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
