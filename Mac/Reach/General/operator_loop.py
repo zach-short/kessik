@@ -351,5 +351,5 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["serve"]:
         b = args[args.index("--backend") + 1] if "--backend" in args else "sim"
-        m = args[args.index("--model") + 1] if "--model" in args else "haiku"
+        m = args[args.index("--model") + 1] if "--model" in args else "sonnet"
         serve(b, m)

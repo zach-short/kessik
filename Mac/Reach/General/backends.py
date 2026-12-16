@@ -16,7 +16,8 @@ import threading
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTBED = os.path.join(HERE, "..", "build", "general", "testbed")
+TESTBED = next((p for p in (os.path.join(HERE, "testbed"), os.path.join(HERE, "..", "build", "general", "testbed"))
+                if os.path.isfile(p) and os.access(p, os.X_OK)), os.path.join(HERE, "testbed"))
 
 
 class Refused(Exception):
@@ -192,14 +193,30 @@ class Mac:
     def __init__(self):
         self.allowed = {a.strip() for a in os.environ.get("REACH_ALLOW_APPS", "").split(",") if a.strip()}
         self.profile = os.environ.get("REACH_CHROME_PROFILE")
+        self.port = int(os.environ.get("REACH_CHROME_PORT", "9333"))
+
+    def isolated_chrome(self) -> dict | None:
+        """The isolated Chrome instance reports its tabs on a local port. No permission needed.
+        Only the instance Reach started with its own profile has this port open."""
+        if not self.profile:
+            return None
+        import urllib.request
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json", timeout=0.5) as r:
+                tabs = [t for t in json.load(r) if t.get("type") == "page"]
+        except (OSError, ValueError):
+            return None
+        return {"url": tabs[0].get("url"), "title": tabs[0].get("title")} if tabs else None
 
     def observe(self) -> dict:
         asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
         info = subprocess.run(["lsappinfo", "info", "-only", "name", asn], capture_output=True, text=True).stdout
         found = re.match(r'\s*"([^"]*)"', info)
         front = found.group(1) if found else None
-        return {"computer": "this Mac", "front_app": front, "elements": [],
-                "note": "Window titles and page addresses need Accessibility or Automation access."}
+        chrome = self.isolated_chrome()
+        return {"computer": "this Mac", "front_app": front, "elements": [], "front_window": chrome,
+                "window": chrome and chrome.get("title"), "url": chrome and chrome.get("url"),
+                "note": None if chrome else "Window titles and page addresses need Accessibility or Automation access."}
 
     def act(self, action: dict) -> dict:
         app = action.get("app")
@@ -208,7 +225,8 @@ class Mac:
         if action.get("do") == "open_url":
             url = str(action["url"])
             if app == "Google Chrome" and self.profile:
-                cmd = ["open", "-na", app, "--args", "--user-data-dir=" + self.profile, url]
+                cmd = ["open", "-na", app, "--args", "--user-data-dir=" + self.profile,
+                       f"--remote-debugging-port={self.port}", "--no-first-run", url]
             else:
                 cmd = ["open", "-a", app, url]
             subprocess.run(cmd, check=True)

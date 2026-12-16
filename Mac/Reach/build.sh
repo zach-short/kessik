@@ -27,6 +27,7 @@ cp Handoff/handoff.py Handoff/page.html Handoff/page.js Handoff/projects.json Ha
 mkdir -p "$app/Contents/Resources/General"
 cp General/operator_loop.py General/planner.py General/backends.py "$app/Contents/Resources/General/"
 cp -R General/fixtures "$app/Contents/Resources/General/"
+swiftc -O -parse-as-library -module-cache-path "$out/cache" General/Testbed/Testbed.swift -o "$app/Contents/Resources/General/testbed"
 codesign --force --sign - "$app"
 codesign --verify "$app"
 echo "$app"

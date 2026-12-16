@@ -5,7 +5,7 @@ import AppKit
 @main
 struct ClientCheck {
     @MainActor static func main() async {
-        let op = OperatorClient(backend: "testbed", model: "haiku")
+        let op = OperatorClient(backend: "testbed", model: "sonnet")
         op.prepare()
         try? await Task.sleep(for: .seconds(4))
         var phases: [String] = []

@@ -22,7 +22,7 @@ final class OperatorClient: ObservableObject {
     let model: String
 
     init(backend: String = ProcessInfo.processInfo.environment["REACH_OPERATOR_BACKEND"] ?? "mac",
-         model: String = ProcessInfo.processInfo.environment["REACH_OPERATOR_MODEL"] ?? "haiku") {
+         model: String = ProcessInfo.processInfo.environment["REACH_OPERATOR_MODEL"] ?? "sonnet") {
         self.backend = backend
         self.model = model
     }

@@ -86,10 +86,9 @@ def run_one(spec, planner, mutant=False, weak=False, drop=False):
                 session.ask(later[0]["after_first_effect"])
             threading.Thread(target=correct).start()
         if spec.get("stop") == "after_first_effect":
-            def stop():
-                session.stop()
-                marks["stop_t"] = round((time.monotonic() - session.t0) * 1000, 1)
-            threading.Thread(target=stop).start()
+            # Synchronous, so Stop lands between the first effect and the next one.
+            session.stop()
+            marks["stop_t"] = round((time.monotonic() - session.t0) * 1000, 1)
         if spec.get("user_edit"):
             def edit():
                 marks["edit_t"] = round((time.monotonic() - session.t0) * 1000, 1)
