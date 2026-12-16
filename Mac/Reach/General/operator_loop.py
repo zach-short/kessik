@@ -25,7 +25,7 @@ MAX_TURNS = 4
 
 
 class Session:
-    def __init__(self, backend, planner, emit=None, approval_timeout=8.0, skip_verify=False, weak_verify=False):
+    def __init__(self, backend, planner, emit=None, approval_timeout=8.0, skip_verify=False, weak_verify=False, streaming=True):
         self.backend = backend
         self.planner = planner
         self.emit_fn = emit or (lambda e: None)
@@ -40,6 +40,7 @@ class Session:
         self.approval_timeout = approval_timeout
         self.skip_verify = skip_verify  # Deliberately broken modes, for the verifier check only.
         self.weak_verify = weak_verify
+        self.streaming = streaming  # Act on each action as soon as the planner finishes writing it.
         self.t0 = time.monotonic()
         self.state = "idle"
 
@@ -121,7 +122,10 @@ class Session:
                       "last_result": note, "observation": obs}
             if turn == 0:
                 prompt["instructions"] = "Plan the next actions."
-            reply, seconds = warm.ask(json.dumps(prompt))
+            stream = Stream(self, gen, obs) if self.streaming else None
+            reply, seconds = warm.ask(json.dumps(prompt), on_text=stream)
+            if stream and stream.failure == "declined":
+                return
             if gen != self.gen:
                 return  # Stale: stopped, corrected or taken over while thinking.
             plan = parse(reply)
@@ -132,6 +136,8 @@ class Session:
             self.set_state("acting" if plan.get("actions") else "thinking", gen,
                            target=plan.get("target"), say=plan.get("say"))
             actions = plan.get("actions") or []
+            early = stream.done if stream else 0
+            early_failure = stream.failure if stream else None
             if not actions and plan.get("answer") and not plan.get("expect"):
                 self.emit("answer", text=plan["answer"], source=obs.get("window") or obs.get("front_app"))
                 self.set_state("done", gen, verified=None, detail="Answered from the visible window.")
@@ -151,7 +157,7 @@ class Session:
                 note = "You said done, but the check failed: " + why
                 continue
             before = obs
-            failure = self._perform(gen, actions, obs)
+            failure = early_failure or self._perform(gen, actions[early:], obs)
             if gen != self.gen:
                 return
             if failure == "declined":
@@ -214,6 +220,62 @@ class Session:
         if action.get("do") == "press" and "return" in str(action.get("keys", "")).lower():
             return element.get("role") == "field"
         return False
+
+
+SAY = re.compile(r'"say"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+class Stream:
+    """Reads the planner's reply while it is written. Shows "say" as soon as it is
+    complete and performs each action as soon as its JSON object closes."""
+
+    def __init__(self, session, gen, obs):
+        self.session, self.gen, self.obs = session, gen, obs
+        self.said = False
+        self.done = 0
+        self.failure = None
+        self.decoder = json.JSONDecoder()
+
+    def __call__(self, text):
+        s = self.session
+        if self.gen != s.gen or self.failure:
+            return
+        if not self.said:
+            m = SAY.search(text)
+            if m:
+                self.said = True
+                target = None
+                t = re.search(r'"target"\s*:\s*(\{[^{}]*\})', text)
+                if t:
+                    try:
+                        target = json.loads(t.group(1))
+                    except ValueError:
+                        target = None
+                s.set_state("thinking", self.gen, say=json.loads('"' + m.group(1) + '"'), target=target)
+        start = text.find('"actions"')
+        if start < 0:
+            return
+        i = text.find("[", start)
+        if i < 0:
+            return
+        i += 1
+        found = []
+        while True:
+            while i < len(text) and text[i] in " \n\r\t,":
+                i += 1
+            if i >= len(text) or text[i] != "{":
+                break
+            try:
+                action, i = self.decoder.raw_decode(text, i)
+            except ValueError:
+                break
+            found.append(action)
+        for action in found[self.done:]:
+            self.done += 1
+            s.set_state("acting", self.gen)
+            self.failure = s._perform(self.gen, [action], self.obs)
+            if self.failure:
+                return
 
 
 def describe(action, element):
