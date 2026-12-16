@@ -1111,6 +1111,16 @@ enum CompactionMarker {
         return Placement(record: record, afterMessage: anchor)
     }
 
+    /// The ids of the rows that get a divider: none or one, however many records there are. A row's
+    /// id is the id of its last message, so the row holding the marker's message is the first row
+    /// whose id is at or above it.
+    static func markedRows(records: [Assistant.Compaction], openTopicClean: Bool, messageIDs: [Int],
+                           rowIDs: [Int]) -> [Int] {
+        guard let place = placement(records: records, openTopicClean: openTopicClean, messageIDs: messageIDs),
+              let row = rowIDs.sorted().first(where: { $0 >= place.afterMessage }) else { return [] }
+        return [row]
+    }
+
     /// The records the sheet lists: every one that kept something, newest first.
     static func sheetRecords(_ records: [Assistant.Compaction]) -> [Assistant.Compaction] {
         records.filter { $0.chars > 0 }.sorted { $0.id > $1.id }

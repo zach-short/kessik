@@ -618,7 +618,8 @@ struct ChatView: View {
     /// A row, and under it the compaction marker when the newest summary ends in this row (item 129).
     @ViewBuilder
     private func markedRow(_ item: TaskChatRow, rows: [TaskChatRow]) -> some View {
-        if let place = compactionPlacement, rows.first(where: { $0.id >= place.afterMessage })?.id == item.id {
+        if CompactionMarker.markedRows(records: compactions, openTopicClean: CompactionMarker.openTopicClean(messages),
+                                       messageIDs: messages.map(\.id), rowIDs: rows.map(\.id)).contains(item.id) {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 chatRow(item)
                 compactionMarker
@@ -648,11 +649,6 @@ struct ChatView: View {
         .accessibilityLabel(CompactionMarker.line)
         .accessibilityHint("Opens the summary")
         .accessibilityIdentifier("compaction-marker")
-    }
-
-    private var compactionPlacement: CompactionMarker.Placement? {
-        CompactionMarker.placement(records: compactions, openTopicClean: CompactionMarker.openTopicClean(messages),
-                                   messageIDs: messages.map(\.id))
     }
 
     /// Read the records again when the chat, its newest message or the turn's state changes: a
