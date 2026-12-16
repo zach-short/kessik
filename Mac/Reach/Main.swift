@@ -73,6 +73,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         desk.stop()
+        desk.handoff?.close()
         guard desk.movie != nil else { return true }
         Task {
             while desk.movie != nil { try? await Task.sleep(for: .milliseconds(30)) }
@@ -83,6 +84,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         desk.stop()
+        desk.handoff?.close()
         guard desk.movie != nil else { return .terminateNow }
         Task {
             while desk.movie != nil { try? await Task.sleep(for: .milliseconds(30)) }
@@ -99,6 +101,14 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
 struct Reach {
     @MainActor static func main() {
         let args = CommandLine.arguments.dropFirst()
+        if args.first == "--handoff-preview" {
+            let session = TestHandoff()
+            do {
+                try session.start(previewOnly: true) { _ in }
+                session.helper.waitUntilExit()
+                exit(session.helper.terminationStatus)
+            } catch { exit(1) }
+        }
         if args.first == "--access" {
             print(AXIsProcessTrusted() ? "Window pins available to this process." : "No existing Accessibility access for this process.")
             return

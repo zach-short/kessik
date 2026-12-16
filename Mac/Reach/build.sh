@@ -20,6 +20,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 swiftc -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$out/cache" -parse-as-library \
     -O ../WindowSearch.swift ./*.swift UI/*.swift -o "$app/Contents/MacOS/Reach"
+mkdir -p "$app/Contents/Resources/Handoff"
+cp Handoff/handoff.py Handoff/page.html Handoff/page.js Handoff/projects.json "$app/Contents/Resources/Handoff/"
 codesign --force --sign - "$app"
 codesign --verify "$app"
 echo "$app"

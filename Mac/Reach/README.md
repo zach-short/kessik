@@ -2,6 +2,10 @@
 
 Open `Mac/Reach/build/91503/Reach.app`. For a quick test, select Record and then Record Reach. Type "Note Review the export" and press Return. Click Stop recording. After the video check, click Show video. This uses only Reach and its own sample data.
 
+## Place a test draft
+
+Open Reach with the request box empty. Click **Test handoff**. Check the failed line, highlighted guide and named field in offline Chrome. Click **Place draft** once. You can edit the result in the local test field. Close the test window to discard it. See [Test handoff](DailyHandoff.md) for corrections, limits and measured results. All other destinations require manual transfer.
+
 ## Record one window
 
 Type "record this" in Reach and press Return. Select one disposable test window in the system picker. The Record menu also starts this flow. You can choose iTerm2, Chrome, Claude or ChatGPT. Only use an isolated window with synthetic content. A recording follows that window, including any tab changes inside it. Keep all personal work outside it. If selection is unavailable, cancel. Do not grant new permissions.
@@ -28,7 +32,7 @@ For each project, load a UTF-8 text file or PNG under iTerm2 and Chrome. For exa
 
 With disposable windows, "Choose window..." reads one iTerm2 or Chrome window through the system picker. Use a test window with only synthetic content visible. Text recognition rejects chat windows as sources. A snapshot can miss a line or show old data. Choose the window again to refresh it. Selecting a result with several matches requires a line number. Identical lines require a narrower source.
 
-## Disposable Chrome target
+## Earlier disposable Chrome demonstration
 
 After building Reach, run this from the repository root on the mini.
 
@@ -69,4 +73,4 @@ JSON
 
 ## Mac client integration
 
-The smallest integration is a command that opens this app. For an embedded view, include `Engine.swift` and `UI/` with the existing `Mac/WindowSearch.swift`. Give each window its own main-actor `Desk` and present `Workspace(desk:pinWindow:)`. Keep one system picker active at a time. Use the host panel in `Main.swift` for optional pins. Invalidate the desk and close its panel on dismissal. Keep the app entry point and the test files out of the client target. No changes to the installed client or shared services are required.
+The smallest integration is a command that opens this app. For an embedded view, include `Engine.swift` and `UI/` with the existing `Mac/WindowSearch.swift`. Give each window its own main-actor `Desk` and present `Workspace(desk:pinWindow:)`. Keep one system picker active at a time. Use the host panel in `Main.swift` for optional pins. Invalidate the desk and close its panel on dismissal. The Test handoff button requires the standalone bundle, including its Handoff resources and Reach executable. Open that bundle for this flow. Keep the app entry point and the test files out of the client target. No changes to the installed client or shared services are required.

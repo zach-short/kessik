@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Example",
+    "terminal": ["PASS  Formatting", "FAIL  Export index", "PASS  Packaging"],
+    "chrome": ["Packaging", "Use a clean build.", "Export index", "Compare row counts before archiving."],
+    "fields": {"Claude": "", "ChatGPT": "Keep this existing draft."}
+  },
+  {
+    "name": "Orchard",
+    "terminal": ["PASS  Export index", "FAIL  Index refresh", "PASS  Formatting"],
+    "chrome": ["Index refresh", "Rebuild the catalog after changing the schema.", "Export index", "Check for missing records."],
+    "fields": {"Claude": "", "ChatGPT": ""}
+  }
+]

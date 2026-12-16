@@ -9,6 +9,7 @@ final class Desk: NSObject, ObservableObject {
     @Published var input = ""
     @Published var busy = false
     @Published var setup = false
+    @Published private(set) var handoff: TestHandoff?
     @Published var custom = false
     @Published var message: String?
     @Published var pins: [UUID: [Product: Pin]] = [:]
@@ -42,8 +43,30 @@ final class Desk: NSObject, ObservableObject {
         message = nil
     }
 
+    func openHandoff() {
+        guard handoff == nil, !busy, movie == nil, input.isEmpty else { return }
+        let session = TestHandoff()
+        do {
+            try session.start { [weak self] success in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.handoff = nil
+                    if !success { self.message = "Test handoff unavailable. Check the local Chrome and Playwright setup." }
+                    else if self.message == Self.opening { self.message = "Test window closed. Local drafts were discarded." }
+                }
+            }
+            handoff = session
+            message = Self.opening
+        } catch {
+            message = "Could not open the local test handoff."
+        }
+    }
+
+    private static let opening = "Review the test handoff in the isolated Chrome window."
+
     func stop(_ reason: String = "Stopped. Nothing was sent.") {
         invalidate()
+        handoff?.stop()
         turn.stop(reason)
         input = ""
     }
@@ -300,6 +323,12 @@ struct Workspace: View {
                     Button("Pin test window...") { desk.stop(); pinWindow() }
                 }
                 Spacer()
+                Button { desk.openHandoff() } label: {
+                    Label(desk.handoff == nil ? "Test handoff" : "Handoff open", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Open the disposable check and guide in offline Chrome")
+                .disabled(desk.handoff != nil || desk.busy || desk.movie != nil || !desk.input.isEmpty)
                 Button(desk.custom ? "Change projects..." : "Use test files...") {
                     desk.stop()
                     desk.setup = true
@@ -345,12 +374,12 @@ struct Workspace: View {
                             Text(verbatim: a.body).font(.system(size: 17)).lineSpacing(5).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let destination = a.destination {
-                                Label("Drag reviewed text to \(destination)", systemImage: "hand.draw")
+                                Label("Manual transfer to \(destination)", systemImage: "hand.draw")
                                     .font(.callout.weight(.medium)).padding(8)
                                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                                     .draggable(a.body)
                                     .disabled(!desk.input.isEmpty)
-                                Text("Only drop in an empty test draft. You control the drop.")
+                                Text("Drag only to an empty test draft. Reach cannot check manual drops.")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Divider()
