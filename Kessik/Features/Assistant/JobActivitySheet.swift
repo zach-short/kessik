@@ -70,6 +70,176 @@ struct JobActivityTarget: Identifiable, Equatable {
     }
 }
 
+/// The first lines of a task (item 162): who acts next, which task this is, what changed and what is
+/// not verified. The owner reads it at 2 a.m. and decides whether to go back to sleep, so it comes
+/// first and the full evidence follows it. It quotes the worker and never turns a report into a
+/// verdict: only the phone's own README check can say "Verified".
+struct TaskBrief: Equatable {
+    enum Next: Equatable { case owner, worker, nobody, unknown }
+    enum Tone: Equatable { case question, failure, review, working, done, quiet }
+
+    var next: Next
+    var tone: Tone
+    var headline: String
+    /// The task's own title, so two workers in one project stay apart.
+    var task: String
+    var change: String?
+    var unverified: String?
+
+    struct Input: Equatable {
+        var status: String
+        var lastEvent: String?
+        var verified = false
+        var reviewed = false
+        var question: TaskQuestion?
+        /// What a permission menu in the pane asks, when one shows.
+        var ask: String?
+        /// The worker's newest printed report, quoted as sent.
+        var report: String?
+        var task: String
+        /// The newest sign of progress: the Mac's last change, or output seen while the task is open.
+        var progressAt: Date?
+        /// The last successful read of the job while the task is open. Nil before the first.
+        var checkedAt: Date?
+        /// The first successful read while the task is open. With no known change time, quiet is
+        /// measured from here, so an unknown time is never drawn as live progress.
+        var watchingSince: Date?
+        /// True when the newest read failed or the follow loop stopped.
+        var readStopped = false
+    }
+
+    /// A working job with no new event or output for this long may be stuck. The same 30 minutes
+    /// after which a follow loop stops on its own.
+    static let staleAfter: TimeInterval = JobFollow.Schedule.maxQuiet
+    /// A read older than this, with the loop stopped, no longer shows that the job runs.
+    static let checkAfter: TimeInterval = 5 * 60
+
+    /// In reading order. The task comes first so that, with two workers in one project, the owner
+    /// knows which one the headline is about before deciding.
+    var lines: [String] { [task.isEmpty ? nil : task, headline, change, unverified].compactMap { $0 } }
+
+    var symbol: String {
+        switch tone {
+        case .question: "exclamationmark.circle.fill"
+        case .failure: "xmark.circle.fill"
+        case .review: "eye.circle.fill"
+        case .working: "circle.dotted"
+        case .done: "checkmark.circle.fill"
+        case .quiet: "clock"
+        }
+    }
+
+    /// True when the worker's own words report a failure. It only changes the wording for the
+    /// owner; a report without these words is still not a pass.
+    static func reportsFailure(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(fail(s|ed|ing|ure|ures)?|errors?|could ?n[o']t|cannot|can't|did not pass|blocked)\b"#,
+                   options: .regularExpression) != nil
+    }
+
+    static let notVerified = "Not verified. The worker's report is its own claim."
+
+    init(_ input: Input, now: Date) {
+        task = TaskLook.title(input.task)
+        let said = input.report.map { "Worker: " + $0 }
+        let stage = JobLook(status: input.status, lastEvent: input.ask == nil && input.question?.permission != true
+                            ? input.lastEvent : nil).stage
+        unverified = Self.notVerified
+        change = said
+        if input.verified {
+            unverified = nil
+            change = "Verified one new line in README.md."
+            if input.reviewed {
+                (next, tone, headline) = (.nobody, .done, "Nothing needs you. Verified.")
+            } else {
+                (next, tone, headline) = (.owner, .review, "Ready for review. The README check passed.")
+            }
+            return
+        }
+        if input.question?.setup == true {
+            (next, tone, headline) = (.owner, .question, "Needs you: Claude Code setup")
+            change = "Skip setup in Reader before replying."
+            return
+        }
+        if let ask = input.ask {
+            (next, tone, headline) = (.owner, .question, "Needs you: the worker asks permission")
+            change = JobFollow.capped(ask, max: 160)
+            unverified = nil
+            return
+        }
+        switch stage {
+        case .waiting:
+            (next, tone) = (.owner, .question)
+            if let question = input.question, !question.permission {
+                headline = "Needs you: the worker asked a question"
+                change = question.title
+            } else {
+                headline = "Needs you: the worker waits for an answer"
+                change = said ?? "Open the terminal to see what it asks."
+            }
+            unverified = nil
+        case .yourTurn:
+            if let question = input.question, !question.permission {
+                (next, tone, headline) = (.owner, .question, "Needs you: the worker asked a question")
+                change = question.title
+                unverified = nil
+            } else if let report = input.report, Self.reportsFailure(report) {
+                (next, tone, headline) = (.owner, .failure, "Your turn: the worker reports a problem")
+            } else {
+                (next, tone, headline) = (.owner, .review, "Your turn: the worker stopped")
+                change = said ?? "The worker left no report. Open Reader for details."
+            }
+        case .done:
+            (next, tone, headline) = (.owner, .review, "Ready for review. Not verified.")
+            change = said
+            unverified = nil
+            if let report = input.report, Self.reportsFailure(report) { tone = .failure }
+        case .failed:
+            (next, tone, headline) = (.owner, .failure, "Needs you: the task failed")
+            change = said ?? TaskLook.eventLine(input.lastEvent)
+            unverified = nil
+        case .starting:
+            (next, tone, headline) = (.worker, .working, "Starting. Nothing needs you yet.")
+            change = nil
+            unverified = nil
+        case .working:
+            // Quiet counts only the time that was observed: up to the last good read, or up to now
+            // before the first read, when the known change time is all there is.
+            let since = input.progressAt ?? input.watchingSince
+            let quietFor = since.map { (input.checkedAt ?? now).timeIntervalSince($0) }
+            let checkedFor = input.checkedAt.map { now.timeIntervalSince($0) }
+            if let since, let quietFor, quietFor >= Self.staleAfter {
+                let what = input.progressAt == nil ? "Needs you: no change seen " : "Needs you: no progress "
+                (next, tone, headline) = (.owner, .failure, what + Self.span(since, now: now))
+                change = said.map { "Last update: " + $0 } ?? "Check that the worker still runs."
+            } else if input.readStopped, checkedFor.map({ $0 >= Self.checkAfter }) ?? true {
+                (next, tone, headline) = (.unknown, .quiet, "Cannot confirm that the worker runs")
+                change = input.checkedAt.map { "Last checked " + AgentActivity.ago($0, now: now) + "." }
+                    ?? "The job could not be read."
+                if let said { change = (change ?? "") + " " + said }
+            } else if input.progressAt == nil, input.checkedAt == nil {
+                (next, tone, headline) = (.unknown, .quiet, "Checking the worker")
+            } else if input.progressAt == nil {
+                (next, tone, headline) = (.unknown, .quiet, "Last change unknown. Watching the worker")
+                change = (input.watchingSince.map { "No change seen since you opened this " + AgentActivity.ago($0, now: now) + "." }
+                    ?? "No change seen yet.") + (said.map { " " + $0 } ?? "")
+            } else {
+                (next, tone, headline) = (.worker, .working, "Working. Nothing needs you yet.")
+                unverified = "Nothing is verified until it finishes."
+            }
+        case .needsOK, .declined:
+            (next, tone, headline) = (.unknown, .quiet, JobLook(status: input.status).word)
+            change = nil
+            unverified = nil
+        }
+    }
+
+    /// "for 3 h" or "for 40 min".
+    static func span(_ since: Date, now: Date) -> String {
+        let ago = AgentActivity.ago(since, now: now)
+        return ago == "just now" ? "just now" : "for " + ago.replacingOccurrences(of: " ago", with: "")
+    }
+}
+
 /// The sheet around the full activity form. A swipe down closes it; it has no Done button. While
 /// the job starts, works or waits, the sheet reads the card and the job's pane again every few
 /// seconds (`JobFollow`, item 122), so it shows the state now and, for a waiting job, what the job
@@ -107,6 +277,93 @@ struct JobActivitySheet: View {
     @State private var sending = false
     @State private var outcome: JobReply.Outcome?
     @FocusState private var fieldFocused: Bool
+    /// Freshness of what the sheet shows (item 162): the last good read, the newest sign of
+    /// progress seen while open, the printed output last read, and whether the loop stopped.
+    @State private var checkedAt: Date?
+    @State private var watchingSince: Date?
+    @State private var progressAt: Date?
+    /// The job's own change time from the jobs list, read once when the target has none (a sheet
+    /// opened from a chat card: the card carries no time).
+    @State private var changedAt: Date?
+    @State private var timeTried = false
+    @State private var printed: [String]?
+    @State private var readStopped = false
+    @State private var resume = 0
+
+    /// The task's first lines: who acts next, what changed and what is not verified.
+    private func brief(now: Date) -> TaskBrief {
+        TaskBrief(.init(status: activity.status, lastEvent: read?.lastEvent ?? target.activity.lastEvent ?? target.activity.currentStep,
+                        verified: target.verified, reviewed: target.reviewed, question: question,
+                        ask: ask?.text, report: reports.last ?? (checked ? nil : target.workerUpdate),
+                        task: target.task,
+                        progressAt: [progressAt, changedAt, target.activity.date].compactMap { $0 }.max(),
+                        checkedAt: checkedAt, watchingSince: watchingSince, readStopped: readStopped), now: now)
+    }
+
+    private func color(_ tone: TaskBrief.Tone) -> Color {
+        switch tone {
+        case .question, .review: Theme.warning
+        case .failure: Theme.danger
+        case .working: JobLook.working
+        case .done: Theme.online
+        case .quiet: Theme.textSecondary
+        }
+    }
+
+    /// One surface for the decision. The task title, then who acts, so the largest text sizes still
+    /// show both on the first screen.
+    private var briefSection: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let brief = brief(now: context.date)
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    if !brief.task.isEmpty {
+                        Text(verbatim: brief.task)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(2)
+                    }
+                    Label {
+                        Text(verbatim: brief.headline)
+                    } icon: {
+                        Image(systemName: brief.symbol).foregroundStyle(color(brief.tone))
+                    }
+                    .font(.appHeadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    if let change = brief.change {
+                        Text(verbatim: change)
+                            .font(.appSubheadline)
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(4)
+                            .textSelection(.enabled)
+                    }
+                    if let unverified = brief.unverified {
+                        Text(verbatim: unverified)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // VoiceOver hears who acts first, then the task and the rest.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(([brief.headline, brief.task] + [brief.change, brief.unverified].compactMap { $0 })
+                    .filter { !$0.isEmpty }.joined(separator: ". "))
+                if readStopped {
+                    Button("Check again", systemImage: "arrow.clockwise") {
+                        readStopped = false
+                        resume += 1
+                    }
+                    .font(.appSubheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Space.m)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("task.brief")
+        }
+    }
 
     /// The target's activity with the newest status, step and question.
     private var activity: AgentActivity {
@@ -120,6 +377,7 @@ struct JobActivitySheet: View {
         if let read {
             activity.status = read.status
             activity.currentStep = read.lastEvent
+            if activity.lastEvent != nil { activity.lastEvent = read.lastEvent }
         }
         activity.status = JobFollow.status(activity.status, asks: ask != nil)
         if !JobActivityTarget.canHaveSession(status: activity.status) { activity.session = nil }
@@ -353,6 +611,7 @@ struct JobActivitySheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                briefSection
                 if !fromDiscussion, let openedFor, openedFor == AssistantListAccount(store.activeMac, user) {
                     Button {
                         if discussion?.matches(target, account: openedFor) != true {
@@ -374,21 +633,17 @@ struct JobActivitySheet: View {
                     .accessibilityHint("Ask the assistant without sending a reply to the worker.")
                 }
                 if question != nil { answerSection }
-                if target.verified {
-                    Label("Verified one new line in README.md", systemImage: "checkmark.circle.fill")
-                        .font(.appHeadline).foregroundStyle(Theme.online)
-                } else if !reports.isEmpty && question == nil {
+                if !target.verified, !reports.isEmpty, question == nil {
                     Text("Worker updates").font(.appHeadline)
                     ForEach(reports.indices, id: \.self) { index in
                         Text(verbatim: reports[index]).font(.appBody).textSelection(.enabled)
                     }
                 }
-                if !target.task.isEmpty && !target.verified {
+                if !target.task.isEmpty && target.task != TaskLook.title(target.task) {
                     Text(verbatim: target.task)
-                        .font(embedded && question == nil ? .appTitle3 : .appSubheadline)
-                        .foregroundStyle(embedded && question == nil ? Theme.textPrimary : Theme.textSecondary)
+                        .font(.appSubheadline)
+                        .foregroundStyle(Theme.textSecondary)
                         .textSelection(.enabled)
-                        .padding(.bottom, embedded ? Theme.Space.l : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if question?.setup != true {
@@ -434,18 +689,37 @@ struct JobActivitySheet: View {
             currentQuestion = nil
             ask = nil
             draft = ""
+            checkedAt = nil
+            watchingSince = nil
+            progressAt = nil
+            changedAt = nil
+            timeTried = false
+            printed = nil
         }
         .onDisappear { JobFollowers.shared.sheetClosed(target.id) }
         .task(id: followKey) {
             guard followKey.runs else { return }
-            await JobFollow.loop { await follow() }
+            await JobFollow.loop {
+                let outcome = await follow()
+                if case .read = outcome {
+                    checkedAt = .now
+                    if watchingSince == nil { watchingSince = checkedAt }
+                    readStopped = false
+                } else {
+                    readStopped = true
+                }
+                return outcome
+            }
+            // The loop stops after failed reads or a long quiet spell. Say so instead of showing old
+            // progress as live; Check again starts it.
+            if !Task.isCancelled { readStopped = true }
         }
     }
 
     /// The sheet's loop runs while the job can change and the app is active. Opening the sheet
     /// again, or the app becoming active, starts a loop that stopped.
     private var followKey: JobFollow.Key {
-        JobFollow.Key(runs: JobFollow.follows(status: activity.status) && scenePhase == .active, resume: 0)
+        JobFollow.Key(runs: JobFollow.follows(status: activity.status) && scenePhase == .active, resume: resume)
     }
 
     /// One read of the card, and of the pane while the job has a session. Reads only.
@@ -456,7 +730,17 @@ struct JobActivitySheet: View {
             let fresh = try await assistant.call(JobFollow.CardReply.self, to: mac, user: user, "card", [target.id]).card
             guard let fresh, fresh.id == target.id, fresh.repo == target.title, fresh.task == target.task,
                   openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
+            if let read, read.status != fresh.status || read.lastEvent != fresh.lastEvent { progressAt = .now }
             read = fresh
+            if target.activity.date == nil, !timeTried {
+                // One read of the jobs list for the job's real change time. Reads only.
+                timeTried = true
+                if let jobs = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
+                   let job = jobs.first(where: { $0.id == target.id && $0.repo == target.title && $0.task == target.task }),
+                   openedFor == AssistantListAccount(store.activeMac, user) {
+                    changedAt = AgentActivity(job: job).date
+                }
+            }
         } catch {
             return JobFollow.outcome(of: error)
         }
@@ -487,6 +771,9 @@ struct JobActivitySheet: View {
             ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
             pane = JobReply.classify(paneRead.capture)
             paneVersion = paneRead.version
+            let output = JobFollow.printed(paneRead.capture)
+            if let printed, printed != output { progressAt = .now }
+            printed = output
         } catch {
             if error is TimedOut { return .timedOut }
             // A failed pane read keeps no old question once the Mac says the job no longer waits.

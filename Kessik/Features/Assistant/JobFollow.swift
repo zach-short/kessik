@@ -175,6 +175,16 @@ enum JobFollow {
         Tmux.pathPrefix + "tmux capture-pane -p -J -t \(Tmux.quote("=" + session + ":")) 2>/dev/null; true"
     }
 
+    /// The lines the worker printed (its messages and tool output), without the spinner, the
+    /// input box or the footer. A change between two reads is progress (item 162); a spinner that
+    /// only counts seconds is not.
+    static func printed(_ capture: String) -> [String] {
+        Array(JobReply.lines(of: capture).plain.compactMap { row in
+            let line = row.trimmingCharacters(in: .whitespaces)
+            return line.hasPrefix("⏺") || line.hasPrefix("⎿") ? line : nil
+        }.suffix(60))
+    }
+
     /// At most this many characters of ask text show, after the line cut.
     static let maxText = 300
 
