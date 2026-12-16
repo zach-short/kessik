@@ -10,9 +10,10 @@ A later coordinator resumes from this file. Update it when a decision, assignmen
 |---|---|---|
 | Claude Code CLI 2.1.349 | Logged in, Ultra plan. Weekly use 26 percent at 22:5x UTC, resets 2026-12-22 22:00 UTC. | get_usage |
 | Codex CLI 0.177.4 | Logged in with ChatGPT. Owner reports a limited allocation. | `codex login status` |
-| Gemini CLI | Absent. Gemini is unavailable for this cycle unless the owner installs it. | `command -v gemini` |
+| Gemini CLI | Absent. | `command -v gemini` |
+| Antigravity CLI (`agy` 1.5.32) | Authenticated, Google AI Ultra. Gemini 4 Neon low, medium, high, xhigh; Carbon; Hydrogen; Orchestrator; Claude Opus and Sonnet through Antigravity. Gemini weekly 99 percent left at 22:55 UTC. Smoke call 3.4 s. `--mode auto` lets a worker edit and run commands in its worktree; `--output-format json` reports tokens. | `agy models`, `agy usage`, probe in wk-301 |
 | Local models | No ollama, no MLX, no LM Studio. Local inference is unavailable. | command and module checks |
-| Machine | MacBook, arm64, 15 cores, 64 GB. | sysctl |
+| Machine | Mac mini (zach-mac-mini), arm64, 15 cores, 64 GB. | scutil, sysctl |
 
 Cycle budget set by the coordinator: stop new optional work at 60 percent weekly Claude use. Codex: at most about 30 calls in total across workers, reserved for smoke tests and one design pass.
 
@@ -20,6 +21,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-16 | The owner asked to evaluate Gemini 4 Neon as the main implementation workforce. Start with one matched comparison against an Opus worker on a gradable assignment, then give Neon independent implementation slices of the Mac candidate once its foundation exists. | Quality first, then tokens, then time, measured on the same hidden evaluation. More workers are not assumed better. |
 | 2026-12-16 | Evaluate T3 Code as the Mac foundation in a separate repository, ~/Developer/zach-short/kessik-desk, branch `kessik/candidate`, upstream kept as a remote. | A fork inside the Kessik repository would mix a large upstream history with the phone app. A separate repository keeps upstream merges simple. |
 | 2026-12-16 | The conversational front door is a model that answers every turn, with a deterministic check of task claims against recorded events. It lives in Tools/assistant with a stable JSON contract so the Mac app, the phone host and the evaluator share it. | The 7 of 14 result came from a gate that refused instead of answering. A frontier model answers ordinary questions. The evidence check keeps progress claims honest. |
 | 2026-12-16 | Evaluation cases live outside the Kessik repository, in opportunity-research on branch `eval/cycle-2026-12-16`. Candidates never read them. | Keep expected answers away from builders. |
@@ -34,6 +36,8 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | running |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | running |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
+| Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
+| Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | running |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
