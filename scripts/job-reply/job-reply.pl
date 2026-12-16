@@ -16,6 +16,7 @@ my $STATUS = '^[·✢✳✶✻✽∗*●] (?!\S+ for [0-9])'; $STATUS = qr/$STAT
 my $OPTION = '^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)'; $OPTION = qr/$OPTION/;
 my $RULE = '^\s*─{20,}\s*$'; $RULE = qr/$RULE/;
 my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');
+my $VERPATH = q'^(?:([0-9]+\.[0-9]+\.[0-9]+)|bundles/([0-9]+\.[0-9]+\.[0-9]+)@[0-9a-f]+\.[0-9a-f]+/claude\.app/Contents/MacOS/claude)\z'; $VERPATH = qr/$VERPATH/;
 my $BOX = "❯\x{A0}";
 sub now { return clock_gettime(CLOCK_MONOTONIC); }
 sub done { print "$MARK $_[0]\n"; exit 0; }
@@ -102,7 +103,8 @@ my $home = (getpwuid($<))[7];
 my $dir = "$home/.local/share/claude/versions/";
 my $exe = out($LSOF, '-a', '-p', $pid, '-d', 'txt', '-Fn');
 my ($path) = defined $exe ? $exe =~ /^n(.*)$/m : ();
-done('not-sent identity') unless defined $path && index($path, $dir) == 0 && $VERSIONS{substr($path, length $dir)};
+my $ver = defined $path && index($path, $dir) == 0 && substr($path, length $dir) =~ $VERPATH ? ($1 // $2) : undef;
+done('not-sent identity') unless defined $ver && $VERSIONS{$ver};
 my $t0 = now();
 my ($s0, undef, undef, $above0) = read_pane($pane);
 done('not-sent screen') unless $s0 eq 'idle-empty';

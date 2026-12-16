@@ -246,6 +246,18 @@ final class JobReplyTests: XCTestCase {
         XCTAssertNil(JobReply.problem("is it ok?"))
     }
 
+    func testTheLeadingCharacterIsReadOnTheFirstScalarAsTheScriptReadsIt() {
+        // Item 140, N1 (item 113 Deep review 3): a `/` plus a combining mark is one grapheme that
+        // is not `/`. The Mac script reads the first code point and refuses it, so the app must
+        // too, with the leading-character message rather than a script "not sent". The same for
+        // an `@` that carries a mark.
+        for bad in ["/\u{301}clear", "!\u{301}rm x", "#\u{20DD} note", "&\u{0308}run", "?\u{301}what"] {
+            XCTAssertEqual(JobReply.problem(bad), .leadingCommand, bad.debugDescription)
+        }
+        XCTAssertEqual(JobReply.problem("look at @\u{301}README.md"), .fileReference)
+        XCTAssertNil(JobReply.problem("e\u{301}t\u{301}e\u{301} is fine"))
+    }
+
     func testALeadingDigitIsRefused() {
         // Second review, N4: a dialog that opens between the read and the typing takes a digit 1 to
         // 4 as an option. Any decimal digit first is refused, even after leading spaces.
@@ -393,7 +405,9 @@ final class JobReplyTests: XCTestCase {
         // N2 and N6 of fix round 1.
         XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345", "2.1.346"])
         XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346');"))
-        XCTAssertTrue(JobReply.script.contains("$VERSIONS{substr($path, length $dir)}"))
+        XCTAssertTrue(JobReply.script.contains("my $VERPATH = q'" + JobReply.versionPathPattern + "';"))
+        XCTAssertTrue(JobReply.script.contains("substr($path, length $dir) =~ $VERPATH ? ($1 // $2) : undef;"))
+        XCTAssertTrue(JobReply.script.contains("unless defined $ver && $VERSIONS{$ver};"))
         XCTAssertTrue(JobReply.script.contains(#"/^(%[0-9]+) ([0-9]+) 0\z/"#))
         XCTAssertTrue(JobReply.script.contains("clock_gettime(CLOCK_MONOTONIC)"))
         XCTAssertFalse(JobReply.script.contains("Time::HiRes qw(time"))
@@ -518,6 +532,25 @@ final class JobReplyTests: XCTestCase {
                        "Replies wait for a check of Claude Code 2.1.347. Open the terminal to answer.")
         XCTAssertEqual(JobActivitySheet.versionLine(nil),
                        "Replies wait for a check of this Claude Code version. Open the terminal to answer.")
+    }
+
+    func testTheVersionIsReadFromTheBundlePathThatLsofNames() {
+        // Item 140: from Claude Code 2.1.347 the versions folder holds `2.1.348` as a link to
+        // `bundles/2.1.348@<build>/claude.app/Contents/MacOS/claude`, and lsof names the bundle
+        // (seen live on 2.1.348). The app reads the same version from it as the script does.
+        let bundle = "bundles/2.1.348@bfb4dc495c2b.be19dcf9/claude.app/Contents/MacOS/claude"
+        XCTAssertEqual(JobReply.version(fromPath: bundle), "2.1.348")
+        XCTAssertEqual(JobReply.version(fromPath: "2.1.346"), "2.1.346")
+        XCTAssertEqual(JobReply.paneRead(Tmux.paneVersionMarker + " " + bundle + "\n" + screen()).version, "2.1.348")
+        for bad in ["2.1.346-beta", "2.1.3460x", "2.1.346/claude", "2.1", "",
+                    "bundles/2.1.346@bfb4dc495c2b.be19dcf9/claude.app/Contents/MacOS/claude-helper",
+                    "bundles/2.1.346-beta@bfb4dc495c2b.be19dcf9/claude.app/Contents/MacOS/claude",
+                    "bundles/2.1.346@bfb4dc495c2b.be19dcf9/claude.app/Contents/MacOS/claude/x",
+                    "x/bundles/2.1.346@bfb4dc495c2b.be19dcf9/claude.app/Contents/MacOS/claude",
+                    "bundles/2.1.346/claude.app/Contents/MacOS/claude"] {
+            XCTAssertNil(JobReply.version(fromPath: bad), bad)
+        }
+        XCTAssertNil(JobReply.paneRead(Tmux.paneVersionMarker + " 2.1.346-beta\n" + screen()).version)
     }
 
     func testThePaneReadCarriesTheVersionFirst() {
