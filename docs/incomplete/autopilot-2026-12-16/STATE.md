@@ -152,6 +152,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 09:09 EST, builder 196 fix round 1: 1b13794, close-out e5ec87f (no Allow for Cc/Cf/Zl/Zp/Cs/Co/Cn incl. newline and tab; visible <U+XXXX>; N3 clone cleared on a tmux start; pending() does not connect). 701 tests 0 failures. Sent to the same Fable reviewer for verification.
 - 09:09 EST, Deep review hs109 (Fable 5.2 high) at deab05a: NON-BLOCKING. No agent answer path to a job; 108 rules intact; 4 gates PASS; mutants A, B, D killed, C and E survived (test gaps N1, N2). N3 bridge selftest never restores in_shadow; N4 SCAN_MAX slice before skipping stale files; N5 future `created` gives a huge timeout; N6 matcher reads the job-writable export (close before a kind is turned on); N7 boundary-test has no matcher case. Polish (N1-N5) and local land sent to the builder.
 
+- 09:17 EST, Fable verification of 196 round 1: B1 closed; BLOCKING B1b: a plain right-to-left letter reorders digits and punctuation (`echo א ; . ./2 # 1` draws as an echo with a comment) and still gets Allow; invisible non-format marks pass. Fix round 2 of 2 (last) sent with the land step: decision Allow only for a printable ASCII input (U+0020-007E). If the round 2 verification finds a blocker, HOLD the row as pending.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
