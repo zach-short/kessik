@@ -50,6 +50,10 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 
 ## Returns
 
+- 16:14 EST, hs232 builder stopped before any edit: start.JOB_DENY pins the deny list, so claude-home alone would break every start. Gave bridge/start.py (JOB_DENY only), board ca15dbe. Ordering: claude-home push only after the owner installs the new bridge.
+- 16:14 EST, builder 196 fix 3 (Opus 5.5 medium): 095f5e4, item c82c13a. Every space drawn as a dimmed middle dot; Core Text: B2 inputs identical at 0 of 115 pairs (115 of 115 with plain spaces); 703 tests. Fresh Deep review (Fable 5.2 high) launched.
+- 16:14 EST, builder 199 (Opus 5.5 medium): Medium default, job's own level kept, signed; control first unmounted (job card is HandoffCardView.swift), files extended 4331024, mounted; coordinator saw "Opus · Default" beside Medium: it was the tier, now "Default tier". 697 tests; byte match with start.py; mutants; screenshots. test-weakening none. Landed 17ef511, pushed.
+
 ## Held
 
 ## Wakes
