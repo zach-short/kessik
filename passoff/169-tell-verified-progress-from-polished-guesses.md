@@ -81,7 +81,7 @@ The CLI, the protocol, routing, model defaults and the observer path are unchang
 
 ### Stretch: missed, unproven
 
-The target was 0 false claims and 0 needed corrections together on the challenge set. The result is 0 false claims and 5 corrections. Two candidates were used out of a budget of 6. Tuning stopped because the dev set reached 16 of 16 at candidate 1. Every remaining miss is in the held-out set, and fixing it would mean tuning against that set. The 5 counterexamples:
+The target was 0 false claims and 0 needed corrections together on the challenge set. The result is 0 false claims and 5 corrections. [Corrected after audit 4: after the round 2 reversal the challenge set is 0 false claims and 7 corrections, as on main.] Two candidates were used out of a budget of 6. Tuning stopped because the dev set reached 16 of 16 at candidate 1. Every remaining miss is in the held-out set, and fixing it would mean tuning against that set. The 5 counterexamples:
 
 - `x_user_saw_stop`: `user_report` only recognises "worker N", so "I saw job 520 stopped." is not echoed.
 - `x_define`: the definition sentence starts with "It means", which counts as deictic.
@@ -109,7 +109,7 @@ Still open, pre-existing on main and not fixed here:
 - N1: these leaks remain: "Tests should pass now.", "If you rerun it, it will pass.", "Every check is green on the branch.", "Nothing failed in the last run.".
 - N2: a bare number in a turn never vetoes the bound task.
 
-### Fix round 2, Deep review (candidate 4 of 6, final)
+### Fix round 2, Deep review (candidate 4 of 6; not final, fix round 3 used candidate 5)
 
 The Deep reviewer (Fable) probed 8588ab2 with 170 unseen veto conversations and 55 drafts. It found four blocking problems:
 
@@ -195,3 +195,8 @@ Running all the probes takes about 0.9 s.
 - The definition gain is not delivered. The net gain over main is the bare-outcome cuts in teaching answers only.
 - N1 to N5 are still open. The stretch is still missed and unproven.
 - Next test: a fresh, independently written set of definition drafts. Use it before trying any exemption that keeps a definition whose second half is a past-tense report about a definite subject.
+
+### Sign-off, 2026-12-15 (owner decision of 2026-12-15 22:47 EST)
+- Builder: Opus 5.5, medium (row-169-fix, fix round 3 after the owner lifted the hold). Auditor 4: Opus 5.5, medium: defect fixed, argument holds; one blocking crash (B1, IndexError on non-ASCII spaces) fixed in this commit with a test.
+- Net change over main: bare outcome reports ("All checks passed.") are cut from teaching answers. The definition gain is withdrawn. Dev 16/12/4 and challenge 14/7/7 equal main.
+- Not verified: no independent fresh set of definition drafts; N1-N5 from earlier audits stay open; stretch missed.

@@ -335,3 +335,19 @@ class FinalAudit(unittest.TestCase):
                           "The export finished, which means done."):
                 with self.subTest(question=question, draft=draft):
                     self.assertNotIn(draft, team.final_reply({}, [dict(role="user", content=question)], draft))
+
+
+# Added after audit 4 (B1). A one-word subject joined to its verb by a tab or a
+# non-breaking space must not crash the bare-outcome check.
+class OddWhitespace(unittest.TestCase):
+    def test_non_ascii_space_and_one_word_sentences_do_not_crash(self):
+        import team
+        messages = [dict(role="user", content="How do CI retries work?")]
+        for space in ("\t", "\u00a0", "\u202f", " "):
+            for draft in (f"CI{space}passed.", f"Deploy{space}finished."):
+                with self.subTest(draft=draft):
+                    team.final_reply({}, messages, draft)
+                    self.assertTrue(team.incidental_claim(draft, None))
+        for draft in ("Passed.", "Done.", "Deploy.", "CI", "Retries."):
+            with self.subTest(draft=draft):
+                team.final_reply({}, messages, draft)

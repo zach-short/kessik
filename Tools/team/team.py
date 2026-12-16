@@ -239,7 +239,8 @@ def incidental_claim(sentence, definition):
         return True
     # A bare report of an outcome, such as "All checks passed.", is a claim even
     # inside a teaching answer. A definition, condition or possibility is not.
-    if bare_outcome(s) and not HEDGE.search(s.split(" ", 1)[1]):
+    # Split on any whitespace: bare_outcome accepts a tab or a non-breaking space.
+    if bare_outcome(s) and not HEDGE.search((s.split(None, 1) + [""])[1]):
         return True
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
