@@ -51,3 +51,8 @@ Run `xcodegen generate` and `xcodebuild test -scheme "Kessik Home UI" -destinati
 - Not run (denominator 0 of 3): stale card, stale account, target removed after the reply. A send in sample mode is refused ("Choose a Mac first.", text stays in the composer), no fixture changes the account or drops a target, so the reply can never stop being last. A first version of the stale test failed only because that premise was false; it was removed.
 - Limits: draft 12 and the drafts list land on the same page, and in sample mode it cannot load its list, so which draft is open is not observable. One job and one account, so one task swapped for another cannot be told apart, only a swap across kinds.
 - Owed: a fixture that can add a message after the reply, switch account and remove a job or draft (Kessik/Features/Assistant/Testing/UITestFixtures.swift), then the three stale cases and a draft-specific destination check.
+
+### Sign-off, 2026-12-16
+- Builder: Sonnet 5.5, medium (row-184-build-2). Audit trigger (numbers claimed) met by the coordinator reading the report. Relay passes: 0.
+- Verdict: 6 UI tests, 0 failures: task, project, draft and drafts destinations, back-out, double tap; a swapped destination across kinds is rejected where a "page opened" check would pass.
+- Not verified (0 of 3 run): stale card, stale account, target removed after the reply; they need a fixture that adds a message, switches account and removes a job or draft (UITestFixtures.swift). Draft 12 and the drafts list land on the same page, so the right draft is not observable (single-draft route is a follow-up from row 166).
