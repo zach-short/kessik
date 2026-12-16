@@ -1117,6 +1117,59 @@ final class QuestionCardTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: cases, options: [.sortedKeys]).write(to: URL(fileURLWithPath: out))
     }
 
+    /// Fix round 1, B1: the bridge's own pending line (home-server main, reply.pending) for a Bash input whose direction
+    /// marks make Core Text draw the second command as a comment. It is not cut and its hash matches, so only the
+    /// hidden-scalar rule stands between it and a signed Allow.
+    static let bidiLine = #"{"ok": true, "requests": [{"request_id": "Rq_perm_bidi_00010", "job": 7, "kind": "permission", "created": 1797429506, "seconds_left": 555, "tool": "Bash", "input": "{\"command\": \"echo ok \u2067\u2066; echo RAN-THE-SECOND-COMMAND #\u2069\u2066 # note: \u2069\u2069\"}", "input_chars": 69, "input_cut": false, "input_sha256": "4744140144d884f2bd4c43c86bc7e17a63f103ba0bedffbba5cfa45ab670a1c4", "target": "job-7:Rq_perm_bidi_00010"}]}"#
+
+    func testAnInputThatDrawsOtherThanItsBytesOffersNoAllowAndDenyStillWorks() async throws {
+        let request = try XCTUnwrap(Bridge.requests(try Bridge.pending(fromReply: Self.bidiLine), job: 7).first)
+        let input = try XCTUnwrap(request.input)
+        XCTAssertEqual(input.unicodeScalars.count, request.inputChars, "the bridge's length")
+        XCTAssertEqual(SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined(), request.inputSha256,
+                       "the bridge's hash: every other Allow check passes")
+        XCTAssertFalse(Bridge.mayAllow(request))
+        XCTAssertEqual(Bridge.allowRefusal(request)?.hasPrefix("The input holds characters that do not show as written"), true)
+        XCTAssertEqual(Bridge.visibleInput(input),
+                       #"{"command": "echo ok <U+2067><U+2066>; echo RAN-THE-SECOND-COMMAND #<U+2069><U+2066> # note: <U+2069><U+2069>"}"#)
+        let calls = RecordedQuestionCalls()
+        calls.pendingReply = Self.bidiLine
+        let allow = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, [], "no signature and no reply")
+        XCTAssertEqual(allow.word, "Not sent")
+        XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true,
+                                                          approval: ["kind": "permission-allow", "target": "job-7:Rq_perm_bidi_00010"]))
+        let deny = await QuestionCardSend.send(.deny, request: request, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, ["sign permission-deny job-7:Rq_perm_bidi_00010", "reply"])
+        XCTAssertEqual(deny.word, "Denied")
+        // Each hidden kind alone refuses the Allow; a plain input (accents included) still allows, drawn unchanged.
+        for scalar in ["\u{200B}", "\u{202E}", "\u{0007}", "\u{0085}", "\u{2028}", "\u{E000}", "\n", "\t"] {
+            var bad = try small()
+            bad.input = bad.input! + scalar
+            bad.inputChars = bad.input!.unicodeScalars.count
+            bad.inputSha256 = SHA256.hash(data: Data(bad.input!.utf8)).map { String(format: "%02x", $0) }.joined()
+            XCTAssertFalse(Bridge.mayAllow(bad), "\(bad.input!.unicodeScalars.last!.value)")
+        }
+        XCTAssertTrue(Bridge.mayAllow(try small()))
+        XCTAssertEqual(Bridge.visibleInput(try small().input!), try small().input!)
+    }
+
+    /// Fix round 1, N3: a later start of the same job in tmux clears the clone an earlier bridge attempt noted.
+    func testATmuxStartClearsAnEarlierBridgeClone() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "item196-\(UUID().uuidString)"))
+        var mac = Host(name: "Mac", hostname: "example.invalid", username: "owner")
+        mac.id = UUID()
+        let checks = JobGitCheck(mac: mac, user: "agent", defaults: defaults)
+        let path = "/Users/owner/Developer/acme/widget"
+        checks.noteStart(job: 41, path: path, clock: nil, clone: "/Users/owner/Developer/sandbox/jobs/job-41")
+        XCTAssertNotNil(checks.record(job: 41, path: path)?.clone)
+        checks.noteStart(job: 41, path: path, clock: "1765900000")
+        XCTAssertNil(checks.record(job: 41, path: path)?.clone)
+        XCTAssertNotNil(checks.record(job: 41, path: path)?.start)
+        checks.noteStart(job: 42, path: path, clock: nil)
+        XCTAssertNil(checks.record(job: 42, path: path), "nothing to note makes no record")
+    }
+
     func testReplyAndPendingAreBridgeVerbs() throws {
         XCTAssertEqual(try Bridge.line("pending"), "pending")
         XCTAssertThrowsError(try Bridge.line("reply"), "a bare reply is a bad request")

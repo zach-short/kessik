@@ -302,7 +302,7 @@ struct QuestionCardView: View {
         let refusal = Bridge.allowRefusal(request)
         Text(verbatim: "Task #\(request.job) asks to use \(request.tool ?? "a tool")").font(.appHeadline)
         Text(refusal == nil ? "Input, in full" : "Start of the input").font(.appFootnote).foregroundStyle(Theme.textSecondary)
-        Text(verbatim: request.input ?? "")
+        Text(verbatim: Bridge.visibleInput(request.input ?? ""))
             .font(.system(.footnote, design: .monospaced))
             .textSelection(.enabled)
             .padding(Theme.Space.m)

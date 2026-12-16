@@ -1127,6 +1127,11 @@ extension Bridge {
             let count = r.inputChars.map { " (\($0) characters)" } ?? ""
             return "The input is too long to show here\(count), so you can allow it only on the Mac. Deny still works here."
         }
+        // Fix round 1, B1: a scalar that draws as nothing or reorders the text (a direction mark, a zero-width
+        // character, a control) could make the card show another command than the bytes the bridge runs.
+        if input.unicodeScalars.contains(where: hiddenScalar) {
+            return "The input holds characters that do not show as written, such as direction marks, so you can allow it only on the Mac. Deny still works here."
+        }
         let hash = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
         guard r.inputChars == input.unicodeScalars.count, r.inputSha256 == hash,
               r.target == permissionTarget(job: r.job, requestID: r.requestId) else {
@@ -1136,6 +1141,26 @@ extension Bridge {
     }
 
     static func mayAllow(_ r: PendingRequest) -> Bool { allowRefusal(r) == nil }
+
+    /// A scalar the card cannot show as written: a control (every Cc, newline and tab included: the bridge's input
+    /// is JSON, which escapes them, so a raw one is never expected), a format character (direction marks and
+    /// zero-width characters), a line or paragraph separator, a surrogate, a private-use or an unassigned scalar.
+    static func hiddenScalar(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: true
+        default: false
+        }
+    }
+
+    /// The input as the card draws it: each hidden scalar as a visible `<U+XXXX>`, so nothing in it draws as
+    /// nothing or turns the text around. An input with none is drawn unchanged.
+    static func visibleInput(_ input: String) -> String {
+        var out = ""
+        for scalar in input.unicodeScalars {
+            if hiddenScalar(scalar) { out += String(format: "<U+%04X>", scalar.value) } else { out.unicodeScalars.append(scalar) }
+        }
+        return out
+    }
 
     /// `{request_id, job, answers}` for the owner's picks: one entry per question, `option` for a single-select
     /// question and `options` for a multi-select one. The bridge takes the labels from its own copy of the
@@ -1155,14 +1180,8 @@ extension Bridge {
     /// line of 1 to 2000 characters after trimming, with no control or format character. Nil otherwise.
     static func freeText(_ raw: String) -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.unicodeScalars.count <= freeTextMax else { return nil }
-        for scalar in text.unicodeScalars {
-            switch scalar.properties.generalCategory {
-            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned:
-                return nil
-            default:
-                continue
-            }
+        guard !text.isEmpty, text.unicodeScalars.count <= freeTextMax, !text.unicodeScalars.contains(where: hiddenScalar) else {
+            return nil
         }
         return text
     }
@@ -1474,11 +1493,16 @@ struct JobGitCheck {
     /// Item 195: a start through the bridge also notes the clone the bridge returned, once.
     func noteStart(job: Int, path: String, clock: String?, clone: String? = nil) {
         let start = Self.macStart(clock)
-        guard start != nil || clone != nil else { return }
         var record = record(job: job, path: path) ?? Record()
         let old = record
         if let start, record.start == nil { record.start = start.timeIntervalSince1970 }
-        if let clone, record.clone == nil { record.clone = clone }
+        if let clone {
+            if record.clone == nil { record.clone = clone }
+        } else {
+            // Item 196, fix round 1 (N3): a start in tmux (the only call with no clone) makes this job an old-path
+            // job again, so an earlier bridge attempt's clone no longer routes its git check or its questions.
+            record.clone = nil
+        }
         if record != old { save(record, job: job, path: path) }
     }
 

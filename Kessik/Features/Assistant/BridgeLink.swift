@@ -304,8 +304,9 @@ protocol QuestionCalls {
 struct LinkQuestionCalls: QuestionCalls {
     let link: MacLink
 
+    /// Never connects (fix round 1): the chat's read runs only on a link that is already up, and the card opens
+    /// only then; a dropped link fails the read instead of logging in again.
     func pending() async throws -> Bridge.Pending {
-        _ = try await link.ensureConnected()
         return try Bridge.pending(fromReply: try await link.run(Bridge.command(Bridge.pendingLine)))
     }
 
