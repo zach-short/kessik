@@ -65,6 +65,9 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 17:10 EST, builder 196 polish (Opus 5.5 medium, row-196-final): 3029ac4 (N1-N4, two-layer tool rule), sign-off 94b670b, merge of main e835882 (STATE only). 722 tests 0 failures; 4 mutants. test-weakening: the reviewed fixture-writer skip only. Landed e835882, pushed. Claimed 197.
 - 17:10 EST, hs232 verifier (Fable 5.2 high) stopped by API safeguards ([cyber]) on a brief that asked for a backdating probe. One relaunch with a defensive read-only brief. If stopped again: HOLD hs232 for the owner.
 
+- 17:14 EST, hs232 verification (Fable 5.2 high, defensive brief; ran to the end): BLOCKING B1 gitlink freshness read from job-written .git/index times (and a split index hides entries); B2 nested .git skipped when not fresh (a pre-bound tree renamed in). Clean: file checks use max(ctime, mtime), bound in the 0700 state folder, furlough and usdeed-notes clones close, bridge 1366 ok, bound-0 mutant. Fix round 2 of 2 (last) sent: gitlinks against the base tree, split index stops, any nested .git is a finding, no job text in the reason. If a blocker remains after round 2: HOLD.
+- 17:14 EST, builder 197 launched (Opus 5.5 medium, lane 1).
+
 ## Held
 
 ## Wakes
