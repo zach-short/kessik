@@ -61,17 +61,22 @@ struct TasksView<Options: View>: View {
     @State private var seenTick = 0
     /// The Done group starts closed each time the tab opens (item 137).
     @State private var doneOpen = false
+    /// Item 168: what changed since the last visit, kept across reads of this account only.
+    @State private var digest: TaskDigest?
+    /// Jobs the owner archived or hid here. Only these may leave the digest without a trace.
+    @State private var removedJobs: Set<TaskItem.Kind> = []
 
     private var items: [TaskItem] {
         _ = seenTick
         _ = chats.reviewRevision
         let mac = store.activeMac?.id
         let rules = store.activeMac.map { TaskRules(mac: $0, user: user) }
-        return jobs.compactMap { job -> TaskItem? in
+        // A repeated or late copy of a job gives way to its newest version.
+        return TaskDigest.newest(jobs.compactMap { job -> TaskItem? in
             guard let item = TaskItem(job: job) else { return nil }
             let result = rules?.reporting(item, job: job) ?? item
             return waiting.applying(result.seen(mac: mac), account: account)
-        }
+        })
             + notes.map(TaskItem.init(note:))
     }
 
@@ -124,6 +129,8 @@ struct TasksView<Options: View>: View {
             note = ""
             editingNote = false
             removing = [:]
+            digest = nil
+            removedJobs = []
         }
         // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
@@ -135,6 +142,12 @@ struct TasksView<Options: View>: View {
             chats.tasksGroup = nil
         }
         .onChange(of: thread) { seenTick += 1; if thread == nil { refreshID += 1 } }
+        .onChange(of: DigestInput(loaded: loaded, items: items, removed: removedJobs), initial: true) { _, input in
+            guard input.loaded else { return }
+            digest = TaskDigest.make(input.items, account: account,
+                                     since: TaskDigest.since(input.items, mac: store.activeMac?.id),
+                                     previous: digest, removed: input.removed)
+        }
         .fullScreenCover(item: $thread) { target in
             TaskThreadView(target: target, onFinish: target.item.isNote ? { id, done in await setDone(id, done) } : nil)
         }
@@ -282,6 +295,11 @@ struct TasksView<Options: View>: View {
             ListPlaceholder(loading: !loaded || reading, name: "tasks", accent: profiles.profile().accent,
                             empty: emptyState).plainRow()
         }
+        if loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let digest, !digest.isEmpty, digest.since != nil || digest.needs.contains(where: { $0.kind == .missing }) {
+            // With no record of a visit there is no "since", and the list below already says it all.
+            digestSection(digest)
+        }
         if hasRows {
             ForEach(TaskGroup.make(visible)) { group in
                 section(group)
@@ -422,7 +440,7 @@ struct TasksView<Options: View>: View {
             .contextMenu {
                 if let job = item.jobID {
                     Button("Select tasks", systemImage: "checkmark.circle") { select(job) }
-                    Button("Archive", systemImage: "archivebox", role: .destructive) { archive(job) }
+                    Button("Archive", systemImage: "archivebox", role: .destructive) { archiveJob(job) }
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -507,6 +525,11 @@ struct TasksView<Options: View>: View {
 
     /// The state word in its color, a middle dot and the newest line.
     private func secondLine(_ item: TaskItem) -> Text? {
+        if item.look.state == .failed, let retry = digest?.retry(of: item) {
+            // The failure stays listed. A later run of the same request answers it.
+            return Text(verbatim: "Retried as #\(retry.jobID ?? 0)").fontWeight(.medium).foregroundStyle(Theme.textSecondary)
+                + Text(verbatim: " \u{00B7} " + (retry.look.word ?? "")).foregroundStyle(Theme.textSecondary)
+        }
         let label = item.question?.setup == true ? "Setup pending" : item.look.word
         let word = label.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
         // The standard start, wait and stop events repeat the state word.
@@ -569,6 +592,91 @@ struct TasksView<Options: View>: View {
         }
         .foregroundStyle(Theme.textSecondary)
         .frame(minHeight: 48)
+    }
+
+    // MARK: Since the last visit (item 168)
+
+    private struct DigestInput: Equatable {
+        var loaded: Bool
+        var items: [TaskItem]
+        var removed: Set<TaskItem.Kind>
+    }
+
+    @ViewBuilder
+    private func digestSection(_ digest: TaskDigest) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(verbatim: digest.since.map { "Since your last visit, \(TaskLook.age($0, now: .now)) ago" } ?? "What needs you")
+                .font(.appHeadline)
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: digest.summary)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.top, Theme.Space.s)
+        .accessibilityElement(children: .combine)
+        .plainRow()
+        ForEach(digest.needs) { entry in digestRow(entry).rowStyle() }
+        ForEach(digest.progress.filter(\.new)) { entry in digestRow(entry).rowStyle() }
+    }
+
+    private func digestRow(_ entry: TaskDigest.Entry) -> some View {
+        let item = entry.item
+        let missing = entry.kind == .missing
+        let color = missing ? Theme.danger : entry.kind == .retried ? Theme.textSecondary : item.look.color
+        let place = [item.repo.map { profiles.name($0) }, item.jobID.map { "#\($0)" }].compactMap { $0 }
+            .joined(separator: " \u{00B7} ")
+        let word = entry.kind == .retried ? "Retried as #\(entry.retry?.jobID ?? 0)" : entry.kind.word
+        return HStack(alignment: .top, spacing: Theme.Space.m) {
+            TaskRing(look: missing ? TaskLook(state: .failed) : item.look)
+                .frame(width: 44, height: 20)
+            Button {
+                guard !missing else { return }
+                thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
+            } label: {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(verbatim: item.title)
+                        .font(.appTaskTitle)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                        .multilineTextAlignment(.leading)
+                    (Text(verbatim: entry.new ? "New" : "Earlier")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(entry.new ? Theme.textPrimary : Theme.textTertiary)
+                        + Text(verbatim: " \u{00B7} ").foregroundStyle(Theme.textTertiary)
+                        + Text(verbatim: word).fontWeight(.medium).foregroundStyle(color)
+                        + Text(verbatim: " \u{00B7} " + place).foregroundStyle(Theme.textSecondary))
+                        .font(.appFootnote)
+                    if missing {
+                        Text("Not confirmed as read or passed. Check Archived tasks or the Mac.")
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .padding(.vertical, Theme.Space.xs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(missing ? "" : "Opens the task")
+            if missing {
+                Button("Hide") { withAnimation(rowMotion) { _ = removedJobs.insert(entry.id) } }
+                    .font(.appFootnote.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Hide \(item.title)")
+                    .accessibilityHint("The job stays wherever it went. Only this reminder goes.")
+            }
+        }
+    }
+
+    /// An archive the owner asked for here, so the digest does not report the job as missing.
+    private func archiveJob(_ job: Int) {
+        removedJobs.insert(.job(job))
+        archive(job)
     }
 
     // MARK: Requests
@@ -686,7 +794,7 @@ struct TasksView<Options: View>: View {
             defer { withAnimation(rowMotion) { removing[item.kind] = nil } }
             guard account == source, items.contains(where: { $0.kind == item.kind && $0.request == item.request }) else { return }
             if let job = item.jobID {
-                archive(job)
+                archiveJob(job)
                 return
             }
             guard let id = item.noteID else { return }
@@ -712,6 +820,158 @@ struct TasksView<Options: View>: View {
 
     private func describe(_ error: Error, _ mac: Host) -> String {
         SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
+    }
+}
+
+/// Item 168: what changed since the owner last looked, built from the jobs list and this phone's
+/// own seen records only. A job that leaves the list is never counted as read or as passed, an
+/// older copy of a job never replaces a newer one, and nothing carries over to another account.
+struct TaskDigest: Equatable {
+    enum Kind: Int, Equatable {
+        case question, failed, missing, review, retried, idle
+
+        var word: String {
+            switch self {
+            case .question: "Needs input"
+            case .failed: "Could not finish"
+            case .missing: "No longer listed"
+            case .review: "Ready for review"
+            case .retried: "Retried"
+            case .idle: "Your turn"
+            }
+        }
+    }
+
+    struct Entry: Identifiable, Equatable {
+        var kind: Kind
+        /// The newest version read, or the last one read for a job that left the list.
+        var item: TaskItem
+        /// Changed after the last visit, with no record that the owner opened this version.
+        var new: Bool
+        /// The later run of the same request in the same project, for a retried failure.
+        var retry: TaskItem?
+        var id: TaskItem.Kind { item.kind }
+    }
+
+    var account: AssistantListAccount
+    /// The last time the owner opened or marked a task on this Mac. Nil when there is no record.
+    var since: Date?
+    /// Unresolved: questions, failures nobody retried, and jobs that left the list.
+    var needs: [Entry] = []
+    /// Material progress: results to review, retried failures and workers that ended a turn.
+    var progress: [Entry] = []
+    var working = 0
+    /// The newest version of each job read for this account, so a late copy loses.
+    var latest: [Int: TaskItem] = [:]
+
+    var isEmpty: Bool { needs.isEmpty && progress.isEmpty && working == 0 }
+
+    func retry(of item: TaskItem) -> TaskItem? {
+        progress.first { $0.id == item.kind && $0.kind == .retried }?.retry
+    }
+
+    /// The last visit: the newest time the owner opened or marked one of these jobs on this Mac.
+    /// A Done job is left out: the archive clock stamps it with the time of the read, which is
+    /// not a visit (audit N4).
+    static func since(_ items: [TaskItem], mac: UUID?, defaults: UserDefaults = .standard) -> Date? {
+        items.filter { $0.look.state != .done }
+            .compactMap { $0.jobID.flatMap { TaskSeenStore.seenAt(mac: mac, job: $0, defaults: defaults) } }.max()
+    }
+
+    /// One row per job: a repeated or out-of-order copy gives way to the newest version.
+    static func newest(_ items: [TaskItem]) -> [TaskItem] {
+        var best = [TaskItem.Kind: TaskItem]()
+        var order = [TaskItem.Kind]()
+        for item in items {
+            guard let known = best[item.kind] else { best[item.kind] = item; order.append(item.kind); continue }
+            if !isOlder(item, than: known) { best[item.kind] = item }
+        }
+        return order.compactMap { best[$0] }
+    }
+
+    /// True when `item` changed strictly before `other`. Equal times keep the later read.
+    static func isOlder(_ item: TaskItem, than other: TaskItem) -> Bool {
+        guard let a = item.date, let b = other.date else { return false }
+        return a < b
+    }
+
+    /// `previous` counts only for the same account. `removed` holds jobs the owner archived here.
+    /// The last visit is fixed by the first read of this account: opening a task during this visit
+    /// must not turn the tasks the owner has not opened into Earlier ones (audit B1).
+    static func make(_ items: [TaskItem], account: AssistantListAccount, since: Date?,
+                     previous: TaskDigest? = nil, removed: Set<TaskItem.Kind> = []) -> TaskDigest {
+        let carried = previous?.account == account ? previous : nil
+        var digest = TaskDigest(account: account, since: carried.map(\.since) ?? since)
+        let visit = digest.since
+        var latest = carried?.latest ?? [:]
+        let jobs = newest(items.filter { !$0.isNote })
+        for item in jobs {
+            guard let id = item.jobID else { continue }
+            if let known = latest[id], isOlder(item, than: known) { continue }
+            latest[id] = item
+        }
+        let listed = Set(jobs.compactMap(\.jobID))
+        // An archive that failed leaves the job listed, so it stays.
+        for id in latest.keys where removed.contains(.job(id)) && !listed.contains(id) { latest[id] = nil }
+        digest.latest = latest
+
+        func isNew(_ item: TaskItem) -> Bool {
+            if let seen = item.seenUpdate, TaskItem.covers(seen: seen, updatedAt: item.updatedAt) { return false }
+            guard let visit, let date = item.date else { return true }
+            return date > visit
+        }
+        for (id, item) in latest {
+            guard listed.contains(id) else {
+                // Gone from the list without the owner archiving it here: neither read nor passed.
+                if item.look.state != .done {
+                    digest.needs.append(Entry(kind: .missing, item: item, new: true))
+                }
+                continue
+            }
+            switch item.look.state {
+            case .needsInput: digest.needs.append(Entry(kind: .question, item: item, new: isNew(item)))
+            case .failed:
+                let later = latest.values.filter {
+                    listed.contains($0.jobID ?? -1) && $0.repo == item.repo && $0.request == item.request
+                        && ($0.jobID ?? 0) > id && $0.look.state != .failed
+                }.max { ($0.jobID ?? 0) < ($1.jobID ?? 0) }
+                if let later {
+                    digest.progress.append(Entry(kind: .retried, item: item, new: isNew(later), retry: later))
+                } else {
+                    digest.needs.append(Entry(kind: .failed, item: item, new: isNew(item)))
+                }
+            case .ready: digest.progress.append(Entry(kind: .review, item: item, new: isNew(item)))
+            case .yourTurn: digest.progress.append(Entry(kind: .idle, item: item, new: isNew(item)))
+            case .working: digest.working += 1
+            case .done, .note, .noteDone: break
+            }
+        }
+        func order(_ a: Entry, _ b: Entry) -> Bool {
+            if a.new != b.new { return a.new }
+            if a.kind != b.kind { return a.kind.rawValue < b.kind.rawValue }
+            let da = a.item.date ?? .distantPast, db = b.item.date ?? .distantPast
+            if da != db { return da > db }
+            return (a.item.jobID ?? 0) < (b.item.jobID ?? 0)
+        }
+        digest.needs.sort(by: order)
+        digest.progress.sort(by: order)
+        return digest
+    }
+
+    /// One line an owner can read first: what is open, what moved, what runs.
+    var summary: String {
+        func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : "\(n) \(n == 1 ? one : many)" }
+        let questions = needs.filter { $0.kind == .question }.count
+        let problems = needs.count - questions
+        let parts = [
+            count(questions, "question", "questions"),
+            count(problems, "problem", "problems"),
+            count(progress.filter { $0.kind == .review }.count, "ready for review", "ready for review"),
+            count(progress.filter { $0.kind == .retried }.count, "retried", "retried"),
+            count(progress.filter { $0.kind == .idle }.count, "turn ended", "turns ended"),
+            count(working, "working", "working"),
+        ].compactMap { $0 }
+        return parts.isEmpty ? "Nothing in this list needs you." : parts.joined(separator: " · ")
     }
 }
 

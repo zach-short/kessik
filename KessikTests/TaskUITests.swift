@@ -906,3 +906,356 @@ final class TaskUITests: XCTestCase {
         XCTAssertNotNil(item.detail)
     }
 }
+
+/// Item 168: what the owner missed since the last visit. A frozen overnight run is read the way
+/// the Tasks screen draws it. The expected answers live here only; the code under test never
+/// sees them.
+@MainActor
+final class OvernightDigestTests: XCTestCase {
+    static let hostA = Host(name: "Mini", hostname: "mini.example.invalid", username: "owner")
+    static let hostB = Host(name: "Studio", hostname: "studio.example.invalid", username: "owner")
+    static var macA: UUID { hostA.id }
+    static var macB: UUID { hostB.id }
+    static var accountA: AssistantListAccount { AssistantListAccount(hostA, "agent") }
+    static var accountB: AssistantListAccount { AssistantListAccount(hostB, "agent") }
+    static let lastVisit = "2026-12-14T22:00:00Z"
+    static let now = TaskItem.parse("2026-12-15T06:00:00Z")!
+
+    static func job(_ id: Int, _ status: String, _ repo: String, _ task: String, _ time: String,
+                    event: String? = nil) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/work/\(repo)", tier: "Default",
+                      model: "opus", task: task, status: status, lastEvent: event,
+                      updatedAt: "2026-12-\(time)Z", archivedAt: nil)
+    }
+
+    /// The overnight run on the first account. The first read is at 05:59, the second at 06:00.
+    struct Night {
+        var first: [Assistant.Job]
+        var second: [Assistant.Job]
+        var other: [Assistant.Job]
+        var defaults: UserDefaults
+    }
+
+    static func night() throws -> Night {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "OvernightDigestTests"))
+        defaults.removePersistentDomain(forName: "OvernightDigestTests")
+        // Before leaving, the owner opened a question (#7) and answered another (#8).
+        TaskSeenStore.markSeen(mac: macA, job: 7, updatedAt: "2026-12-14T21:00:00Z",
+                               now: TaskItem.parse("2026-12-14T21:30:00Z")!, defaults: defaults)
+        TaskSeenStore.markSeen(mac: macA, job: 8, updatedAt: "2026-12-14T21:50:00Z",
+                               now: TaskItem.parse(lastVisit)!, defaults: defaults)
+        // The second account saw its own job much later. It must not move the first account's line.
+        TaskSeenStore.markSeen(mac: macB, job: 40, updatedAt: "2026-12-15T05:00:00Z",
+                               now: TaskItem.parse("2026-12-15T05:30:00Z")!, defaults: defaults)
+        let routine = job(1, "started", "alpha", "Update dependencies", "15T05:50:00")
+        let base = [
+            routine, routine, routine,                                                  // repeated event
+            job(2, "started", "beta", "Refresh the docs", "15T03:00:00"),               // routine
+            job(3, "finished", "beta", "Run the nightly lint", "15T01:00:00"),          // progress
+            job(4, "failed", "gamma", "Fix the login crash", "15T02:00:00", event: "end"),
+            job(5, "failed", "alpha", "Migrate settings to v2", "14T23:30:00", event: "end"),
+            job(6, "started", "alpha", "Migrate settings to v2", "15T04:00:00"),        // the recovery
+            job(7, "waiting", "delta", "Choose the icon size", "14T21:00:00", event: "needs"),
+            job(8, "started", "gamma", "Pick a database", "14T22:05:00"),               // answered
+            job(9, "waiting", "epsilon", "Approve the schema change", "15T03:10:00", event: "needs"),
+            job(10, "waiting", "alpha", "Fix tests", "15T04:30:00", event: "needs"),
+            job(11, "started", "beta", "Fix tests", "15T04:40:00"),                     // equal title
+        ]
+        let vanishing = job(12, "failed", "zeta", "Publish the beta build", "15T01:30:00", event: "end")
+        // Out of order: an older copy of #8, from before the answer, arrives after the current one.
+        let stale = job(8, "waiting", "gamma", "Pick a database", "14T21:50:00", event: "needs")
+        let other = [
+            job(4, "failed", "gamma", "Fix the login crash", "15T05:10:00", event: "end"),
+            job(40, "waiting", "omega", "Rotate the keys", "15T05:20:00", event: "needs"),
+        ]
+        return Night(first: base + [vanishing], second: base + [stale], other: other, defaults: defaults)
+    }
+
+    /// Kept out of the code under test: the unresolved decisions and problems of account A.
+    static let expectedUnresolved: [TaskItem.Kind] = [.job(4), .job(7), .job(9), .job(10), .job(12)]
+
+    struct Line { var id: TaskItem.Kind?; var attention: Bool }
+
+    /// The Tasks list as it was drawn before item 168: groups in order, each header then its
+    /// rows, the Done group closed.
+    static func baselineScreen(_ jobs: [Assistant.Job], mac: UUID, defaults: UserDefaults) -> [Line] {
+        let items = jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac, defaults: defaults) }
+            .filter { TaskScope.today.includes($0, now: now) }
+        return TaskGroup.make(items).flatMap { group -> [Line] in
+            [Line(id: nil, attention: false)] + (group.done ? [] : group.items.map {
+                Line(id: $0.kind, attention: $0.look.state == .needsInput || $0.look.state == .failed)
+            })
+        }
+    }
+
+    struct Score: CustomStringConvertible {
+        var steps: [TaskItem.Kind: Int]
+        var missed: [TaskItem.Kind]
+        var obsolete: Int
+        var total: Int { steps.values.reduce(0, +) }
+        var description: String {
+            "steps=\(steps.sorted { "\($0.key)" < "\($1.key)" }.map { "\($0.key):\($0.value)" }) total=\(total) missed=\(missed) obsolete=\(obsolete)"
+        }
+    }
+
+    /// Steps: the reading position of the first line that flags each expected item. Obsolete: a
+    /// flagged line that is not an expected item. A later flag for a found item is not counted.
+    static func score(_ screen: [Line]) -> Score {
+        var steps = [TaskItem.Kind: Int]()
+        var obsolete = 0
+        for (index, line) in screen.enumerated() where line.attention {
+            guard let id = line.id, expectedUnresolved.contains(id) else { obsolete += 1; continue }
+            if steps[id] == nil { steps[id] = index + 1 }
+        }
+        return Score(steps: steps, missed: expectedUnresolved.filter { steps[$0] == nil }, obsolete: obsolete)
+    }
+
+    static func items(_ jobs: [Assistant.Job], mac: UUID, defaults: UserDefaults) -> [TaskItem] {
+        jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac, defaults: defaults) }
+    }
+
+    /// The digest after each read, as Tasks keeps it.
+    static func digest(_ reads: [[Assistant.Job]], account: AssistantListAccount, mac: UUID, defaults: UserDefaults,
+                       previous: TaskDigest? = nil, removed: Set<TaskItem.Kind> = []) -> TaskDigest {
+        var digest = previous
+        for read in reads {
+            let list = items(read, mac: mac, defaults: defaults)
+            digest = TaskDigest.make(list, account: account, since: TaskDigest.since(list, mac: mac, defaults: defaults),
+                                     previous: digest, removed: removed)
+        }
+        return digest!
+    }
+
+    /// The Tasks screen with item 168: the digest heading and its lines, then the list.
+    static func afterScreen(_ digest: TaskDigest, _ jobs: [Assistant.Job], mac: UUID, defaults: UserDefaults) -> [Line] {
+        var lines = [Line(id: nil, attention: false)]
+        lines += digest.needs.map { Line(id: $0.id, attention: true) }
+        lines += digest.progress.filter(\.new).map { Line(id: $0.id, attention: false) }
+        let today = TaskDigest.newest(items(jobs, mac: mac, defaults: defaults)).filter { TaskScope.today.includes($0, now: now) }
+        for group in TaskGroup.make(today) {
+            lines.append(Line(id: nil, attention: false))
+            guard !group.done else { continue }
+            lines += group.items.map { item in
+                Line(id: item.kind, attention: item.look.state == .needsInput
+                     || (item.look.state == .failed && digest.retry(of: item) == nil))
+            }
+        }
+        return lines
+    }
+
+    func testTheOwnerFindsEveryOpenItemFirstWithNoObsoleteFlag() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        var start = Date()
+        let before = Self.score(Self.baselineScreen(night.second, mac: Self.macA, defaults: night.defaults))
+        let beforeMs = Date().timeIntervalSince(start) * 1000
+        start = Date()
+        let digest = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        let after = Self.score(Self.afterScreen(digest, night.second, mac: Self.macA, defaults: night.defaults))
+        let afterMs = Date().timeIntervalSince(start) * 1000
+        print("R168 baseline \(before) in \(String(format: "%.1f", beforeMs)) ms")
+        print("R168 result \(after) in \(String(format: "%.1f", afterMs)) ms")
+        print("R168 summary \(digest.summary)")
+        XCTAssertEqual(after.missed, [])
+        XCTAssertEqual(after.obsolete, 0)
+        // The floor: one heading, then the five items on the next five lines.
+        XCTAssertEqual(after.total, 2 + 3 + 4 + 5 + 6)
+        XCTAssertLessThan(after.total + after.missed.count * 100 + after.obsolete * 10,
+                          before.total + before.missed.count * 100 + before.obsolete * 10)
+        // New and old stay apart: the question opened before the visit is Earlier, the rest New.
+        XCTAssertEqual(digest.needs.filter { !$0.new }.map(\.id), [.job(7)])
+        XCTAssertEqual(digest.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(digest.summary, "3 questions · 2 problems · 1 ready for review · 1 retried · 5 working")
+    }
+
+    /// Mutation guard: a job that leaves the list is neither read nor passed.
+    func testAVanishedJobIsNeitherReadNorPassed() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let digest = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        let gone = try XCTUnwrap(digest.needs.first { $0.id == .job(12) })
+        XCTAssertEqual(gone.kind, .missing)
+        XCTAssertTrue(gone.new)
+        XCTAssertFalse(digest.progress.contains { $0.id == .job(12) })
+        // A third read without it still names it.
+        let later = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults, previous: digest)
+        XCTAssertEqual(later.needs.first { $0.id == .job(12) }?.kind, .missing)
+        // A result to review that disappears is missing too, never passed.
+        let review = Self.digest([night.first, night.second.filter { $0.id != 3 }], account: Self.accountA,
+                                 mac: Self.macA, defaults: night.defaults)
+        XCTAssertEqual(review.needs.first { $0.id == .job(3) }?.kind, .missing)
+        // Audit N2: a job the owner already marked Done that leaves the list is not flagged.
+        let done = Self.job(31, "finished", "beta", "Tidy the logs", "14T20:00:00")
+        TaskSeenStore.markSeen(mac: Self.macA, job: 31, updatedAt: done.updatedAt,
+                               now: TaskItem.parse("2026-12-14T20:30:00Z")!, defaults: night.defaults)
+        let cleared = Self.digest([night.first + [done], night.second], account: Self.accountA, mac: Self.macA,
+                                  defaults: night.defaults)
+        XCTAssertFalse(cleared.needs.contains { $0.id == .job(31) })
+        XCTAssertEqual(cleared.latest[31]?.look.state, .done)
+        XCTAssertEqual(Set(cleared.needs.map(\.id)), Set(Self.expectedUnresolved))
+        // Only the owner's own archive here clears it, and an archive that failed keeps it.
+        let archived = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA,
+                                   defaults: night.defaults, removed: [.job(12), .job(4)])
+        XCTAssertFalse(archived.needs.contains { $0.id == .job(12) })
+        XCTAssertEqual(archived.needs.first { $0.id == .job(4) }?.kind, .failed)
+    }
+
+    /// Audit B1: opening one item during the visit does not move the visit, so the items the
+    /// owner did not open stay New and the heading time stays put.
+    func testOpeningOneItemKeepsTheOthersNew() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let before = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        XCTAssertEqual(before.needs.filter(\.new).map(\.id).sorted { "\($0)" < "\($1)" },
+                       [.job(10), .job(12), .job(4), .job(9)])
+        _ = TaskSeenStore.open(mac: Self.macA, job: 9, updatedAt: "2026-12-15T03:10:00Z", now: Self.now,
+                               defaults: night.defaults)
+        let after = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults,
+                                previous: before)
+        XCTAssertEqual(after.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(after.needs.first { $0.id == .job(9) }?.new, false, "the opened question is no longer New")
+        for id in [TaskItem.Kind.job(10), .job(4), .job(12)] {
+            XCTAssertEqual(after.needs.first { $0.id == id }?.new, true, "\(id) was never opened")
+        }
+        XCTAssertEqual(after.needs.first { $0.id == .job(7) }?.new, false)
+    }
+
+    /// Audit N4: the archive clock stamps a Done job with the current time. That is not a visit.
+    func testADoneJobStampedNowDoesNotMoveTheVisit() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let done = Self.job(30, "finished", "beta", "Tidy the logs", "14T20:00:00")
+        TaskSeenStore.markSeen(mac: Self.macA, job: 30, updatedAt: done.updatedAt, now: Self.now, defaults: night.defaults)
+        let digest = Self.digest([night.first + [done], night.second + [done]], account: Self.accountA, mac: Self.macA,
+                                 defaults: night.defaults)
+        XCTAssertEqual(digest.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(digest.needs.first { $0.id == .job(10) }?.new, true)
+    }
+
+    /// Mutation guard: an answered question is not a question again, even from a late copy.
+    func testAnAnsweredQuestionIsNotNewAgain() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let digest = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        XCTAssertFalse(digest.needs.contains { $0.id == .job(8) })
+        XCTAssertEqual(digest.latest[8]?.status, "started")
+        // A read that holds only the old copy arrives last.
+        let stale = Self.job(8, "waiting", "gamma", "Pick a database", "14T21:50:00", event: "needs")
+        let late = Self.digest([night.second.filter { $0.id != 8 } + [stale]], account: Self.accountA, mac: Self.macA,
+                               defaults: night.defaults, previous: digest)
+        XCTAssertFalse(late.needs.contains { $0.id == .job(8) })
+        // The list keeps one row per job, the newest.
+        let rows = TaskDigest.newest(Self.items(night.second, mac: Self.macA, defaults: night.defaults))
+        XCTAssertEqual(rows.filter { $0.kind == .job(8) }.map(\.status), ["started"])
+        XCTAssertEqual(rows.filter { $0.kind == .job(1) }.count, 1)
+        // A question opened before the visit stays open, marked Earlier, not New.
+        XCTAssertEqual(digest.needs.first { $0.id == .job(7) }?.new, false)
+    }
+
+    /// Mutation guard: the second account's jobs and visits never mix with the first account's.
+    func testTheSecondAccountStaysApart() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let a = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        let b = Self.digest([night.other], account: Self.accountB, mac: Self.macB, defaults: night.defaults, previous: a)
+        XCTAssertEqual(Set(b.needs.map(\.id)), [.job(4), .job(40)])
+        XCTAssertNil(b.latest[12])
+        XCTAssertEqual(b.needs.first { $0.id == .job(4) }?.item.updatedAt, "2026-12-15T05:10:00Z")
+        // Each account's last visit comes from its own records.
+        XCTAssertEqual(a.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(b.since, TaskItem.parse("2026-12-15T05:30:00Z"))
+        // Back on the first account, nothing from the second carries over either.
+        let again = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults, previous: b)
+        XCTAssertNil(again.latest[40])
+        XCTAssertFalse(again.needs.contains { $0.id == .job(12) }, "a fresh start on this account cannot know #12")
+    }
+
+    func testEqualTitlesStayApartAndOnlyTheSameRequestRetries() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let digest = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        let retried = try XCTUnwrap(digest.progress.first { $0.id == .job(5) })
+        XCTAssertEqual(retried.kind, .retried)
+        XCTAssertEqual(retried.retry?.jobID, 6)
+        XCTAssertNil(digest.retry(of: try XCTUnwrap(digest.needs.first { $0.id == .job(4) }?.item)))
+        XCTAssertEqual(digest.needs.first { $0.id == .job(10) }?.kind, .question)
+        XCTAssertFalse(digest.needs.contains { $0.id == .job(11) })
+        // The same title in another project, or an earlier job, never answers a failure.
+        let jobs = [Self.job(20, "failed", "alpha", "Ship it", "15T01:00:00"),
+                    Self.job(21, "started", "beta", "Ship it", "15T02:00:00"),
+                    Self.job(19, "started", "alpha", "Ship it", "15T00:30:00"),
+                    Self.job(22, "failed", "alpha", "Ship it", "15T03:00:00")]
+        let other = TaskDigest.make(Self.items(jobs, mac: Self.macA, defaults: night.defaults), account: Self.accountA, since: nil)
+        XCTAssertEqual(Set(other.needs.filter { $0.kind == .failed }.map(\.id)), [.job(20), .job(22)])
+    }
+
+    /// Home takes the newest copy of each job, so a late copy of an answered question does not
+    /// come back as a waiting question.
+    func testHomeDropsTheLateCopyOfAnAnsweredQuestion() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let picked = TideFocus.pick(night.second, mac: Self.macA, now: Self.now)
+        let ranked = HomeSuggestion.ranked(jobs: night.second, notes: [], projects: [], pinned: [], boards: [],
+                                           excluding: picked?.repo, mac: Self.macA, now: Self.now)
+        XCTAssertEqual(picked?.jobID, 10)
+        XCTAssertEqual(ranked.map(\.repo), ["epsilon", "delta", "beta"])
+        XCTAssertFalse(ranked.contains { $0.title == "Pick a database" })
+    }
+
+    /// Unseen histories: two reads with repeats, late copies, equal titles, jobs that leave and a
+    /// second account. An oracle written here, apart from the code, names what is open.
+    func testSeededNightsMatchAnIndependentOracle() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "OvernightDigestSeeds"))
+        defer { defaults.removePersistentDomain(forName: "OvernightDigestSeeds") }
+        defaults.removePersistentDomain(forName: "OvernightDigestSeeds")
+        var checked = 0
+        let start = Date()
+        for seed in UInt64(1)...300 {
+            var r = HomeLeadTests.Seeded(state: seed)
+            let repos = ["alpha", "beta", "gamma"], titles = ["Fix tests", "Ship it", "Update docs"]
+            let kinds: [(String, String?)] = [("started", nil), ("waiting", "needs"), ("waiting", "stop"),
+                                              ("finished", nil), ("failed", "end")]
+            var first = [Assistant.Job](), second = [Assistant.Job]()
+            for id in 1...(3 + r.next(10)) {
+                let repo = repos[r.next(3)], title = titles[r.next(3)]
+                func version(_ hour: Int) -> Assistant.Job {
+                    let (status, event) = kinds[r.next(kinds.count)]
+                    return Self.job(id, status, repo, title, String(format: "15T%02d:00:00", hour), event: event)
+                }
+                let early = version(1 + r.next(3)), late = version(4 + r.next(2))
+                switch r.next(6) {
+                case 0: first.append(early)                                     // leaves the list
+                case 1: first.append(late); second.append(early)                // late copy arrives last
+                case 2: second += [late, late]                                  // repeated
+                case 3: second += [late, early]                                 // out of order in one read
+                default: first.append(early); second.append(late)
+                }
+            }
+            let otherJobs = [Self.job(1, "waiting", "omega", "Fix tests", "15T05:00:00", event: "needs"),
+                             Self.job(99, "failed", "omega", "Ship it", "15T05:00:00", event: "end")]
+            let b = TaskDigest.make(Self.items(otherJobs, mac: Self.macB, defaults: defaults), account: Self.accountB, since: nil)
+            let digest = Self.digest([first, second], account: Self.accountA, mac: Self.macA, defaults: defaults, previous: b)
+
+            // The oracle: the newest version of each job over both reads, later read on a tie.
+            var newest = [Int: Assistant.Job]()
+            for job in first + second {
+                if let known = newest[job.id], job.updatedAt < known.updatedAt { continue }
+                newest[job.id] = job
+            }
+            let listed = Set(second.map(\.id))
+            var open = Set<TaskItem.Kind>()
+            for (id, job) in newest {
+                if !listed.contains(id) { open.insert(.job(id)); continue }
+                if job.status == "waiting" && job.lastEvent == "needs" { open.insert(.job(id)) }
+                if job.status == "failed", !newest.values.contains(where: {
+                    listed.contains($0.id) && $0.id > id && $0.repo == job.repo && $0.task == job.task && $0.status != "failed"
+                }) { open.insert(.job(id)) }
+            }
+            XCTAssertEqual(Set(digest.needs.map(\.id)), open, "seed \(seed)")
+            XCTAssertEqual(digest.needs.count, open.count, "seed \(seed): one line per job")
+            XCTAssertFalse(digest.needs.contains { $0.item.repo == "omega" }, "seed \(seed): second account")
+            checked += 1
+        }
+        print("R168 seeds \(checked) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+    }
+}

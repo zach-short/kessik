@@ -535,3 +535,467 @@ final class ProjectQuestionTests: XCTestCase {
         XCTAssertTrue(m.replies.isEmpty)
     }
 }
+
+/// Item 161: a frozen evening of loose follow-ups. The expected destinations live only in this
+/// file and never reach the router, which sees the text, the jobs, the chat and its own past picks.
+@MainActor
+final class LooseTaskWorkloadTests: XCTestCase {
+    enum Destination: Equatable {
+        case task(Int)
+        case choice(Set<Int>)
+        case chat
+    }
+
+    struct Context {
+        var jobs: [Assistant.Job]
+        var messages: [Assistant.Message]
+        var active: String?
+        var last: Int?
+    }
+
+    typealias Router = (String, Context) -> Destination
+
+    static func job(_ id: Int, _ repo: String, _ task: String, _ status: String, _ event: String? = nil,
+                    archived: Bool = false) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/tmp/sandbox/\(repo)", tier: "Default",
+                      model: "haiku", task: task, status: status, lastEvent: event,
+                      updatedAt: "2026-12-15T18:00:00Z", archivedAt: archived ? "2026-12-15T09:00:00Z" : nil)
+    }
+
+    static var jobs: [Assistant.Job] {
+        [job(41, "kessik", "Fix the login redirect so signing in returns to the chat", "finished", "stop"),
+         job(57, "home-server", "Fix the login token refresh for the API", "started", "started"),
+         job(63, "kessik", "Add dark mode colors to the settings screen", "waiting", "needs"),
+         job(70, "site", "Update the pricing page copy", "failed", "end"),
+         job(72, "kessik", "Speed up image upload compression", "finished", "stop", archived: true),
+         job(75, "home-server", "Rotate the backup logs nightly", "started", "started")]
+    }
+
+    static func card(_ job: Assistant.Job) -> Assistant.Card {
+        Assistant.Card(id: job.id, repo: job.repo, path: job.path, tier: job.tier, task: job.task, warnings: [],
+                       status: job.status, lastEvent: job.lastEvent, archivedAt: job.archivedAt)
+    }
+
+    /// Yesterday's requests, in the owner's own words, each followed by its task card.
+    static var history: [Assistant.Message] {
+        let said = [(41, "can you start the login change in kessik"), (57, "do the same token thing on home server"),
+                    (63, "add dark mode to settings in kessik"), (70, "update the pricing copy on the site"),
+                    (75, "rotate backup logs every night")]
+        var result = [Assistant.Message]()
+        for (index, (id, text)) in said.enumerated() {
+            let job = jobs.first { $0.id == id }!
+            result.append(Assistant.Message(id: index * 2 + 1, role: "user", text: text, cardId: nil,
+                                            createdAt: "2026-12-14T20:00:00Z", topicId: 1))
+            result.append(Assistant.Message(id: index * 2 + 2, role: "assistant", text: "Started.", cardId: id,
+                                            createdAt: "2026-12-14T20:00:00Z", card: card(job), topicId: 1))
+        }
+        return result
+    }
+
+    /// The frozen evening. Each pick feeds the next question, as on the phone.
+    static let evening: [String] = [
+        "did the auth fix pass?",
+        "did it pass the checks?",
+        "and the token refresh one on home server, hows that going",
+        "is the dark mode thing waiting on me",
+        "did the pricing page fail?",
+        "what went wrong with it",
+        "did the login change in kessik land",
+        "whats the weather tomorrow",
+        "is the image upload fix done?",
+        "how did the backup logs go",
+        "tell the auth fix to rerun its tests",
+        "did teh settings colours task need me",
+        "is it still running?",
+        "did the readme fix pass?",
+        "did task 57 pass",
+        "did the api one finish?",
+    ]
+
+    /// Hidden from every router: only the scorer reads it.
+    private static let expected: [Destination] = [
+        .choice([41, 57]), .task(41), .task(57), .task(63), .task(70), .task(70), .task(41), .chat, .chat,
+        .task(75), .chat, .task(63), .task(63), .chat, .task(57), .task(57),
+    ]
+
+    struct Score: Equatable, CustomStringConvertible {
+        var wrong = 0
+        var avoidable = 0
+        var numbersNeeded = 0
+        var description: String { "wrong=\(wrong) avoidable=\(avoidable) numbersNeeded=\(numbersNeeded)" }
+    }
+
+    /// One avoidable turn for every extra step the owner must take: re-asking with a number,
+    /// tapping a choice that should not have been needed, or backing out of a wrong page.
+    static func score(_ router: Router, questions: [String] = evening, answers: [Destination]? = nil,
+                      jobs: [Assistant.Job]? = nil) -> Score {
+        let answers = answers ?? expected
+        let jobs = jobs ?? Self.jobs
+        var score = Score()
+        var context = Context(jobs: jobs, messages: history, active: nil, last: nil)
+        for (text, answer) in zip(questions, answers) {
+            let got = router(text, context)
+            var opened: Int?
+            switch (answer, got) {
+            case (.task(let want), .task(let have)):
+                if want != have { score.wrong += 1; score.avoidable += 1 }
+                opened = have
+            case (.task(let want), .choice(let set)):
+                score.avoidable += 1
+                if !set.contains(want) { score.wrong += 1 } else { opened = want }
+            case (.task, .chat):
+                score.avoidable += 1
+                score.numbersNeeded += 1
+            case (.choice(let want), .choice(let set)):
+                if want != set { score.wrong += 1; score.avoidable += 1 }
+                opened = want.min()
+            case (.choice, .task(let have)):
+                score.wrong += 1
+                opened = have
+            case (.choice, .chat):
+                score.avoidable += 1
+                score.numbersNeeded += 1
+            case (.chat, .chat):
+                break
+            case (.chat, _):
+                score.wrong += 1
+                score.avoidable += 1
+            }
+            if let opened {
+                context.last = opened
+                context.active = jobs.first { $0.id == opened }?.repo
+            }
+        }
+        return score
+    }
+
+    /// The phone before item 161: only a numbered question opens a task.
+    static let baseline: Router = { text, context in
+        if let request = NamedWorkerRequest(text), request.question != nil,
+           let job = request.resolve(context.jobs, messages: context.messages, root: true) {
+            return .task(job.id)
+        }
+        if let lookup = ChatTaskLookup(text) {
+            let items = lookup.items(messages: context.messages, jobs: context.jobs, waiting: [])
+            if items.count == 1, let id = items.first?.jobID { return .task(id) }
+            if items.count > 1 { return .choice(Set(items.compactMap(\.jobID))) }
+        }
+        return .chat
+    }
+
+    /// A plausible shortcut: open the first job that shares any word with the question.
+    static let naive: Router = { text, context in
+        let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 })
+        let hit = context.jobs.first { job in
+            !words.isDisjoint(with: job.task.lowercased().split { !$0.isLetter }.map(String.init))
+        }
+        return hit.map { .task($0.id) } ?? .chat
+    }
+
+    func testTheEveningIsFrozen() {
+        XCTAssertEqual(Self.evening.count, 16)
+        XCTAssertEqual(Self.expected.count, Self.evening.count)
+    }
+
+    func testBaselineAndShortcutScores() {
+        let base = Self.score(Self.baseline)
+        let naive = Self.score(Self.naive)
+        print("LOOSE161 baseline \(base)")
+        print("LOOSE161 naive \(naive)")
+    }
+
+    /// The phone after item 161, in the order `ChatView.sendPending` tries each reading.
+    static let current: Router = { text, context in
+        if let request = NamedWorkerRequest(text) {
+            guard request.question != nil,
+                  let job = request.resolve(context.jobs, messages: context.messages, root: true) else { return .chat }
+            return .task(job.id)
+        }
+        if ProjectReadIntent.mentionsBoard(text) || BoardAdvice.requested(text) { return .chat }
+        if ChatTaskLookup(text) != nil || ChatTaskClose.requested(text) { return baseline(text, context) }
+        guard let loose = LooseTaskQuestion(text) else { return .chat }
+        switch loose.match(jobs: context.jobs, messages: context.messages, active: context.active, last: context.last) {
+        case .one(let job): return .task(job.id)
+        case .choice(let jobs): return .choice(Set(jobs.map(\.id)))
+        case .none: return .chat
+        }
+    }
+
+    func testTheEveningNeedsNoNumberAndOpensNoWrongTask() {
+        let score = Self.score(Self.current)
+        print("LOOSE161 current \(score)")
+        XCTAssertEqual(score, Score(wrong: 0, avoidable: 0, numbersNeeded: 0))
+        XCTAssertLessThan(Self.score(Self.current).avoidable, Self.score(Self.baseline).avoidable)
+        let naive = Self.score(Self.naive)
+        XCTAssertGreaterThan(naive.wrong + naive.avoidable, score.wrong + score.avoidable)
+    }
+
+    private func route(_ text: String, jobs: [Assistant.Job]? = nil, active: String? = nil, last: Int? = nil) -> Destination {
+        Self.current(text, Context(jobs: jobs ?? Self.jobs, messages: Self.history, active: active, last: last))
+    }
+
+    func testOnlyTheActiveProjectChangesTheDestination() {
+        let text = "did the auth fix pass?"
+        XCTAssertEqual(route(text, active: "kessik"), .task(41))
+        XCTAssertEqual(route(text, active: "home-server"), .task(57))
+        XCTAssertEqual(route(text, active: "site"), .choice([41, 57]))
+        XCTAssertEqual(route(text), .choice([41, 57]))
+    }
+
+    func testOnlyTheArchiveStatusChangesTheDestination() {
+        let text = "did the auth fix pass?"
+        var jobs = Self.jobs
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .task(41))
+        jobs[0].archivedAt = "2026-12-15T19:00:00Z"
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .task(57))
+        jobs[1].archivedAt = "2026-12-15T19:00:00Z"
+        XCTAssertEqual(route(text, jobs: jobs, active: "kessik"), .chat)
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .chat)
+        jobs = Self.jobs
+        jobs[4].archivedAt = nil
+        XCTAssertEqual(route("is the image upload fix done?", jobs: jobs), .task(72))
+    }
+
+    func testOnlyTheWorkerNumberChangesTheDestination() {
+        var jobs = Self.jobs
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .task(41))
+        XCTAssertEqual(route("did the login change pass?", jobs: jobs), .task(41))
+        jobs[0].id = 44
+        jobs[0].session = "job-44"
+        // The task the chat discussed is gone, and yesterday's card names a different worker.
+        XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .chat)
+        XCTAssertEqual(route("did the login change pass?", jobs: jobs), .choice([44, 57]))
+        XCTAssertEqual(route("did task 41 pass", jobs: jobs), .chat)
+        XCTAssertEqual(route("did task 44 pass", jobs: jobs), .task(44))
+    }
+
+    func testALookupNeverCarriesAnInstruction() {
+        for text in ["tell the auth fix to rerun its tests", "is the auth fix done? if not, restart it",
+                     "did the auth fix pass. merge it", "rerun the pricing page", "please check the auth fix",
+                     "did the auth fix pass and then push it", "make the dark mode thing finish",
+                     "ask the backup logs worker if it is done", "the auth fix should pass"] {
+            XCTAssertNil(LooseTaskQuestion(text), text)
+            XCTAssertEqual(route(text, active: "kessik"), .chat, text)
+        }
+    }
+
+    func testUnrelatedQuestionsStayInChat() {
+        for text in ["whats the weather tomorrow", "did the dodgers win last night?", "how was dinner",
+                     "is the readme fix done?", "did my flight land?", "how is the new onboarding flow going",
+                     "what time is it?", "did it rain?"] {
+            XCTAssertEqual(route(text), .chat, text)
+        }
+    }
+
+    /// Written before the resolver and never used to tune it. Wrong destinations must stay at zero;
+    /// the avoidable turns are reported as observed.
+    func testHeldOutEveningOpensNoWrongTask() {
+        let questions = ["is the login fix finished?", "did the signin redirect work", "any news on the backup rotation?",
+                         "did the token refresh fail", "whats blocking the dark mode work",
+                         "did the pricng copy update go through", "is it done", "can you rerun the pricing page",
+                         "did the compression speedup pass", "how was dinner", "is the home server login thing done",
+                         "does the colors one need anything from me"]
+        let answers: [Destination] = [.choice([41, 57]), .task(41), .task(75), .task(57), .task(63), .task(70),
+                                      .task(70), .chat, .chat, .chat, .task(57), .task(63)]
+        let score = Self.score(Self.current, questions: questions, answers: answers)
+        let base = Self.score(Self.baseline, questions: questions, answers: answers)
+        print("LOOSE161 heldout current \(score) baseline \(base)")
+        XCTAssertEqual(score.wrong, 0)
+        XCTAssertLessThan(score.avoidable, base.avoidable)
+    }
+}
+
+/// Item 161, fix round 1. A word that names work is never read as a progress word, and a question
+/// that left a word unexplained never falls back to the task discussed last.
+@MainActor
+final class LooseTaskWordTests: XCTestCase {
+    typealias Destination = LooseTaskWorkloadTests.Destination
+
+    /// The frozen jobs plus two disposable tasks whose names look like progress words.
+    static var jobs: [Assistant.Job] {
+        LooseTaskWorkloadTests.jobs + [
+            LooseTaskWorkloadTests.job(90, "kessik", "Add stack trace to crash reports", "started", "started"),
+            LooseTaskWorkloadTests.job(91, "kessik", "Fix stuck uploads in the share sheet", "started", "started"),
+        ]
+    }
+
+    private func route(_ text: String, jobs: [Assistant.Job]? = nil, active: String? = "kessik",
+                       last: Int? = 41) -> Destination {
+        LooseTaskWorkloadTests.current(text, .init(jobs: jobs ?? LooseTaskWorkloadTests.jobs,
+                                                   messages: LooseTaskWorkloadTests.history,
+                                                   active: active, last: last))
+    }
+
+    /// B1: each of these silently opened #41, the task discussed last.
+    func testAWordThatNamesWorkIsNeverReadAsProgress() {
+        XCTAssertEqual(route("did the stack fix land?", jobs: Self.jobs), .task(90))
+        XCTAssertEqual(route("did the stack fix land?"), .chat)
+        XCTAssertEqual(route("did the parsing fix pass?"), .chat)
+        XCTAssertEqual(route("did the broker fix work?"), .chat)
+    }
+
+    /// Unseen typo probes, written before the round 1 fix and never used to tune it. Each runs
+    /// with #41 discussed last and kessik active. A silent wrong open is a task other than the
+    /// one meant, or any task for a question that names no current task.
+    static let probes: [(String, Destination)] = [
+        ("did the stack fix land?", .task(90)),
+        ("did the parsing fix pass?", .chat),
+        ("did the broker fix work?", .chat),
+        ("did the stuck fix land?", .task(91)),
+        ("did the auth fix finsh?", .task(41)),
+        ("hows parsing?", .chat),
+        ("did the stak trace fix land?", .task(90)),
+        ("did the token refesh pass?", .task(57)),
+        ("is the backup log thing runing?", .task(75)),
+        ("did the settigns screen work go through?", .task(63)),
+        ("whats the status of the stack trace", .task(90)),
+        ("did the passing tests fix land?", .chat),
+        ("is that stuck fix done?", .task(91)),
+        ("did the crash reprots work land?", .task(90)),
+        ("did the blocker fix pass?", .chat),
+        ("did the waiting room fix pass?", .chat),
+        ("did the colour fix fail?", .task(63)),
+        ("did teh login redirct pass?", .task(41)),
+    ]
+
+    static func scoreProbes(_ router: LooseTaskWorkloadTests.Router) -> (wrong: [String], avoidable: [String]) {
+        var wrong = [String](), avoidable = [String]()
+        for (text, want) in probes {
+            let got = router(text, .init(jobs: jobs, messages: LooseTaskWorkloadTests.history,
+                                         active: "kessik", last: 41))
+            switch (want, got) {
+            case (.chat, .chat): break
+            case (.task(let a), .task(let b)) where a == b: break
+            case (.task(let a), .choice(let set)) where set.contains(a): avoidable.append(text)
+            case (.task, .chat): avoidable.append(text)
+            default: wrong.append("\(text) -> \(got)")
+            }
+        }
+        return (wrong, avoidable)
+    }
+
+    func testUnseenTypoProbesOpenNoWrongTask() {
+        let result = Self.scoreProbes(LooseTaskWorkloadTests.current)
+        print("LOOSE161 probes wrong=\(result.wrong.count) avoidable=\(result.avoidable.count) of \(Self.probes.count)")
+        print("LOOSE161 probes wrong: \(result.wrong)")
+        print("LOOSE161 probes avoidable: \(result.avoidable)")
+        XCTAssertEqual(result.wrong, [])
+    }
+
+    /// The phone's own route, as ChatView runs it after the numbered, board and lookup readings.
+    static let phone: LooseTaskWorkloadTests.Router = { text, context in
+        if NamedWorkerRequest(text) != nil || ProjectReadIntent.mentionsBoard(text) || BoardAdvice.requested(text)
+            || ChatTaskLookup(text) != nil || ChatTaskClose.requested(text) {
+            return LooseTaskWorkloadTests.current(text, context)
+        }
+        switch LooseTaskRoute.of(text, root: true, fromComposer: true, jobs: context.jobs, messages: context.messages,
+                                 lastAsked: context.last, boardRead: context.active) {
+        case .taskAsk(let job): return .task(job.id)
+        case .choose(let jobs): return .choice(Set(jobs.map(\.id)))
+        case .chat: return .chat
+        }
+    }
+
+    /// N2: the frozen evening, scored through the route ChatView performs.
+    func testThePhoneRouteScoresTheFrozenEvening() {
+        let score = LooseTaskWorkloadTests.score(Self.phone)
+        print("LOOSE161 phone \(score)")
+        XCTAssertEqual(score, .init(wrong: 0, avoidable: 0, numbersNeeded: 0))
+        XCTAssertEqual(Self.scoreProbes(Self.phone).wrong, [])
+    }
+
+    /// N2: a resolved question opens the read-only discussion; nothing else can open a task.
+    func testAResolvedQuestionOpensTaskAskNeverTheWorker() {
+        let jobs = LooseTaskWorkloadTests.jobs, history = LooseTaskWorkloadTests.history
+        let job41 = jobs.first { $0.id == 41 }!
+        func route(_ text: String, root: Bool = true, composer: Bool = true, last: Int? = 41) -> LooseTaskRoute {
+            LooseTaskRoute.of(text, root: root, fromComposer: composer, jobs: jobs, messages: history,
+                              lastAsked: last, boardRead: nil)
+        }
+        XCTAssertEqual(route("did the auth fix pass?"), .taskAsk(job41))
+        XCTAssertEqual(route("did it pass?"), .taskAsk(job41))
+        XCTAssertEqual(route("did the auth fix pass?", last: nil), .choose(jobs.filter { [41, 57].contains($0.id) }))
+        XCTAssertEqual(route("did the auth fix pass?", root: false), .chat)
+        XCTAssertEqual(route("did the auth fix pass?", composer: false), .chat)
+        XCTAssertEqual(route("tell the auth fix to rerun its tests"), .chat)
+        XCTAssertEqual(route("did the parsing fix pass?"), .chat)
+    }
+
+    /// N2: ChatView performs the route as given. The worker's thread is not reachable from a loose
+    /// question or from the choice it offers.
+    func testChatOpensOnlyTheReadOnlyDiscussionForALooseQuestion() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
+                              encoding: .utf8)
+        func body(_ name: String) -> String {
+            guard let start = text.range(of: "private func \(name)(") else { return "" }
+            let rest = text[start.upperBound...]
+            let end = rest.range(of: "\n    private func ") ?? rest.range(of: "\n    }\n")!
+            return String(rest[..<end.lowerBound])
+        }
+        for name in ["askLoose", "chooseLoose"] {
+            let code = body(name)
+            XCTAssertTrue(code.contains("openDiscussion(job, question: question"), name)
+            for worker in ["openThread", "TaskThreadTarget", "send(", "openActivity", "approve("] {
+                XCTAssertFalse(code.contains(worker), "\(name) reaches \(worker)")
+            }
+        }
+        XCTAssertTrue(body("askLoose").contains("case .taskAsk(let job):\n            openDiscussion(job,"))
+        // N1: the board read last is kept for the tie before the board state is cleared.
+        XCTAssertTrue(text.contains("let boardRead = boardProject\n        boardAdvice = nil\n        boardProject = nil"))
+    }
+
+    /// N1: with no task discussed since, the board read last breaks a tie; a discussed task wins.
+    func testTheBoardReadLastBreaksATie() {
+        let jobs = LooseTaskWorkloadTests.jobs, history = LooseTaskWorkloadTests.history
+        func route(last: Int?, board: String?) -> LooseTaskRoute {
+            LooseTaskRoute.of("did the auth fix pass?", root: true, fromComposer: true, jobs: jobs, messages: history,
+                              lastAsked: last, boardRead: board)
+        }
+        XCTAssertEqual(route(last: nil, board: "home-server"), .taskAsk(jobs.first { $0.id == 57 }!))
+        XCTAssertEqual(route(last: nil, board: "kessik"), .taskAsk(jobs.first { $0.id == 41 }!))
+        XCTAssertEqual(route(last: nil, board: "site"), .choose(jobs.filter { [41, 57].contains($0.id) }))
+        XCTAssertEqual(route(last: 63, board: "home-server"), .taskAsk(jobs.first { $0.id == 41 }!))
+    }
+
+    /// N3: a tapped choice opens only if a fresh read shows the same current task.
+    func testAChosenTaskIsCheckedAgainstAFreshRead() {
+        let offered = LooseTaskWorkloadTests.jobs.filter { [41, 57].contains($0.id) }
+        var fresh = LooseTaskWorkloadTests.jobs
+        XCTAssertEqual(LooseTaskRoute.confirm(57, offered: offered, fresh: fresh)?.id, 57)
+        XCTAssertNil(LooseTaskRoute.confirm(63, offered: offered, fresh: fresh))
+        fresh[1].archivedAt = "2026-12-15T19:00:00Z"
+        XCTAssertNil(LooseTaskRoute.confirm(57, offered: offered, fresh: fresh))
+        fresh = LooseTaskWorkloadTests.jobs
+        fresh[1].task = "Something else entirely"
+        XCTAssertNil(LooseTaskRoute.confirm(57, offered: offered, fresh: fresh))
+        XCTAssertNil(LooseTaskRoute.confirm(57, offered: offered, fresh: fresh.filter { $0.id != 57 }))
+    }
+}
+
+/// Item 166: a suggestion tap in Chat only opens a page. Mutation guard: a tap that approves,
+/// sends or changes anything fails here.
+@MainActor
+final class ChatSuggestionTapTests: XCTestCase {
+    func testASuggestionTapOnlyOpensAPageAfterAFreshConfirm() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
+                              encoding: .utf8)
+        func body(_ name: String) -> String {
+            guard let start = text.range(of: "private func \(name)(") else { return "" }
+            let rest = text[start.upperBound...]
+            guard let end = rest.range(of: "\n    }\n") else { return "" }
+            return String(rest[..<end.lowerBound])
+        }
+        let tap = body("openSuggestion")
+        XCTAssertFalse(tap.isEmpty)
+        for action in ["approve(", "reject(", "send(", "submit(", "closeTask(", "start(", "write(", "restore(",
+                       "runRequestedTest(", "openActivity(", "outbox.submit", "outbox.draft", "outbox.restore", "prepareProjectDraft", "task-ask", "openDiscussion("] {
+            XCTAssertFalse(tap.contains(action), "a suggestion tap reaches \(action)")
+        }
+        XCTAssertTrue(tap.contains("stamp.account == account, offer.account == account"))
+        XCTAssertTrue(tap.contains("let destination = ChatSuggestion.confirm(offer, fresh: fresh)"))
+        XCTAssertTrue(body("suggestionsLive").contains("suggestionStamp == SuggestionStamp(message: message.id, account: questionAccount)"))
+        XCTAssertTrue(text.contains("// A reply read under another account offers nothing here.\n            suggestionStamp = nil"))
+    }
+}

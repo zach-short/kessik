@@ -58,6 +58,23 @@ struct ChatView: View {
         taskLookup?.items(messages: messages, jobs: jobs, waiting: root ? needsInput : []) ?? []
     }
     @State private var closeChoices: [ChatTaskClose] = []
+    /// Item 161: the tasks that fit a question in the owner's own words, and that question.
+    @State private var looseChoices: [TaskItem] = []
+    @State private var looseQuestion: TaskDiscussion.Question?
+    /// The jobs behind `looseChoices`, as offered. A tap opens one only if a fresh read agrees.
+    @State private var looseJobs: [Assistant.Job] = []
+    /// Item 166: the last reply, stamped with the account that read it. Its suggestions draw only
+    /// under that account, and a tap confirms the target again with a fresh read.
+    @State private var suggestionStamp: SuggestionStamp?
+    /// The account the jobs were last read under, so a task suggestion waits for a real read.
+    @State private var jobsAccount: AssistantListAccount?
+    /// The drafts read for a draft suggestion, with the account they came from.
+    @State private var suggestionDrafts: SuggestionDrafts?
+    @State private var openingSuggestion: ChatSuggestionDestination?
+    /// The task lines a lookup or a loose question put under the chat.
+    private var shownMatches: [TaskItem] { looseChoices.isEmpty ? (taskLookup == nil ? [] : taskMatches) : looseChoices }
+    /// The task this chat discussed last. "Did it pass?" means this task.
+    @State private var lastAsked: Int?
     @State private var closeAccount: AssistantListAccount?
     @State private var closeNotice: String?
     @State private var processingClose = false
@@ -232,13 +249,14 @@ struct ChatView: View {
             // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { old, _ in
                 taskLookup = nil
+                looseChoices = []
                 if old == nil || atEnd || messages.last?.isUser == true { scrollDown(proxy) }
             }
             .onChange(of: thinking) { if atEnd { scrollDown(proxy) } }
             .onChange(of: delivery.receipt?.message) { _, id in
                 if id != nil { scrollDown(proxy) }
             }
-            .onChange(of: taskMatches) { if taskLookup != nil { scrollDown(proxy) } }
+            .onChange(of: shownMatches) { if !shownMatches.isEmpty { scrollDown(proxy) } }
             .onChange(of: boardAdvice?.id) { if boardAdvice != nil { scrollDown(proxy) } }
             .onChange(of: closeChoices) { scrollDown(proxy) }
             .onChange(of: closeNotice) { scrollDown(proxy) }
@@ -248,6 +266,8 @@ struct ChatView: View {
             .onChange(of: questionAccount) {
                 taskDiscussion = nil
                 taskLookup = nil
+                looseChoices = []
+                lastAsked = nil
                 closeChoices = []
                 closeNotice = nil
             }
@@ -335,6 +355,13 @@ struct ChatView: View {
             }
         }
         .onChange(of: questionAccount) { boardRequest = nil; boardAdvice = nil; boardProject = nil }
+        .onChange(of: messages.last?.id, initial: true) { stampSuggestions() }
+        .task(id: suggestionStamp) { await readSuggestionDrafts() }
+        .onChange(of: questionAccount) {
+            // A reply read under another account offers nothing here.
+            suggestionStamp = nil
+            openingSuggestion = nil
+        }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card) { task, tier in
                 editing = nil
@@ -457,7 +484,11 @@ struct ChatView: View {
     /// Explicit lookups show every match. Otherwise the original turn owns its
     /// question, even when the owner has moved on to a different subject.
     @ViewBuilder private var outstandingTasks: some View {
-        if let lookup = taskLookup {
+        if !looseChoices.isEmpty {
+            // Each line shows its project and worker number, so the owner can tell them apart.
+            Bubble(text: "Which task do you mean?", mine: false)
+            TaskLineList(items: looseChoices) { item in Task { await chooseLoose(item) } }
+        } else if let lookup = taskLookup {
             let matches = taskMatches
             if !matches.isEmpty {
                 if lookup == .waiting {
@@ -574,6 +605,9 @@ struct ChatView: View {
                     }
                     .padding(.top, Theme.Space.xs)
                 }
+                if suggestionsLive(for: message) {
+                    suggestionRows(message)
+                }
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
                     // A list card from a proposed place keeps the model's reason line.
@@ -592,6 +626,123 @@ struct ChatView: View {
                                 openJob: openJob)
                 }
             }
+        }
+    }
+
+    // MARK: Suggestions (item 166)
+
+    /// The last reply's suggestions draw only under the account that read it, with nothing else
+    /// waiting: no reply on its way, no pending send, no board answer and no read-only chat.
+    private func suggestionsLive(for message: Assistant.Message) -> Bool {
+        message.id == messages.last?.id && message.role == "assistant" && !readOnly && !thinking && !closing
+            && outbox.pending == nil && boardAdvice == nil && target.mac == questionAccount.id
+            && suggestionStamp == SuggestionStamp(message: message.id, account: questionAccount)
+    }
+
+    /// What the phone has read under the account on screen. A list read under another account is nil.
+    private var suggestionContext: ChatSuggestionContext {
+        let account = questionAccount
+        return ChatSuggestionContext(
+            account: account,
+            jobs: jobsAccount == account ? jobs : nil,
+            repos: chats.repoAccount == account && !chats.repos.isEmpty ? chats.repos : nil,
+            drafts: suggestionDrafts?.account == account ? suggestionDrafts?.list : nil)
+    }
+
+    /// A button for each verified target, a plain line for a target that is gone, nothing for advice
+    /// the phone cannot open.
+    @ViewBuilder
+    private func suggestionRows(_ message: Assistant.Message) -> some View {
+        let states = ChatSuggestion.states(for: message, in: suggestionContext)
+        if !states.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                    switch state {
+                    case .ready(let offer):
+                        ChatSuggestionButton(offer: offer, busy: openingSuggestion == offer.destination) {
+                            Task { await openSuggestion(offer) }
+                        }
+                    case .unavailable(let line):
+                        Label { Text(verbatim: line) } icon: { Image(systemName: "info.circle") }
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    case .checking:
+                        EmptyView()
+                    }
+                }
+            }
+            .padding(.top, Theme.Space.xs)
+        }
+    }
+
+    private func stampSuggestions() {
+        guard let last = messages.last, !ChatSuggestion.find(in: last).isEmpty else {
+            suggestionStamp = nil
+            return
+        }
+        suggestionStamp = SuggestionStamp(message: last.id, account: questionAccount)
+    }
+
+    /// Reads the drafts for a reply that names them, under the reply's account.
+    private func readSuggestionDrafts() async {
+        guard let stamp = suggestionStamp, let last = messages.last, last.id == stamp.message,
+              ChatSuggestion.find(in: last).contains(where: \.needsDrafts),
+              let list = await freshDrafts(account: stamp.account), suggestionStamp == stamp else { return }
+        suggestionDrafts = SuggestionDrafts(account: stamp.account, list: list)
+    }
+
+    private func freshDrafts(account: AssistantListAccount) async -> [Assistant.Draft]? {
+        guard let mac = store.activeMac, mac.id == target.mac, account == questionAccount,
+              let list = try? await assistant.call(AssistantReply.Drafts.self, to: mac, user: user,
+                                                   ChatCardKind.drafts.verb, ChatCardKind.drafts.numbers).drafts,
+              !Task.isCancelled, account == questionAccount else { return nil }
+        return list
+    }
+
+    /// One deliberate tap on a suggestion. It only opens a page: a fresh read under the same account
+    /// must still give the same target, and nothing is approved, sent or changed.
+    private func openSuggestion(_ offer: ChatSuggestionOffer) async {
+        guard openingSuggestion == nil, !processingClose, !readOnly, !closing, !thinking, outbox.pending == nil,
+              thread == nil, activity == nil, taskDiscussion == nil else { return }
+        let account = questionAccount
+        let last = messages.last?.id
+        guard target.mac == account.id, let stamp = suggestionStamp, stamp.message == last,
+              stamp.account == account, offer.account == account else {
+            closeNotice = "The conversation changed. Nothing was opened."
+            return
+        }
+        openingSuggestion = offer.destination
+        defer { openingSuggestion = nil }
+        var fresh = suggestionContext
+        switch offer.destination {
+        case .task:
+            guard let snapshot = await freshJobs(account: account, last: last) else { return }
+            fresh.jobs = snapshot
+        case .draft:
+            guard let list = await freshDrafts(account: account) else {
+                closeNotice = "I could not read your drafts. Nothing was opened."
+                return
+            }
+            fresh.drafts = list
+            suggestionDrafts = SuggestionDrafts(account: account, list: list)
+        case .drafts, .project:
+            break
+        }
+        guard account == questionAccount, last == messages.last?.id, !readOnly, !closing,
+              let destination = ChatSuggestion.confirm(offer, fresh: fresh) else {
+            closeNotice = "I could not verify that target any more. Nothing was opened or changed."
+            return
+        }
+        switch destination {
+        case .task(let id):
+            guard let job = fresh.jobs?.first(where: { $0.id == id }), let item = TaskItem(job: job) else { return }
+            openThread(waiting.applying(item, account: account))
+        case .draft, .drafts:
+            openTarget(.chatPage(.drafts))
+        case .project(let name):
+            chats.tasksGroup = TasksGroupRequest(repo: name)
+            openTarget(.tab(.tasks))
         }
     }
 
@@ -647,6 +798,8 @@ struct ChatView: View {
         closeNotice = nil
         closeChoices = []
         taskLookup = nil
+        looseChoices = []
+        looseQuestion = nil
         if let request = NamedWorkerRequest(body) {
             boardAdvice = nil
             boardProject = nil
@@ -697,6 +850,8 @@ struct ChatView: View {
                 }
             }
         }
+        // The board read last breaks a tie between loose matches when no task was discussed since.
+        let boardRead = boardProject
         boardAdvice = nil
         boardProject = nil
         if let lookup = ChatTaskLookup(body) {
@@ -707,6 +862,14 @@ struct ChatView: View {
             await prepareTasks(nil)
             return
         }
+        // A question about a task in loose words opens that task's discussion, never the worker.
+        if LooseTaskRoute.of(body, root: root, fromComposer: pending.fromComposer, jobs: jobs, messages: messages,
+                             lastAsked: lastAsked, boardRead: boardRead) != .chat,
+           let question = TaskDiscussion.Question(body, id: pending.id) {
+            if await askLoose(body, question: question, boardRead: boardRead) { return }
+        }
+        // A turn about something else ends the subject, so a later "it" names no old task.
+        lastAsked = nil
         await send(body, id: pending.id, fromComposer: pending.fromComposer)
     }
 
@@ -767,34 +930,107 @@ struct ChatView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
-    private func prepareTasks(_ lookup: ChatTaskLookup?, named: NamedWorkerRequest? = nil,
-                              question: TaskDiscussion.Question? = nil) async {
-        var snapshot = jobs
+    /// Reads the jobs again before a task is chosen. Nil when the read failed or the chat moved on.
+    private func freshJobs(account: AssistantListAccount, last: Int?) async -> [Assistant.Job]? {
+        error = nil
+        if Self.sampleMode { return jobs }
+        guard let mac = store.activeMac, mac.id == target.mac else {
+            closeNotice = "Connect to the Mac for this chat first."
+            return nil
+        }
+        do {
+            let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs")
+            guard account == questionAccount, !Task.isCancelled,
+                  chats.state.shown.instance == target.instance else { return nil }
+            guard last == messages.last?.id else {
+                closeNotice = "The conversation changed. Please ask again."
+                return nil
+            }
+            receiveJobs(result.jobs)
+            return result.jobs
+        } catch {
+            self.error = describe(error, mac)
+            return nil
+        }
+    }
+
+    /// Opens the separate discussion for one verified job. The question goes to `task-ask`
+    /// only; nothing reaches the worker.
+    private func openDiscussion(_ job: Assistant.Job, question: TaskDiscussion.Question,
+                                account: AssistantListAccount, last: Int?) {
+        guard root, canRead, !Task.isCancelled, account == questionAccount,
+              target.mac == account.id, chats.state.shown.instance == target.instance,
+              last == messages.last?.id, thread == nil, activity == nil, taskDiscussion == nil,
+              let item = TaskItem(job: job) else {
+            closeNotice = "The conversation changed. Please ask again."
+            return
+        }
+        var active = waiting.applying(item, account: account)
+        if let report = reports[job.id], report.job == job { active.workerUpdate = report.text }
+        if let mac = store.activeMac, active.question == nil {
+            active = TaskRules(mac: mac, user: user).reporting(active, job: job)
+        }
+        guard let selection = JobActivityTarget(item: active) else { return }
+        lastAsked = job.id
+        taskDiscussion = TaskDiscussion(account: account, target: selection,
+                                        opening: question, sourceJob: job)
+    }
+
+    /// Item 161. Returns false when the fresh jobs no longer fit, so the text goes to Chat.
+    private func askLoose(_ body: String, question: TaskDiscussion.Question, boardRead: String?) async -> Bool {
         let account = questionAccount
         let last = messages.last?.id
         processingClose = true
         defer { processingClose = false }
-        error = nil
-        if !Self.sampleMode {
-            guard let mac = store.activeMac, mac.id == target.mac else {
-                closeNotice = "Connect to the Mac for this chat first."
-                return
-            }
-            do {
-                let result = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs")
-                guard account == questionAccount, !Task.isCancelled,
-                      chats.state.shown.instance == target.instance else { return }
-                guard last == messages.last?.id else {
-                    closeNotice = "The conversation changed. Please ask again."
-                    return
-                }
-                snapshot = result.jobs
-                receiveJobs(result.jobs)
-            } catch {
-                self.error = describe(error, mac)
-                return
-            }
+        guard let snapshot = await freshJobs(account: account, last: last) else { return true }
+        guard !readOnly, !closing else { return true }
+        // The route has no worker case: a lookup opens task-ask, offers a choice or stays in Chat.
+        switch LooseTaskRoute.of(body, root: root, fromComposer: true, jobs: snapshot, messages: messages,
+                                 lastAsked: lastAsked, boardRead: boardRead) {
+        case .taskAsk(let job):
+            openDiscussion(job, question: question, account: account, last: last)
+        case .choose(let fitting):
+            looseQuestion = question
+            looseJobs = fitting
+            looseChoices = fitting.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: account) }
+        case .chat:
+            return false
         }
+        return true
+    }
+
+    /// The owner picked one of the fitting tasks. Read the jobs again, as a single match does,
+    /// and open the task only if it is still the same current task.
+    private func chooseLoose(_ item: TaskItem) async {
+        guard !processingClose else { return }
+        let account = questionAccount
+        let last = messages.last?.id
+        guard let question = looseQuestion, let id = item.jobID, looseChoices.contains(where: { $0.jobID == id }) else {
+            looseChoices = []
+            return
+        }
+        processingClose = true
+        defer { processingClose = false }
+        let snapshot = await freshJobs(account: account, last: last)
+        guard let snapshot, !readOnly, !closing, looseQuestion == question,
+              let job = LooseTaskRoute.confirm(id, offered: looseJobs, fresh: snapshot) else {
+            looseChoices = []
+            looseQuestion = nil
+            if snapshot != nil { closeNotice = "I could not verify that task. Open Tasks to check its current state." }
+            return
+        }
+        looseChoices = []
+        looseQuestion = nil
+        openDiscussion(job, question: question, account: account, last: last)
+    }
+
+    private func prepareTasks(_ lookup: ChatTaskLookup?, named: NamedWorkerRequest? = nil,
+                              question: TaskDiscussion.Question? = nil) async {
+        let account = questionAccount
+        let last = messages.last?.id
+        processingClose = true
+        defer { processingClose = false }
+        guard let snapshot = await freshJobs(account: account, last: last) else { return }
         if let named {
             guard !readOnly, !closing, let job = named.resolve(snapshot, messages: messages, root: root),
                   jobs.first(where: { $0.id == named.id }) == job else {
@@ -802,21 +1038,7 @@ struct ChatView: View {
                 return
             }
             if let question {
-                guard root, canRead, !Task.isCancelled, account == questionAccount,
-                      target.mac == account.id, chats.state.shown.instance == target.instance,
-                      last == messages.last?.id, thread == nil, activity == nil, taskDiscussion == nil,
-                      let item = TaskItem(job: job) else {
-                    closeNotice = "The conversation changed. Please ask again."
-                    return
-                }
-                var active = waiting.applying(item, account: account)
-                if let report = reports[job.id], report.job == job { active.workerUpdate = report.text }
-                if let mac = store.activeMac, active.question == nil {
-                    active = TaskRules(mac: mac, user: user).reporting(active, job: job)
-                }
-                guard let selection = JobActivityTarget(item: active) else { return }
-                taskDiscussion = TaskDiscussion(account: account, target: selection,
-                                                opening: question, sourceJob: job)
+                openDiscussion(job, question: question, account: account, last: last)
             } else if !named.closing {
                 if let item = TaskItem(job: job) { openThread(item) }
             } else if let choice = ChatTaskClose(job) {
@@ -979,6 +1201,7 @@ struct ChatView: View {
     private func receiveJobs(_ incoming: [Assistant.Job]) {
         let fresh = ChatTaskWatch.latest(incoming, after: jobs)
         if jobs != fresh { jobs = fresh }
+        jobsAccount = questionAccount
         updateActiveCard()
         reports = reports.filter { fresh.contains($0.value.job) }
         if !Self.sampleMode { TaskSeenStore.observe(fresh, mac: target.mac) }
@@ -1628,4 +1851,16 @@ struct ChatEndTracker: ViewModifier {
             content
         }
     }
+}
+
+/// Item 166: the reply whose suggestions are on screen and the account that read it.
+struct SuggestionStamp: Hashable {
+    var message: Int
+    var account: AssistantListAccount
+}
+
+/// The drafts read for a draft suggestion, with the account they came from.
+struct SuggestionDrafts: Equatable {
+    var account: AssistantListAccount
+    var list: [Assistant.Draft]
 }

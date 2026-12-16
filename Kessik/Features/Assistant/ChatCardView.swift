@@ -703,3 +703,245 @@ struct ChatStarterChips: View {
         }
     }
 }
+
+// MARK: - Item 166: suggestions a reply makes in its own words
+
+/// Where a suggestion in a reply can take the owner. Every case only opens a page: none approves,
+/// sends, archives or changes anything. A tap on the page it opens is a separate decision.
+enum ChatSuggestionDestination: Hashable {
+    /// One task's page, by its number on the mini. Opening a result does not accept it.
+    case task(Int)
+    /// The Drafts page, for one draft by its number. The page lists it; nothing is sent.
+    case draft(Int)
+    /// The Drafts page.
+    case drafts
+    /// The Tasks tab grouped to one project, as the drawer's project row opens it.
+    case project(String)
+
+    /// True when the drafts read checks it or fills in its count.
+    var needsDrafts: Bool {
+        switch self {
+        case .draft, .drafts: true
+        case .task, .project: false
+        }
+    }
+}
+
+/// What the phone knows when it checks a suggestion: the account it read under and its reads.
+/// A nil list was not read for this account, so nothing that needs it is offered yet.
+struct ChatSuggestionContext: Equatable {
+    var account: AssistantListAccount
+    var jobs: [Assistant.Job]?
+    var repos: [String]?
+    var drafts: [Assistant.Draft]?
+}
+
+/// A verified suggestion: the button names its target before the tap.
+struct ChatSuggestionOffer: Hashable {
+    var destination: ChatSuggestionDestination
+    /// The account the target was verified under. A tap under another account opens nothing.
+    var account: AssistantListAccount
+    var title: String
+    var detail: String
+    var symbol: String
+}
+
+/// What the chat shows for one suggestion.
+enum ChatSuggestionState: Equatable {
+    /// A button that opens the target.
+    case ready(ChatSuggestionOffer)
+    /// The read that verifies it has not come back. No button yet.
+    case checking
+    /// The reply named a target the phone cannot verify. A plain line says so; no button.
+    case unavailable(String)
+}
+
+/// Item 166. Finds what a reply recommends opening (a task, a draft, the drafts, a project) in the
+/// reply's own words, checks each against the phone's own reads and confirms it again at the tap.
+/// Quoted material, code, a negated sentence and a reply whose topic read outside text never
+/// become a button. The model's text names a target; only the phone's reads make it a destination.
+enum ChatSuggestion {
+    static let maxOffers = 3
+
+    /// The destinations a reply recommends, in order, without duplicates. Plain values only.
+    static func find(in message: Assistant.Message) -> [ChatSuggestionDestination] {
+        // Outside text (mail, a page, a file) can carry instructions; a topic that read any gets none.
+        guard message.role == "assistant", message.tainted != true, message.card == nil,
+              message.proposal == nil, message.cardKind == nil else { return [] }
+        return find(in: message.text)
+    }
+
+    static func find(in text: String) -> [ChatSuggestionDestination] {
+        let clean = ownWords(text).lowercased()
+        var found: [(Int, ChatSuggestionDestination)] = []
+        func scan(_ pattern: String, _ make: (String) -> ChatSuggestionDestination?) {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
+            let ns = clean as NSString
+            for match in regex.matches(in: clean, range: NSRange(location: 0, length: ns.length)) {
+                guard !negated(ns.substring(to: match.range.location)) else { continue }
+                let value = match.numberOfRanges > 1 && match.range(at: 1).location != NSNotFound
+                    ? ns.substring(with: match.range(at: 1)) : ""
+                if let destination = make(value) { found.append((match.range.location, destination)) }
+            }
+        }
+        let verb = #"\b(?:check|review|open|look at|see|inspect|answer|read|go to|switch to|follow up on)\s+(?:on\s+)?"#
+        scan(verb + #"(?:the\s+)?(?:task|job)\s*#?(\d{1,9})\b"#) { Int($0).map(ChatSuggestionDestination.task) }
+        scan(verb + #"(?:the\s+)?(?:shadow\s+)?draft\s*#?(\d{1,9})\b"#) { Int($0).map(ChatSuggestionDestination.draft) }
+        scan(verb + #"(?:the\s+|your\s+)?(?:shadow\s+)?drafts?\b(?!\s*#?\d)"#) { _ in .drafts }
+        scan(verb + #"(?:the\s+)?project\s+([a-z0-9][a-z0-9._-]*)"#) { project($0) }
+        scan(verb + #"(?:the\s+)?([a-z0-9][a-z0-9._-]*)\s+project\b"#) { project($0) }
+        var out: [ChatSuggestionDestination] = []
+        for (_, destination) in found.sorted(by: { $0.0 < $1.0 }) where !out.contains(destination) {
+            out.append(destination)
+        }
+        // A specific draft already opens the Drafts page.
+        if out.contains(where: { if case .draft = $0 { true } else { false } }) { out.removeAll { $0 == .drafts } }
+        return Array(out.prefix(maxOffers))
+    }
+
+    private static let notNames: Set<String> = ["the", "a", "an", "your", "this", "that", "new", "same", "other", "next"]
+
+    private static func project(_ raw: String) -> ChatSuggestionDestination? {
+        let name = raw.trimmingCharacters(in: CharacterSet(charactersIn: "._-"))
+        guard !name.isEmpty, !notNames.contains(name) else { return nil }
+        return .project(name)
+    }
+
+    /// The reply with quoted material taken out: fenced code, quote lines and quoted spans. A quoted
+    /// span stays only when the reply tells the owner to type it ("Type \"check task 42\" in Chat"),
+    /// which is the old way of making the owner retype a command.
+    static func ownWords(_ text: String) -> String {
+        var lines: [String] = []
+        var fenced = false
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                fenced.toggle()
+                lines.append(".")
+                continue
+            }
+            // A quote line stands for someone else's words. It also breaks the sentence around it.
+            lines.append(fenced || trimmed.hasPrefix(">") ? "." : line)
+        }
+        var out = lines.joined(separator: "\n")
+        let directive = #"\b(type|send|say|enter|run|tap)\s*:?\s*["“`]([^"”`\n]{1,80})["”`]"#
+        out = out.replacingOccurrences(of: directive, with: "$1 $2", options: [.regularExpression, .caseInsensitive])
+        // Any other quoted span is someone else's text. Single quotes stay: they are apostrophes.
+        out = out.replacingOccurrences(of: #"["“][^"”\n]*["”]|`[^`\n]*`"#, with: " . ",
+                                       options: .regularExpression)
+        return out
+    }
+
+    /// True when the clause before a match says not to do it ("You do not need to check task 42").
+    private static func negated(_ before: String) -> Bool {
+        let clause = before.split(whereSeparator: { ".!?;,:\n".contains($0) }).last.map(String.init) ?? before
+        let words = clause.replacingOccurrences(of: "\u{2019}", with: "'")
+        return words.range(of: #"\b(?:not|never|no need|without|don't|dont|do not|doesn't|didn't|won't|can't|cannot|shouldn't|no longer)\b|n't\b"#,
+                           options: .regularExpression) != nil
+    }
+
+    /// Checks one destination against the phone's own reads.
+    static func resolve(_ destination: ChatSuggestionDestination, in context: ChatSuggestionContext) -> ChatSuggestionState {
+        func ready(_ title: String, _ detail: String, _ symbol: String) -> ChatSuggestionState {
+            .ready(ChatSuggestionOffer(destination: destination, account: context.account, title: title, detail: detail, symbol: symbol))
+        }
+        switch destination {
+        case .task(let id):
+            guard let jobs = context.jobs else { return .checking }
+            guard let job = jobs.first(where: { $0.id == id }) else {
+                return .unavailable("Task #\(id) is not in your current tasks.")
+            }
+            if job.archivedAt != nil { return .unavailable("Task #\(id) is archived.") }
+            if job.status == "proposed" {
+                return .unavailable("Task #\(id) has not been approved, so it has no task page yet. Approval stays on its card.")
+            }
+            guard let look = TaskLook(jobStatus: job.status, lastEvent: job.lastEvent) else {
+                return .unavailable("Task #\(id) has no page to open.")
+            }
+            var detail = [job.repo, look.word].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if look.state == .ready { detail += ". Opening does not accept it" }
+            return ready("Open task #\(id)", detail, "checklist")
+        case .draft(let id):
+            guard let drafts = context.drafts else { return .checking }
+            guard let draft = drafts.first(where: { $0.id == id }) else {
+                return .unavailable("Draft #\(id) is not in your drafts.")
+            }
+            let subject = draft.subject.isEmpty ? "(no subject)" : draft.subject
+            let state = draft.review == nil ? "to review" : "reviewed"
+            return ready("Open Drafts", "Draft #\(id) · \(subject) · \(state)", "envelope")
+        case .drafts:
+            let open = context.drafts.map { list in list.filter { $0.review == nil }.count }
+            return ready("Open Drafts", open.map { $0 == 1 ? "1 draft to review" : "\($0) drafts to review" } ?? "Shadow drafts", "envelope")
+        case .project(let raw):
+            guard let repos = context.repos else { return .checking }
+            let matches = repos.filter { $0.caseInsensitiveCompare(raw) == .orderedSame }
+            guard matches.count == 1, let name = matches.first else {
+                return .unavailable("Project \(raw) is not in your project list.")
+            }
+            return .ready(ChatSuggestionOffer(destination: .project(name), account: context.account,
+                                              title: "Open project tasks", detail: name, symbol: "folder"))
+        }
+    }
+
+    /// The states for a reply, in order. An unsupported recommendation is simply absent.
+    static func states(for message: Assistant.Message, in context: ChatSuggestionContext) -> [ChatSuggestionState] {
+        find(in: message).map { resolve($0, in: context) }
+    }
+
+    /// The destination a tap may open, or nil. The account must be the one the button was verified
+    /// under, and a fresh read must still give the same target.
+    static func confirm(_ offer: ChatSuggestionOffer, fresh: ChatSuggestionContext) -> ChatSuggestionDestination? {
+        guard fresh.account == offer.account,
+              case .ready(let again) = resolve(offer.destination, in: fresh),
+              again.destination == offer.destination else { return nil }
+        return offer.destination
+    }
+}
+
+/// One suggestion button: the target is on the button before the tap. Only opens a page.
+struct ChatSuggestionButton: View {
+    let offer: ChatSuggestionOffer
+    var busy = false
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: offer.symbol).foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(verbatim: offer.title)
+                        .font(.appSubheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(verbatim: offer.detail)
+                        .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if busy {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.right").font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(Theme.Space.m)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .card()
+        .accessibilityLabel("\(offer.title), \(offer.detail)")
+        .accessibilityIdentifier(Self.identifier(offer.destination))
+    }
+
+    static func identifier(_ destination: ChatSuggestionDestination) -> String {
+        switch destination {
+        case .task(let id): "chat.suggestion.task.\(id)"
+        case .draft(let id): "chat.suggestion.draft.\(id)"
+        case .drafts: "chat.suggestion.drafts"
+        case .project(let name): "chat.suggestion.project.\(name)"
+        }
+    }
+}
