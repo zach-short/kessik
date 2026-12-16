@@ -139,6 +139,7 @@ targets:
         excludes:
           - AgentActivityTests.swift
           - AgentIntentsTests.swift
+          - CompactionMarkerTests.swift
           - AgentSurfaceTests.swift
           - AssistantTests.swift
           - BridgeStartTests.swift
@@ -173,6 +174,7 @@ targets:
         includes:
           - AgentActivityTests.swift
           - AgentIntentsTests.swift
+          - CompactionMarkerTests.swift
           - AgentMarkTests.swift
           - AgentSurfaceTests.swift
           - AssistantTests.swift

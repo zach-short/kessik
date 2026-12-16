@@ -1,5 +1,7 @@
 # 191. Run the git check when a job ends, and hold the review on a finding
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator, from the follow-ups of item 141 and its Deep review.*
 
 **Model: Default (Opus 5.5). Lane DP. Waits on 128 (it holds ChatView.swift and Shell.swift).**
