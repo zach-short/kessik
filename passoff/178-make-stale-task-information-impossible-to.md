@@ -80,3 +80,9 @@ a while shows an older age than its last read (errs toward "older"). (4) Stretch
 no duplicate request, no false empty across Home and Tasks): not attempted beyond the required
 result, since items (1) and (2) sit in Shell and JobsView. Unproven; next test: a Shell reading flag
 scored on the same frozen set plus a recovery sequence across a Home to Tasks switch.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-178-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 546 tests, 1 skipped, 0 failures; Kessik build succeeded). StaleReadTests 17 frozen sequences, 58 steps: wrong steps 27 -> 0, wrong fields 61 -> 0; seeds 1-300 (13,668 steps) 0 rule breaks; nine mutants each score worse; a recovery command that writes fails a test. Frozen set changed once before the final runs (2 steps: idle link expects "read again"); the before score is 61 either way.
+- Open, defect outside this row: every successful list read in JobsView, Try again included, runs archiveDone and can send job-archive, so a retry can write (the item says no retry may write data); owner's decision. Also open: Home can flash "What is on your mind?" while Shell starts a read (needs a reading flag in Kessik/App/Shell.swift); Home overstates the age of an unchanged task; stretch not attempted (0 of 6).
+- Not verified: no device, VoiceOver or screen walk; no independent review.
