@@ -186,6 +186,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Wakes
 
+- 08:43 EST: usage 17.0% weekly. Landed 13 Kessik rows (+195) plus hs108 and hs107 locally. Agents: builder 196 (Opus, lane 1, Deep review to follow), builder hs109 (Opus, Deep review to follow). No other eligible row without file overlap. Plan: no new launches after about 09:45 except reviews of these two; RUNDOWN at about 10:15.
+
 - 08:12 EST: usage 16.0% weekly. Landed 12 Kessik rows (+194) plus hs108 locally. Agents: builder 195 (lane 1), Fable final verification of hs107 round 2 (bd1b0a5). Next: land hs107 locally if clean or non-blocking; then hs109 (unblocks row 13's quiet lines); Kessik 195 review.
 
 - 07:41 EST: usage 15.0% weekly. Landed 11 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149, 193) plus hs108 locally. Agents: builder 194 (lane 1), Fable verification of hs107 round 1. Next after hs107 lands: hs109 (matcher and shadow mode; unblocks Kessik 13), then hs210, hs202, hs194.
