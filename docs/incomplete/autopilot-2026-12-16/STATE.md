@@ -125,6 +125,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 07:04 EST, builder 149 (Sonnet 5.5 medium, lane 1): d88e07f, merge d0e6c27. MotionTrace (one JSON line per frame, simulator DEBUG only; Release binary holds none of it), UIProbe, scrollTo caller tags at 12 ChatView sites, ChatView body split into chatScroll/followsEnd/scrollsOnChange for the MacBook's Xcode 26.6 (unverified there). UI tests 2/2 (1433 frames, median gap 17 ms); replay unit test in KessikTests/TabBarMinimizerTests (runs under the Kessik scheme, not Kessik Home); mutant without the hold expands the bar. After merge: 664 tests 0 failures, public build ok, UI 2/2. test-weakening: none. Accepted (standard; no item file, sign-off here). Landed d0e6c27, pushed. Follow-up: the chat's TabBarMinimizer clamp end is 148 pt too far (harmless today: the chat does not track).
 
+- 07:18 EST, builder 193 (Opus 5.5 medium, lane 2): f18284a, b948e53, close-out 140c92e. GitHold gate on 11 paths outside the chat (baseline 11 -> 0); moved-in .git detector rule (8.0 s on 508,584 files); 668 tests 0 failures; 10 mutants caught. Build decision: no hold before the check's first run for a Mac (an existing UI test). Independent review (Opus 5.5 medium) launched as a fresh agent: the 191 reviewer could not be resumed because wk gc removed its clean worktree.
+- Lesson: wk gc removes a finished agent's clean worktree, so a later SendMessage resume fails. For fix rounds, resume promptly or relay with a full brief; the branch survives.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
