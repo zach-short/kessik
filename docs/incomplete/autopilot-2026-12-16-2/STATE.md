@@ -1,0 +1,45 @@
+# Autopilot run 2026-12-16, second run
+
+## Run
+
+- Start: 2026-12-16 15:50 EST. Sentinel: "kessik-autopilot-2026-12-16-wren".
+- Predecessor: docs/incomplete/autopilot-2026-12-16 (closed 09:34 EST; RUNDOWN.md there).
+- Coordinator: Opus 5.5, primary checkout. Builder rules: docs/incomplete/autopilot-2026-12-16/builder-rules.md.
+
+## Request (owner, 2026-12-16 about 15:45 EST)
+
+Decisions on the predecessor's list, then: "Continue prioritizing the complete phone-to-agent experience. Minimize unnecessary user intervention without compromising authorization or correctness." Exclusions carried over: Mac/, active reservations, deployment and release; keep approvals, mandatory reviews and holds; the performance recorder untouched; home-server is never pushed.
+
+## Owner decisions (2026-12-16 about 15:45 EST)
+
+1. Row 12: the task line in the chat, details in Tasks. Preserve the Quiet design direction.
+2. Row 13: tap-only Answer for now. Later: subtle, expandable automatic answer records, only after sufficient independent evidence of reliability.
+3. Effort: do not hardcode High. Default Medium until adaptive effort selection exists. Allow Low for simple work and High for difficult work. Preserve explicit user overrides.
+4. Authentication: reuse the existing authentication for routine approvals; fresh authentication for sensitive actions; preferences configurable.
+5. Matcher: keep primary. Evaluate router against it in shadow mode on identical real requests: correctness first, then resource use, then response time. Do not turn on automatic answers.
+6. Home-server 232 approved, including the push of the verified deny rules to claude-home main after the required testing and independent review.
+- Planted-git findings stay blocking. Resolve row 196's display ambiguity before signed phone approvals are enabled. Bridge starts stay off by default until the installation and live test succeed. Keep the drawer branch (wip-drawer-no-more-fold) for a separate review.
+
+## Caps
+
+- End: 2026-12-16 23:50 EST (eight hours, default).
+- Usage: weekly 18% at start; stop launches at 43% (25 points).
+- Agents: 6 active, at most 4 builders (default; the predecessor's raise to 5 was for that run).
+- Fix rounds per row: 2. Row 196 gets a new round by the owner's explicit decision ("Resolve row 196's remaining display ambiguity").
+
+## Queue
+
+| Row | Builder | Review | Waits on | Status |
+|---|---|---|---|---|
+| 196 B2 | Opus 5.5 medium | fresh Deep (Fable 5.2 high) | none | launch |
+| 199 effort | Opus 5.5 medium | builder evidence plus coordinator check | none | launch |
+| hs232 | Sonnet 5.5 medium | Deep (Fable 5.2 high), then push claude-home | none | launch |
+| 197 fresh authentication | Opus 5.5 medium | Deep (Fable 5.2 high) | 196, 199 (files) | queued |
+| 198 results and Close in Tasks (row 12 child) | Opus 5.5 medium | independent | 196, 197 (BridgeLink) | queued |
+| hs233 router vs primary in shadow | Opus 5.5 medium | Deep | hs232 (bridge_selftest) | queued |
+
+## Returns
+
+## Held
+
+## Wakes

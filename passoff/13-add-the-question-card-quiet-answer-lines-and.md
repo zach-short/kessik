@@ -98,3 +98,7 @@ What Zach should see in the close-out: each gate command and its result; the des
 Close-out: append a `## Close-out, <date>` section to this file (done when, which model, which branch, what changed and why, what is now fixed, new files, what is still owed). Add one line to the log in `/Users/zachshort/Developer/zach-short/kessik/HANDOFF.md`: `- <date> · closed item 13`. Mark the row `DONE, <date>` on `/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`.
 
 Commit: stage only your own files by name. In each repository you changed, `git add <path> ...` for the files this item owns, then commit with a message that names the change. No `Co-Authored-By` trailer and no "Generated with" line. Then stage this item file and the board by name and commit them in the board's repository (`PASSOFF.md` and `HANDOFF.md` are hidden by a global ignore rule on this Mac, so use `git add -f PASSOFF.md HANDOFF.md`). Once the commit exists, the row becomes `COMMITTED, <date>, <short hash>`. Landing and pushing follow `~/Developer/zach-short/library/autonomy.md` for the repository.
+
+## Owner decision, 2026-12-16
+
+Tap-only Answer for now. Later, subtle and expandable automatic answer records, only after sufficient independent evidence establishes reliability (home-server item 109's shadow records, and the router comparison in home-server item 233). Automatic answers stay off. Signed phone approvals wait until item 196's display ambiguity is resolved.
