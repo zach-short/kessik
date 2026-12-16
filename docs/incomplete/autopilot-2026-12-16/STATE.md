@@ -53,12 +53,16 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Returns
 
+- 03:0x EST, builder 141 (Opus 5.5 medium): stopped by API safeguards ([cyber]) before any edit; worktree agent-afcfe5f8adc58d187 clean, branch row-141-build has no commits. Cause, inferred: the brief asked to reproduce the escape chain. One relaunch with a defensive-only brief (no reproduction; unit-test detection), Opus 5.5 medium, lane 2. If stopped again: hold 141 for the owner (Cyber Verification access, or build elsewhere).
+
 ## Judgment calls
 
 ## Owner messages
 
 - 02:29 EST: the run request.
 - 02:55 EST: "no other agents are running you may claim any in flight rows and finish them". Checked: only 128, 140, 141 (this run) are IN FLIGHT on either board. Nothing else to take over.
+
+- ~03:05 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
 
 ## Owner decisions waiting
 
