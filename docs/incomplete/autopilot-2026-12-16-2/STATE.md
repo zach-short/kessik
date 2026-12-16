@@ -59,6 +59,9 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 16:37 EST, builder hs232 (Sonnet 5.5 medium): home-server 5af6031, claude-home 1e79484 (one line). 4 gates PASS. Deep review (Fable 5.2 high): rules, pin and claude-home line clean; sandbox layer established by two live haiku runs; ordering confirmed both ways (push claude-home only after the owner's make bridge-install). BLOCKING B1: close guard with since=0 refuses ordinary repos (5 of 26 real repos by file size; config-shaped files; committed gitlinks) and names no file. Fix round 1 sent: bound by the run/job-N file time, name up to 3 findings, N1 start message says what to do, N2 vacuous fsmonitor test, N3 skip guard after an earlier refusal.
 - 16:37 EST, builder 196 fix round 4: eb9d7d3, item 077bc9b. PermissionRowsView (rows by character count, one-line Text per row, sideways scroll), space mark ␣, ASCII rule on the tool name, Read again clears text. Render tests through the card's own view; mutant 264 failures; 706 tests. Sent to the same fresh Fable reviewer for verification.
 
+- 16:58 EST, hs232 fix round 1: 391112d (bound by run/job-N/settings.json mtime; findings named; N1-N3). Earlier reviewer not resumable (worktree gone); fresh Fable 5.2 high verifier launched, asked first whether the guard trusts a job-controlled file time (mtime can be backdated; ctime cannot).
+- 16:58 EST, Fable verification of 196 round 4 (077bc9b): NON-BLOCKING. B3 closed (0/40 full screens en_US and de_DE; 0/1604 rows view; no overflow in 24; replay 13/13; 706 tests). N1 hidden scroll indicator, N2 tool-name rule one layer, N3 empty tool name, N4 untested Read again. Builder not resumable (worktree gone); fresh Opus 5.5 medium builder launched on row-196-final for the polish and sign-off. 196 holds AssistantModels again (b241616).
+
 ## Held
 
 ## Wakes
