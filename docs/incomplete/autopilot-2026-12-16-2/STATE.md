@@ -56,6 +56,9 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 
 - 16:16 EST, fresh Deep review 196 (Fable 5.2 high) at c82c13a: B2 closed through SwiftUI Text; dot readable; replay 13/13. BLOCKING B3: SwiftUI Text hyphenates inside a word, drawing a "-" that is not in the input (representative vs representa-tive gave identical full-screen PNGs). Non-blocking: N1 use ␣, N2 tool name unchecked, N3 Read again keeps typed text. Fix round 4 (owner decision) sent: rows the card controls, one-line Text per row, tests that render the card's own view.
 
+- 16:37 EST, builder hs232 (Sonnet 5.5 medium): home-server 5af6031, claude-home 1e79484 (one line). 4 gates PASS. Deep review (Fable 5.2 high): rules, pin and claude-home line clean; sandbox layer established by two live haiku runs; ordering confirmed both ways (push claude-home only after the owner's make bridge-install). BLOCKING B1: close guard with since=0 refuses ordinary repos (5 of 26 real repos by file size; config-shaped files; committed gitlinks) and names no file. Fix round 1 sent: bound by the run/job-N file time, name up to 3 findings, N1 start message says what to do, N2 vacuous fsmonitor test, N3 skip guard after an earlier refusal.
+- 16:37 EST, builder 196 fix round 4: eb9d7d3, item 077bc9b. PermissionRowsView (rows by character count, one-line Text per row, sideways scroll), space mark ␣, ASCII rule on the tool name, Read again clears text. Render tests through the card's own view; mutant 264 failures; 706 tests. Sent to the same fresh Fable reviewer for verification.
+
 ## Held
 
 ## Wakes
