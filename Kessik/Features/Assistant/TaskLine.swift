@@ -58,6 +58,10 @@ struct TaskLook: Equatable {
         return verified ? "Ready for review" : "Finished"
     }
 
+    /// True when the owner can mark the result Done without more work: a result waiting for review
+    /// or a finished job with no readable check (item 192). One rule for the swipe and the thread bar.
+    var canMarkDone: Bool { state == .ready || state == .finished }
+
     /// The state word. A note that is open has none.
     var word: String? {
         switch state {

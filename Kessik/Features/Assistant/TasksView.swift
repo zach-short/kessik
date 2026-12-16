@@ -481,7 +481,7 @@ struct TasksView<Options: View>: View {
                     Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
                 }
                 .tint(item.isNote ? Theme.danger : Theme.textSecondary)
-                if item.look.state == .ready || item.look.state == .finished, let job = item.jobID {
+                if item.look.canMarkDone, let job = item.jobID {
                     // Item 137: a result the owner does not need to open is marked Done here.
                     Button { markDone(job, updatedAt: item.updatedAt) } label: {
                         Label("Done", systemImage: "checkmark")

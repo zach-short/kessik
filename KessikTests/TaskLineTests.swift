@@ -627,4 +627,15 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(Set(Self.wordCases.filter { $0.status == "started" || $0.event == "stop" }
             .flatMap { Self.disagreements($0) }), [])
     }
+
+    /// The swipe and the thread bar share one rule. A mutant that drops `.finished` fails here.
+    func testAFinishedJobWithNoCheckCanBeMarkedDone() throws {
+        let item = try XCTUnwrap(TaskItem(job: Self.job(7, "Fix it", status: "finished", event: nil)))
+        XCTAssertTrue(item.look.canMarkDone)
+        XCTAssertTrue(TaskLook(state: .ready).canMarkDone)
+        for state in [TaskLook.State.working, .needsInput, .yourTurn, .failed, .done, .note, .noteDone] {
+            XCTAssertFalse(TaskLook(state: state).canMarkDone, "\(state)")
+        }
+        XCTAssertFalse(item.seen(item.updatedAt).look.canMarkDone)
+    }
 }

@@ -53,7 +53,7 @@ Branch row-192-build. Update after the coordinator widened the files: the 13 old
   - :2494 Home label "W [ready]" -> "W [finished]".
   No assertion deleted or loosened; counts unchanged.
 - Home code outside the list: TideHome.swift:427 and :679 switch on `.ready` only ("The result is ready for you to review.", "Review requested"); a finished job now falls to `default` (detail text / no label at :679). Not edited (not owned). Shell.swift has no finished or ready mapping (lines 1161, 1794 test working and needsInput only).
-- Owed, not owned: TaskThreadView.swift:52 shows the "Mark done" bar only for `.ready`, so an unchecked finished job has no Mark done button in its thread (swipe still works).
+- Fixed after the board widened the files: `TaskLook.canMarkDone` (ready or finished) is the one rule for the swipe (TasksView.swift:484) and the thread bar (TaskThreadView.swift:52); test `testAFinishedJobWithNoCheckCanBeMarkedDone`. TideHome.swift left as is (finished falls to default text, no label). Previously noted: TaskThreadView.swift:52 showed the "Mark done" bar only for `.ready`, so an unchecked finished job has no Mark done button in its thread (swipe still works).
 
 ## Sign-off, 2026-12-16
 Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-192-build, d8f6466 plus 4782e76. Risk: standard (status words only). Review: builder evidence plus the coordinator's check of every changed assertion; no independent auditor. Finished states: 4 disagreements -> 0; false 'Ready for review' -> 0. test-weakening.py: <coordinator fills>.

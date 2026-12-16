@@ -49,7 +49,7 @@ struct TaskThreadView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom) {
-            if item.look.state == .ready, let job = item.jobID, let stamp = item.updatedAt {
+            if item.look.canMarkDone, let job = item.jobID, let stamp = item.updatedAt {
                 Button {
                     TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: stamp)
                     chats.reviewRevision += 1
