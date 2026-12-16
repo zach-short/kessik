@@ -107,6 +107,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~05:50 EST, builder 191 (Opus 5.5 medium, lane 1): 0f7f861. JobGitCheck once per job end, Mac clock minus 120 s, holdsReview = true, hold in the chat only; 653 tests 0 failures; 6 mutants caught. Independent review (Opus 5.5 medium, significant risk) launched. Hold owed in TaskThreadView, TasksView, TideHome, TaskDiscussionView, TaskRules.reporting.
 - ~05:50 EST: hs108 fix round 1 (5f91d89, close-out 4a840b4): B1, B2, N1-N8 fixed; bridge-test 1211 PASS; 16 new mutants killed. Sent to the Fable reviewer for verification.
 
+- ~06:00 EST, scout (Sonnet 5.5 medium, read-only): no OPEN non-Mac Kessik row is eligible now. Row 149 waits only on ChatView.swift (held by 191). Home-server 107, 194 and 202 are eligible but all share eval/bridge_selftest.py (and 194/202 bridge/cli.py) with hs108, so they run one at a time after hs108 lands locally. Order: hs107 first (unblocks Kessik 12, 55, 44 chain), then 202 (unblocks Kessik 107 job model cards), then 194 (Kessik 79). hs107's live check needs gateCommand in ~/Developer/sandbox/kessik-test/.personal-config.json (absent): owner question; the build itself can proceed.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -130,6 +132,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
 
 ## Owner decisions waiting
+
+- hs107 live check: set `gateCommand` in ~/Developer/sandbox/kessik-test/.personal-config.json (the item forbids the builder writing it). Recommendation: the test repo's own test command.
 
 - Row 141/191: should a planted-git finding after a job hold its review until the owner looks, or only warn? Recommendation: hold.
 - Home-server 232: push the three deny rules to claude-home main (acts on live bridge jobs at their next start)? Recommendation: yes; it only narrows what a job may write.
