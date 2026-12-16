@@ -515,7 +515,7 @@ extension TaskRules {
         if Self.canVerify(job), check.verifiedVersion == job.updatedAt {
             copy.verified = true
             // Item 193: a job whose git check holds its review is never closed as done here.
-            if !requiresReview(job.path, verified: true), JobGitCheck.heldJob(job, checks: gitChecks) == nil {
+            if !requiresReview(job.path, verified: true), !gitHolds(job) {
                 copy.look = TaskLook(state: .done)
             } else if copy.look.state != .done {
                 copy.look = TaskLook(state: .ready)
@@ -528,6 +528,9 @@ extension TaskRules {
 extension TaskRules {
     /// The stored git checks for this Mac and login (item 191).
     var gitChecks: JobGitCheck { JobGitCheck(mac: host, user: login, defaults: defaults) }
+
+    /// Item 193: true while the job's git check holds its review (`GitHold.of`).
+    func gitHolds(_ job: Assistant.Job) -> Bool { GitHold.of(job, checks: gitChecks) != nil }
 }
 
 // MARK: Item 193, the git check's hold outside the chat
@@ -548,9 +551,13 @@ struct GitHold: Equatable {
         "Look at the git check for task #\(job) first. Nothing was opened or marked done."
     }
 
-    /// Nil when the job is free: not held, warn only, "I have looked" for this end, or no job or checks.
+    /// Nil when the job is free: not held, warn only, "I have looked" for this end, or no job or checks. Also nil
+    /// before the check's first run on this phone for this Mac (no snapshot yet): that run puts every job already
+    /// ended into the snapshot, which is never checked or held, so holding them until then would only flicker.
     static func of(_ job: Assistant.Job?, checks: JobGitCheck?, reach: JobGitCheck.Reach = .ready) -> GitHold? {
-        guard let id = JobGitCheck.heldJob(job, checks: checks), let job, let checks else { return nil }
+        guard let checks, checks.snapshot != nil, let id = JobGitCheck.heldJob(job, checks: checks), let job else {
+            return nil
+        }
         switch checks.shown(job, reach: reach) {
         case .pending(let text): return GitHold(job: id, words: text + "\n" + JobGitCheck.lookedNote)
         case .warning(let text): return GitHold(job: id, words: text)

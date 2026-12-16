@@ -720,6 +720,17 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(GitHold.markDone(finished, hold: nil, mac: Self.holdMac.id, defaults: defaults))
         finished = finished.seen(mac: Self.holdMac.id, defaults: defaults)
         XCTAssertEqual(finished.look.state, .done)
+        // Before the check's first run on this phone nothing is held: that run skips every job already ended.
+        let suite = "githold-" + UUID().uuidString
+        let fresh = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { fresh.removePersistentDomain(forName: suite) }
+        let firstRun = TaskRules(mac: Self.holdMac, user: "agent", defaults: fresh)
+        let early = try verifiedJob(93_003, rules: firstRun)
+        XCTAssertNil(firstRun.gitChecks.snapshot)
+        XCTAssertNil(GitHold.of(early, checks: firstRun.gitChecks))
+        XCTAssertEqual(firstRun.reporting(try XCTUnwrap(TaskItem(job: early)), job: early).look.state, .done)
+        firstRun.gitChecks.takeSnapshot([])
+        XCTAssertNotNil(GitHold.of(early, checks: firstRun.gitChecks), "after the first run, an end it did not list is held")
         // A hold on another job changes nothing here.
         let other = GitHold(job: 1, words: "x")
         XCTAssertTrue(GitHold.opens(free, hold: other))
@@ -762,7 +773,8 @@ final class TaskLineTests: XCTestCase {
         let start = try appSource("Kessik/Features/Assistant/JobStart.swift")
 
         XCTAssertTrue(try member("    func reporting(_ item: TaskItem, job: Assistant.Job) -> TaskItem {", in: start)
-            .contains("JobGitCheck.heldJob(job, checks: gitChecks) == nil"), "the auto-done rule")
+            .contains("if !requiresReview(job.path, verified: true), !gitHolds(job) {"), "the auto-done rule")
+        XCTAssertTrue(start.contains("func gitHolds(_ job: Assistant.Job) -> Bool { GitHold.of(job, checks: gitChecks) != nil }"))
         XCTAssertTrue(try member("    static func of(", in: start).contains("JobGitCheck.heldJob(job, checks: checks)"))
 
         // Tasks: the list, the word, the swipe, the Done action and every open.
@@ -881,4 +893,3 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(Set(full.findings.map(\.path)), ["evil/.git", "sub/deep/a/.git", "vendor/lib/.git"])
     }
 }
-
