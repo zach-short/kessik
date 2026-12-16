@@ -1126,3 +1126,141 @@ enum CompactionMarker {
         records.filter { $0.chars > 0 }.sorted { $0.id > $1.id }
     }
 }
+
+/// Item 191: after a job ends, Kessik runs the read-only `JobGitGuard` check once for that end and shows its words in
+/// the job's chat on this phone, including when the check did not run or did not finish. The words stay on the
+/// phone: nothing here is sent to a worker or the home agent. A warning holds the job's review in the chat until
+/// the owner has looked (`holdsReview`).
+struct JobGitCheck {
+    /// The owner has not decided hold versus warn (item 191). `true`: a warning holds the job's review in the chat
+    /// until the owner taps "I have looked". `false`: warn only, the same words without the hold.
+    static let holdsReview = true
+
+    /// The check reads files changed since the Mac's clock when Kessik started the job, less this margin. Never the
+    /// phone's clock: the files' times come from the Mac.
+    static let startMargin: TimeInterval = 120
+    /// Read on the admin login just before the job starts. No job or chat text goes to it.
+    static let clockCommand = "/bin/date +%s"
+
+    struct Record: Codable, Equatable {
+        /// The Mac's start time less the margin, in seconds since 1970. Nil: the check reads every file.
+        var start: Double?
+        /// The job's `updatedAt` at the end that was checked. One check for each end.
+        var end: String?
+        /// The words shown in the chat. Nil when the check finished and found nothing.
+        var summary: String?
+        /// The end the owner looked at.
+        var looked: String?
+    }
+
+    /// What the chat shows for a job.
+    enum Shown: Equatable {
+        /// The job ended and its check has not come back yet.
+        case checking(String)
+        case warning(String)
+    }
+
+    let defaults: UserDefaults
+    let rules: TaskRules
+
+    init(mac: Host, user: String, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        rules = TaskRules(mac: mac, user: user, defaults: defaults)
+    }
+
+    func key(job: Int, path: String) -> String { rules.key(path) + ".gitCheck.\(job)" }
+
+    func record(job: Int, path: String) -> Record? {
+        defaults.data(forKey: key(job: job, path: path)).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
+    }
+
+    private func save(_ record: Record, job: Int, path: String) {
+        defaults.set(try? JSONEncoder().encode(record), forKey: key(job: job, path: path))
+    }
+
+    /// The start time from the Mac's `date +%s` output, less the margin. Anything else is nil (a full read).
+    static func macStart(_ clock: String?) -> Date? {
+        let text = clock?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }), let seconds = Double(text), seconds > startMargin else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: seconds - startMargin)
+    }
+
+    /// Notes when Kessik started the job, from the Mac's clock. The first start a phone saw is kept: a second start
+    /// of the same job (it was already running) must not move the time later and hide files.
+    func noteStart(job: Int, path: String, clock: String?) {
+        guard let start = Self.macStart(clock) else { return }
+        var record = record(job: job, path: path) ?? Record()
+        guard record.start == nil else { return }
+        record.start = start.timeIntervalSince1970
+        save(record, job: job, path: path)
+    }
+
+    func start(_ job: Assistant.Job) -> Date? {
+        record(job: job.id, path: job.path)?.start.map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// The job stopped working: finished, stopped for the owner, or failed.
+    static func ended(_ job: Assistant.Job) -> Bool { TaskRules.canVerify(job) || job.status == "failed" }
+
+    /// True when this end of the job has not been checked. A refresh of the same end is not due.
+    func due(_ job: Assistant.Job) -> Bool {
+        Self.ended(job) && job.archivedAt == nil && record(job: job.id, path: job.path)?.end != job.updatedAt
+    }
+
+    /// Stores the check's words for this end. A nil report (the check did not run) gets its own warning.
+    @discardableResult
+    func finish(_ job: Assistant.Job, report: JobGitGuard.Report?) -> String? {
+        var record = record(job: job.id, path: job.path) ?? Record()
+        record.end = job.updatedAt
+        record.summary = JobGitGuard.summary(report, folder: JobGitGuard.plain(job.path))
+        if record.summary != nil { record.looked = nil }
+        save(record, job: job.id, path: job.path)
+        return record.summary
+    }
+
+    func shown(_ job: Assistant.Job) -> Shown? {
+        if due(job) {
+            return .checking("Kessik is checking \(JobGitGuard.plain(job.path)) for git files the job left. "
+                + "Wait for the result before you run git there.")
+        }
+        guard Self.ended(job), let summary = record(job: job.id, path: job.path)?.summary else { return nil }
+        return .warning(summary)
+    }
+
+    /// True while the job's review waits for the owner: its check has not come back, or it warned, and the owner
+    /// has not looked at this end. Always false when the owner chose warn only.
+    func holds(_ job: Assistant.Job) -> Bool {
+        guard Self.holdsReview, shown(job) != nil else { return false }
+        return record(job: job.id, path: job.path)?.looked != job.updatedAt
+    }
+
+    func look(_ job: Assistant.Job) {
+        var record = record(job: job.id, path: job.path) ?? Record()
+        record.looked = job.updatedAt
+        save(record, job: job.id, path: job.path)
+    }
+
+    /// The checks in flight, by record key, so a refresh does not start a second one.
+    @MainActor private static var running = Set<String>()
+
+    /// Starts the check for each job whose end has not been checked, one job at a time, off the caller's path. The
+    /// caller supplies `check` (the real one is `JobGitGuard.check` on the admin login for this Mac) and hears
+    /// `posted` after each result is stored.
+    @MainActor @discardableResult
+    func run(_ jobs: [Assistant.Job], check: @escaping @MainActor (String, Date?) async -> JobGitGuard.Report?,
+             posted: @escaping @MainActor () -> Void) -> Task<Void, Never>? {
+        let due = jobs.filter { due($0) && !Self.running.contains(key(job: $0.id, path: $0.path)) }
+        guard !due.isEmpty else { return nil }
+        for job in due { Self.running.insert(key(job: job.id, path: job.path)) }
+        return Task { @MainActor in
+            for job in due {
+                let report = await check(job.path, start(job))
+                finish(job, report: report)
+                Self.running.remove(key(job: job.id, path: job.path))
+                posted()
+            }
+        }
+    }
+}

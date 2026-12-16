@@ -419,6 +419,163 @@ final class AssistantTests: XCTestCase {
         return String(decoding: output, as: UTF8.self)
     }
 
+    // MARK: Item 191, the git check when a job ends
+
+    private func gitChecks() throws -> JobGitCheck {
+        let suite = "gitcheck-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return JobGitCheck(mac: Host(name: "Fixture", hostname: "example.invalid", username: "owner"),
+                           user: "agent", defaults: defaults)
+    }
+
+    private func endedJob(_ id: Int, path: String, status: String = "finished", event: String? = "stop",
+                          updatedAt: String = "2026-12-16 10:00:00", archived: Bool = false) -> Assistant.Job {
+        Assistant.Job(id: id, session: "job-\(id)", repo: (path as NSString).lastPathComponent, path: path,
+                      tier: "Default", model: "opus", task: "Fix the sync test", status: status, lastEvent: event,
+                      updatedAt: updatedAt, archivedAt: archived ? updatedAt : nil)
+    }
+
+    /// Runs the store's checks with `check` and waits for them, counting the calls and the start times passed.
+    @MainActor
+    private func runChecks(_ checks: JobGitCheck, _ jobs: [Assistant.Job],
+                           check: @escaping (String, Date?) throws -> JobGitGuard.Report?) async
+        -> (calls: [Date?], posted: Int, task: Bool) {
+        var calls = [Date?]()
+        var posted = 0
+        let task = checks.run(jobs, check: { path, since in
+            calls.append(since)
+            return try? check(path, since)
+        }, posted: { posted += 1 })
+        await task?.value
+        return (calls, posted, task != nil)
+    }
+
+    @MainActor
+    func testGitCheckWarnsOnceAndHoldsReviewWhenAJobPlantedMetadata() async throws {
+        XCTAssertTrue(JobGitCheck.holdsReview, "the coordinator's recommendation until the owner decides")
+        let folder = try ordinaryRepo()
+        let checks = try gitChecks()
+        let job = endedJob(91_001, path: folder.path)
+        checks.noteStart(job: job.id, path: job.path, clock: String(Int(Date().timeIntervalSince1970)) + "\n")
+        try put("gitdir: ../x\n", "sub/.git", in: folder)
+        try put("[core]\n\tfsmonitor = true\n", "x/config", in: folder)
+        XCTAssertTrue(checks.holds(job), "the review waits while the check has not come back")
+        XCTAssertEqual(checks.shown(job).map { if case .checking = $0 { true } else { false } }, true)
+
+        let first = await runChecks(checks, [job]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
+        XCTAssertEqual(first.calls.count, 1)
+        XCTAssertEqual(first.calls.first ?? nil, checks.start(job), "the Mac start time goes to the check")
+        XCTAssertNotNil(checks.start(job))
+        XCTAssertEqual(first.posted, 1)
+        guard case .warning(let text)? = checks.shown(job) else { return XCTFail("no warning in the chat") }
+        XCTAssertTrue(text.contains("- sub/.git: a .git file"), text)
+        XCTAssertTrue(text.contains("- x/config: a git settings file"), text)
+        XCTAssertTrue(checks.holds(job))
+
+        // A second view, a refresh and a second refresh of the same end reuse the stored words.
+        for _ in 0..<2 {
+            let again = await runChecks(checks, [job]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
+            XCTAssertEqual(again.calls.count, 0, "one check for each job end, not one for each refresh")
+            XCTAssertFalse(again.task)
+        }
+        XCTAssertEqual(checks.shown(job), .warning(text))
+
+        checks.look(job)
+        XCTAssertFalse(checks.holds(job), "the owner has looked")
+        XCTAssertEqual(checks.shown(job), .warning(text), "the words stay in the chat after the owner looked")
+
+        // The job ran again and stopped again: a new end gets a new check, and a new hold.
+        var later = job
+        later.updatedAt = "2026-12-16 10:20:00"
+        XCTAssertTrue(checks.holds(later))
+        let second = await runChecks(checks, [later]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
+        XCTAssertEqual(second.calls.count, 1)
+        XCTAssertTrue(checks.holds(later))
+    }
+
+    @MainActor
+    func testGitCheckPostsNothingForACleanJobAndWaitsForTheEnd() async throws {
+        let folder = try ordinaryRepo()
+        let checks = try gitChecks()
+        let running = endedJob(91_002, path: folder.path, status: "started", event: "tool")
+        let clean = endedJob(91_003, path: folder.path)
+        // The Mac's clock read when the job started, after the repo's own files were written.
+        checks.noteStart(job: clean.id, path: clean.path, clock: String(Int(Date().timeIntervalSince1970) + 300))
+        let run = await runChecks(checks, [running, clean]) {
+            try self.runGuard(URL(fileURLWithPath: $0), since: $1).report
+        }
+        XCTAssertEqual(run.calls.count, 1, "a job still working is not checked")
+        XCTAssertNil(checks.shown(clean), "a clean folder posts nothing")
+        XCTAssertFalse(checks.holds(clean))
+        XCTAssertNil(checks.shown(running))
+        XCTAssertFalse(checks.holds(running))
+    }
+
+    @MainActor
+    func testGitCheckThatDidNotRunOrFinishPostsItsOwnWarning() async throws {
+        let checks = try gitChecks()
+        let job = endedJob(91_004, path: "/work/sample\u{202E}\ncat")
+        let run = await runChecks(checks, [job]) { _, _ in nil }
+        XCTAssertEqual(run.calls.count, 1)
+        XCTAssertEqual(run.posted, 1)
+        guard case .warning(let text)? = checks.shown(job) else { return XCTFail("a check that did not run said nothing") }
+        XCTAssertTrue(text.hasPrefix("Kessik could not check /work/sample??cat for git files"), text)
+        XCTAssertFalse(text.unicodeScalars.contains { $0 == "\u{202E}" }, "the folder shows as plain, cleaned text")
+        XCTAssertTrue(checks.holds(job))
+
+        let unfinished = endedJob(91_005, path: "/work/sample", status: "failed", event: nil)
+        _ = await runChecks(checks, [unfinished]) { _, _ in JobGitGuard.Report(complete: false, checked: 9, findings: []) }
+        guard case .warning(let stopped)? = checks.shown(unfinished) else { return XCTFail("an unfinished check said nothing") }
+        XCTAssertTrue(stopped.contains("The check stopped before it read every file"), stopped)
+        XCTAssertTrue(checks.holds(unfinished), "a failed job ended too")
+    }
+
+    @MainActor
+    func testGitCheckWithoutAStartTimeReadsEveryFile() async throws {
+        let folder = try ordinaryRepo()
+        try put("gitdir: ../x\n", "old/.git", in: folder)
+        let checks = try gitChecks()
+        let job = endedJob(91_006, path: folder.path, status: "waiting", event: "stop")
+        checks.noteStart(job: job.id, path: job.path, clock: "not a time")
+        XCTAssertNil(checks.start(job))
+        let run = await runChecks(checks, [job]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
+        XCTAssertEqual(run.calls.count, 1)
+        XCTAssertNil(run.calls.first ?? Date(), "no start time: the full read")
+        guard case .warning(let text)? = checks.shown(job) else { return XCTFail("the full read missed the old gitfile") }
+        XCTAssertTrue(text.contains("- old/.git: a .git file"), text)
+    }
+
+    func testGitCheckStartTimeIsTheMacClockLessTwoMinutes() throws {
+        XCTAssertEqual(JobGitCheck.macStart("1700000000\n"), Date(timeIntervalSince1970: 1_699_999_880))
+        for bad in [nil, "", "-5", "17e8", "1700000000 1", "Thu Dec 16"] as [String?] {
+            XCTAssertNil(JobGitCheck.macStart(bad), String(describing: bad))
+        }
+        let checks = try gitChecks()
+        let job = endedJob(91_007, path: "/work/sample")
+        checks.noteStart(job: job.id, path: job.path, clock: "1700000000")
+        XCTAssertEqual(checks.start(job), Date(timeIntervalSince1970: 1_699_999_880), "the Mac's time, not the phone's")
+        checks.noteStart(job: job.id, path: job.path, clock: "1700000900")
+        XCTAssertEqual(checks.start(job), Date(timeIntervalSince1970: 1_699_999_880), "a second start keeps the first")
+    }
+
+    func testGitCheckIsDueOncePerJobEnd() throws {
+        let checks = try gitChecks()
+        let path = "/work/sample"
+        XCTAssertTrue(checks.due(endedJob(91_010, path: path)))
+        XCTAssertTrue(checks.due(endedJob(91_011, path: path, status: "waiting", event: "stop")))
+        XCTAssertTrue(checks.due(endedJob(91_012, path: path, status: "failed", event: nil)))
+        XCTAssertFalse(checks.due(endedJob(91_013, path: path, status: "waiting", event: "notification")))
+        XCTAssertFalse(checks.due(endedJob(91_014, path: path, status: "started", event: nil)))
+        XCTAssertFalse(checks.due(endedJob(91_015, path: path, archived: true)))
+        let job = endedJob(91_010, path: path)
+        checks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3, findings: []))
+        XCTAssertFalse(checks.due(job))
+        var again = job
+        again.updatedAt = "2026-12-16 11:00:00"
+        XCTAssertTrue(checks.due(again))
+    }
+
     func testGitGuardPassesAnOrdinaryRepo() throws {
         let run = try runGuard(try ordinaryRepo())
         let report = try XCTUnwrap(run.report, run.output)

@@ -23,3 +23,28 @@ Kessik/App/Shell.swift, Kessik/Features/Assistant/ChatView.swift, Kessik/Feature
 ## Done when
 
 The Kessik gates are green. Tests: a finished job with planted metadata posts the warning once and holds review; a clean job posts nothing; a check that did not run posts its own warning; a job with no start time still runs the full read. A mutant that skips the call or posts nothing on "did not run" fails a test.
+
+## Close-out, 2026-12-16
+
+What changed and why:
+- New `JobGitCheck` (Kessik/Features/Assistant/AssistantModels.swift, end of file). One stored record for each job on this phone (key: `TaskRules.key(path)` + `.gitCheck.<id>`): the start time, the `updatedAt` of the end that was checked, the words shown, and the end the owner looked at. `due(job)` is true once for each end (finished, waiting after `stop`, or failed; not archived) and false on every later refresh of that end. `run(jobs, check:, posted:)` starts the due checks one job at a time in an unstructured main-actor task (the check is awaited SSH I/O, so the UI thread never waits), with an in-flight set so a second view or refresh does not start a second check.
+- Start time: ChatView `start` reads `/bin/date +%s` on the admin login just before the tmux start, and on `.started` or `.needsTrust` stores that Mac time less 120 s. The first start is kept (`.alreadyRunning` records nothing, and a second start cannot move the time later). Unparsable or missing: no start, so `JobGitGuard.check` gets nil and reads every file.
+- Call sites: Shell's job poll (`checkGit`, beside the README verify) and ChatView `receiveJobs`. Both run only when the link is for the same Mac and login, call `link.ensureConnected()` first, and call `JobGitGuard.check(path:since:link:)`. A failed connect or command is a nil report, which posts JobGitGuard's own "could not check" warning.
+- Words: `JobGitGuard.summary(report, folder: JobGitGuard.plain(job.path))`, so finding paths and the folder are both cleaned by `plain`. Shown in the job's chat under its task line as `Text(verbatim:)` (not `Notice`, which reads Markdown), on this phone only: nothing is sent to the worker or the home agent. Before the result comes back, the chat says the folder is being checked.
+- Hold: `JobGitCheck.holdsReview = true` (the coordinator's recommendation). While a job's check has not come back, or it warned (findings, incomplete, or did not run), and the owner has not tapped "I have looked" for that end: a tap on the task line in the chat opens nothing and shows the warning at the end of the chat, and a task line the README rules would mark done shows Ready for review. For "warn only", set `holdsReview` to `false`: the same words show and nothing is held.
+
+Measured: baseline on main, 0 callers of `JobGitGuard.check` or `summary` outside JobGitGuard.swift, and no job start time recorded. After: 2 call sites, one check for each end (tests). The real guard runs in 3 tests against planted files: 0.16 s, 0.22 s, 0.07 s.
+
+Tests (KessikTests/AssistantTests.swift, 6 new): planted gitfile and config warn once and hold, three more views run nothing, "I have looked" frees it, a new end checks again and holds again; a clean job posts nothing and a working job is not checked; a check that did not run, and one that did not finish, each post their own warning (with a direction mark and newline in the folder shown as `?`); no start time passes nil and the full read finds the gitfile; the start time is the Mac clock less 120 s and a second start keeps the first; due once per end for finished, stopped, failed, and not for working, a notification wait or archived.
+
+Mutants (each run on AssistantTests, lane 1): skip the call (9 failures), post nothing on "did not run" (1), run on every refresh (6), phone clock in `noteStart` (4), no hold (6), raw folder text (2). 6 of 6 caught.
+
+Gates, lane 1: xcodegen generate ok; scripts/check-public.sh clean (personal words skipped: no Config/personal-words.txt in the worktree); Kessik Home suite 653 tests, 1 skipped, 0 failures, TEST SUCCEEDED; Kessik scheme BUILD SUCCEEDED; git diff --check clean.
+
+Left owed:
+- The hold covers only the chat. The other review paths need files this row does not own: Mark done in TaskThreadView.swift (line 52), the Tasks tab's swipe and open (TasksView.swift lines 466, 478, 696, 748, 765; item 192), Home's open (TideHome.swift line 802), TaskDiscussionView.swift line 305, and the auto-done in `TaskRules.reporting` (JobStart.swift). Each needs `JobGitCheck(mac:user:).holds(job)` before it marks the job seen or opens it, and the warning shown there.
+- The warning shows only in the job's chat on this phone (under its task line, or at the end of the chat when the hold stops an open). Home and the Tasks tab do not show it.
+- The first launch with this build checks every listed ended job that is not archived, one at a time, most without a start time (full reads, up to 12 s each). Owner call if old jobs should be skipped instead.
+- A check cut off by the app going to the background reports "could not check" for that end, and is not retried.
+- Not unit tested: the two call sites in Shell and ChatView, and the clock read in ChatView `start` (a mutant there passing the phone's time would not fail a test).
+- Owner question: hold or warn only (`JobGitCheck.holdsReview`).
