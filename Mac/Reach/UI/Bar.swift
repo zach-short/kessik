@@ -23,21 +23,49 @@ struct Bar: View {
 
     private var query: String { desk.input.trimmed }
 
-    private func send() {
-        guard !query.isEmpty, !voice.active else { return }
-        voice.stop()
+    private func wireVoice() {
+        voice.onPartial = { text in
+            guard op.backend != "off" else { return }
+            op.sendPartial(text)
+        }
+        voice.onCommit = { text in
+            commitQuery(text, fromVoice: true)
+        }
+        voice.onCancelSpeculative = {
+            op.cancelSpeculative()
+        }
+    }
+
+    private func commitQuery(_ text: String, fromVoice: Bool) {
+        let clean = text.trimmed
+        guard !clean.isEmpty else { return }
         desk.expanded = true
         // Narrow verified skills keep their path when they apply. Everything else,
         // and every correction while the operator works, goes to the general operator.
-        let skill = ChromeSwitch.matches(query.lowercased()) && !ChromeSwitch.candidates.isEmpty
+        let skill = ChromeSwitch.matches(clean.lowercased()) && !ChromeSwitch.candidates.isEmpty
         if op.backend == "off" || (skill && !op.busy) {
+            op.cancelSpeculative()
             op.phase = .idle
-            desk.submit(query)
+            desk.submit(clean)
         } else {
-            op.ask(query)
+            if fromVoice || op.speculative || op.phase == .listening {
+                op.commit(clean)
+            } else {
+                op.ask(clean)
+            }
             desk.input = ""
         }
         editing = true
+    }
+
+    private func send() {
+        if voice.active {
+            guard let spoken = voice.finishAndCommit(desk) else { return }
+            commitQuery(spoken, fromVoice: true)
+            return
+        }
+        guard !query.isEmpty else { return }
+        commitQuery(query, fromVoice: false)
     }
 
     var body: some View {
@@ -73,8 +101,16 @@ struct Bar: View {
                     .accessibilityLabel("Choose a test window").help("Read one iTerm2 or Chrome test window")
                     .disabled(!query.isEmpty || voice.active)
                     Button {
-                        if voice.active { voice.stop(); editing = true }
-                        else { desk.expanded = true; voice.start(desk) }
+                        if voice.active {
+                            voice.stop()
+                            op.cancelSpeculative()
+                            editing = true
+                        } else {
+                            desk.expanded = true
+                            if op.backend != "off" { op.prepare() }
+                            wireVoice()
+                            voice.start(desk)
+                        }
                     } label: {
                         Image(systemName: voice.active ? "stop.fill" : "mic.fill")
                             .foregroundStyle(voice.active ? Color.white : Color.primary)
@@ -83,7 +119,7 @@ struct Bar: View {
                     }.accessibilityLabel(voice.active ? "Stop microphone" : "Start microphone")
                     .help(voice.active ? "Stop microphone" : "Dictate on this Mac")
                     .disabled(desk.selection != nil || desk.pendingSnapshot != nil)
-                    if !query.isEmpty && !voice.active {
+                    if !query.isEmpty {
                         Button(action: send) {
                             Image(systemName: "arrow.up.circle.fill").font(.system(size: 31)).foregroundStyle(Color.accentColor)
                         }.accessibilityLabel("Ask Reach")
@@ -97,10 +133,26 @@ struct Bar: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 9) {
                     if voice.active {
-                        Label(voice.listening ? "Listening on this Mac. Stop to review." : "Waiting for microphone and speech access...",
-                              systemImage: voice.listening ? "waveform" : "hourglass")
-                        if let proposal = voice.proposal {
+                        HStack {
+                            Label(voice.listening ? "Listening..." : "Waiting for microphone and speech access...",
+                                  systemImage: voice.listening ? "waveform" : "hourglass")
+                                .foregroundStyle(voice.listening ? Color.teal : Color.secondary)
+                                .fontWeight(.semibold)
+                            if voice.listening && op.speculative {
+                                ProgressView().controlSize(.small)
+                            }
+                            Spacer()
+                            if !op.target.isEmpty {
+                                Text(op.target).lineLimit(1).foregroundStyle(.secondary)
+                                    .help("Computer / app / window Reach will affect")
+                            }
+                        }
+                        if !op.goal.isEmpty {
+                            Text("Planning / " + op.goal).lineLimit(2)
+                        } else if let proposal = voice.proposal {
                             Text("Tentative / " + proposal).lineLimit(2).foregroundStyle(.secondary)
+                        } else if voice.listening {
+                            Text("Pause or press Return when done. Stop cancels.").foregroundStyle(.secondary)
                         }
                     } else if let selection = desk.selection {
                         Text(selection.app.rawValue + " / Check the selected text").fontWeight(.medium)
@@ -143,7 +195,18 @@ struct Bar: View {
         } isTargeted: { dropping = $0 }
         .onChange(of: desk.expanded) { _, value in resize(value) }
         .onChange(of: desk.focusID) { _, _ in editing = true }
-        .onAppear { editing = true }
+        .onChange(of: desk.input) { oldValue, newValue in
+            guard !voice.updating, oldValue != newValue else { return }
+            if voice.active {
+                voice.cancelForManualEdit()
+            } else if op.speculative || op.phase == .listening {
+                op.cancelSpeculative()
+            }
+        }
+        .onAppear {
+            wireVoice()
+            editing = true
+        }
     }
 
     @ViewBuilder private var result: some View {
@@ -246,11 +309,15 @@ struct OperatorView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(label.0, systemImage: label.1).foregroundStyle(label.2).fontWeight(.semibold)
-                if op.busy && op.phase != .waiting { ProgressView().controlSize(.small) }
+                if (op.busy && op.phase != .waiting) || (op.phase == .listening && op.speculative) { ProgressView().controlSize(.small) }
                 Spacer()
                 if !op.target.isEmpty { Text(op.target).lineLimit(1).foregroundStyle(.secondary).help("Computer / app / window Reach will affect") }
             }
-            if !op.say.isEmpty { Text(op.say) }
+            if op.phase == .listening && !op.goal.isEmpty {
+                Text("Planning / " + op.goal)
+            } else if !op.say.isEmpty {
+                Text(op.say)
+            }
             if let answer = op.answer { Text(verbatim: answer).textSelection(.enabled) }
             if !op.detail.isEmpty { Text(op.detail).foregroundStyle(.secondary).lineLimit(3) }
             if op.needsApproval {

@@ -10,6 +10,9 @@ final class OperatorClient: ObservableObject {
     @Published var phase: Phase = .idle
     @Published var target = ""
     @Published var say = ""
+    @Published var goal = ""
+    @Published var partial = ""
+    @Published var speculative = false
     @Published var detail = ""
     @Published var answer: String?
     @Published var verified: Bool?
@@ -81,11 +84,45 @@ final class OperatorClient: ObservableObject {
         answer = nil
         verified = nil
         needsApproval = false
+        speculative = false
+        goal = ""
+        partial = ""
         send(["type": "request", "text": text])
+    }
+
+    func sendPartial(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        prepare()
+        partial = clean
+        send(["type": "partial", "text": clean])
+    }
+
+    func commit(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        prepare()
+        answer = nil
+        verified = nil
+        needsApproval = false
+        speculative = false
+        partial = ""
+        send(["type": "commit", "text": clean])
+    }
+
+    func cancelSpeculative() {
+        guard speculative || phase == .listening || !goal.isEmpty else { return }
+        speculative = false
+        goal = ""
+        partial = ""
+        send(["type": "cancel_speculative"])
     }
 
     func stop() {
         needsApproval = false
+        speculative = false
+        goal = ""
+        partial = ""
         send(["type": "stop"])
     }
 
@@ -124,9 +161,29 @@ final class OperatorClient: ObservableObject {
                 target = ["computer", "app", "window"].compactMap { t[$0] as? String }.filter { !$0.isEmpty }.joined(separator: " / ")
             }
             if let s = event["say"] as? String { say = s }
+            if let sp = event["speculative"] as? Bool {
+                speculative = sp
+            } else if phase != .listening {
+                speculative = false
+            }
+            if let g = event["goal"] as? String {
+                goal = g
+            } else if speculative, let s = event["say"] as? String, !s.isEmpty {
+                goal = s
+            } else if [.idle, .stopped, .done, .suspended].contains(phase) {
+                goal = ""
+            }
+            if let p = event["partial"] as? String {
+                partial = p
+            } else if [.idle, .stopped, .done, .suspended].contains(phase) {
+                partial = ""
+            }
             detail = event["detail"] as? String ?? (phase == .thinking ? "" : detail)
             if let v = event["verified"] as? Bool { verified = v }
             needsApproval = phase == .waiting && event["action"] != nil
+        case "speculative_discarded":
+            goal = ""
+            speculative = false
         case "answer":
             answer = event["text"] as? String
         case "refused", "declined":
