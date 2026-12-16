@@ -116,3 +116,9 @@ skipped (480 before plus 7 new); `Kessik` scheme build succeeded; `git diff --ch
   same 7 tests fail both ways, and the state that drifts changes from run to run.
 - Gates: 516 unit tests, 0 failures, 1 skipped; check-public clean; Kessik build succeeded; diff
   check clean. The frozen numbers are unchanged.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-168-build). Auditor: Opus 5.5, medium (row-168-audit, blocking: last visit moved when one item was opened). Fix rounds: 1. Re-audit: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0.
+- Verdict: fix-round gates green (Kessik Home 516 tests, 1 skipped, 0 failures; Kessik build succeeded); B1 repro fixed with a test written first; N4 (Done jobs no longer move the last visit) and N2 (a vanished Done job is not flagged) tested; UI classes StateTests, PreviewTests, SpikeTests, FourScreenTests: the two failures row 168 caused are fixed, the rest also fail with main's sources.
+- Open: Home cannot show the digest without Kessik/App/Shell.swift (rows 73, 97, 136); two logins on one Mac share a last visit (TaskLine.swift); vanished-job memory resets on relaunch and in select mode (JobsView.swift:72-80); the scorer reads a test-side layout model.
+- Not verified: no screenshot or VoiceOver check of the new section; the fix was not re-audited.
