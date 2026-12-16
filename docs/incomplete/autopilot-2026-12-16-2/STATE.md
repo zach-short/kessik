@@ -68,6 +68,9 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 17:14 EST, hs232 verification (Fable 5.2 high, defensive brief; ran to the end): BLOCKING B1 gitlink freshness read from job-written .git/index times (and a split index hides entries); B2 nested .git skipped when not fresh (a pre-bound tree renamed in). Clean: file checks use max(ctime, mtime), bound in the 0700 state folder, furlough and usdeed-notes clones close, bridge 1366 ok, bound-0 mutant. Fix round 2 of 2 (last) sent: gitlinks against the base tree, split index stops, any nested .git is a finding, no job text in the reason. If a blocker remains after round 2: HOLD.
 - 17:14 EST, builder 197 launched (Opus 5.5 medium, lane 1).
 
+- 17:41 EST, builder 197 (Opus 5.5 medium): ce056f3; 738 tests; 5 mutants; test-weakening none. Deep review (Fable 5.2 high): BLOCKING B1 lowering the setting accepts the passcode (deviceOwnerAuthentication), B2 the call site in `signed` and the picker's check are untested (two planted mutants passed 738 tests). Verified: one path to the key, fresh prompt is fresh, kinds match the bridge, no setting removes a signature. Fix round 1 sent. Owner note: "Only when the app is locked" means no fresh Face ID for sensitive actions (an opt-in).
+- 17:41 EST, hs232 fix round 2 (last): f152ab9 (gitlinks against the base tree; split index stops; any nested .git is a finding; no job text in reasons). Same defensive verifier resumed.
+
 ## Held
 
 ## Wakes
