@@ -92,3 +92,10 @@ Opening a result lands at the end of the chat, not at the matched message. Jumpi
 ChatTabState in ChatDrawer.swift, which was left untouched because of the parallel edit. "4" and
 "four" do not match. `scripts/check-public.sh` ran only its generic half because
 Config/personal-words.txt is absent in this worktree.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-176-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 547 tests, 1 skipped, 0 failures; Kessik build succeeded). Frozen 12 recollections on 492 chats: found 1/12 -> 12/12, all on the first row; wrong opens 5384 -> 0; modelled time 72971 -> 232 s; 34 ms per query. Unseen 11: 10/10 targets first, 0 wrong, 0 leaks, 0 false hits. Three mutants each fail.
+- Coordinator decision: opening a result at the matched message is a follow-up (needs Kessik/Features/Assistant/ChatDrawer.swift, which has another session's uncommitted edit).
+- Open: message-page reads per chat not measured; typing may lag in a very large history (314 ms for 200 chats of 150 messages in the simulator); "4" and "four" do not match.
+- Not verified: no phone or mini test; no independent review.
