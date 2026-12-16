@@ -1,5 +1,7 @@
 # 174. Make specialist failure cost me no extra explanation
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik Dream Big run.
 
 **Model: Default (Opus 5.5). Lane DD. Waits on 169.**
