@@ -143,6 +143,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 08:30 EST: 195 independent review (Opus 5.5 medium): non-blocking at 6486caf (OFF path unchanged; signature target identical to start.py; no tmux fallback). N1 (timeout after start: card says failed, git check read the main checkout) fixed in 3d12a6a with the expected clone recorded; N2 glue moved into JobStart.launch and tested. Sign-off fffe855, merge 7e6e737 (684 tests 0 failures; build ok). test-weakening: none. Landed 7e6e737, pushed. Setting ships OFF.
 
+- 08:48 EST, builder 196 (Opus 5.5 medium, lane 1): 3ec5ea2, close-out 109491f. Question card from bridge pending; signed Allow/Deny (byte match with signature.message; bridge verifier accepted 3 Swift-signed lines, refused changed targets); no Allow on a cut input; old-path jobs unchanged. 699 tests 0 failures 2 skipped (one new fixture-writer skip; test-weakening flagged it). 3 mutants caught. Deep review (Fable 5.2 high) launched.
+- 08:48 EST, builder hs109 (Opus 5.5 medium): c03a89d, f1c4fe3, close-out 64a5da5 (matcher, shadow records, F6 closed by auto_ok false unless the export is []); 4 gates PASS; 10 mutants. Wiring patch for decide.py, cli.py, bridge_selftest.py plus the events plist needed files outside the row; ownership extended (home-server 891e501); builder resumed to apply them.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
