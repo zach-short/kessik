@@ -38,6 +38,8 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
 | Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
 | Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | done at 9571fc1. 14 scenarios S01-S14, fixtures in ~/Developer/sandbox/kessik-eval, check.py reads git truth, own mac/MANIFEST.json. Not yet run against an app. |
+| Neon R1 | Gemini 4 Neon high | Reach Accessibility backend (observe and operate ordinary apps), unit tested without permission | wk-302, `reach/ax-backend` from reach/general-operator | running |
+| Neon R2 | Gemini 4 Neon high | Reach acts while the person speaks: speculative planning on dictation partials, no wrong effects on a change of mind | wk-303, `reach/speak-while-planning` | running |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
