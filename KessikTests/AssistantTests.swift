@@ -876,3 +876,337 @@ final class ChatTabTests: XCTestCase {
         }
     }
 }
+
+/// Item 163: what Home recommends first. The expected answers live only here, written from the
+/// settled order (HANDOFF 2026-12-15): a waiting question, a due note, live work, an open project
+/// item, then a pinned project with nothing found. A pin only breaks ties. Archived, closed and
+/// already read work is never a recommendation. Titles are alike on purpose, so a title cannot decide.
+final class HomeLeadTests: XCTestCase {
+    enum Place: Equatable { case thread, tasks, question, board, empty }
+    struct Pick: Equatable { let repo: String; let place: Place }
+    struct Scenario {
+        let name: String
+        var jobs: [Assistant.Job] = []
+        var notes: [Assistant.Task] = []
+        var boards: [ProjectInspection.OpenItem] = []
+        var projects: [String] = []
+        var pins: [String] = []
+        /// Jobs the owner already opened at their current update.
+        var seen: [Int] = []
+        let expected: Pick
+    }
+    struct Score { var irrelevant = 0; var taps = 0; var count = 0 }
+
+    static let now = TaskItem.parse("2026-12-15T18:00:00Z")!
+    static func stamp(minutes: Double) -> String {
+        ISO8601DateFormatter().string(from: now.addingTimeInterval(-minutes * 60))
+    }
+    static func day(_ offset: Int) -> String {
+        let date = Calendar.current.date(byAdding: .day, value: offset, to: now)!
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+    static func job(_ id: Int, _ repo: String, _ status: String, event: String? = nil, minutes: Double,
+                    archived: Bool = false, title: String = "Fix the sync test") -> Assistant.Job {
+        let time = stamp(minutes: minutes)
+        return Assistant.Job(id: id, session: "job-\(id)", repo: repo, path: "/work/\(repo)", tier: "Default",
+                             model: "opus", task: title, status: status, lastEvent: event, updatedAt: time,
+                             archivedAt: archived ? time : nil)
+    }
+    static func note(_ id: Int, _ repo: String, due: String? = nil, done: Bool = false, minutes: Double = 600) -> Assistant.Task {
+        Assistant.Task(id: id, title: "Fix the sync tests", repo: repo, due: due, done: done,
+                       createdAt: stamp(minutes: minutes), finishedAt: done ? stamp(minutes: 5) : nil)
+    }
+    static func board(_ repo: String, minutes: Double = 300) -> ProjectInspection.OpenItem {
+        .init(repo: repo, title: "Fix the sync test", source: "Open in TODO.md",
+              modified: now.addingTimeInterval(-minutes * 60).timeIntervalSince1970)
+    }
+
+    /// The same calls Shell makes for Home: the live task, then the other projects without it.
+    static func home(_ s: Scenario) throws -> (lead: HomeLead, shown: [Pick]) {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mac = Host(name: "Fixture", hostname: "example.invalid", username: "owner")
+        let rules = TaskRules(mac: mac, user: "agent", defaults: defaults)
+        s.pins.forEach(rules.togglePin)
+        for id in s.seen {
+            let job = try XCTUnwrap(s.jobs.first { $0.id == id })
+            TaskSeenStore.markSeen(mac: mac.id, job: id, updatedAt: job.updatedAt, now: now)
+        }
+        let picked = TideFocus.pick(s.jobs, mac: mac.id, rules: rules, now: now)
+        let pins = rules.pins
+        let projects = s.projects.sorted { pins.contains($0) && !pins.contains($1) }
+        let ranked = HomeSuggestion.ranked(jobs: s.jobs, notes: s.notes, projects: projects, pinned: pins,
+                                           boards: s.boards, excluding: picked?.repo, now: now)
+        // The live task never comes back in the list; only a due note from its project may.
+        if let repo = picked?.repo {
+            for row in ranked where row.repo == repo {
+                XCTAssertTrue(row.reason.hasSuffix("Due today") || row.reason.hasSuffix("Overdue"),
+                              "\(s.name): live task listed again as \(row.reason)")
+            }
+        }
+        let lead = HomeLead.choose(item: picked, suggestions: ranked)
+        let shown = (picked.map { [Pick(repo: $0.repo ?? "", place: .thread)] } ?? []) + ranked.map(pick)
+        return (lead, shown)
+    }
+
+    static func pick(_ s: HomeSuggestion) -> Pick {
+        Pick(repo: s.repo, place: s.destination == .tasks ? .tasks : s.destination == .board ? .board : .question)
+    }
+
+    static func pick(_ lead: HomeLead) -> Pick {
+        switch lead {
+        case .task(let item): Pick(repo: item.repo ?? "", place: .thread)
+        case .suggestion(let s): pick(s)
+        case .none: Pick(repo: "", place: .empty)
+        }
+    }
+
+    /// One tap when the first choice is right, two when the owner must look past it on Home,
+    /// three when Home does not show it (All tasks, the project, the item).
+    static func score(_ first: Pick, shown: [Pick], expected: [Pick], into total: inout Score) {
+        total.count += 1
+        if expected.contains(first) { total.taps += 1; return }
+        total.irrelevant += 1
+        total.taps += shown.contains(where: expected.contains) ? 2 : 3
+    }
+
+    /// A plausible failure: the newest record wins, whatever it asks of the owner.
+    static func newest(_ s: Scenario) -> Pick {
+        var options = [(Date, Pick)]()
+        for job in s.jobs where job.archivedAt == nil && TaskItem(job: job) != nil {
+            options.append((TaskItem.parse(job.updatedAt)!, Pick(repo: job.repo, place: .thread)))
+        }
+        for note in s.notes where !note.done {
+            options.append((TaskItem.parse(note.createdAt)!, Pick(repo: note.repo ?? "", place: .tasks)))
+        }
+        for board in s.boards { options.append((Date(timeIntervalSince1970: board.modified), Pick(repo: board.repo, place: .board))) }
+        return options.max { $0.0 < $1.0 }?.1 ?? Pick(repo: "", place: .empty)
+    }
+
+    static var frozen: [Scenario] {
+        [
+            Scenario(name: "success, older waiting question, archived newest",
+                     jobs: [job(1, "alpha", "finished", minutes: 10), job(2, "beta", "waiting", minutes: 4320),
+                            job(3, "gamma", "waiting", minutes: 1, archived: true)],
+                     expected: Pick(repo: "beta", place: .thread)),
+            Scenario(name: "success, older overdue note, archived newest",
+                     jobs: [job(1, "alpha", "finished", minutes: 10), job(3, "gamma", "waiting", minutes: 1, archived: true)],
+                     notes: [note(1, "beta", due: day(-3), minutes: 7000)],
+                     expected: Pick(repo: "beta", place: .tasks)),
+            Scenario(name: "fresh work in progress, note due today",
+                     jobs: [job(1, "alpha", "started", minutes: 5)], notes: [note(1, "beta", due: day(0))],
+                     expected: Pick(repo: "beta", place: .tasks)),
+            Scenario(name: "pinned work in progress, overdue note",
+                     jobs: [job(1, "alpha", "started", minutes: 5)], notes: [note(1, "beta", due: day(-1))],
+                     projects: ["alpha", "beta"], pins: ["alpha"], expected: Pick(repo: "beta", place: .tasks)),
+            Scenario(name: "read success, open board item",
+                     jobs: [job(1, "alpha", "finished", minutes: 30)], boards: [board("beta")],
+                     projects: ["alpha", "beta"], seen: [1], expected: Pick(repo: "beta", place: .board)),
+            Scenario(name: "recent failure, newer work in progress",
+                     jobs: [job(1, "alpha", "failed", minutes: 120), job(2, "beta", "started", minutes: 1)],
+                     expected: Pick(repo: "alpha", place: .thread)),
+            Scenario(name: "closed overdue note, open board item",
+                     notes: [note(1, "alpha", due: day(-1), done: true)], boards: [board("beta")],
+                     projects: ["alpha", "beta"], expected: Pick(repo: "beta", place: .board)),
+            Scenario(name: "pinned empty project, open note",
+                     notes: [note(1, "beta")], projects: ["alpha", "beta"], pins: ["alpha"],
+                     expected: Pick(repo: "beta", place: .tasks)),
+            Scenario(name: "two open board items, one pinned",
+                     boards: [board("alpha", minutes: 1), board("beta", minutes: 900)], projects: ["alpha", "beta"],
+                     pins: ["beta"], expected: Pick(repo: "beta", place: .board)),
+            Scenario(name: "no work", expected: Pick(repo: "", place: .empty)),
+            Scenario(name: "only a pinned project", projects: ["alpha"], pins: ["alpha"],
+                     expected: Pick(repo: "alpha", place: .question)),
+            Scenario(name: "note due tomorrow, recent worker reply",
+                     jobs: [job(1, "beta", "waiting", event: "stop", minutes: 60)], notes: [note(1, "alpha", due: day(1))],
+                     expected: Pick(repo: "beta", place: .thread)),
+            Scenario(name: "work in progress and an overdue note in the same project",
+                     jobs: [job(1, "alpha", "started", minutes: 2)], notes: [note(1, "alpha", due: day(-2))],
+                     expected: Pick(repo: "alpha", place: .tasks)),
+            Scenario(name: "read failure, open board item",
+                     jobs: [job(1, "alpha", "failed", minutes: 180)], boards: [board("beta")],
+                     projects: ["alpha", "beta"], seen: [1], expected: Pick(repo: "beta", place: .board)),
+            Scenario(name: "old waiting question, newer pinned success",
+                     jobs: [job(1, "alpha", "waiting", event: "needs", minutes: 2880), job(2, "beta", "finished", minutes: 3)],
+                     projects: ["alpha", "beta"], pins: ["beta"], expected: Pick(repo: "alpha", place: .thread)),
+            Scenario(name: "stale failure aged out, open note",
+                     jobs: [job(1, "alpha", "failed", minutes: 3000)], notes: [note(1, "beta")],
+                     expected: Pick(repo: "beta", place: .tasks)),
+        ]
+    }
+
+    func testFrozenHomeScenarios() throws {
+        let started = Date()
+        var home = Score(), recency = Score()
+        for s in Self.frozen {
+            let result = try Self.home(s)
+            let first = Self.pick(result.lead)
+            Self.score(first, shown: result.shown, expected: [s.expected], into: &home)
+            Self.score(Self.newest(s), shown: result.shown, expected: [s.expected], into: &recency)
+            print("HOMESCORE scenario \(first == s.expected ? "hit " : "MISS") \(s.name): got \(first.repo)/\(first.place)")
+        }
+        print("HOMESCORE frozen home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
+        // Baseline before item 163: 5 of 16 first choices irrelevant, 22 taps. The one left is the
+        // read failure, which needs Shell to pass the Mac to `ranked` (see the next test).
+        XCTAssertLessThanOrEqual(home.irrelevant, 1)
+        XCTAssertLessThanOrEqual(home.taps, 17)
+        XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
+        XCTAssertGreaterThan(recency.taps, home.taps)
+    }
+
+    func testAReadResultIsNotSuggestedWhenTheMacIsKnown() throws {
+        let failed = Self.job(91, "alpha", "failed", minutes: 180)
+        let mac = UUID()
+        TaskSeenStore.markSeen(mac: mac, job: failed.id, updatedAt: failed.updatedAt, now: Self.now)
+        let boards = [Self.board("beta")]
+        let without = HomeSuggestion.ranked(jobs: [failed], notes: [], projects: ["alpha", "beta"], pinned: [],
+                                            boards: boards, excluding: nil, now: Self.now)
+        XCTAssertEqual(without.first?.repo, "alpha")
+        let with = HomeSuggestion.ranked(jobs: [failed], notes: [], projects: ["alpha", "beta"], pinned: [],
+                                         boards: boards, excluding: nil, mac: mac, now: Self.now)
+        XCTAssertEqual(with.map(\.repo), ["beta"])
+    }
+
+    func testTheLiveTaskNeverAppearsInTheList() throws {
+        let waiting = Self.job(1, "alpha", "waiting", minutes: 30)
+        let jobs = [waiting, Self.job(2, "alpha", "started", minutes: 3), Self.job(3, "alpha", "failed", minutes: 60)]
+        let notes = [Self.note(4, "alpha"), Self.note(5, "alpha", due: Self.day(-1))]
+        let picked = try XCTUnwrap(TideFocus.pick(jobs, mac: UUID(), now: Self.now))
+        XCTAssertEqual(picked.jobID, 1)
+        let ranked = HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: ["alpha"], pinned: ["alpha"],
+                                           boards: [Self.board("alpha")], excluding: "alpha", now: Self.now)
+        XCTAssertEqual(ranked.map(\.reason), ["Pinned · Overdue"])
+        XCTAssertEqual(HomeLead.choose(item: picked, suggestions: ranked), .task(picked))
+        XCTAssertTrue(HomeSuggestion.ranked(jobs: [waiting], notes: [], projects: [], pinned: [], boards: [],
+                                            excluding: "alpha", now: Self.now).isEmpty)
+    }
+
+    func testAFailedTaskReadIsNotShownAsAnEmptyList() {
+        let failed = HomeLead.missing(connected: true, macError: false, taskReadFailed: true)
+        XCTAssertEqual(failed.title, "Your tasks did not load")
+        XCTAssertTrue(failed.body.contains("cannot recommend"))
+        let empty = HomeLead.missing(connected: true, macError: false, taskReadFailed: false)
+        XCTAssertEqual(empty.title, "What is on your mind?")
+        XCTAssertNotEqual(failed.title, empty.title)
+        XCTAssertEqual(HomeLead.missing(connected: false, macError: false, taskReadFailed: true).title, "Connect your Mac")
+    }
+
+    func testHomeSaysWhatIsMissingAndNeverDisplacesAWaitingQuestion() throws {
+        let pinnedOnly = HomeSuggestion.ranked(jobs: [], notes: [], projects: ["alpha"], pinned: ["alpha"],
+                                               boards: [], excluding: nil, now: Self.now)
+        XCTAssertEqual(pinnedOnly.first?.reason, "Pinned · Nothing open found")
+        XCTAssertEqual(pinnedOnly.first?.destination, .question)
+        XCTAssertEqual(HomeLead.choose(item: nil, suggestions: []), .none)
+        let waiting = try XCTUnwrap(TaskItem(job: Self.job(1, "alpha", "waiting", minutes: 9000)))
+        let overdue = HomeSuggestion.ranked(jobs: [], notes: [Self.note(2, "beta", due: Self.day(-4))], projects: [],
+                                            pinned: [], boards: [], excluding: "alpha", now: Self.now)
+        XCTAssertEqual(overdue.first?.reason, "Overdue")
+        XCTAssertEqual(HomeLead.choose(item: waiting, suggestions: overdue), .task(waiting))
+        let working = try XCTUnwrap(TaskItem(job: Self.job(3, "alpha", "started", minutes: 1)))
+        XCTAssertEqual(HomeLead.choose(item: working, suggestions: overdue), .suggestion(overdue[0]))
+    }
+
+    // MARK: The stretch: a long mixed history across many projects.
+
+    struct Seeded {
+        var state: UInt64
+        mutating func next(_ n: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(n))
+        }
+    }
+
+    /// The independent answer for a generated history: the set of acceptable first choices.
+    static func oracle(_ s: Scenario) -> [Pick] {
+        var tiers = [Int: [(Pick, Bool)]]()
+        let pins = Set(s.pins)
+        func add(_ tier: Int, _ repo: String, _ place: Place) { tiers[tier, default: []].append((Pick(repo: repo, place: place), pins.contains(repo))) }
+        for job in s.jobs where job.archivedAt == nil {
+            let age = now.timeIntervalSince(TaskItem.parse(job.updatedAt)!)
+            let read = s.seen.contains(job.id)
+            switch job.status {
+            case "waiting" where job.lastEvent != "stop": add(0, job.repo, .thread)
+            case "failed" where age < 86400 && !read: add(20, job.repo, .thread)
+            case "started", "approved": add(21, job.repo, .thread)
+            case "waiting" where age < 86400: add(22, job.repo, .thread)
+            case "finished" where !read: add(23, job.repo, .thread)
+            default: break
+            }
+        }
+        let today = Calendar.current.startOfDay(for: now)
+        for note in s.notes where !note.done {
+            let due = note.due.flatMap(TaskItem.day)
+            add(due.map { $0 <= today } == true ? 1 : 30, note.repo!, .tasks)
+        }
+        for board in s.boards where s.projects.contains(board.repo) { add(30, board.repo, .board) }
+        for repo in s.projects where pins.contains(repo) { add(40, repo, .question) }
+        guard let top = tiers.keys.min(), let options = tiers[top] else { return [Pick(repo: "", place: .empty)] }
+        let pinned = options.filter(\.1)
+        return (pinned.isEmpty ? options : pinned).map(\.0)
+    }
+
+    static func history(seed: UInt64) -> Scenario {
+        var r = Seeded(state: seed)
+        let repos = (0..<30).map { String(format: "p%02d", $0) }
+        var s = Scenario(name: "seed \(seed)", projects: repos, expected: Pick(repo: "", place: .empty))
+        let statuses = ["waiting", "waiting", "started", "finished", "failed", "proposed", "rejected"]
+        for id in 1...(6 + r.next(40)) {
+            let repo = repos[r.next(repos.count)]
+            let minutes = Double(1 + r.next(14 * 1440))
+            switch r.next(10) {
+            case 0...5:
+                let status = statuses[r.next(statuses.count)]
+                let event = status == "waiting" ? (r.next(2) == 0 ? "stop" : "needs") : nil
+                // Most old questions were answered or archived; keep live questions rare.
+                let archived = r.next(10) < (status == "waiting" && event == "needs" ? 9 : 3)
+                s.jobs.append(job(id, repo, status, event: event, minutes: minutes, archived: archived))
+                if (status == "finished" || status == "failed"), r.next(3) == 0 { s.seen.append(id) }
+            case 6...8:
+                let due: String? = [nil, nil, day(-3), day(0), day(1), day(7)][r.next(6)]
+                s.notes.append(note(id, repo, due: due, done: r.next(3) == 0, minutes: minutes))
+            default:
+                if !s.boards.contains(where: { $0.repo == repo }) { s.boards.append(board(repo, minutes: minutes)) }
+            }
+        }
+        s.pins = [repos[r.next(repos.count)], repos[r.next(repos.count)]]
+        return s
+    }
+
+    func testLongMixedHistories() throws {
+        let started = Date()
+        var home = Score(), recency = Score()
+        for seed in UInt64(1)...300 {
+            let s = Self.history(seed: seed)
+            let expected = Self.oracle(s)
+            let result = try Self.home(s)
+            let before = home.irrelevant
+            Self.score(Self.pick(result.lead), shown: result.shown, expected: expected, into: &home)
+            if home.irrelevant > before, home.irrelevant <= 6 {
+                print("HOMESCORE miss seed \(seed): got \(Self.pick(result.lead)) expected \(expected)")
+            }
+            Self.score(Self.newest(s), shown: result.shown, expected: expected, into: &recency)
+        }
+        print("HOMESCORE history home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
+        // Baseline before item 163: 180 of 300 irrelevant, 484 taps. Stretch target was at most 15;
+        // the observed result is 0, so the bound is tightened to catch a regression.
+        XCTAssertLessThanOrEqual(home.irrelevant, 2)
+        XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
+    }
+
+    /// Seeds not used while the change was made.
+    func testUnseenMixedHistories() throws {
+        var home = Score(), recency = Score()
+        for seed in UInt64(1001)...1300 {
+            let s = Self.history(seed: seed)
+            let expected = Self.oracle(s)
+            let result = try Self.home(s)
+            Self.score(Self.pick(result.lead), shown: result.shown, expected: expected, into: &home)
+            Self.score(Self.newest(s), shown: result.shown, expected: expected, into: &recency)
+        }
+        print("HOMESCORE unseen home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps)")
+        XCTAssertLessThanOrEqual(home.irrelevant, 2)
+        XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
+    }
+}

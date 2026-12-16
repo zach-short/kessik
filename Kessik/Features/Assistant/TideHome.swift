@@ -7,11 +7,15 @@ struct HomeSuggestion: Identifiable, Equatable {
     var title: String
     var reason: String
     var destination: Destination
+    /// Lower comes first: 0 a waiting question, 2 a due note, 4 live work, 6 an open item.
+    var priority = 0
     var id: String { repo }
+    /// A waiting question or a note that is due today or overdue.
+    var urgent: Bool { priority <= 2 }
 
     static func ranked(jobs: [Assistant.Job], notes: [Assistant.Task], projects: [String],
                        pinned: Set<String>, boards: [ProjectInspection.OpenItem], excluding: String?,
-                       now: Date = .now) -> [Self] {
+                       mac: UUID? = nil, now: Date = .now) -> [Self] {
         struct Candidate {
             let row: HomeSuggestion
             let priority: Int
@@ -20,13 +24,19 @@ struct HomeSuggestion: Identifiable, Equatable {
         var options = [Candidate]()
         func offer(_ repo: String, _ title: String, _ reason: String, _ priority: Int, _ date: Date,
                    _ destination: Destination = .tasks) {
-            guard !repo.isEmpty, repo != excluding else { return }
+            // A due note outranks live work, so it stays even in the project of the live task.
+            // Nothing else from that project: the live task itself must not appear twice.
+            guard !repo.isEmpty, repo != excluding || priority == 2 else { return }
             let star = pinned.contains(repo)
-            let row = Self(repo: repo, title: title, reason: star ? "Pinned · " + reason : reason, destination: destination)
-            options.append(Candidate(row: row, priority: priority - (star ? 1 : 0), date: date))
+            let rank = priority - (star ? 1 : 0)
+            let row = Self(repo: repo, title: title, reason: star ? "Pinned · " + reason : reason,
+                           destination: destination, priority: rank)
+            options.append(Candidate(row: row, priority: rank, date: date))
         }
         for job in jobs where job.archivedAt == nil {
-            guard let item = TaskItem(job: job) else { continue }
+            // With the Mac known, a result the owner already opened is not suggested again.
+            guard let found = TaskItem(job: job) else { continue }
+            let item = mac.map { found.seen(mac: $0) } ?? found
             let date = item.date ?? .distantPast
             switch item.look.state {
             case .needsInput: offer(job.repo, item.title, "Waiting for an answer", 0, date)
@@ -48,7 +58,7 @@ struct HomeSuggestion: Identifiable, Equatable {
             offer(board.repo, board.title, board.source, 6, Date(timeIntervalSince1970: board.modified), .board)
         }
         for repo in projects where pinned.contains(repo) {
-            offer(repo, "Find the next task", "Your priority", 7, .distantPast, .question)
+            offer(repo, "Find the next task", "Nothing open found", 7, .distantPast, .question)
         }
         var seen = Set<String>()
         let sorted = options.sorted { a, b in
@@ -57,6 +67,30 @@ struct HomeSuggestion: Identifiable, Equatable {
             return a.row.repo < b.row.repo
         }
         return Array(sorted.compactMap { seen.insert($0.row.repo).inserted ? $0.row : nil }.prefix(3))
+    }
+}
+
+/// What Home puts first, as a value a test can score.
+enum HomeLead: Equatable {
+    case task(TaskItem)
+    case suggestion(HomeSuggestion)
+    case none
+
+    /// The settled order runs across both lists: a waiting question, then a due note, then live work.
+    static func choose(item: TaskItem?, suggestions: [HomeSuggestion]) -> Self {
+        if let first = suggestions.first, first.urgent, item?.look.state != .needsInput { return .suggestion(first) }
+        if let item { return .task(item) }
+        return suggestions.first.map { .suggestion($0) } ?? .none
+    }
+
+    /// What Home says when it has nothing to recommend, naming what is missing.
+    static func missing(connected: Bool, macError: Bool, taskReadFailed: Bool) -> (title: String, body: String) {
+        if !connected { return ("Connect your Mac", "Choose a Mac in Settings to start a conversation and see your tasks.") }
+        if macError { return ("Your Mac did not answer", "Check the connection in Settings. Your chat and tasks stay on your Mac.") }
+        if taskReadFailed {
+            return ("Your tasks did not load", "Without your tasks, Home cannot recommend anything yet. Open Tasks to try again.")
+        }
+        return ("What is on your mind?", "Start a conversation or pin a project from the menu.")
     }
 }
 
@@ -133,9 +167,12 @@ struct TideHome<Header: View, Footer: View>: View {
             if item.verified { return "README test passed" }
             return item.title
         }
-        if !connectedAccount { return "Connect your Mac" }
-        if chats.error != nil && suggestions.isEmpty { return "Your Mac did not answer" }
-        return suggestions.isEmpty ? "What is on your mind?" : "Up next"
+        if !connectedAccount || suggestions.isEmpty { return missing.title }
+        return "Up next"
+    }
+
+    private var missing: (title: String, body: String) {
+        HomeLead.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
     }
 
     private var summary: String {
@@ -155,10 +192,7 @@ struct TideHome<Header: View, Footer: View>: View {
             default: return item.detail ?? ""
             }
         }
-        if !connectedAccount { return "Choose a Mac in Settings to start a conversation and see your tasks." }
-        if chats.error != nil { return "Check the connection in Settings. Your chat and tasks stay on your Mac." }
-        if taskReadFailed { return "Open Tasks to try loading your latest work again." }
-        return "Start a conversation or pin a project from the menu."
+        return missing.body
     }
 
     var body: some View {
@@ -199,8 +233,18 @@ struct TideHome<Header: View, Footer: View>: View {
                                 }
                                 .accessibilityValue(scene.rawValue)
                             }
-                            focus
-                            if !suggestions.isEmpty { projectIdeas }
+                            if case .suggestion(let lead) = HomeLead.choose(item: item, suggestions: suggestions), item != nil {
+                                Text("Up next").font(.appTitle).accessibilityAddTraits(.isHeader)
+                                idea(lead)
+                                Text("Live task").font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
+                                    .padding(.top, 8)
+                                focus
+                                let rest = suggestions.filter { $0 != lead }
+                                if !rest.isEmpty { projectIdeas(rest) }
+                            } else {
+                                focus
+                                if !suggestions.isEmpty { projectIdeas(suggestions) }
+                            }
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 22)
@@ -386,52 +430,58 @@ struct TideHome<Header: View, Footer: View>: View {
         return item.date.map { label + " · " + TaskLook.age($0, now: .now) } ?? label
     }
 
-    private var projectIdeas: some View {
+    private func projectIdeas(_ list: [HomeSuggestion]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if item != nil {
-                Text("Other projects").font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
+                // A due note can come from the live task's own project.
+                Text(list.contains { $0.repo == item?.repo } ? "Also on your list" : "Other projects")
+                    .font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             }
-            ForEach(suggestions) { suggestion in
+            ForEach(list) { suggestion in
                 Divider()
-                Button {
-                    if suggestion.destination == .tasks {
-                        tasks(suggestion.repo)
-                    } else {
-                        outbox.prepareProjectQuestion(suggestion.repo,
-                            topic: suggestion.destination == .board ? suggestion.title : nil)
-                        openChat(false)
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        let profile = profiles.profile(suggestion.repo)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 5) {
-                                AgentMark(style: profile.style, state: .idle, size: 14,
-                                          colorOverride: profile.accent, isActive: false)
-                                    .accessibilityHidden(true)
-                                Text(verbatim: profiles.name(suggestion.repo)).font(.appFootnote.weight(.semibold))
-                                    .foregroundStyle(profile.accent)
-                            }
-                            Text(verbatim: suggestion.title).font(.appTaskTitle).lineLimit(2)
-                            Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if suggestion.destination == .tasks {
-                            Image(systemName: "chevron.right").font(.appSubheadline).foregroundStyle(.secondary)
-                        } else {
-                            DestinationIcon(destination: .chat).foregroundStyle(.secondary)
-                        }
-                    }
-                    .multilineTextAlignment(.leading)
-                    .padding(.vertical, 13).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(suggestion.destination == .tasks ? "Show project tasks" : "Draft a question in Chat")
-                .modifier(ChannelMenu(repo: suggestion.repo) { tasks(suggestion.repo) })
+                idea(suggestion)
             }
             if item == nil { allTasks }
         }
+    }
+
+    private func idea(_ suggestion: HomeSuggestion) -> some View {
+        Button {
+            if suggestion.destination == .tasks {
+                tasks(suggestion.repo)
+            } else {
+                outbox.prepareProjectQuestion(suggestion.repo,
+                    topic: suggestion.destination == .board ? suggestion.title : nil)
+                openChat(false)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                let profile = profiles.profile(suggestion.repo)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        AgentMark(style: profile.style, state: .idle, size: 14,
+                                  colorOverride: profile.accent, isActive: false)
+                            .accessibilityHidden(true)
+                        Text(verbatim: profiles.name(suggestion.repo)).font(.appFootnote.weight(.semibold))
+                            .foregroundStyle(profile.accent)
+                    }
+                    Text(verbatim: suggestion.title).font(.appTaskTitle).lineLimit(2)
+                    Text(verbatim: suggestion.reason).font(.appFootnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if suggestion.destination == .tasks {
+                    Image(systemName: "chevron.right").font(.appSubheadline).foregroundStyle(.secondary)
+                } else {
+                    DestinationIcon(destination: .chat).foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 13).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(suggestion.destination == .tasks ? "Show project tasks" : "Draft a question in Chat")
+        .modifier(ChannelMenu(repo: suggestion.repo) { tasks(suggestion.repo) })
     }
 
     private var needsSettings: Bool { item == nil && suggestions.isEmpty && (!connectedAccount || chats.error != nil) }
