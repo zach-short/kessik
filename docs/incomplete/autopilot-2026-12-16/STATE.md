@@ -40,6 +40,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 | 128 | Significant (answer routing) | Opus 5.5 medium | Deep (Fable 5.2 high) of the answer route | claimed 02:45 |
 | 140 | Significant (reply send gate) | Opus 5.5 medium | Deep (Fable 5.2 high) | claimed 02:45 |
 | 141 | Critical (sandbox escape) | Opus 5.5 medium, scope first | Deep (Fable 5.2 high) | claimed 02:45 |
+| 189 | Standard (Home state) | Opus 5.5 medium | builder evidence, combined check | new row, claimed 03:25 |
 | 129 | Standard UI | Sonnet 5.5 medium | gates (UI) | waits 128 |
 
 ## Agents
@@ -57,12 +58,19 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Judgment calls
 
+- 03:20 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
+- 03:20 EST: new row 189 (Home state: empty flash, ages, mac id, digest) from four 2026-12-15 defects the scout confirmed on main. In scope: responsiveness and monitoring. Shell.swift has the owner's uncommitted drawer edit; at landing this run saves it to branch wip-drawer-no-more-fold first. Reversal: mark 189 SETTLED AS NO.
+- 03:20 EST: row 108 (Siri) and 149 wait: 108 names project.yml and 149 names ChatView.swift, both owned by in-flight 128.
+- Scout's "deliverable today" parts of 12, 13, 114 and 117 (Answer action, a question card through the item 113 send) wait for 128 to land, because they share HandoffCardView, TaskLine and ChatView.
+
 ## Owner messages
 
 - 02:29 EST: the run request.
 - 02:55 EST: "no other agents are running you may claim any in flight rows and finish them". Checked: only 128, 140, 141 (this run) are IN FLIGHT on either board. Nothing else to take over.
 
 - ~03:05 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
+
+- ~03:25 EST: owner: "gave trust" (folder trust of ~/Developer/sandbox/jobs). P5 still needs the signed start from the phone.
 
 ## Owner decisions waiting
 
