@@ -98,3 +98,21 @@ screen in Tasks, with old and new marked, from available evidence only.
 **Gates.** `xcodegen generate` ok; `scripts/check-public.sh` clean (personal words list absent, so
 only the generic half ran); `xcodebuild test -scheme "Kessik Home"` 487 tests, 0 failures, 1
 skipped (480 before plus 7 new); `Kessik` scheme build succeeded; `git diff --check` clean.
+
+### Fix round 1, 2026-12-15
+
+- B1: the last visit is now fixed by the first read of the account. Repro on the frozen night
+  (open #9 at 06:00): before the fix, since moved from 22:00 to 06:00 and #10 and #4 turned
+  Earlier. After: since stays 22:00, #9 turns Earlier and #10, #4 and #12 stay New. The test
+  failed first, then passed.
+- N4: Done jobs are left out of the last visit, because the archive clock stamps them with the
+  time of the read. The test failed first, then passed.
+- N2: a Done job that leaves the list is not flagged. New test case. It passed before the fix too.
+- The digest shows only with a visit record or a job that left the list. With no visit record
+  the list already shows everything, and this also cleared two UI failures caused by this row
+  (sampleDone, and testProjectChannelMenu).
+- UI classes StateTests, PreviewTests, SpikeTests and FourScreenTests: 53 tests, 1 skipped. With
+  this row, 21 failures; with this row's two source files at main's content, 20 failures. The
+  same 7 tests fail both ways, and the state that drifts changes from run to run.
+- Gates: 516 unit tests, 0 failures, 1 skipped; check-public clean; Kessik build succeeded; diff
+  check clean. The frozen numbers are unchanged.
