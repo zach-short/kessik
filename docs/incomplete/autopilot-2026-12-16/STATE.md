@@ -119,6 +119,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 06:38 EST: claimed 149 and 193 (4214e2e). Builders: 193 Opus 5.5 medium lane 2 (significant; independent review to follow); 149 Sonnet 5.5 medium lane 1 (plus the ChatView ~266 expression split for the MacBook's Xcode 26.6).
 
+- 06:43 EST: hs107 wiring: merge 7e0f17b, 461755e (job-stop install, result/close/stop verbs, daemon results_step in its own process with a per-clone lock), e3f847e (child gets the run's folders: the first daemon test run read the real default state folder and wrote nothing), close-out c2153e4. bridge 1307, assistant 1004, loop 122, boundary 549 PASS; 4 daemon mutants killed. test-weakening: none. Deep review (Fable 5.2 high) launched. Notes for the owner: gate.sb refuses ~/Library/Application Support (an xcodebuild gate shows failed); results wait for the 15-minute run until the plist watches events/.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
