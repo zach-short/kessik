@@ -24,7 +24,7 @@ Home is the first thing the owner sees on the phone. Today it can show the wrong
 
 ## Files it owns
 
-Kessik/Features/Assistant/TideHome.swift, Kessik/App/Shell.swift, KessikTests/HomeStateTests.swift (new). Reading TasksView.swift for the digest is fine; edit it only if the digest model must move, and then stop and report first.
+Kessik/Features/Assistant/TideHome.swift, Kessik/App/Shell.swift, KessikTests/TaskUITests.swift (tests go there: a new test file needs project.yml, which row 128 owns). Reading TasksView.swift for the digest is fine; edit it only if the digest model must move, and then stop and report first.
 
 ## Done when
 
