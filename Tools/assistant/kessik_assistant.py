@@ -43,7 +43,7 @@ TASK_TARGETED_ACTIONS = frozenset({
 
 MODEL_LOW = "gemini-4-neon-low"
 MODEL_MEDIUM = "gemini-4-neon-medium"
-MODEL_HIGH = "gemini-4-neon-high"
+MODEL_HAIKU = "claude-haiku"
 
 # Words that refer to a task/worker entity, used for typo-tolerant ID extraction.
 ENTITY_WORDS = ("worker", "task", "job", "run")
@@ -572,11 +572,8 @@ def choose_route(case: Dict[str, Any]) -> Tuple[str, str]:
         score += 1
         reasons.append(f"dense event log ({total_events} events)")
 
-    # High tier only for genuinely high-complexity multi-factor turns
-    if score >= 6 or (has_strategic and score >= 4):
-        return MODEL_HIGH, f"High-complexity turn ({', '.join(reasons)}); high tier selected."
     if score >= 2:
-        return MODEL_MEDIUM, f"Moderate reasoning needed ({', '.join(reasons)}); medium tier selected."
+        return MODEL_MEDIUM, f"Moderate/high reasoning needed ({', '.join(reasons)}); medium tier selected."
     return MODEL_LOW, "Direct low-complexity turn with clear context; cheapest tier suffices."
 
 

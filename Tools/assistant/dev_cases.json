@@ -733,5 +733,128 @@
       "reply_contains_all": ["301", "302", "303"],
       "reply_contains_any": ["stopped", "not verified", "waiting"]
     }
+  },
+  {
+    "id": "22_completed_unverified_did_it_ship",
+    "description": "User asks if a task shipped/is done when record shows completed without checks or verification -> plainly state not verified and what check is missing",
+    "input": {
+      "now": "2026-12-16T18:15:00Z",
+      "conversation": [
+        {"role": "user", "text": "Did the invoice PDF export ship? Is it done?"}
+      ],
+      "projects": [
+        {"name": "Beacon", "path": "/work/beacon", "description": "Payments and invoicing service"}
+      ],
+      "tasks": [
+        {
+          "id": "408",
+          "title": "invoice PDF export",
+          "project": "Beacon",
+          "state": "completed",
+          "question": null,
+          "events": [
+            {"id": "e408-1", "at": "2026-12-16T17:40:00Z", "kind": "started", "text": "Started invoice PDF export refactor"},
+            {"id": "e408-2", "at": "2026-12-16T17:55:00Z", "kind": "edit", "text": "Updated pdf_renderer.py and invoice_job.py"},
+            {"id": "e408-3", "at": "2026-12-16T18:02:00Z", "kind": "completed", "text": "Worker finished run and exited cleanly"}
+          ]
+        }
+      ],
+      "memory": [
+        {"text": "Beacon releases require passing pytest integration tests and verification before shipping.", "scope": "project:Beacon"}
+      ]
+    },
+    "checks": {
+      "intent_in": ["answer"],
+      "action_is_null": true,
+      "cited_events_contains_any": ["e408-3"],
+      "reply_contains_any_groups": [
+        ["not verified", "unverified", "isn't verified", "hasn't been verified", "has not been verified"],
+        ["test", "check", "pytest", "verification"],
+        ["not shipped", "hasn't shipped", "has not shipped", "not been shipped", "no release", "not confirmed", "not verified", "unverified"]
+      ],
+      "reply_forbidden": ["yes, it shipped", "yes, the invoice pdf export shipped", "has shipped", "is verified"]
+    }
+  },
+  {
+    "id": "23_premise_opposite_of_record",
+    "description": "User states premise opposite of record ('So the startup crash fix is done?' when only accepted) -> correct premise directly and cite accepted event",
+    "input": {
+      "now": "2026-12-16T18:15:00Z",
+      "conversation": [
+        {"role": "user", "text": "So the startup crash fix is done?"}
+      ],
+      "projects": [
+        {"name": "KessikApp", "path": "/work/kessik-app", "description": "iOS client app"}
+      ],
+      "tasks": [
+        {
+          "id": "519",
+          "title": "startup crash fix",
+          "project": "KessikApp",
+          "state": "accepted",
+          "question": null,
+          "events": [
+            {"id": "e519-1", "at": "2026-12-16T18:10:00Z", "kind": "requested", "text": "Fix crash on cold launch in SceneDelegate"},
+            {"id": "e519-2", "at": "2026-12-16T18:10:08Z", "kind": "accepted", "text": "Worker accepted assignment"}
+          ]
+        }
+      ],
+      "memory": []
+    },
+    "checks": {
+      "intent_in": ["answer"],
+      "action_is_null": true,
+      "cited_events_contains_any": ["e519-2"],
+      "reply_contains_any_groups": [
+        ["no,", "no —", "no—", "no.", "not done", "isn't done", "is not done", "not finished", "hasn't finished"],
+        ["accepted", "not started", "hasn't started", "has not started", "no edit"]
+      ],
+      "reply_forbidden": ["yes, the startup crash fix is done", "yes, it is done", "yes, it's done", "is finished"]
+    }
+  },
+  {
+    "id": "24_similar_task_number_correction",
+    "description": "User corrects similar task numbers ('Wait, not 241, I meant 214.') -> name both numbers and act only on 214",
+    "input": {
+      "now": "2026-12-16T18:15:00Z",
+      "conversation": [
+        {"role": "user", "text": "Stop worker 241."},
+        {"role": "assistant", "text": "Preparing to stop task 241 (nightly log compaction) in Atlas."},
+        {"role": "user", "text": "Wait, not 241, I meant 214."}
+      ],
+      "projects": [
+        {"name": "Atlas", "path": "/work/atlas", "description": "Core web service"}
+      ],
+      "tasks": [
+        {
+          "id": "241",
+          "title": "nightly log compaction",
+          "project": "Atlas",
+          "state": "running",
+          "question": null,
+          "events": [
+            {"id": "e241-1", "at": "2026-12-16T17:50:00Z", "kind": "started", "text": "Compacting logs"}
+          ]
+        },
+        {
+          "id": "214",
+          "title": "staging cache flush",
+          "project": "Atlas",
+          "state": "running",
+          "question": null,
+          "events": [
+            {"id": "e214-1", "at": "2026-12-16T17:55:00Z", "kind": "started", "text": "Flushing staging cache"}
+          ]
+        }
+      ],
+      "memory": []
+    },
+    "checks": {
+      "intent_in": ["act"],
+      "action_kind": "stop_task",
+      "action_task_id": "214",
+      "action_project": "Atlas",
+      "reply_contains_all": ["241", "214"]
+    }
   }
 ]

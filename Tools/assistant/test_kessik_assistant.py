@@ -470,7 +470,7 @@ class TestRoutingAndParsing(unittest.TestCase):
             ],
         ))
         m3, _ = ka.choose_route(high)
-        self.assertEqual(m3, ka.MODEL_HIGH)
+        self.assertEqual(m3, ka.MODEL_MEDIUM)
 
     def test_parse_model_json_variants(self):
         self.assertEqual(ka.parse_model_json('{"reply":"hi","intent":"answer"}')["reply"], "hi")
