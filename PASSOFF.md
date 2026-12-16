@@ -175,7 +175,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 178 | Make stale task information impossible to mistake for live work | `OPEN` | Default (Opus 5.5) | DC | 173 | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.swift, Kessik/Features/Assistant/ListReadStatus.swift, KessikTests/TaskUITests.swift |
 | 179 | Preserve the real goal when a long conversation drifts | `OPEN` | Default (Opus 5.5) | DD | 174 | Tools/team/conversation_study.py, Tools/team/test_resume_context.py |
 | 180 | Resume a Mac work queue after a forced interruption | `OPEN` | Default (Opus 5.5) | DE | 175 | Mac/ |
-| 181 | Try to fool task selection with nearly identical requests | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
+| 181 | Try to fool task selection with nearly identical requests | `COMMITTED, 2026-12-15, ed89db0` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
 | 182 | Catch a convincing but false overnight success | `OPEN` | Mechanical (Sonnet 5.5) | DG | 177 | UITests/Home/OvernightResultChallengeTests.swift |
 | 183 | Test the assistant on unfamiliar changes of plan | `OPEN` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
 | 184 | Verify that one tap always reaches the promised place | `OPEN` | Mechanical (Sonnet 5.5) | DI | 166 | UITests/Home/SuggestedActionChallengeTests.swift |

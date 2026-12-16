@@ -12,6 +12,7 @@
 #   kessik check             build the public Kessik and run the same checks, unsigned
 #   kessik deploy            build the website in site/ and publish it to Cloudflare Pages
 #   kessik remote            build Kessik Remote on this Mac and start it (--login to start at login)
+#   kessik performance       show local worker usage and build results
 #   kessik shell             print the three lines that go in ~/.zshrc
 #
 # This file only wraps the commands; the build settings live in project.yml and Config/.
@@ -236,6 +237,7 @@ ${B}kessik${O}  the Kessik app
   check     build the public Kessik and run the same checks, unsigned
   deploy    build the website in site/ and publish it to Cloudflare Pages
   remote    build Kessik Remote on this Mac and start it (--login to start at login)
+  performance  show local measurements (install, recent, jobs, report or stop)
   shell     print the three lines that go in ~/.zshrc
   help      this menu
 
@@ -253,6 +255,12 @@ case "${1:-help}" in
   check) shift; exec "$ROOT/scripts/archive.sh" --check-only ;;
   deploy) shift; cmd_deploy "$@" ;;
   remote) shift; cmd_remote "$@" ;;
+  performance)
+    shift
+    case "${1:-report}" in
+      install|stop) exec /usr/bin/python3 -IB "$ROOT/Tools/Performance/service.py" "$@" ;;
+      *) exec /usr/bin/python3 -IB "$ROOT/Tools/Performance/observe.py" "$@" ;;
+    esac ;;
   shell) shift; cmd_shell ;;
   help|-h|--help) menu ;;
   *)     printf 'kessik: no command %s\n\n' "$1" >&2; menu >&2; exit 1 ;;
