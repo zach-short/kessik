@@ -296,7 +296,8 @@ struct TasksView<Options: View>: View {
                             empty: emptyState).plainRow()
         }
         if loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let digest, !digest.isEmpty {
+           let digest, !digest.isEmpty, digest.since != nil || digest.needs.contains(where: { $0.kind == .missing }) {
+            // With no record of a visit there is no "since", and the list below already says it all.
             digestSection(digest)
         }
         if hasRows {
@@ -870,8 +871,11 @@ struct TaskDigest: Equatable {
     }
 
     /// The last visit: the newest time the owner opened or marked one of these jobs on this Mac.
+    /// A Done job is left out: the archive clock stamps it with the time of the read, which is
+    /// not a visit (audit N4).
     static func since(_ items: [TaskItem], mac: UUID?, defaults: UserDefaults = .standard) -> Date? {
-        items.compactMap { $0.jobID.flatMap { TaskSeenStore.seenAt(mac: mac, job: $0, defaults: defaults) } }.max()
+        items.filter { $0.look.state != .done }
+            .compactMap { $0.jobID.flatMap { TaskSeenStore.seenAt(mac: mac, job: $0, defaults: defaults) } }.max()
     }
 
     /// One row per job: a repeated or out-of-order copy gives way to the newest version.
@@ -892,10 +896,13 @@ struct TaskDigest: Equatable {
     }
 
     /// `previous` counts only for the same account. `removed` holds jobs the owner archived here.
+    /// The last visit is fixed by the first read of this account: opening a task during this visit
+    /// must not turn the tasks the owner has not opened into Earlier ones (audit B1).
     static func make(_ items: [TaskItem], account: AssistantListAccount, since: Date?,
                      previous: TaskDigest? = nil, removed: Set<TaskItem.Kind> = []) -> TaskDigest {
-        var digest = TaskDigest(account: account, since: since)
         let carried = previous?.account == account ? previous : nil
+        var digest = TaskDigest(account: account, since: carried.map(\.since) ?? since)
+        let visit = digest.since
         var latest = carried?.latest ?? [:]
         let jobs = newest(items.filter { !$0.isNote })
         for item in jobs {
@@ -910,8 +917,8 @@ struct TaskDigest: Equatable {
 
         func isNew(_ item: TaskItem) -> Bool {
             if let seen = item.seenUpdate, TaskItem.covers(seen: seen, updatedAt: item.updatedAt) { return false }
-            guard let since, let date = item.date else { return true }
-            return date > since
+            guard let visit, let date = item.date else { return true }
+            return date > visit
         }
         for (id, item) in latest {
             guard listed.contains(id) else {

@@ -1084,11 +1084,52 @@ final class OvernightDigestTests: XCTestCase {
         let review = Self.digest([night.first, night.second.filter { $0.id != 3 }], account: Self.accountA,
                                  mac: Self.macA, defaults: night.defaults)
         XCTAssertEqual(review.needs.first { $0.id == .job(3) }?.kind, .missing)
+        // Audit N2: a job the owner already marked Done that leaves the list is not flagged.
+        let done = Self.job(31, "finished", "beta", "Tidy the logs", "14T20:00:00")
+        TaskSeenStore.markSeen(mac: Self.macA, job: 31, updatedAt: done.updatedAt,
+                               now: TaskItem.parse("2026-12-14T20:30:00Z")!, defaults: night.defaults)
+        let cleared = Self.digest([night.first + [done], night.second], account: Self.accountA, mac: Self.macA,
+                                  defaults: night.defaults)
+        XCTAssertFalse(cleared.needs.contains { $0.id == .job(31) })
+        XCTAssertEqual(cleared.latest[31]?.look.state, .done)
+        XCTAssertEqual(Set(cleared.needs.map(\.id)), Set(Self.expectedUnresolved))
         // Only the owner's own archive here clears it, and an archive that failed keeps it.
         let archived = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA,
                                    defaults: night.defaults, removed: [.job(12), .job(4)])
         XCTAssertFalse(archived.needs.contains { $0.id == .job(12) })
         XCTAssertEqual(archived.needs.first { $0.id == .job(4) }?.kind, .failed)
+    }
+
+    /// Audit B1: opening one item during the visit does not move the visit, so the items the
+    /// owner did not open stay New and the heading time stays put.
+    func testOpeningOneItemKeepsTheOthersNew() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let before = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
+        XCTAssertEqual(before.needs.filter(\.new).map(\.id).sorted { "\($0)" < "\($1)" },
+                       [.job(10), .job(12), .job(4), .job(9)])
+        _ = TaskSeenStore.open(mac: Self.macA, job: 9, updatedAt: "2026-12-15T03:10:00Z", now: Self.now,
+                               defaults: night.defaults)
+        let after = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults,
+                                previous: before)
+        XCTAssertEqual(after.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(after.needs.first { $0.id == .job(9) }?.new, false, "the opened question is no longer New")
+        for id in [TaskItem.Kind.job(10), .job(4), .job(12)] {
+            XCTAssertEqual(after.needs.first { $0.id == id }?.new, true, "\(id) was never opened")
+        }
+        XCTAssertEqual(after.needs.first { $0.id == .job(7) }?.new, false)
+    }
+
+    /// Audit N4: the archive clock stamps a Done job with the current time. That is not a visit.
+    func testADoneJobStampedNowDoesNotMoveTheVisit() throws {
+        let night = try Self.night()
+        defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
+        let done = Self.job(30, "finished", "beta", "Tidy the logs", "14T20:00:00")
+        TaskSeenStore.markSeen(mac: Self.macA, job: 30, updatedAt: done.updatedAt, now: Self.now, defaults: night.defaults)
+        let digest = Self.digest([night.first + [done], night.second + [done]], account: Self.accountA, mac: Self.macA,
+                                 defaults: night.defaults)
+        XCTAssertEqual(digest.since, TaskItem.parse(Self.lastVisit))
+        XCTAssertEqual(digest.needs.first { $0.id == .job(10) }?.new, true)
     }
 
     /// Mutation guard: an answered question is not a question again, even from a late copy.

@@ -65,12 +65,13 @@ and the repeated job drawn three times. Home showed the late copy as a waiting q
   the test only.
 
 **Measured.** Same frozen run, same scorer. After: all five open items at positions 2 to 6 (20
-steps, the floor: one heading plus five lines), none missed, no obsolete flag. Summary line for the
+steps, the minimum for this layout with one heading row; the absolute minimum for five items is
+15), none missed, no obsolete flag. Summary line for the
 run: "3 questions · 2 problems · 1 ready for review · 1 retried · 5 working". Scorer time:
 baseline 13.3 ms, result 14.8 ms. Wall time per attempt: baseline run 1m50s, candidate 1 run
 1m49s. Unseen cases: 300 seeded nights (repeats, late copies, equal titles, jobs that leave, a
 second account) match an oracle written in the test, in about 1 s. Tuning stopped at candidate 1
-of 6: it met the floor.
+of 6: it met the layout minimum.
 
 **Mutation checks.** Each plausible failure fails its own test: a vanished job counted as read
 (missing goes to `[#12]`), the last copy read winning over a newer one (the answered question
@@ -88,7 +89,8 @@ screen in Tasks, with old and new marked, from available evidence only.
 - The seen records are keyed by Mac, not by Mac and login, so two logins on one Mac share a last
   visit. Fixing that touches `TaskLine.swift`.
 - The last visit is a lower bound: opening Tasks without opening a task does not move it, so the
-  digest can call more items New than the owner saw. It never calls fewer.
+  digest can call more items New than the owner saw. After fix round 1 it is also fixed for the
+  whole visit, so a long stay on the page keeps the old line.
 - The "missing" memory lasts while the Tasks page stays loaded for the account. Keeping it across app
   launches needs a store; per the brief that was not built.
 - Not checked on a screen or with VoiceOver: no screenshot or UI test of the new section.
