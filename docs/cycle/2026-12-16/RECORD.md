@@ -34,7 +34,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | running |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | running |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | running |
-| Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | running |
+| Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
 
@@ -44,7 +44,12 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 
 ## Evidence
 
-None yet in this cycle.
+### Survey of older work (Sonnet 5.5, read only)
+
+- Carry from codex/kessik-01-mac (6e66334): checkout fingerprint (real path, device, inode, HEAD text) as a stale-checkout guard; write-once process receipts; the rule that an exit code is "returned, unverified"; never drop unsent local edits. Leave the Terminal handoff and the query-plan trial. codex/mac-workflows is an ancestor with nothing unique.
+- wk/91502 is a Reach challenge evaluator; wk/91504 the phone Home briefing; wk/91505 independent review reports of the old Mac client; wk/91506 a comment removal sweep. None blocks this cycle.
+- Home host: the phone reaches the mini only through SSH forced commands (`bridge <verb> <base64url json>`, one JSON line back). No listener, no push; the phone polls. Provider-neutral and worth keeping: signature.py, admission limits, request_id receipts, once-only pending and reply decisions, results from git facts. Claude-specific: start.py flags, ask and stop hooks, pane typing replies. Codex appears nowhere in the bridge.
+- Minimum for the phone to attach to a Mac-hosted ledger: projects, stable task ids, idempotent send with request_id, task state with result facts and read age, pending questions, once-only reply, stop, and a monotonically increasing event cursor.
 
 ## Next actions
 
