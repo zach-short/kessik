@@ -181,7 +181,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 184 | Verify that one tap always reaches the promised place | `COMMITTED, 2026-12-16, 1a33f77` | Mechanical (Sonnet 5.5) | DI | 166, 185 | UITests/Home/SuggestedActionChallengeTests.swift |
 | 185 | Add UI fixtures for worker screens, suggestions and same-title tasks | `COMMITTED, 2026-12-16, 2bf6670` | Default (Opus 5.5) | DM | - | Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/JobActivitySheet.swift, UITests/Home/FixtureSmokeTests.swift, UITests/Home/StateTests.swift, Kessik/Features/Assistant/ChatView.swift |
 | 186 | Keep every task list retry read-only | `COMMITTED, 2026-12-15, 321b7c3` | Default (Opus 5.5) | DJ | - | Kessik/Features/Assistant/JobsView.swift, KessikTests/JobActivitySheetTests.swift |
-| 187 | Offer both tasks when a number and a title disagree | `IN FLIGHT` | Default (Opus 5.5) | DK | 185 | Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/ChatTabTests.swift |
+| 187 | Offer both tasks when a number and a title disagree | `COMMITTED, 2026-12-16, 974283e` | Default (Opus 5.5) | DK | 185 | Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/ChatTabTests.swift |
 | 188 | Keep unfinished notes on the phone with device protection | `COMMITTED, 2026-12-15, d492a5d` | Default (Opus 5.5) | DL | - | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
