@@ -318,6 +318,8 @@ struct RecallRow: View {
 /// more, within one slip (two from eight letters). With three or more words, one may be missing.
 /// The chat whose single message holds the most of the words comes first, so duplicated titles
 /// and shared opening words do not decide the order. Each hit carries the line that matched.
+/// A typed number (item 190) matches the same number written as digits or as words, cardinal or
+/// ordinal, as a whole word only: 4 is "four", never the 4 in "v4.2", "24" or "fourteen".
 enum ChatRecall {
     /// The most pages of one chat the search reads: 4 pages of 150, the newest 600 messages.
     static let pageLimit = 4
@@ -378,9 +380,108 @@ enum ChatRecall {
     ]
 
     /// Lowercased, accents removed, split at anything that is not a letter or a digit.
+    /// A point, comma or colon between two digits stays inside the word ("4.2", "1,200", "15:30"), so a
+    /// version, a decimal or a time is one token and its digits are not numbers of their own. "twenty one" is one word.
     static func words(_ text: String) -> [String] {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
-            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let chars = Array(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased())
+        var out: [String] = []
+        var token = ""
+        for (i, c) in chars.enumerated() {
+            if c.isLetter || c.isNumber {
+                token.append(c)
+            } else if (c == "." || c == "," || c == ":"), let last = token.last, last.isNumber, i + 1 < chars.count, chars[i + 1].isNumber {
+                token.append(c)
+            } else if !token.isEmpty {
+                out.append(token)
+                token = ""
+            }
+        }
+        if !token.isEmpty { out.append(token) }
+        return joinNumbers(out)
+    }
+
+    // MARK: Numbers (item 190)
+
+    /// Every spelling of the numbers a remembered word can stand for: cardinals 0 to 100 and the
+    /// ordinals first to thirty-first, as words, as digits and as "1st" forms. The key tells the
+    /// number and whether it is a cardinal ("c4") or an ordinal ("o4"), so "4" meets "four" and
+    /// "4th" meets "fourth", and "4" never meets "fourth".
+    private static let numberKeys: [String: String] = {
+        let units = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+                     "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+        let unitOrdinals = ["zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+                            "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth",
+                            "seventeenth", "eighteenth", "nineteenth"]
+        let tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+        let tensOrdinals = ["twentieth", "thirtieth"]
+        var table: [String: String] = [:]
+        for (n, w) in units.enumerated() { table[w] = "c\(n)" }
+        for (n, w) in unitOrdinals.enumerated() where n > 0 { table[w] = "o\(n)" }
+        for (i, w) in tens.enumerated() {
+            table[w] = "c\((i + 2) * 10)"
+            for u in 1...9 {
+                table[w + units[u]] = "c\((i + 2) * 10 + u)"
+                if i < 2, (i + 2) * 10 + u <= 31 { table[w + unitOrdinals[u]] = "o\((i + 2) * 10 + u)" }
+            }
+        }
+        for (i, w) in tensOrdinals.enumerated() { table[w] = "o\((i + 2) * 10)" }
+        table["onehundred"] = "c100"
+        return table
+    }()
+
+    /// Words that may be the first half of a two-word number.
+    private static let numberStarts: Set<String> = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "one"]
+
+    private static func joinNumbers(_ words: [String]) -> [String] {
+        guard words.count > 1, words.contains(where: numberStarts.contains) else { return words }
+        var out: [String] = []
+        var i = 0
+        while i < words.count {
+            if numberStarts.contains(words[i]), i + 1 < words.count, numberKeys[words[i] + words[i + 1]] != nil {
+                out.append(words[i] + words[i + 1])
+                i += 2
+            } else {
+                out.append(words[i])
+                i += 1
+            }
+        }
+        return out
+    }
+
+    /// The number a whole word stands for, or nil. "4", "four", "4th" and "fourth" are numbers;
+    /// "v4.2", "2026", "24" (as 2 or 4), "fourteen" (as 4) and "007" are not what they contain.
+    static func numberKey(_ word: String) -> String? {
+        if let key = numberKeys[word] { return key }
+        guard let first = word.first, first.isASCII, first.isNumber else { return nil }
+        let digits = word.prefix { $0.isASCII && $0.isNumber }
+        guard digits.count <= 3, digits.count == 1 || digits.first != "0", let n = Int(digits) else { return nil }
+        let rest = word.dropFirst(digits.count)
+        if rest.isEmpty { return n <= 100 ? "c\(n)" : nil }
+        guard (1...31).contains(n) else { return nil }
+        let suffix = (11...13).contains(n % 100) ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]
+        return rest == suffix ? "o\(n)" : nil
+    }
+
+    /// What a typed word means as a number: itself, or one near spelling of one number word
+    /// ("fouth" is fourth). A word of under five letters is never read as a near number, so "for"
+    /// stays "for".
+    private enum Number: Equatable {
+        case exact(String)
+        case near(String)
+    }
+
+    private static func number(of term: String) -> Number? {
+        if let key = numberKey(term) { return .exact(key) }
+        let budget = slips(for: term)
+        guard budget > 0, term.allSatisfy(\.isLetter) else { return nil }
+        var keys: [String: Int] = [:]
+        for (word, key) in numberKeys where word.first == term.first && abs(word.count - term.count) <= budget {
+            let d = distance(Array(term), Array(word), limit: budget)
+            if d <= budget { keys[key] = min(keys[key] ?? d, d) }
+        }
+        guard let best = keys.values.min() else { return nil }
+        let nearest = keys.filter { $0.value == best }.keys
+        return nearest.count == 1 ? nearest.first.map { .near($0) } : nil
     }
 
     /// The typed words the search looks for: filler words dropped, unless nothing else was typed.
@@ -398,6 +499,19 @@ enum ChatRecall {
 
     private static func slips(for term: String) -> Int {
         term.count >= 8 ? 2 : term.count >= 5 ? 1 : 0
+    }
+
+    private static func kind(_ term: String, _ word: String, _ number: Number?) -> Kind? {
+        switch number {
+        case .exact(let key)?:
+            // A number matches the whole number, written either way, and nothing longer.
+            return word == term || numberKey(word) == key ? .exact : nil
+        case .near(let key)?:
+            if numberKey(word) == key { return .near }
+        case nil:
+            break
+        }
+        return kind(term, word)
     }
 
     private static func kind(_ term: String, _ word: String) -> Kind? {
@@ -438,11 +552,11 @@ enum ChatRecall {
         var quality: Int { found.values.reduce(0) { $0 + $1.0.rawValue } }
     }
 
-    private static func unit(_ place: Place, _ text: String, _ words: [String], _ terms: [String]) -> Unit {
+    private static func unit(_ place: Place, _ text: String, _ words: [String], _ terms: [String], _ numbers: [Number?]) -> Unit {
         var found: [Int: (Kind, String)] = [:]
         for (t, term) in terms.enumerated() {
             for word in words {
-                guard let k = kind(term, word) else { continue }
+                guard let k = kind(term, word, numbers[t]) else { continue }
                 if let have = found[t], have.0 >= k { continue }
                 found[t] = (k, word)
                 if k == .exact { break }
@@ -456,15 +570,16 @@ enum ChatRecall {
     static func search(_ convs: [Assistant.Conversation], bodies: [Int: [Line]], query: String) -> [Hit] {
         let terms = terms(query)
         guard !terms.isEmpty else { return [] }
+        let numbers = terms.map(number(of:))
         let dates = ISO8601DateFormatter()
         struct Ranked { var hit: Hit; var key: [Int]; var date: Date?; var stamp: String }
         var ranked: [Ranked] = []
         for conv in convs {
-            var units = [unit(.title, ChatList.title(of: conv), words(conv.title), terms)]
+            var units = [unit(.title, ChatList.title(of: conv), words(conv.title), terms, numbers)]
             if let lines = bodies[conv.id] {
-                units += lines.map { unit(.message(id: $0.id, mine: $0.mine, at: $0.at), $0.text, $0.words, terms) }
+                units += lines.map { unit(.message(id: $0.id, mine: $0.mine, at: $0.at), $0.text, $0.words, terms, numbers) }
             } else if let last = conv.last, !last.isEmpty {
-                units.append(unit(.preview, last, words(last), terms))
+                units.append(unit(.preview, last, words(last), terms, numbers))
             }
             var best: [Int: (Kind, String)] = [:]
             for u in units {
