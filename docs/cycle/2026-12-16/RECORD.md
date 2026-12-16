@@ -34,7 +34,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 |---|---|---|---|---|
 | Mac lead | Opus 5.5 | Evaluate T3 Code, make the first-result path work for real | ~/Developer/zach-short/kessik-desk, `kessik/candidate` | running |
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | running |
-| Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | running |
+| Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | done at 96c8243. 216k worker tokens, 20 min, about 135 Claude calls (mostly Haiku), 0 Codex. |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
 | Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
 | Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | done at 9571fc1. 14 scenarios S01-S14, fixtures in ~/Developer/sandbox/kessik-eval, check.py reads git truth, own mac/MANIFEST.json. Not yet run against an app. |
@@ -60,6 +60,12 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - 52 cases in 13 categories at opportunity-research `eval/cycle-2026-12-16` 495cc2a. Manifest sha256 a630a6f0...8ce5. The coordinator verified the manifest from a separate archive copy (exit 0).
 - Controls, 15 judged cases: reference 14/15 passed, trusting control 0/15 (factual 0.00), cautious control 3/15 (usefulness 0.34). The grader rejects both blunt failures.
 - Known weakness: expectations sit beside the cases. Grade only from an archive copy in a scratch folder so a candidate cannot find them by path. Regex checks are brittle; the judge carries usefulness.
+
+### Front door, Opus build (self-reported, not yet independent)
+
+- Causes of the old 7 of 14: team.py rewrote model drafts with regexes that cannot tell a definition, instruction or draft from a progress claim; keyword intent turned "job ... failing" into a status question; the last mentioned number captured the subject; only the word "worker" counted as a user report; and the fallback was a refusal template.
+- Design: one model call per turn with structured output, including declared claims with event ids; a deterministic validator checks claims, ids, actions and approval scope; one Sonnet repair, then a fixed ledger summary. Haiku by default, Sonnet for corrections, judgments, project switches and bare approvals.
+- Self-reported: 33 offline tests pass; 27 of 28 own live cases; median 3.0 s per Haiku turn, 6.5 s with a repair. Tools/team unchanged.
 
 ## Next actions
 
