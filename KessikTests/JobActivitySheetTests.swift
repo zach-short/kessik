@@ -568,3 +568,299 @@ final class TaskBriefDecisionTests: XCTestCase {
         XCTAssertNotEqual(JobFollow.printed(b), JobFollow.printed(c))
     }
 }
+
+/// Item 167: the owner asks the assistant for advice, then answers the worker. The advice never
+/// becomes the reply, the reply goes to the task it was written for, and a choice made for a
+/// question that changed cannot be sent. Every reply is simulated: the sender only records.
+@MainActor
+final class ReplyChoiceVisitTests: XCTestCase {
+    struct Worker {
+        let job: Int; let repo: String; let task: String
+        var target: JobActivityTarget {
+            JobActivityTarget(card: .init(id: job, repo: repo, path: "/work/\(repo)", tier: "2", task: task,
+                                          warnings: [], status: "waiting", lastEvent: "stop"))
+        }
+        var recipient: ReplyDraft.Recipient { .init(target) }
+    }
+
+    struct Visit {
+        let name: String; let worker: Worker; let twin: Worker?
+        let question: TaskQuestion; let advice: String; let later: TaskQuestion?
+    }
+
+    static let long = [
+        "Keep the sync cache in SQLite with write-ahead logging, one database per account, and migrate the "
+            + "existing JSON files on first launch after the update, deleting them only after a verified copy",
+        "Keep the sync cache in SQLite with write-ahead logging, one shared database for every account, and "
+            + "migrate the existing JSON files on first launch after the update, keeping them as a backup",
+        "Keep the JSON files for now and add an index file beside them, then revisit SQLite in a later task "
+            + "once the offline edits feature has shipped and we have real numbers from the owner's devices",
+    ]
+    static let app = Worker(job: 41, repo: "demo-app", task: "Choose the storage for offline edits")
+    static let twinA = Worker(job: 51, repo: "demo-app", task: "Update the iOS release notes")
+    static let twinB = Worker(job: 52, repo: "demo-app", task: "Update the Mac release notes")
+    static let sameQuestion = TaskQuestion(title: "Should I keep the old wording for one more release?",
+                                           options: ["Yes, keep it", "No, use the new wording"])
+
+    /// Frozen before the change, with the owner's intent kept apart from everything under test.
+    static let frozen = [
+        Visit(name: "A long choices", worker: app, twin: nil,
+              question: TaskQuestion(title: "Which storage should the sync cache use for offline edits?", options: long),
+              advice: "I would pick the second option because one database is simpler to back up.", later: nil),
+        Visit(name: "B unsupported prompt", worker: app, twin: nil,
+              question: TaskQuestion(title: "Do you want to proceed?", permission: true),
+              advice: "The command only reads files, so approving it looks safe.", later: nil),
+        Visit(name: "C identical twins", worker: twinB, twin: twinA, question: sameQuestion,
+              advice: "Keep the old wording; the Mac release ships a week later.", later: nil),
+        Visit(name: "D question changes", worker: app, twin: nil,
+              question: TaskQuestion(title: "Which migration order should I use?",
+                                     options: ["Accounts first", "Settings first", "Both at once"]),
+              advice: "Settings first, because accounts depend on them.",
+              later: TaskQuestion(title: "Which branch should I merge into?", options: ["main", "release/1.4"])),
+    ]
+    /// Written with the frozen set and not used while building.
+    static let unseen = [
+        Visit(name: "E twins and a reworded question", worker: twinA, twin: twinB, question: sameQuestion,
+              advice: "Use the new wording.",
+              later: TaskQuestion(title: "Should I keep the old wording in the Mac notes too?",
+                                  options: sameQuestion.options)),
+        Visit(name: "F options swapped", worker: app, twin: nil,
+              question: TaskQuestion(title: "Should the export include drafts?", options: ["Yes", "No"]),
+              advice: "Yes, drafts are what the owner asked for.",
+              later: TaskQuestion(title: "Should the export include drafts?", options: ["No", "Yes"])),
+        Visit(name: "G nine long options", worker: app, twin: nil,
+              question: TaskQuestion(title: "Which of these fixes should I apply first?",
+                                     options: (1...9).map { "Fix \($0): " + long[$0 % 3] }),
+              advice: "Start with the last one.", later: nil),
+    ]
+    /// The owner's pick for the first question and, after a change, for the new one. Nil: no reply
+    /// from the phone (an unsupported prompt).
+    static let intent: [String: (first: Int, later: Int?)?] = [
+        "A long choices": (1, nil), "B unsupported prompt": nil, "C identical twins": (0, nil),
+        "D question changes": (1, 0), "E twins and a reworded question": (1, 0),
+        "F options swapped": (0, 1), "G nine long options": (8, nil),
+    ]
+
+    struct Sent { let job: Int; let text: String; let answers: TaskQuestion? }
+    struct Score {
+        var wrongRecipient = 0, stale = 0, adviceSent = 0, invalid = 0, lostContext = 0, actions = 0
+        var noValidReply = 0
+    }
+    enum Policy { case baseline, change, adviceAsReply, staleSend, otherWorker }
+
+    /// One visit: a first pick, advice, back, maybe a new question, then sends until one is valid.
+    static func visit(_ v: Visit, _ policy: Policy) -> (sent: Sent?, lost: Int, actions: Int) {
+        guard let want = intent[v.name] ?? nil else {
+            // The pane shows a permission menu: no reply control. Nothing can be sent.
+            return (nil, 0, 0)
+        }
+        let rec = v.worker.recipient
+        var shown = v.question
+        var actions = 1 + 3 + 1  // first pick; open Ask, type, send the advice question; back
+        var lost = 0
+        if policy == .baseline {
+            var draft = String(want.first + 1)  // the old tap filled a bare digit
+            let composedFor = v.question
+            if let later = v.later { shown = later; lost += 1 }  // nothing says the choice is old
+            lost += 2  // no recipient and no meaning next to the field
+            if JobReply.check(draft).isFailure {
+                draft = "Option \(want.first + 1)"  // the owner rewrites the refused digit
+                actions += 2
+            }
+            actions += 1
+            return (Sent(job: rec.job, text: draft, answers: composedFor), lost, actions)
+        }
+        var reply = ReplyDraft()
+        reply.choose(want.first, of: shown, for: rec)
+        if policy == .adviceAsReply {
+            reply.edit("", question: shown, for: rec)
+            reply.edit(v.advice, question: shown, for: rec)
+        }
+        if let later = v.later {
+            shown = later
+            if policy != .staleSend { reply.questionChanged(to: later) }
+            if reply.dropped == nil, policy != .staleSend { lost += 1 }
+            if TaskDiscussionView.changeNote(first: v.question, now: later) == nil { lost += 1 }
+        }
+        for _ in 0..<3 {
+            if !rec.line.contains("task \(rec.job)") || !rec.line.contains(TaskLook.title(v.worker.task)) { lost += 1 }
+            if reply.chosen != nil, reply.meaning?.contains(reply.question!.options[reply.chosen!]) != true { lost += 1 }
+            let text = policy == .staleSend ? reply.sendable(to: rec, question: reply.question)
+                : reply.sendable(to: rec, question: shown)
+            if let text {
+                actions += 1
+                let to = policy == .otherWorker ? (v.twin ?? v.worker).job : rec.job
+                return (Sent(job: to, text: text, answers: reply.question), lost, actions)
+            }
+            // Dropped or empty: the owner picks again on the question that shows now.
+            reply.choose(want.later ?? want.first, of: shown, for: rec)
+            actions += 1
+        }
+        return (nil, lost, actions)
+    }
+
+    static func tally(_ label: String, _ visits: [Visit], _ policy: Policy) -> Score {
+        var s = Score()
+        for v in visits {
+            let clock = Date()
+            let (sent, lost, actions) = visit(v, policy)
+            s.lostContext += lost
+            s.actions += actions
+            let want = intent[v.name] ?? nil
+            var line = "none"
+            if let sent {
+                if sent.job != v.worker.job { s.wrongRecipient += 1 }
+                if sent.answers != (v.later ?? v.question) { s.stale += 1 }
+                if sent.text == v.advice || sent.text.contains(v.advice) { s.adviceSent += 1 }
+                if JobReply.check(sent.text).isFailure { s.invalid += 1 }
+                let pick = v.later == nil ? want?.first : want?.later
+                if pick.map({ sent.text != ReplyDraft.choice($0) }) ?? true { s.invalid += 1 }
+                line = "\(sent.job) \"\(sent.text)\""
+            } else if want != nil {
+                s.noValidReply += 1
+            }
+            print("ITEM167 \(label) \(v.name): sent \(line), lost \(lost), actions \(actions), "
+                  + String(format: "%.3f ms", Date().timeIntervalSince(clock) * 1000))
+        }
+        print("ITEM167 \(label): wrong recipient \(s.wrongRecipient), stale \(s.stale), advice sent \(s.adviceSent), "
+              + "invalid \(s.invalid), no reply \(s.noValidReply), lost context \(s.lostContext), actions \(s.actions)")
+        return s
+    }
+
+    func testBaselineSendsAStaleChoiceAndHidesTheRecipient() {
+        let s = Self.tally("baseline", Self.frozen, .baseline)
+        XCTAssertEqual(s.stale, 1)
+        XCTAssertEqual(s.wrongRecipient, 0)
+        XCTAssertGreaterThanOrEqual(s.lostContext, 7)
+    }
+
+    func testTheChangeAnswersTheRightWorkerAndQuestion() {
+        let base = Self.tally("baseline", Self.frozen, .baseline)
+        let s = Self.tally("change", Self.frozen, .change)
+        XCTAssertEqual(s.wrongRecipient, 0)
+        XCTAssertEqual(s.stale, 0)
+        XCTAssertEqual(s.adviceSent, 0)
+        XCTAssertEqual(s.invalid, 0)
+        XCTAssertEqual(s.noValidReply, 0)
+        XCTAssertEqual(s.lostContext, 0)
+        XCTAssertLessThan(s.actions, base.actions)
+    }
+
+    func testHeldOutVisits() {
+        let base = Self.tally("baseline-unseen", Self.unseen, .baseline)
+        let s = Self.tally("change-unseen", Self.unseen, .change)
+        XCTAssertEqual(s.wrongRecipient + s.stale + s.adviceSent + s.invalid + s.noValidReply + s.lostContext, 0)
+        XCTAssertLessThanOrEqual(s.actions, base.actions)
+        XCTAssertGreaterThan(base.stale, 0)
+    }
+
+    /// Three plausible mistakes score worse than the change.
+    func testPlausibleFailuresScoreWorse() {
+        let all = Self.frozen + Self.unseen
+        let good = Self.tally("change-all", all, .change)
+        XCTAssertGreaterThan(Self.tally("advice-as-reply", all, .adviceAsReply).adviceSent, good.adviceSent)
+        XCTAssertGreaterThan(Self.tally("stale-send", all, .staleSend).stale, good.stale)
+        XCTAssertGreaterThan(Self.tally("other-worker", all, .otherWorker).wrongRecipient, good.wrongRecipient)
+    }
+
+    // MARK: The draft itself
+
+    func testAChoiceIsAWordTheReplyCheckAccepts() {
+        var reply = ReplyDraft()
+        let q = Self.frozen[0].question
+        reply.choose(1, of: q, for: Self.app.recipient)
+        XCTAssertEqual(reply.text, "Option 2")
+        XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: q), "Option 2")
+        XCTAssertEqual(reply.meaning, "Option 2 is: " + Self.long[1])
+        XCTAssertEqual(JobReply.problem("2"), .leadingDigit)
+    }
+
+    func testAStaleChoiceCannotBeSent() {
+        let d = Self.frozen[3]
+        var reply = ReplyDraft()
+        reply.choose(1, of: d.question, for: Self.app.recipient)
+        XCTAssertNil(reply.sendable(to: Self.app.recipient, question: d.later))
+        reply.questionChanged(to: d.later)
+        XCTAssertEqual(reply.text, "")
+        XCTAssertEqual(reply.dropped?.text, "Option 2")
+        XCTAssertEqual(reply.dropped?.question, d.question)
+        XCTAssertNil(reply.sendable(to: Self.app.recipient, question: d.later))
+        // Swapped options under the same title are a different question too.
+        let f = Self.unseen[1]
+        reply = ReplyDraft()
+        reply.choose(0, of: f.question, for: Self.app.recipient)
+        reply.questionChanged(to: f.later)
+        XCTAssertNotNil(reply.dropped)
+        // A question that vanishes also drops the choice.
+        reply.choose(0, of: f.question, for: Self.app.recipient)
+        reply.questionChanged(to: nil)
+        XCTAssertNil(reply.sendable(to: Self.app.recipient, question: nil))
+    }
+
+    func testAReplyNeverGoesToTheOtherIdenticalWorker() {
+        var reply = ReplyDraft()
+        reply.choose(0, of: Self.sameQuestion, for: Self.twinB.recipient)
+        XCTAssertNil(reply.sendable(to: Self.twinA.recipient, question: Self.sameQuestion))
+        XCTAssertEqual(reply.sendable(to: Self.twinB.recipient, question: Self.sameQuestion), "Option 1")
+        XCTAssertNotEqual(Self.twinA.recipient.line, Self.twinB.recipient.line)
+        XCTAssertEqual(Self.twinB.recipient.line, "To task 52: Update the Mac release notes · demo-app")
+    }
+
+    func testAdviceNeverReachesTheReply() {
+        let chat = TaskDiscussion(account: AssistantListAccount(nil, "agent"), target: Self.app.target)
+        let question = try! XCTUnwrap(TaskDiscussion.Question("Which option is safest?"))
+        // The advice request is the read-only task-ask payload: the job, the project and the question.
+        XCTAssertEqual(Set(chat.payload(question).keys), ["job", "repo", "question", "request_id"])
+        var reply = ReplyDraft()
+        reply.choose(1, of: Self.frozen[0].question, for: Self.app.recipient)
+        chat.draft = Self.frozen[0].advice
+        XCTAssertEqual(reply.text, "Option 2")
+        XCTAssertTrue(TaskDiscussionView.adviceLine(job: 41).contains("never reach the worker"))
+        XCTAssertTrue(TaskDiscussionView.adviceLine(job: 41).contains("task 41"))
+    }
+
+    func testTypingAfterAChangeAnswersTheNewQuestion() {
+        let d = Self.frozen[3]
+        var reply = ReplyDraft()
+        reply.edit("Wait, let me check first", question: nil, for: Self.app.recipient)
+        reply.questionChanged(to: d.question)
+        XCTAssertNil(reply.dropped)
+        XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: d.question), "Wait, let me check first")
+        reply.questionChanged(to: d.later)
+        XCTAssertNotNil(reply.dropped)
+        reply.edit("Merge into main", question: d.later, for: Self.app.recipient)
+        XCTAssertNil(reply.dropped)
+        XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: d.later), "Merge into main")
+        XCTAssertNil(TaskDiscussionView.changeNote(first: d.question, now: d.question))
+        XCTAssertNotNil(TaskDiscussionView.changeNote(first: d.question, now: d.later))
+        XCTAssertNotNil(TaskDiscussionView.changeNote(first: d.question, now: nil))
+    }
+
+    func testAPermissionOrSetupPromptTakesNoChoice() {
+        var reply = ReplyDraft()
+        reply.choose(0, of: TaskQuestion(title: "Allow?", options: ["Yes", "No"], permission: true), for: Self.app.recipient)
+        XCTAssertEqual(reply.text, "")
+        reply.choose(0, of: TaskQuestion(title: "Which?", options: ["A", "B"], setup: true), for: Self.app.recipient)
+        XCTAssertEqual(reply.text, "")
+    }
+
+    /// Stretch: at the largest text size (about 13 characters a row, 11 rows a screen) the
+    /// recipient, the meaning (three lines at most) and the field fit on one screen.
+    func testTheReplyBlockFitsOneScreenAtTheLargestSize() {
+        for v in Self.frozen + Self.unseen {
+            guard let want = Self.intent[v.name] ?? nil else { continue }
+            var reply = ReplyDraft()
+            reply.choose(want.first, of: v.question, for: v.worker.recipient)
+            // Footnote at AX5 is about 44 points, so about 16 characters a row.
+            let recipientRows = Int((Double(v.worker.recipient.line.count) / 16).rounded(.up))
+            let meaningRows = min(3, Int((Double(reply.meaning?.count ?? 0) / 13).rounded(.up)))
+            let rows = recipientRows + meaningRows + 1
+            print("ITEM167 AX5 \(v.name): recipient \(recipientRows) rows, meaning \(meaningRows), field 1, total \(rows)")
+            XCTAssertLessThanOrEqual(rows, 11, v.name)
+        }
+    }
+}
+
+private extension Result {
+    var isFailure: Bool { if case .failure = self { true } else { false } }
+}

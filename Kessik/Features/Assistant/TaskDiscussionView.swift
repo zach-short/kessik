@@ -19,6 +19,8 @@ struct TaskDiscussionView: View {
     @State private var openingTask = false
     @State private var activityError: String?
     @State private var localQuestion: TaskQuestion?
+    /// The worker question first seen here. Answers are about it until the worker asks something else.
+    @State private var firstQuestion: TaskQuestion?
     private var fromChat: Bool { discussion.sourceJob != nil }
 
     private var current: Bool {
@@ -47,6 +49,8 @@ struct TaskDiscussionView: View {
         }
         .task(id: openingTask) { if openingTask { await openTask() } }
         .task { await read(discussion.takeOpening()) }
+        .onAppear { if firstQuestion == nil { firstQuestion = workerQuestion } }
+        .onChange(of: localQuestion) { if firstQuestion == nil { firstQuestion = localQuestion } }
         .task {
             // The main list only checks its six most recent waiting tasks.
             guard let job = discussion.sourceJob, job.status == "waiting",
@@ -186,7 +190,7 @@ struct TaskDiscussionView: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(verbatim: discussion.task).font(.appHeadline).foregroundStyle(Theme.textPrimary)
                 .lineLimit(3).textSelection(.enabled)
-            Text("The assistant checks the task record. Only a reply from the task page goes to the worker.")
+            Text(verbatim: Self.adviceLine(job: discussion.job))
                 .font(.appFootnote).foregroundStyle(Theme.textSecondary)
         }
     }
@@ -194,9 +198,15 @@ struct TaskDiscussionView: View {
     /// This is the phone's snapshot when the owner opened the conversation.
     /// It cannot authorize an answer or contribute text to the assistant request.
     @ViewBuilder private var phoneEvidence: some View {
+        if let note = Self.changeNote(first: firstQuestion, now: workerQuestion ?? localQuestion) {
+            Label(note, systemImage: "arrow.triangle.2.circlepath")
+                .font(.appSubheadline).foregroundStyle(Theme.textPrimary)
+                .accessibilityIdentifier("task.ask.changed")
+        }
         if let workerQuestion = workerQuestion ?? localQuestion {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
-                Label("Worker question when opened", systemImage: "text.bubble")
+                Label(firstQuestion == nil || firstQuestion == workerQuestion ? "Worker question" : "Worker question now",
+                      systemImage: "text.bubble")
                     .font(.appFootnote.weight(.medium)).foregroundStyle(Theme.textSecondary)
                 Text(verbatim: workerQuestion.title).font(.appBody).textSelection(.enabled)
                 ForEach(workerQuestion.options.indices, id: \.self) { index in
@@ -214,6 +224,17 @@ struct TaskDiscussionView: View {
             }
             .font(.appSubheadline).frame(minHeight: 44)
         }
+    }
+
+    /// Advice and reply stay apart (item 167): the assistant reads the task, the task page sends.
+    static func adviceLine(job: Int) -> String {
+        "The assistant's answers are advice and never reach the worker. Reply to task \(job) from the task page."
+    }
+
+    /// Nil while the worker asks what it asked when this opened.
+    static func changeNote(first: TaskQuestion?, now: TaskQuestion?) -> String? {
+        guard let first, first != now else { return nil }
+        return "The worker's question changed after you opened this. Answers above are about: \u{201C}\(first.title)\u{201D}"
     }
 
     private func questionForWorker(_ job: Assistant.Job, item: TaskItem) async -> TaskQuestion? {

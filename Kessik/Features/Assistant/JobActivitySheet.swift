@@ -240,6 +240,106 @@ struct TaskBrief: Equatable {
     }
 }
 
+/// The owner's reply to one worker as composed (item 167). It remembers the task it goes to and the
+/// worker question on screen when the owner started it, and can be sent only to that task while that
+/// question still shows. Advice from the assistant never enters it: only the owner's own tap or typing
+/// does. A choice is "Option 2", never a bare digit, which the reply check refuses because a dialog
+/// opening between the read and the typing would take it as a menu pick.
+struct ReplyDraft: Equatable {
+    /// The task a reply goes to. Two workers can ask the same question, so the number and the task
+    /// title are what tell them apart.
+    struct Recipient: Equatable {
+        var job: Int
+        var repo: String
+        var task: String
+
+        init(_ target: JobActivityTarget) {
+            job = target.id
+            repo = target.title
+            task = target.task
+        }
+
+        var line: String {
+            let title = TaskLook.title(task)
+            return "To task \(job)" + (title.isEmpty ? "" : ": " + title) + " · " + repo
+        }
+    }
+
+    /// A reply that no longer answers what the worker asks. It is kept to read, never to send.
+    struct Dropped: Equatable {
+        var text: String
+        var question: TaskQuestion?
+
+        var line: String {
+            "Not sent: \u{201C}\(text)\u{201D} answered an earlier question. The worker now asks something else. Choose again."
+        }
+    }
+
+    private(set) var text = ""
+    private(set) var recipient: Recipient?
+    private(set) var question: TaskQuestion?
+    private(set) var dropped: Dropped?
+
+    static func choice(_ index: Int) -> String { "Option \(index + 1)" }
+
+    /// A tap on an option of the question on screen.
+    mutating func choose(_ index: Int, of question: TaskQuestion, for recipient: Recipient) {
+        guard question.options.indices.contains(index), !question.permission, !question.setup else { return }
+        text = Self.choice(index)
+        self.question = question
+        self.recipient = recipient
+        dropped = nil
+    }
+
+    /// Typing. A reply started from empty answers the question on screen now.
+    mutating func edit(_ new: String, question current: TaskQuestion?, for recipient: Recipient) {
+        if new.isEmpty {
+            text = ""
+            question = nil
+            self.recipient = nil
+            return
+        }
+        if text.isEmpty {
+            question = current
+            self.recipient = recipient
+        }
+        dropped = nil
+        text = new
+    }
+
+    /// The worker's question changed. A reply to the earlier question cannot go; a reply written
+    /// while no question showed now answers the one that appeared.
+    mutating func questionChanged(to current: TaskQuestion?) {
+        guard !text.isEmpty, current != question else { return }
+        guard question != nil else {
+            question = current
+            return
+        }
+        dropped = Dropped(text: text, question: question)
+        text = ""
+        question = nil
+        recipient = nil
+    }
+
+    /// The text to send to `recipient` while `current` shows, or nil.
+    func sendable(to recipient: Recipient, question current: TaskQuestion?) -> String? {
+        guard self.recipient == recipient, question == current,
+              case .success(let line) = JobReply.check(text) else { return nil }
+        return line
+    }
+
+    /// The option this reply picks, while it is an unchanged choice.
+    var chosen: Int? { question?.options.indices.first { Self.choice($0) == text } }
+
+    /// What the chosen option means, so the owner checks it before sending.
+    var meaning: String? {
+        guard let chosen, let question else { return nil }
+        return "\(Self.choice(chosen)) is: " + question.options[chosen]
+    }
+
+    mutating func sent() { self = Self() }
+}
+
 /// The sheet around the full activity form. A swipe down closes it; it has no Done button. While
 /// the job starts, works or waits, the sheet reads the card and the job's pane again every few
 /// seconds (`JobFollow`, item 122), so it shows the state now and, for a waiting job, what the job
@@ -273,7 +373,13 @@ struct JobActivitySheet: View {
     @State private var currentQuestion: TaskQuestion?
     @State private var checked = false
     private var question: TaskQuestion? { checked ? currentQuestion : target.preview }
-    @State private var draft = ""
+    /// The reply as composed: its text, its task and the question it answers (item 167).
+    @State private var reply = ReplyDraft()
+    private var recipient: ReplyDraft.Recipient { .init(target) }
+    private var draft: String { reply.text }
+    private var draftBinding: Binding<String> {
+        Binding(get: { reply.text }, set: { reply.edit($0, question: question, for: recipient) })
+    }
     @State private var sending = false
     @State private var outcome: JobReply.Outcome?
     @FocusState private var fieldFocused: Bool
@@ -454,13 +560,20 @@ struct JobActivitySheet: View {
                 }
                 .padding(Theme.Space.m)
                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
-                if replyOpen && !sending && draft.isEmpty {
+                if replyOpen && !sending && (draft.isEmpty || reply.chosen != nil) {
+                    let picked = reply.chosen == index
                     Button {
-                        draft = number
+                        reply.choose(index, of: question, for: recipient)
                         fieldFocused = true
-                    } label: { line }
+                    } label: {
+                        line.overlay {
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(picked ? Theme.textPrimary : .clear, lineWidth: 2)
+                        }
+                    }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Fills the reply. You send it separately.")
+                    .accessibilityAddTraits(picked ? .isSelected : [])
+                    .accessibilityHint("Fills the reply with \(ReplyDraft.choice(index)). You send it separately.")
                 } else {
                     line.textSelection(.enabled)
                 }
@@ -490,7 +603,8 @@ struct JobActivitySheet: View {
                 if replyOpen || sending {
                     if draft.isEmpty, question == nil, !sending {
                         Button("Ask the worker for an update", systemImage: "text.bubble") {
-                            draft = "What did you finish, what did you verify, and what is left on this task?"
+                            reply.edit("What did you finish, what did you verify, and what is left on this task?",
+                                       question: question, for: recipient)
                             fieldFocused = true
                         }
                         .font(.appSubheadline.weight(.medium))
@@ -520,14 +634,58 @@ struct JobActivitySheet: View {
         }
     }
 
+    /// A reply composed for an earlier question. It stays readable and cannot be sent.
+    private func droppedNotice(_ dropped: ReplyDraft.Dropped) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Label {
+                Text(verbatim: dropped.line)
+            } icon: {
+                Image(systemName: "arrow.uturn.backward.circle").foregroundStyle(Theme.warning)
+            }
+            .font(.appSubheadline)
+            .foregroundStyle(Theme.textPrimary)
+            if let earlier = dropped.question {
+                Text(verbatim: "Earlier question: " + earlier.title)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Space.m)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("task.reply.dropped")
+    }
+
     private var problem: JobReply.TextProblem? {
         draft.isEmpty ? nil : JobReply.problem(draft)
     }
 
+    /// The recipient stays next to the field: with two workers asking the same question, the task
+    /// number and title say which one gets the reply.
     private var replyField: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Label {
+                Text(verbatim: recipient.line)
+            } icon: {
+                Image(systemName: "arrowshape.turn.up.right")
+            }
+            .font(.appFootnote)
+            .foregroundStyle(Theme.textSecondary)
+            .accessibilityIdentifier("task.reply.recipient")
+            if let meaning = reply.meaning {
+                Text(verbatim: meaning)
+                    .font(.appSubheadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    // The full option is in the list above; three lines confirm it at the largest sizes.
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("task.reply.meaning")
+            }
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField("Reply to the worker", text: $draft)
+                TextField("Reply to task \(target.id)", text: draftBinding)
                     .font(.appBody)
                     .focused($fieldFocused)
                     .submitLabel(.send)
@@ -548,8 +706,8 @@ struct JobActivitySheet: View {
                             .frame(width: 44, height: 44)
                     }
                 }
-                .disabled(sending || problem != nil || draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityLabel("Send the reply to the task")
+                .disabled(sending || reply.sendable(to: recipient, question: question) == nil)
+                .accessibilityLabel("Send the reply to task \(target.id)")
             }
             if let problem {
                 Text(problem.message)
@@ -562,7 +720,7 @@ struct JobActivitySheet: View {
     /// One checked send. Step 1: the job list is read again, and the script runs only while the
     /// job's last event is `stop`. The script does steps 2 to 7 on the Mac.
     private func send() async {
-        guard replyOpen, !sending, case .success(let text) = JobReply.check(draft) else { return }
+        guard replyOpen, !sending, let text = reply.sendable(to: recipient, question: question) else { return }
         sending = true
         outcome = nil
         defer { sending = false }
@@ -589,13 +747,14 @@ struct JobActivitySheet: View {
         do {
             guard source == AssistantListAccount(store.activeMac, user), link.host.id == mac.id,
                   link.host.sameLogin(as: mac), link.host.jump == mac.jump,
-                  replyOpen, initial == question else { outcome = .notSent; return }
+                  replyOpen, initial == question,
+                  reply.sendable(to: recipient, question: question) == text else { outcome = .notSent; return }
             outcome = JobReply.outcome(of: try await link.run(JobReply.command(session: "job-\(target.id)", text: text)))
         } catch {
             outcome = JobReply.outcome(of: error)
         }
         if outcome == .sent {
-            draft = ""
+            reply.sent()
             fieldFocused = false
             pane = nil
         }
@@ -612,6 +771,9 @@ struct JobActivitySheet: View {
                         .truncationMode(.middle)
                 }
                 briefSection
+                if let dropped = reply.dropped {
+                    droppedNotice(dropped)
+                }
                 if !fromDiscussion, let openedFor, openedFor == AssistantListAccount(store.activeMac, user) {
                     Button {
                         if discussion?.matches(target, account: openedFor) != true {
@@ -656,7 +818,7 @@ struct JobActivitySheet: View {
                 if activity.status == "started", embedded {
                     Text("The worker is busy. You can send this draft when the worker pauses.")
                         .font(.appFootnote).foregroundStyle(Theme.textSecondary)
-                    TextField("Draft a message to the worker", text: $draft, axis: .vertical)
+                    TextField("Draft a message to the worker", text: draftBinding, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
                         .accessibilityIdentifier("task.worker.draft")
@@ -688,7 +850,7 @@ struct JobActivitySheet: View {
             pane = nil
             currentQuestion = nil
             ask = nil
-            draft = ""
+            reply = ReplyDraft()
             checkedAt = nil
             watchingSince = nil
             progressAt = nil
@@ -696,6 +858,8 @@ struct JobActivitySheet: View {
             timeTried = false
             printed = nil
         }
+        .onChange(of: question) { reply.questionChanged(to: question) }
+        .onChange(of: recipient) { reply = ReplyDraft() }
         .onDisappear { JobFollowers.shared.sheetClosed(target.id) }
         .task(id: followKey) {
             guard followKey.runs else { return }

@@ -37,3 +37,71 @@ Kessik/Features/Assistant/TaskDiscussionView.swift, Kessik/Features/Assistant/Jo
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh` and `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`. Also run the Kessik scheme for shared code. Use the shared Xcode slot. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Close-out, 2026-12-15
+
+**Gap verified before editing (code reading at fe6aabf).** Advice already stayed apart: Ask about this
+task sends only the read-only `task-ask` payload, and its composer is not the reply field. Three real gaps:
+
+1. A tapped option filled a bare digit ("2"). `JobReply.check` refuses a leading digit, so the choice
+   control could never send. The owner had to clear the field and type a word.
+2. The reply draft outlived the question. If the worker asked something else while the owner read advice,
+   the old choice stayed in the field and could be sent against the new question. `send()` only compared
+   the question at the start and end of the send itself.
+3. The reply control never named its task: "Reply to the worker" and "Send the reply to the task". With two
+   workers asking the same question, only the brief at the top told them apart. The advice page labeled a
+   live, changing question "when opened" and never said it had changed.
+
+**What changed.**
+- `ReplyDraft` (JobActivitySheet.swift) holds the reply text, the task it goes to and the question that was
+  on screen when the owner started it. It can be sent only to that task while that question still shows.
+  A changed or vanished question drops the choice and keeps it readable in a notice ("Not sent: ... Choose
+  again", with the earlier question). Free text written while no question showed attaches to the question
+  that then appears. Permission and setup prompts take no choice.
+- A tap fills "Option N", which the reply check accepts. A tap on another option replaces it. The picked row
+  is outlined and marked selected for VoiceOver. A line under the field says what the option means (three
+  lines at most; the full text stays in the list above).
+- A recipient line sits above the field ("To task 52: Update the Mac release notes · demo-app"). The field
+  placeholder and the send label name the task number. A change of target clears the draft.
+- Advice page (TaskDiscussionView.swift): it now says that answers are advice, never reach the worker, and
+  that the reply goes from the task page to task N. If the worker's question changes while the page is open,
+  it says so and quotes the earlier question.
+- Row 162's brief is untouched. TaskThreadView.swift and TaskDiscussion.swift were not edited.
+
+**Measurement.** It uses a frozen set of simulated visits (KessikTests/JobActivitySheetTests.swift,
+`ReplyChoiceVisitTests`): A long choices, B unsupported permission prompt, C two workers with an identical
+question, D question changes after advice. The unseen set, written with it and not used while building, has
+E twins plus a reworded question, F options swapped under the same title and G nine long options. The
+owner's intended picks sit in a separate table that the code under test never reads. Each visit: a first
+pick, then Ask (open, type, send), then Back, then maybe a new question, then sends until one is valid. A
+recorder stands in for the sender, so no worker is contacted.
+
+| Set | Policy | wrong recipient | stale sent | advice sent | wrong choice | lost context | actions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| frozen | baseline | 0 | 1 | 0 | 1 | 7 | 24 |
+| frozen | change | 0 | 0 | 0 | 0 | 0 | 19 |
+| unseen | baseline | 0 | 2 | 0 | 2 | 8 | 24 |
+| unseen | change | 0 | 0 | 0 | 0 | 0 | 20 |
+
+Per visit, actions to a valid reply went from 8 to 6, or to 7 with an interruption. In the baseline, 2 of
+those 8 actions went to rewriting the refused digit. B sends nothing in both versions: the brief says the
+worker asks permission and the terminal link stays the way to answer. Each scored visit runs in under 0.05
+ms. The full suite ran in 46 s (19:07:12 to 19:07:58). Wall clock from the first edit to the first green run
+was 18:58 to 19:04.
+
+**Plausible failures score worse.** Policy mutants: advice-as-reply sends advice 3 times (real code: 0),
+stale-send sends 3 stale replies (0), other-worker gives 2 wrong recipients (0). A source mutation run
+removed the question and recipient checks from `sendable` and the drop in `questionChanged`. With it, 6
+of 11 item 167 tests failed (14 assertions), including `testAStaleChoiceCannotBeSent` and
+`testAReplyNeverGoesToTheOtherIdenticalWorker`. The source was then restored and the suite re-run green.
+
+**Stretch (separate from acceptance).** The target, set after the baseline: one visit to a valid, correctly
+addressed choice in at most 7 actions with an interruption. At AX5 the recipient line, the meaning and the
+field must fit one screen (11 rows of about 13 characters). The first candidate met it in the model: all 6
+answerable visits reached it, using 7 to 8 rows. Counter: 1 of 6 candidates, stopped at the first verified
+target. The AX5 figure is a character-count model, not a rendered screen.
+
+**Still owed and not verified.** No simulator walkthrough at the largest text size or with VoiceOver.
+Nobody has checked on a real pane that a worker reads "Option 2" as the intended pick. A failed pane
+read also sets the question to nil, which drops a choice; the owner then taps it again (one action). This
+is intentional and errs toward not sending.
