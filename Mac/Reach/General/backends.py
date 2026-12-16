@@ -238,3 +238,13 @@ class Mac:
 
     def close(self):
         pass
+
+
+from ax_backend import MacAX  # noqa: E402, F401
+
+BACKENDS = {
+    "testbed": Testbed,
+    "sim": SimMac,
+    "mac": Mac,
+    "ax": MacAX,
+}

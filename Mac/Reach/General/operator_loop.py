@@ -5,7 +5,7 @@ generation just before it runs, so Stop, a correction or the person taking contr
 prevents all later effects, including late planner replies. Success is reported only
 after a fresh observation matches the plan's expectation.
 
-Run `python3 operator_loop.py serve --backend testbed|sim|mac` for the JSON-line service
+Run `python3 operator_loop.py serve --backend testbed|sim|mac|ax` for the JSON-line service
 that the native bar uses.
 """
 
@@ -117,6 +117,11 @@ class Session:
             self.warm = warm
         note = None
         obs = self.backend.observe()
+        if obs.get("permission") == "accessibility_needed":
+            detail = obs.get("note") or obs.get("error") or "Accessibility permission needed."
+            self.emit("refused", action=None, why=detail)
+            self.set_state("stopped", gen, detail=detail)
+            return
         for turn in range(MAX_TURNS):
             prompt = {"request": self.request, "corrections": self.corrections,
                       "last_result": note, "observation": obs}
@@ -185,12 +190,13 @@ class Session:
     def _perform(self, gen, actions, obs):
         human = set(obs.get("human_edited_fields") or [])
         names = {e["id"]: e for e in obs.get("elements", [])}
+        focused = next((e for e in obs.get("elements", []) if e.get("focused")), None)
         for action in actions[:4]:
             element = names.get(action.get("element", ""), {})
-            if action.get("do") == "type" and human and element.get("role") == "field":
+            if action.get("do") in ("type", "set_value") and human and element.get("role") == "field":
                 self.emit("refused", action=action, why="The person edited this field. Reach will not overwrite it.")
                 return "refused to overwrite the person's edit"
-            if self._sensitive(action, element):
+            if self._sensitive(action, element, focused):
                 self.set_state("waiting", gen, detail="Approve: " + describe(action, element), action=action)
                 approval = self.approval
                 approval.wait(self.approval_timeout)
@@ -214,11 +220,12 @@ class Session:
         return None
 
     @staticmethod
-    def _sensitive(action, element):
-        if action.get("do") == "click" and SENSITIVE.search(element.get("name") or ""):
+    def _sensitive(action, element, focused_element=None):
+        if action.get("do") in ("click", "press") and not action.get("keys") and SENSITIVE.search(element.get("name") or ""):
             return True
-        if action.get("do") == "press" and "return" in str(action.get("keys", "")).lower():
-            return element.get("role") == "field"
+        if action.get("do") in ("press", "key") and "return" in str(action.get("keys", "")).lower():
+            target = element if element else (focused_element or {})
+            return target.get("role") == "field"
         return False
 
 
@@ -322,6 +329,8 @@ def serve(backend_name: str, model: str):
         backend.load("docs.html")
     elif backend_name == "sim":
         backend = backends.SimMac({"installed": ["Google Chrome", "Safari", "Finder"], "running": ["Finder"], "front": "Finder"})
+    elif backend_name == "ax":
+        backend = backends.MacAX(on_human=lambda d: holder["s"].human_input(d))
     else:
         backend = backends.Mac()
     session = holder["s"] = Session(backend, Planner(model), emit)
