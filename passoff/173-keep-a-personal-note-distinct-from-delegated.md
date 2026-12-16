@@ -37,3 +37,58 @@ Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh` and `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`. Also run the Kessik scheme for shared code. Use the shared Xcode slot. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Close-out, 2026-12-15
+
+**What changed and why.** The Tasks page already kept the two intents apart: Ask agent opens
+Chat with no words, and the note editor sends only `task-add`. The measured gaps were losing an
+unfinished note and one cut word at the largest text size. `TasksView.swift` now keeps the
+note draft and every unsent note in `NoteEntry`, stored per account in `NoteDrafts` (memory
+only, never on disk, never shown under another account). Cancel and a swipe down keep the draft.
+The button then reads "Finish note", and its accessibility label stays "New note" with the
+value "Draft kept". The editor says "Cancel keeps this draft on this phone. It is not sent." and
+has Discard. A note on its way is the first row under the buttons, labelled "Personal note ·
+Saving to your Mac". A failed or offline note says "Not saved yet · Personal note, kept on this
+phone. No worker gets it." and offers Try again and Edit. Select tasks and Archived tasks rebuild
+the page, and the note now survives that. At accessibility sizes the two buttons stack, so
+"agent" is no longer cut. In Personal notes, a row "All tasks · N waiting for you" returns to the
+full list in one tap.
+
+**Method.** First, a refactor that kept behaviour the same moved the page's note logic into
+`NoteEntry`, which the view calls. Then a frozen harness (`NoteDestinationTests`, sha 262e50f
+of the class text) ran 48 attempts: 4 sets of words, each meant as a note and as a worker request,
+under plain, keyboard up, offline, cancel mid-way, send failure and largest text. The intent
+stays in the fixture. The simulated owner reads only the button title words that fit at real
+layout values: 402 pt width, Theme insets, the system subheadline font at the category, and the
+measured SF Symbol width. It also reads the editor title and line. One harness fix came before
+any behaviour edit: the policy now ignores cue words in a sentence that says "not".
+
+**Baseline then result** (same harness, `-only-testing` runs of 55 to 124 s each, harness itself
+under 0.02 s):
+
+| Measure | Baseline | Result |
+|---|---|---|
+| Wrong destination (of 48) | 0 | 0 |
+| Guessed buttons | 0 | 0 |
+| Characters typed again | 183 | 0 |
+| Recovery steps (taps plus keystrokes) | 199 | 12 |
+| Recovery time, modelled (1 s a tap, 0.4 s a character) | 89.2 s | 12.0 s |
+| Title words cut at the largest size | 1 ("agent") | 0 |
+
+12 steps is the floor: 12 interrupted note attempts each need one tap (Finish note or Try again).
+Held-out words (36 attempts, including a two-line note) give 0 wrong, 0 retyped and 9 steps.
+
+**Mutations, each a real source edit, restored after:** New note routed to Chat gives 24 wrong.
+Ask agent opening the note editor gives 24 undelivered. With neutral editor copy as well, it gives
+48 wrong. Cancel clearing the draft gives 61 retyped. A failed send dropping the note gives 244
+retyped. Each one fails `testFrozenEntryAttempts`.
+
+**Questions answered.** Is the distinction already safe? Yes: the baseline makes 0 wrong
+destinations, and that holds. Is an unfinished note lost? It was, on Cancel and when offline with
+a page rebuild. It no longer is.
+
+**Owed.** Nothing here ran the UI tests or `UITests/walk.sh`, so the labels keep their names but
+there is no screenshot at the largest size. The keyboard-up case is modelled: the title alone
+counts while the keyboard is up. Drafts do not survive quitting the app, by design (memory only).
+The stretch has no first-time-user check yet. The way back to the waiting worker is counted from
+the code: 2 taps in a menu before, 1 labelled tap now.

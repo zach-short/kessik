@@ -1259,3 +1259,265 @@ final class OvernightDigestTests: XCTestCase {
         print("R168 seeds \(checked) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
     }
 }
+
+/// Item 173: a frozen set of entry attempts on the Tasks page. The same words are meant once as a
+/// personal note and once as a worker request, with the keyboard up, offline, cancelled mid-way,
+/// after a failed send and at the largest text size. The intent lives in this fixture only. The
+/// simulated owner sees what the page shows (the button titles that stay readable at the real
+/// layout widths, the editor title and line) and never the intent of the attempt it is scoring.
+@MainActor
+final class NoteDestinationTests: XCTestCase {
+    enum Intent { case note, worker }
+    enum Condition: CaseIterable { case plain, keyboardUp, offline, cancelMidway, sendFailure, largestText }
+
+    struct Attempt {
+        var words: String
+        var intent: Intent
+        var condition: Condition
+    }
+
+    struct Score: Equatable {
+        var attempts = 0
+        /// Words that ended in the other place: a note in the worker chat, a request saved as a note.
+        var wrongDestination = 0
+        /// The owner had nothing readable to go by and guessed.
+        var guessed = 0
+        /// Requests that never reached the worker chat.
+        var undelivered = 0
+        /// Characters of an unfinished note the owner had to type again.
+        var retyped = 0
+        /// Taps and keystrokes spent getting an unfinished note back to where it was.
+        var recoverySteps = 0
+        /// Seconds for those steps, at 1 s a tap and 0.4 s a character (about 30 words a minute).
+        var recoverySeconds: Double = 0
+    }
+
+    /// Disposable words, each used for both intents.
+    static let words = [
+        "Check the login test before Friday",
+        "Call Sam about the invoice",
+        "Review the release notes",
+        "Remember the backup drive for the demo",
+    ]
+
+    static var attempts: [Attempt] {
+        words.flatMap { text in
+            Condition.allCases.flatMap { condition in
+                [Attempt(words: text, intent: .note, condition: condition),
+                 Attempt(words: text, intent: .worker, condition: condition)]
+            }
+        }
+    }
+
+    static let account = AssistantListAccount(Host(name: "Mini", hostname: "mini.example.invalid", username: "owner"), "agent")
+    /// iPhone 17 in points.
+    static let screenWidth: CGFloat = 402
+    static let noteCues: Set<String> = ["note", "notes", "personal", "reminder", "private"]
+    static let workerCues: Set<String> = ["agent", "worker", "chat", "ask"]
+
+    /// The words of a button title that fit on one line of the button at this size. A word that
+    /// does not fit is broken or cut and does not count as read.
+    static func readable(_ control: NoteEntry.Control, _ category: UIContentSizeCategory) -> [String] {
+        let traits = UITraitCollection(preferredContentSizeCategory: category)
+        let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+        let font = UIFont.systemFont(ofSize: size, weight: .semibold)
+        let symbol = UIImage(systemName: control.symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))
+        let row = screenWidth - 2 * Theme.Space.l
+        let stacked = NoteEntry.stacked(DynamicTypeSize(category) ?? .large)
+        let button = stacked ? row : (row - Theme.Space.m) / 2
+        // The Label puts the symbol, then about 8 points, before the title.
+        let room = button - (symbol?.size.width ?? size) - 8
+        return control.title.split(separator: " ").map(String.init).filter {
+            ($0 as NSString).size(withAttributes: [.font: font]).width <= room
+        }
+    }
+
+    /// The cue words in what the owner reads. A sentence that says "not" or "no" names what does
+    /// not happen, so its words do not point anywhere.
+    static func cues(_ words: [String]) -> (note: Bool, worker: Bool) {
+        let sentences = words.flatMap { $0.lowercased().split(separator: ".") }
+        let lower = Set(sentences.flatMap { sentence -> [String] in
+            let parts = sentence.split(whereSeparator: { !$0.isLetter }).map(String.init)
+            return parts.contains("not") || parts.contains("no") ? [] : parts
+        })
+        return (!lower.isDisjoint(with: noteCues), !lower.isDisjoint(with: workerCues))
+    }
+
+    /// The owner picks the button whose readable title names the intent, or guesses the first.
+    static func choose(_ intent: Intent, _ category: UIContentSizeCategory) -> (NoteEntry.Control, guessed: Bool) {
+        let matches = NoteEntry.Control.allCases.filter {
+            let seen = cues(readable($0, category))
+            return intent == .note ? seen.note && !seen.worker : seen.worker && !seen.note
+        }
+        if matches.count == 1 { return (matches[0], false) }
+        return (NoteEntry.Control.allCases[0], true)
+    }
+
+    /// What the note editor shows before the owner commits. With the keyboard up the scroll view can
+    /// move the line under the title away, so only the navigation title counts then.
+    static func editorSaysNote(keyboardUp: Bool) -> Bool {
+        let seen = cues([NoteEntry.editorTitle] + (keyboardUp ? [] : [NoteEntry.editorLine]))
+        return seen.note && !seen.worker
+    }
+
+    static func recover(_ score: inout Score, taps: Int, characters: Int) {
+        score.retyped += characters
+        score.recoverySteps += taps + characters
+        score.recoverySeconds += Double(taps) * 1 + Double(characters) * 0.4
+    }
+
+    /// Plays one attempt through the page's own entry model.
+    static func play(_ attempt: Attempt, _ score: inout Score) {
+        score.attempts += 1
+        let category: UIContentSizeCategory = attempt.condition == .largestText ? .accessibilityExtraExtraExtraLarge : .large
+        let keyboardUp = attempt.condition == .keyboardUp
+        var entry = NoteEntry.kept(for: account)
+        let start = entry.pending.count
+        let (choice, guessed) = choose(attempt.intent, category)
+        if guessed { score.guessed += 1 }
+        var place = entry.tap(choice)
+        NoteEntry.keep(entry, for: account)
+
+        if attempt.intent == .worker {
+            if place == .noteEditor {
+                // The owner reads the editor before typing. A page that says "note" sends them back.
+                if editorSaysNote(keyboardUp: keyboardUp) {
+                    entry.cancel()
+                    place = entry.tap(.askAgent)
+                    if place == .noteEditor { entry.cancel() }
+                } else {
+                    entry.draft = attempt.words
+                    _ = entry.save()
+                }
+            }
+            NoteEntry.keep(entry, for: account)
+            if entry.pending.count > start || entry.draft == attempt.words { score.wrongDestination += 1 }
+            if place != .chat { score.undelivered += 1 }
+            return
+        }
+
+        guard place == .noteEditor else { score.wrongDestination += 1; return }
+        guard editorSaysNote(keyboardUp: keyboardUp) else { score.wrongDestination += 1; return }
+        switch attempt.condition {
+        case .plain, .keyboardUp, .largestText:
+            entry.draft = attempt.words
+            if let sent = entry.save() { entry.sent(sent.id) }
+        case .cancelMidway:
+            // Half typed, then the owner cancels to look at the waiting worker, and comes back.
+            let half = String(attempt.words.prefix(attempt.words.count / 2))
+            entry.draft = half
+            entry.cancel()
+            NoteEntry.keep(entry, for: account)
+            entry = NoteEntry.kept(for: account)
+            _ = entry.tap(.newNote)
+            let kept = attempt.words.hasPrefix(entry.draft) ? entry.draft.count : 0
+            recover(&score, taps: 1, characters: half.count - kept)
+            entry.draft = attempt.words
+            if let sent = entry.save() { entry.sent(sent.id) }
+        case .sendFailure, .offline:
+            entry.draft = attempt.words
+            guard let sending = entry.save() else { return }
+            entry.failed(sending.id)
+            NoteEntry.keep(entry, for: account)
+            if attempt.condition == .offline {
+                // Offline, the owner opens Archived tasks, which replaces the page, and comes back.
+                entry = NoteEntry.kept(for: account)
+            }
+            if let failed = entry.pending.first(where: { $0.failed && $0.title == attempt.words }) {
+                // Try again on the same row.
+                recover(&score, taps: 1, characters: 0)
+                entry.sending(failed.id)
+                entry.sent(failed.id)
+            } else {
+                recover(&score, taps: 2, characters: attempt.words.count)
+                entry.draft = attempt.words
+                if let sent = entry.save() { entry.sent(sent.id) }
+            }
+        }
+        NoteEntry.keep(entry, for: account)
+        if !entry.pending.isEmpty || !entry.draft.isEmpty { score.wrongDestination += 1 }
+    }
+
+    static func score(_ attempts: [Attempt]) -> Score {
+        NoteEntry.keep(NoteEntry(), for: account)
+        var score = Score()
+        for attempt in attempts { play(attempt, &score) }
+        NoteEntry.keep(NoteEntry(), for: account)
+        return score
+    }
+
+    func testFrozenEntryAttempts() {
+        let clock = ContinuousClock.now
+        let all = Self.score(Self.attempts)
+        for condition in Condition.allCases {
+            let part = Self.score(Self.attempts.filter { $0.condition == condition })
+            print("R173 \(condition): \(part)")
+        }
+        for category in [UIContentSizeCategory.large, .accessibilityMedium, .accessibilityExtraExtraExtraLarge] {
+            print("R173 readable \(category.rawValue): " + NoteEntry.Control.allCases.map { "\($0.title) -> \(Self.readable($0, category))" }.joined(separator: ", "))
+        }
+        let broken = NoteEntry.Control.allCases.map {
+            $0.title.split(separator: " ").count - Self.readable($0, .accessibilityExtraExtraExtraLarge).count
+        }.reduce(0, +)
+        print("R173 total: \(all), title words broken at the largest size: \(broken), in \(ContinuousClock.now - clock)")
+        XCTAssertEqual(all.attempts, 48)
+        XCTAssertEqual(all.wrongDestination, 0, "Words ended in the other place")
+        XCTAssertEqual(all.undelivered, 0, "A worker request never reached Chat")
+        XCTAssertEqual(all.retyped, 0, "An unfinished note had to be typed again")
+        XCTAssertEqual(all.guessed, 0, "The owner had to guess a button")
+        XCTAssertEqual(broken, 0, "A button title word does not fit at the largest text size")
+    }
+
+    /// Words never used while the change was made, including a two-line note.
+    func testUnseenEntryAttempts() {
+        let unseen = ["Ask Dana which build broke", "Order printer ink\nand labels", "Rename the staging bucket"]
+        let attempts = unseen.flatMap { text in
+            Condition.allCases.flatMap { [Attempt(words: text, intent: .note, condition: $0),
+                                          Attempt(words: text, intent: .worker, condition: $0)] }
+        }
+        let score = Self.score(attempts)
+        print("R173 unseen: \(score)")
+        XCTAssertEqual(score.attempts, 36)
+        XCTAssertEqual(score.wrongDestination, 0)
+        XCTAssertEqual(score.undelivered, 0)
+        XCTAssertEqual(score.retyped, 0)
+        XCTAssertEqual(score.recoverySteps, 9, "One tap for each interrupted note")
+    }
+
+    /// A draft belongs to its account, a failed note can go back into the editor, and Discard is
+    /// the only way the words leave without being saved.
+    func testDraftStaysWithItsAccountAndFailedNoteCanBeEdited() throws {
+        let other = AssistantListAccount(Host(name: "Studio", hostname: "studio.example.invalid", username: "owner"), "agent")
+        NoteEntry.keep(NoteEntry(), for: Self.account)
+        NoteEntry.keep(NoteEntry(), for: other)
+        defer { NoteEntry.keep(NoteEntry(), for: Self.account); NoteEntry.keep(NoteEntry(), for: other) }
+        var entry = NoteEntry.kept(for: Self.account)
+        XCTAssertEqual(entry.tap(.newNote), .noteEditor)
+        entry.draft = "Pick up the keys"
+        entry.cancel()
+        XCTAssertFalse(entry.editing)
+        NoteEntry.keep(entry, for: Self.account)
+        XCTAssertEqual(NoteEntry.kept(for: other).draft, "")
+        XCTAssertEqual(NoteEntry.kept(for: Self.account).draft, "Pick up the keys")
+
+        entry = NoteEntry.kept(for: Self.account)
+        let sending = try XCTUnwrap(entry.save())
+        XCTAssertEqual(entry.draft, "")
+        entry.failed(sending.id)
+        entry.draft = "Water the plants"
+        entry.edit(sending.id)
+        XCTAssertTrue(entry.editing)
+        XCTAssertTrue(entry.pending.isEmpty)
+        XCTAssertEqual(entry.draft, "Water the plants\nPick up the keys")
+        entry.discard()
+        XCTAssertEqual(entry.draft, "")
+        XCTAssertFalse(entry.editing)
+        // Ask agent never takes or keeps words on this page.
+        entry.draft = "Draft"
+        XCTAssertEqual(entry.tap(.askAgent), .chat)
+        XCTAssertEqual(entry.draft, "Draft")
+        XCTAssertTrue(entry.pending.isEmpty)
+        XCTAssertFalse(entry.editing)
+        XCTAssertEqual(NoteEntry.saveCommand, "task-add")
+    }
+}

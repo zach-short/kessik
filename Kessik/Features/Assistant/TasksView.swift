@@ -29,10 +29,17 @@ struct TasksView<Options: View>: View {
     @State private var appearanceGroup: TaskGroup?
     @State private var collapsed: Set<String> = []
     @Environment(\.openAgentTarget) private var openTarget
-    @State private var editingNote = false
-    @State private var note = ""
+    /// Item 173: the note draft and the notes on their way to the Mac, kept per account outside
+    /// this view, so Cancel, Select, Archived tasks or a failed send do not lose them.
+    private var entry: NoteEntry {
+        get { NoteDrafts.shared[account] }
+        nonmutating set { NoteDrafts.shared[account] = newValue }
+    }
+    private var draftText: Binding<String> { Binding { entry.draft } set: { entry.draft = $0 } }
+    private var editorShown: Binding<Bool> {
+        Binding { entry.editing } set: { if $0 { entry.editing = true } else { entry.cancel() } }
+    }
     @FocusState private var noteFocused: Bool
-    @State private var adding: [PendingNote] = []
     /// Notes finished in the last 8 seconds: their row shows Undo.
     @State private var justFinished: Set<Int> = []
     /// A second swipe after Undo gets its own deadline, even on the same row.
@@ -47,13 +54,6 @@ struct TasksView<Options: View>: View {
     @State private var refreshID = 0
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
     private var readKey: WaitingQuestions.Key { .init(jobs, account, refreshID) }
-
-    /// A note on its way to the mini, drawn at once.
-    struct PendingNote: Identifiable, Equatable {
-        var id = UUID()
-        var title: String
-        var failed = false
-    }
 
     static var undoSeconds: Int { 8 }
 
@@ -124,10 +124,10 @@ struct TasksView<Options: View>: View {
         }
         .onChange(of: loaded, initial: true) { _, ready in if ready { applySampleState() } }
         .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
-        .sheet(isPresented: $editingNote) { noteEditor }
-        .onChange(of: AssistantListAccount(store.activeMac, user)) {
-            note = ""
-            editingNote = false
+        .sheet(isPresented: editorShown) { noteEditor }
+        .onChange(of: AssistantListAccount(store.activeMac, user)) { old, _ in
+            // The draft stays with its own account and is never shown under another.
+            NoteDrafts.shared[old].editing = false
             removing = [:]
             digest = nil
             removedJobs = []
@@ -206,23 +206,29 @@ struct TasksView<Options: View>: View {
     }
 
     private var actions: some View {
-        HStack(spacing: Theme.Space.m) {
+        // At accessibility sizes the two titles get the full width, so neither word is cut.
+        let layout = NoteEntry.stacked(typeSize) ? AnyLayout(VStackLayout(spacing: Theme.Space.s))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+        return layout {
             Button {
                 searchFocused = false
-                openTarget(.composeChat)
+                if entry.tap(.askAgent) == .chat { openTarget(.composeChat) }
             } label: {
-                Label("Ask agent", systemImage: "bubble.left")
+                Label(NoteEntry.Control.askAgent.title, systemImage: NoteEntry.Control.askAgent.symbol)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(Theme.textPrimary)
                     .background(profiles.profile(groupFilter).accent.opacity(0.17), in: Capsule())
             }
-            .accessibilityHint("Opens Chat without sending a message")
-            Button { editingNote = true } label: {
-                Label("New note", systemImage: "square.and.pencil")
+            .accessibilityHint(NoteEntry.Control.askAgent.hint)
+            Button { _ = entry.tap(.newNote) } label: {
+                Label(entry.hasDraft ? "Finish note" : NoteEntry.Control.newNote.title,
+                      systemImage: NoteEntry.Control.newNote.symbol)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(Theme.surfaceRaised, in: Capsule())
             }
-            .accessibilityHint("Save a personal note on your Mac")
+            .accessibilityLabel(NoteEntry.Control.newNote.title)
+            .accessibilityValue(entry.hasDraft ? "Draft kept" : "")
+            .accessibilityHint(NoteEntry.Control.newNote.hint)
         }
         .font(.appSubheadline.weight(.semibold))
         .buttonStyle(.plain)
@@ -232,22 +238,33 @@ struct TasksView<Options: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Label("Saved on your Mac. The agent will not start a task.", systemImage: "note.text")
+                    Label(NoteEntry.editorLine, systemImage: "note.text")
                         .font(.appSubheadline).foregroundStyle(Theme.textSecondary)
-                    TextField("Write a note", text: $note, axis: .vertical)
+                    TextField("Write a note", text: draftText, axis: .vertical)
                         .focused($noteFocused).lineLimit(3...8)
                         .font(.appBody)
                         .foregroundStyle(Theme.textPrimary)
                         .padding(Theme.Space.l)
                         .floatingSurface(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    if entry.hasDraft {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                            Text(NoteEntry.keepLine)
+                                .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Discard", role: .destructive) { entry.discard() }
+                                .font(.appFootnote.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("Discard draft")
+                        }
+                    }
                 }
                 .padding()
             }
-            .navigationTitle("Personal note")
+            .navigationTitle(NoteEntry.editorTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { editingNote = false; note = "" }
+                    Button("Cancel") { entry.cancel() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -255,11 +272,11 @@ struct TasksView<Options: View>: View {
                         collapsed = []
                         searching = false
                         query = ""
-                        add(note)
-                        note = ""
-                        editingNote = false
+                        if let pending = withAnimation(Theme.Motion.standard, { entry.save() }) {
+                            Task { await send(pending) }
+                        }
                     }
-                    .disabled(PillComposer.sendable(note).isEmpty)
+                    .disabled(!entry.canSave)
                 }
             }
             .task { noteFocused = true }
@@ -286,7 +303,7 @@ struct TasksView<Options: View>: View {
     @ViewBuilder
     private var content: some View {
         let visible = loaded ? shown : []
-        let hasRows = !visible.isEmpty || (loaded && !adding.isEmpty)
+        let hasRows = !visible.isEmpty || (loaded && !entry.pending.isEmpty)
         if failure != nil || (reading && hasRows) {
             ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure) {
                 Task { await reload() }
@@ -294,6 +311,14 @@ struct TasksView<Options: View>: View {
         } else if !hasRows {
             ListPlaceholder(loading: !loaded || reading, name: "tasks", accent: profiles.profile().accent,
                             empty: emptyState).plainRow()
+        }
+        if loaded, !entry.pending.isEmpty {
+            // Item 173: a note on its way, or one that did not reach the Mac, is the first thing
+            // under the button that made it, named as a personal note.
+            ForEach(entry.pending) { pending in pendingRow(pending).rowStyle() }
+        }
+        if loaded, groupFilter == "", waitingCount > 0 {
+            backToAll(waitingCount).plainRow()
         }
         if loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let digest, !digest.isEmpty, digest.since != nil || digest.needs.contains(where: { $0.kind == .missing }) {
@@ -303,13 +328,6 @@ struct TasksView<Options: View>: View {
         if hasRows {
             ForEach(TaskGroup.make(visible)) { group in
                 section(group)
-            }
-            if !adding.isEmpty {
-                Section {
-                    ForEach(adding) { pending in
-                        pendingRow(pending).rowStyle()
-                    }
-                }
             }
         }
     }
@@ -543,7 +561,7 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    private func pendingRow(_ pending: PendingNote) -> some View {
+    private func pendingRow(_ pending: NoteEntry.Pending) -> some View {
         HStack(alignment: .top, spacing: Theme.Space.m) {
             TaskRing(look: TaskLook(noteDone: false))
                 .frame(width: 44, height: 20)
@@ -554,17 +572,20 @@ struct TasksView<Options: View>: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
                 if pending.failed {
-                    HStack(spacing: Theme.Space.s) {
-                        Text("Could not add")
-                            .font(.appFootnote.weight(.medium))
-                            .foregroundStyle(Theme.danger)
+                    (Text(verbatim: NoteEntry.failedWord).fontWeight(.medium).foregroundStyle(Theme.danger)
+                        + Text(verbatim: " \u{00B7} " + NoteEntry.failedLine).foregroundStyle(Theme.textSecondary))
+                        .font(.appFootnote)
+                    HStack(spacing: Theme.Space.l) {
                         Button("Try again") { Task { await send(pending) } }
-                            .font(.appFootnote.weight(.semibold))
-                            .foregroundStyle(.tint)
-                            .buttonStyle(.plain)
+                        Button("Edit") { withAnimation(Theme.Motion.standard) { entry.edit(pending.id) } }
+                            .accessibilityLabel("Edit note")
                     }
+                    .font(.appFootnote.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
                 } else {
-                    Text("Adding")
+                    Text(verbatim: NoteEntry.sendingLine)
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textTertiary)
                 }
@@ -572,6 +593,30 @@ struct TasksView<Options: View>: View {
             .padding(.vertical, Theme.Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The jobs that wait for the owner while the list shows only personal notes.
+    private var waitingCount: Int {
+        items.filter { !$0.isNote && [.needsInput, .yourTurn].contains($0.look.state) }.count
+    }
+
+    /// One tap back from Personal notes to the full list, where the waiting worker is.
+    private func backToAll(_ waiting: Int) -> some View {
+        Button {
+            withAnimation(Theme.Motion.standard) { groupFilter = nil }
+        } label: {
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "arrow.uturn.backward").accessibilityHidden(true)
+                Text(verbatim: "All tasks \u{00B7} \(waiting) waiting for you")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.appSubheadline.weight(.medium))
+            .foregroundStyle(.tint)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows every task again")
     }
 
     private func undoRow(_ title: String, word: String, undo: @escaping () -> Void) -> some View {
@@ -707,40 +752,28 @@ struct TasksView<Options: View>: View {
         withAnimation(Theme.Motion.standard) { seenTick += 1 }
     }
 
-    private func add(_ text: String) {
-        let title = PillComposer.sendable(text)
-        guard !title.isEmpty else { return }
-        let pending = PendingNote(title: title)
-        withAnimation(Theme.Motion.standard) { adding.append(pending) }
-        Task { await send(pending) }
-    }
-
-    private func send(_ pending: PendingNote) async {
-        setFailed(pending.id, false)
+    /// Sends a note to the owner's own list with `task-add`, the only command this page sends words with.
+    private func send(_ pending: NoteEntry.Pending) async {
+        entry.sending(pending.id)
         #if DEBUG
         if TaskSamples.any {
             let note = Assistant.Task(id: (notes.map(\.id).max() ?? 0) + 1, title: pending.title, repo: nil, due: nil,
                                       done: false, createdAt: ISO8601DateFormatter().string(from: .now), finishedAt: nil)
-            withAnimation(Theme.Motion.standard) { notes.append(note); adding.removeAll { $0.id == pending.id } }
+            withAnimation(Theme.Motion.standard) { notes.append(note); entry.sent(pending.id) }
             return
         }
         #endif
-        guard let mac = store.activeMac else { setFailed(pending.id, true); return }
+        guard let mac = store.activeMac else { entry.failed(pending.id); return }
         do {
-            let note = try await assistant.call(AssistantReply.OneTask.self, to: mac, user: user, "task-add",
+            let note = try await assistant.call(AssistantReply.OneTask.self, to: mac, user: user, NoteEntry.saveCommand,
                                                 payload: ["title": pending.title]).task
             withAnimation(Theme.Motion.standard) {
                 notes.append(note)
-                adding.removeAll { $0.id == pending.id }
+                entry.sent(pending.id)
             }
         } catch {
-            setFailed(pending.id, true)
+            entry.failed(pending.id)
         }
-    }
-
-    private func setFailed(_ id: UUID, _ failed: Bool) {
-        guard let index = adding.firstIndex(where: { $0.id == id }) else { return }
-        adding[index].failed = failed
     }
 
     /// Finishes a note, or opens it again. A finish shows Undo in the row for 8 seconds.
@@ -972,6 +1005,111 @@ struct TaskDigest: Equatable {
             count(working, "working", "working"),
         ].compactMap { $0 }
         return parts.isEmpty ? "Nothing in this list needs you." : parts.joined(separator: " · ")
+    }
+}
+
+/// Item 173: where words typed on the Tasks page go. This page takes words for one place only,
+/// the owner's personal notes (`task-add`). A worker request is written in Chat, which Ask agent
+/// opens without carrying any text. The draft and the notes on their way to the Mac live here.
+struct NoteEntry: Equatable {
+    enum Control: CaseIterable, Equatable {
+        case askAgent, newNote
+
+        var title: String { self == .askAgent ? "Ask agent" : "New note" }
+        var symbol: String { self == .askAgent ? "bubble.left" : "square.and.pencil" }
+        var hint: String { self == .askAgent ? "Opens Chat without sending a message" : "Save a personal note on your Mac" }
+        var destination: Destination { self == .askAgent ? .chat : .noteEditor }
+    }
+
+    enum Destination: Equatable { case chat, noteEditor }
+
+    /// A note on its way to the Mac, drawn at once.
+    struct Pending: Identifiable, Equatable {
+        var id = UUID()
+        var title: String
+        var failed = false
+    }
+
+    static let saveCommand = "task-add"
+    static let editorTitle = "Personal note"
+    static let editorLine = "Saved on your Mac. The agent will not start a task."
+    static let keepLine = "Cancel keeps this draft on this phone. It is not sent."
+    static let sendingLine = "Personal note \u{00B7} Saving to your Mac"
+    static let failedWord = "Not saved yet"
+    static let failedLine = "Personal note, kept on this phone. No worker gets it."
+
+    var draft = ""
+    var editing = false
+    var pending: [Pending] = []
+
+    var canSave: Bool { !PillComposer.sendable(draft).isEmpty }
+    var hasDraft: Bool { canSave }
+
+    /// The two buttons sit side by side, and one above the other at accessibility sizes.
+    static func stacked(_ size: DynamicTypeSize) -> Bool { size.isAccessibilitySize }
+
+    /// What a Tasks page built again for this account starts with.
+    @MainActor static func kept(for account: AssistantListAccount) -> NoteEntry { NoteDrafts.shared[account] }
+
+    /// Records the page's entry for this account. The page itself writes through the same store.
+    @MainActor static func keep(_ entry: NoteEntry, for account: AssistantListAccount) {
+        NoteDrafts.shared[account] = entry
+    }
+
+    mutating func tap(_ control: Control) -> Destination {
+        if control == .newNote { editing = true }
+        return control.destination
+    }
+
+    /// Closes the editor. The words stay as the draft until saved or discarded.
+    mutating func cancel() {
+        editing = false
+    }
+
+    mutating func discard() {
+        draft = ""
+        editing = false
+    }
+
+    /// A note that did not reach the Mac goes back into the editor, after any draft.
+    mutating func edit(_ id: UUID) {
+        guard let index = pending.firstIndex(where: { $0.id == id && $0.failed }) else { return }
+        let title = pending.remove(at: index).title
+        draft = hasDraft ? draft + "\n" + title : title
+        editing = true
+    }
+
+    /// The note to send, or nil when there is nothing to save.
+    mutating func save() -> Pending? {
+        let title = PillComposer.sendable(draft)
+        guard !title.isEmpty else { return nil }
+        let pending = Pending(title: title)
+        self.pending.append(pending)
+        draft = ""
+        editing = false
+        return pending
+    }
+
+    mutating func sending(_ id: UUID) { set(id, failed: false) }
+    mutating func failed(_ id: UUID) { set(id, failed: true) }
+    mutating func sent(_ id: UUID) { pending.removeAll { $0.id == id } }
+
+    private mutating func set(_ id: UUID, failed: Bool) {
+        guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
+        pending[index].failed = failed
+    }
+}
+
+/// Item 173: each account's note entry for this run of the app. It is never written to disk and
+/// never shown under another account.
+@MainActor @Observable
+final class NoteDrafts {
+    static let shared = NoteDrafts()
+    private var entries: [AssistantListAccount: NoteEntry] = [:]
+
+    subscript(account: AssistantListAccount) -> NoteEntry {
+        get { entries[account] ?? NoteEntry() }
+        set { entries[account] = newValue }
     }
 }
 
