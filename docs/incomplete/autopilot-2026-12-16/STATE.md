@@ -81,6 +81,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 04:03 EST: DerivedData cleanup removed 128 folders; free disk 8.7 GiB -> 172 GiB.
 - 04:05 EST: hs108 relay builder (Opus 5.5 medium, 100-turn limit) to finish wiring, gates and mutants; item 108 now also owns bridge/cli.py, bridge/daemon.py, scripts/17-bridge.sh (home-server 7dc899e, local).
 
+- ~04:15 EST, builder 141 fix round 1 (resumed after the restart): fbdae50. B-1 probe: shipped rules already deny .GIT/.Git/COMMONDIR forms (sandbox and Write tool); detector made case-insensitive; N1, N3, N5, N2 fixed; 23/23 mutants caught; lane 2 587 tests 0 failures; build ok. Raw probe output lost in the restart (table kept in the scope note). Sent to the original Fable reviewer for verification.
+- ~04:15 EST: the restart wiped most of the scratchpad (rules.md, mbgate.sh, patches, earlier logs). Lasting rules copy now at docs/incomplete/autopilot-2026-12-16/builder-rules.md.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
