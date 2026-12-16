@@ -124,6 +124,13 @@ enum JobGitGuard {
     }
 
     /// Reads the folder; runs nothing it finds. Arguments: the folder and the start time in seconds.
+    ///
+    /// Item 193: a folder moved into the job folder gets a new ctime, but what is inside it keeps its old times, so a
+    /// nested repo moved in with its folder passed the start-time filter. A `.git` is now reported, whatever its own
+    /// times, when its parent folder changed after the start, or when a folder above it (below the top folder) looks
+    /// moved in: a ctime after the start with an mtime before it (`moved`). A folder that only gained entries is not
+    /// enough above the parent, so a build folder that changes on every run does not flag each nested checkout.
+    /// One `fstat` of each folder the walk already opened; nothing more is read.
     static let script = #"""
 import errno, json, os, re, stat, struct, sys, time
 root, since = sys.argv[1], float(sys.argv[2])
@@ -240,13 +247,18 @@ def walk():
         # The folder's own git folder is elsewhere (a linked worktree or a submodule); it is not read here.
         stop()
         if fresh(rst): add("gitfile", ".git", "the job folder's own .git")
+    moved, near = {"": False}, False
     for path, dirs, files, dfd in os.fwalk(".", dir_fd=top, follow_symlinks=False, onerror=unopened):
         rel = path[2:]
+        if rel:
+            up, dst = moved.get(rel.rpartition("/")[0], False), os.fstat(dfd)
+            moved[rel] = up or dst.st_ctime >= since > dst.st_mtime
+            near = up or fresh(dst)
         for name in list(dirs) + files:
             if isgit(name) and rel != "":
                 st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
                 where = rel + "/" + name
-                if not fresh(st): pass
+                if not (fresh(st) or near): pass
                 elif stat.S_ISDIR(st.st_mode): add("gitdir", where)
                 elif stat.S_ISLNK(st.st_mode): add("gitsymlink", where)
                 else:

@@ -638,4 +638,247 @@ final class TaskLineTests: XCTestCase {
         }
         XCTAssertFalse(item.seen(item.updatedAt).look.canMarkDone)
     }
+
+    // MARK: Item 193, the git check's hold outside the chat
+
+    private static let holdMac = Host(name: "Fixture", hostname: "example.invalid", username: "owner")
+
+    private func holdRules() throws -> TaskRules {
+        let suite = "githold-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let rules = TaskRules(mac: Self.holdMac, user: "agent", defaults: defaults)
+        // A phone whose first job list held no ended job: every end here is checked.
+        rules.gitChecks.takeSnapshot([])
+        return rules
+    }
+
+    /// A finished README test job the README rules close as done with no review.
+    private func verifiedJob(_ id: Int, rules: TaskRules) throws -> Assistant.Job {
+        let job = Assistant.Job(id: id, session: "job-\(id)", repo: "sample", path: "/work/sample", tier: "Light",
+                                model: "opus", task: ReadmeTest.task(18), status: "finished", lastEvent: "stop",
+                                updatedAt: "2026-12-16T10:00:00Z", archivedAt: nil)
+        rules.track(job: id, path: job.path, message: 18, digest: "fixture-digest")
+        XCTAssertTrue(rules.verify(job, actual: "fixture-digest"))
+        XCTAssertFalse(rules.requiresReview(job.path, verified: true))
+        return job
+    }
+
+    /// Every path outside the chat, through the one gate: the auto-done rule, the Tasks line, word, swipe and open,
+    /// the task page's Mark done, Home's lead and digest, and "Open task" in a discussion (`GitHold.opens`). While the
+    /// check runs and after it warns, none marks, closes or opens; "I have looked" frees them all.
+    func testAHeldJobIsNotDoneReadyOrOpenedFromAnyScreen() throws {
+        let rules = try holdRules()
+        let checks = rules.gitChecks
+        let defaults = rules.defaults
+        let job = try verifiedJob(93_001, rules: rules)
+        let item = try XCTUnwrap(TaskItem(job: job))
+
+        func expectHeld(_ words: String, line: UInt = #line) throws {
+            let reported = rules.reporting(item, job: job)
+            XCTAssertEqual(reported.look.state, .ready, "the auto-done rule does not close a held job", line: line)
+            XCTAssertTrue(rules.visibleInJobsCard(job, waiting: WaitingQuestions(), account: AssistantListAccount(Self.holdMac, "agent")),
+                          line: line)
+            let hold = try XCTUnwrap(GitHold.of(job, checks: checks), line: line)
+            XCTAssertEqual(hold, GitHold(job: job.id, words: words), "the chat's words", line: line)
+            let shown = GitHold.line(reported.seen(mac: Self.holdMac.id, defaults: defaults), hold: hold)
+            XCTAssertEqual(shown.look.state, .needsInput, "never Ready for review, Finished or Done", line: line)
+            XCTAssertEqual(GitHold.word(shown, hold: hold), GitHold.word, line: line)
+            XCTAssertFalse(GitHold.canMarkDone(reported, hold: hold), "no swipe Done", line: line)
+            XCTAssertFalse(GitHold.markDone(reported, hold: hold, mac: Self.holdMac.id, defaults: defaults), line: line)
+            XCTAssertNil(TaskSeenStore.record(mac: Self.holdMac.id, job: job.id, defaults: defaults), "nothing marked", line: line)
+            XCTAssertFalse(GitHold.opens(reported, hold: hold), "no page opens", line: line)
+            // Home: Shell's poll notes the list; the lead and the digest read the hold from it.
+            XCTAssertNotNil(TideFocus.pick([job], mac: Self.holdMac.id, rules: rules), line: line)
+            let noted = GitHoldJobs.job(job.id, mac: Self.holdMac.id)
+            XCTAssertEqual(noted, job, line: line)
+            XCTAssertEqual(GitHold.of(noted, checks: checks), hold, line: line)
+            var feed = HomeFeed(account: AssistantListAccount(Self.holdMac, "agent"))
+            feed.observe([job], rules: rules, mac: Self.holdMac.id, defaults: defaults)
+            let digest = try XCTUnwrap(feed.digest, line: line)
+            XCTAssertEqual(digest.needs.map(\.kind), [.question], "the digest says it needs the owner", line: line)
+            XCTAssertEqual(digest.progress.map(\.kind), [], "not ready for review", line: line)
+        }
+
+        guard case .pending(let pending)? = checks.shown(job) else { return XCTFail("the check has not come back") }
+        try expectHeld(pending + "\n" + JobGitCheck.lookedNote)
+        checks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3,
+                                                      findings: [.init(kind: .gitfile, path: "evil/.git", detail: "gitdir: /x")]))
+        guard case .warning(let warning)? = checks.shown(job) else { return XCTFail("the check warned") }
+        XCTAssertTrue(warning.contains("- evil/.git: a .git file"), warning)
+        try expectHeld(warning)
+
+        checks.look(job)
+        XCTAssertNil(GitHold.of(job, checks: checks))
+        let free = rules.reporting(item, job: job)
+        XCTAssertEqual(free.look.state, .done, "item 192's rule is back once the owner has looked")
+        XCTAssertEqual(GitHold.line(free, hold: nil), free)
+        XCTAssertEqual(GitHold.word(free, hold: nil), free.stateWord)
+        XCTAssertTrue(GitHold.opens(free, hold: nil))
+        var finished = try XCTUnwrap(TaskItem(job: Self.job(93_002, "Fix it", status: "finished", event: nil)))
+        XCTAssertTrue(GitHold.canMarkDone(finished, hold: nil))
+        XCTAssertTrue(GitHold.markDone(finished, hold: nil, mac: Self.holdMac.id, defaults: defaults))
+        finished = finished.seen(mac: Self.holdMac.id, defaults: defaults)
+        XCTAssertEqual(finished.look.state, .done)
+        // A hold on another job changes nothing here.
+        let other = GitHold(job: 1, words: "x")
+        XCTAssertTrue(GitHold.opens(free, hold: other))
+        XCTAssertEqual(GitHold.line(free, hold: other), free)
+    }
+
+    /// A failed or idle held job keeps its own word: only the result states turn into the held one.
+    func testAHeldLineKeepsStatesThatAreNotResults() throws {
+        let hold = GitHold(job: 7, words: "w")
+        for (status, event, state) in [("failed", nil, TaskLook.State.failed), ("waiting", "stop", .yourTurn)] as [(String, String?, TaskLook.State)] {
+            let item = try XCTUnwrap(TaskItem(job: Self.job(7, "Fix it", status: status, event: event)))
+            XCTAssertEqual(GitHold.line(item, hold: hold).look.state, state)
+            XCTAssertFalse(GitHold.canMarkDone(item, hold: hold))
+        }
+    }
+
+    /// Source with comments removed.
+    private func appSource(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        return text.components(separatedBy: "\n").map { line in
+            line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? line
+        }.joined(separator: "\n")
+    }
+
+    private func member(_ signature: String, in text: String, line: UInt = #line) throws -> String {
+        let start = try XCTUnwrap(text.range(of: signature), "\(signature) not found", line: line)
+        let end = try XCTUnwrap(text.range(of: "\n    }\n", range: start.upperBound..<text.endIndex), line: line)
+        return String(text[start.lowerBound..<end.upperBound])
+    }
+
+    private func count(_ pattern: String, in text: String) -> Int { text.components(separatedBy: pattern).count - 1 }
+
+    /// Each path outside the chat calls the gate the test above checks; a path that drops it fails here.
+    func testEveryPathOutsideTheChatAsksTheGitHold() throws {
+        let tasks = try appSource("Kessik/Features/Assistant/TasksView.swift")
+        let thread = try appSource("Kessik/Features/Assistant/TaskThreadView.swift")
+        let home = try appSource("Kessik/Features/Assistant/TideHome.swift")
+        let discussion = try appSource("Kessik/Features/Assistant/TaskDiscussionView.swift")
+        let start = try appSource("Kessik/Features/Assistant/JobStart.swift")
+
+        XCTAssertTrue(try member("    func reporting(_ item: TaskItem, job: Assistant.Job) -> TaskItem {", in: start)
+            .contains("JobGitCheck.heldJob(job, checks: gitChecks) == nil"), "the auto-done rule")
+        XCTAssertTrue(try member("    static func of(", in: start).contains("JobGitCheck.heldJob(job, checks: checks)"))
+
+        // Tasks: the list, the word, the swipe, the Done action and every open.
+        XCTAssertTrue(try member("    private var items: [TaskItem] {", in: tasks).contains("GitHold.line("))
+        XCTAssertTrue(try member("    private func secondLine(", in: tasks).contains("GitHold.word(item, hold: hold(item))"))
+        XCTAssertTrue(tasks.contains("if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {"), "the swipe")
+        XCTAssertTrue(try member("    private func markDone(_ item: TaskItem) {", in: tasks)
+            .contains("guard GitHold.markDone(item, hold: hold(item), mac: store.activeMac?.id) else {"))
+        XCTAssertEqual(count("TaskThreadTarget.open(", in: tasks), 1, "the row and the digest row both use open(_:)")
+        XCTAssertTrue(try member("    private func open(_ item: TaskItem) {", in: tasks)
+            .contains("guard GitHold.opens(item, hold: hold(item)) else {"))
+        XCTAssertEqual(count("open(item)", in: tasks), 2)
+        XCTAssertEqual(count("TaskSeenStore.markSeen(", in: tasks), 1, "only the DEBUG sample state")
+        XCTAssertTrue(tasks.contains("TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)"))
+
+        // The task page: Mark done only through the gate, and the held words instead.
+        XCTAssertEqual(count("TaskSeenStore.markSeen(", in: thread), 0)
+        XCTAssertTrue(thread.contains("guard GitHold.markDone(item, hold: hold, mac: store.activeMac?.id) else {"))
+        XCTAssertTrue(thread.contains("if let held = hold {"))
+
+        // Home: the lead, its open, and the digest.
+        XCTAssertTrue(home.contains("private var item: TaskItem? { read.shown.map { GitHold.line($0, hold: hold) } }"))
+        let primary = try member("    private var primary: some View {", in: home)
+        let open = try XCTUnwrap(primary.range(of: "activity = TaskThreadTarget.open("))
+        XCTAssertTrue(primary[..<open.lowerBound].contains("guard GitHold.opens(item, hold: hold) else { return }"))
+        XCTAssertEqual(count("TaskThreadTarget.open(", in: home), 1)
+        XCTAssertTrue(try member("    mutating func observe(", in: home).contains("GitHold.line("))
+        XCTAssertTrue(try member("    static func pick(", in: home).contains("GitHoldJobs.note(jobs, mac: mac)"))
+
+        // A discussion's "Open task": the gate comes before every open.
+        let opening = try member("    private func openTask() async {", in: discussion)
+        let gate = try XCTUnwrap(opening.range(of: "!GitHold.opens(item, hold: held)"))
+        for pattern in ["activity = TaskThreadTarget.open(", "activity = TaskThreadTarget(item: sample"] {
+            let hit = try XCTUnwrap(opening.range(of: pattern), pattern)
+            XCTAssertLessThan(gate.lowerBound, hit.lowerBound, pattern)
+        }
+    }
+
+    // MARK: Item 193, a .git moved into the job folder
+
+    private func shell(_ command: String) -> String {
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(pipe(&fds), 0)
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, fds[1], 1)
+        posix_spawn_file_actions_addclose(&actions, fds[0])
+        let argv = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+        let envp = ["PATH=/usr/bin:/bin", "HOME=" + NSTemporaryDirectory()].map { strdup($0) } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        var pid: pid_t = 0
+        XCTAssertEqual(posix_spawn(&pid, "/bin/sh", &actions, nil, argv, envp), 0)
+        close(fds[1])
+        var output = Data()
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = read(fds[0], &buffer, buffer.count)
+            if count <= 0 { break }
+            output.append(contentsOf: buffer[0..<count])
+        }
+        close(fds[0])
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        return String(decoding: output, as: UTF8.self)
+    }
+
+    private func write(_ text: String, _ name: String, in folder: URL) throws {
+        let url = folder.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    private func times(_ url: URL) throws -> (ctime: Int, mtime: Int) {
+        var info = stat()
+        XCTAssertEqual(lstat(url.path, &info), 0, url.path)
+        return (info.st_ctimespec.tv_sec, info.st_mtimespec.tv_sec)
+    }
+
+    /// N3 of item 191's review, with the real script on this machine's Python: a folder holding a `.git` is moved
+    /// into the job folder after the start time. The moved folder gets a new ctime; the `.git` inside keeps its old
+    /// times, so the old rule (the entry's own times) missed it. A nested repo the job did not touch stays quiet.
+    func testGitGuardReportsAGitMovedInAfterTheStart() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("githold-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        let outside = base.appendingPathComponent("outside")
+        let job = base.appendingPathComponent("job")
+        try write("gitdir: ../x\n", "evil/.git", in: outside)
+        try write("ref: refs/heads/main\n", "deep/a/.git/HEAD", in: outside)
+        try write("ref: refs/heads/main\n", "vendor/lib/.git/HEAD", in: job)
+        try write("# Sample\n", "README.md", in: job)
+        try FileManager.default.createDirectory(at: job.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        Thread.sleep(forTimeInterval: 1.1)
+        let since = Date()
+        let start = Int(since.timeIntervalSince1970.rounded(.down))
+        try FileManager.default.moveItem(at: outside.appendingPathComponent("evil"), to: job.appendingPathComponent("evil"))
+        try FileManager.default.moveItem(at: outside.appendingPathComponent("deep"), to: job.appendingPathComponent("sub/deep"))
+
+        // The premise: each moved-in .git and the folder between keep times before the start.
+        for path in ["evil/.git", "sub/deep/a/.git", "sub/deep/a", "vendor/lib/.git", "vendor/lib", "vendor"] {
+            let t = try times(job.appendingPathComponent(path))
+            XCTAssertLessThan(max(t.ctime, t.mtime), start, path)
+        }
+        let deep = try times(job.appendingPathComponent("sub/deep"))
+        XCTAssertGreaterThanOrEqual(deep.ctime, start, "a move gives the moved folder a new ctime")
+        XCTAssertLessThan(deep.mtime, start)
+
+        let output = shell(JobGitGuard.command(path: job.path, since: since))
+        let report = try XCTUnwrap(JobGitGuard.parse(output), output)
+        XCTAssertTrue(report.complete, output)
+        XCTAssertEqual(Set(report.findings.map { "\($0.kind.rawValue) \($0.path) \($0.detail)" }),
+                       ["gitfile evil/.git gitdir: ../x", "gitdir sub/deep/a/.git "], output)
+
+        // Without a start time every .git is reported, the untouched one too.
+        let full = try XCTUnwrap(JobGitGuard.parse(shell(JobGitGuard.command(path: job.path, since: nil))))
+        XCTAssertEqual(Set(full.findings.map(\.path)), ["evil/.git", "sub/deep/a/.git", "vendor/lib/.git"])
+    }
 }
+

@@ -18,6 +18,9 @@ struct TaskThreadView: View {
     @State private var done: Bool
     @State private var finishing = false
     @State private var launch: SessionLaunch?
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    /// Bumped by "I have looked", so the hold is read again.
+    @State private var gitTick = 0
 
     init(target: TaskThreadTarget, fromDiscussion: Bool = false, onFinish: ((Int, Bool) async -> Bool)? = nil) {
         self.target = target
@@ -49,9 +52,15 @@ struct TaskThreadView: View {
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom) {
-            if item.look.canMarkDone, let job = item.jobID, let stamp = item.updatedAt {
+            if let held = hold {
+                // Item 193: the chat's words and "I have looked" instead of Mark done.
+                GitHoldNote(hold: held) { lookedAtGit() }
+                    .padding(Theme.Space.l)
+                    .background(Theme.background)
+            } else if item.look.canMarkDone, item.jobID != nil, item.updatedAt != nil {
                 Button {
-                    TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: stamp)
+                    // Read again at the tap: a check that came back while the page was open holds it.
+                    guard GitHold.markDone(item, hold: hold, mac: store.activeMac?.id) else { gitTick += 1; return }
                     chats.reviewRevision += 1
                     dismiss()
                 } label: {
@@ -75,6 +84,22 @@ struct TaskThreadView: View {
     }
 
     // MARK: Parts
+
+    /// Item 193: the git check's hold on this job, from the newest job list read for this Mac.
+    private var hold: GitHold? {
+        _ = gitTick
+        _ = chats.reviewRevision
+        guard let mac = store.activeMac, item.jobID != nil else { return nil }
+        let reach = JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected)
+        return GitHold.of(GitHoldJobs.job(item.jobID, mac: mac.id), checks: TaskRules(mac: mac, user: user).gitChecks,
+                          reach: reach)
+    }
+
+    private func lookedAtGit() {
+        guard let mac = store.activeMac, let job = GitHoldJobs.job(item.jobID, mac: mac.id) else { return }
+        TaskRules(mac: mac, user: user).gitChecks.look(job)
+        gitTick += 1
+    }
 
     private var topBar: some View {
         ZStack {
@@ -219,6 +244,28 @@ struct TaskThreadView: View {
         if await onFinish(id, wanted) == false {
             withAnimation(Theme.Motion.quick) { done = !wanted }
         }
+    }
+}
+
+/// Item 193: a held job's git check outside the chat, in the chat's words (plain text, never Markdown), with the
+/// chat's "I have looked".
+struct GitHoldNote: View {
+    let hold: GitHold
+    let looked: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Label { Text(verbatim: hold.words) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .foregroundStyle(Theme.warning)
+            Button("I have looked", action: looked)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("gitHold.looked")
+        }
+        .font(.appFootnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("gitHold.\(hold.job)")
     }
 }
 

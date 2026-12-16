@@ -259,7 +259,9 @@ struct HomeFeed: Equatable {
         guard let account else { return }
         let items = jobs.compactMap { job -> TaskItem? in
             guard let item = TaskItem(job: job) else { return nil }
-            return (rules?.reporting(item, job: job) ?? item).seen(mac: mac, defaults: defaults)
+            // Item 193: a job held by its git check is not counted as ready or done in the digest.
+            return GitHold.line((rules?.reporting(item, job: job) ?? item).seen(mac: mac, defaults: defaults),
+                                hold: GitHold.of(job, checks: rules?.gitChecks))
         }
         digest = TaskDigest.make(items, account: account, since: TaskDigest.since(items, mac: mac, defaults: defaults),
                                  previous: digest)
@@ -291,7 +293,9 @@ struct HomeMissed: Equatable {
 /// The phone already reads these tasks for the tab badge. No second login or home feed.
 enum TideFocus {
     static func pick(_ jobs: [Assistant.Job], mac: UUID?, rules: TaskRules? = nil, now: Date = .now) -> TaskItem? {
-        HomeSuggestion.newest(jobs).filter { $0.archivedAt == nil }
+        // Item 193: Home and the task page read the git check's hold from this list.
+        GitHoldJobs.note(jobs, mac: mac)
+        return HomeSuggestion.newest(jobs).filter { $0.archivedAt == nil }
             .compactMap { job -> TaskItem? in
                 guard let item = TaskItem(job: job) else { return nil }
                 return (rules?.reporting(item, job: job) ?? item).seen(mac: mac)
@@ -333,7 +337,10 @@ struct TideHome<Header: View, Footer: View>: View {
     @Environment(ChatOutbox.self) private var outbox
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var link
+    @Environment(MacLink.self) private var macLink
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    /// Bumped by "I have looked" (item 193).
+    @State private var gitTick = 0
     /// Item 178: the last live task, kept for this account so a failed read shows it as old.
     @State private var kept: HomeKept?
     @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
@@ -385,7 +392,25 @@ struct TideHome<Header: View, Footer: View>: View {
                        reading: feed.pending, readAt: feed.readAt, now: .now)
     }
 
-    private var item: TaskItem? { read.shown }
+    /// The task on Home. Item 193: a job held by its git check is never drawn ready or done here.
+    private var item: TaskItem? { read.shown.map { GitHold.line($0, hold: hold) } }
+
+    /// Item 193: the git check's hold on the task Home shows, read now from the newest job list for this Mac.
+    private var hold: GitHold? {
+        _ = gitTick
+        _ = chats.reviewRevision
+        guard let mac = store.activeMac, let shown = read.shown else { return nil }
+        let reach = JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: macLink.host,
+                                      connected: macLink.state == .connected)
+        return GitHold.of(GitHoldJobs.job(shown.jobID, mac: mac.id), checks: TaskRules(mac: mac, user: user).gitChecks,
+                          reach: reach)
+    }
+
+    private func lookedAtGit() {
+        guard let mac = store.activeMac, let job = GitHoldJobs.job(read.shown?.jobID, mac: mac.id) else { return }
+        TaskRules(mac: mac, user: user).gitChecks.look(job)
+        gitTick += 1
+    }
     private var old: Bool { read.state == .old }
 
     private var connectedAccount: Bool {
@@ -397,7 +422,7 @@ struct TideHome<Header: View, Footer: View>: View {
 
     private var headline: String {
         if let item {
-            if item.verified { return "README test passed" }
+            if item.verified, hold == nil { return "README test passed" }
             return item.title
         }
         if !connectedAccount || suggestions.isEmpty || read.state != .live { return missing.title }
@@ -415,6 +440,7 @@ struct TideHome<Header: View, Footer: View>: View {
                 : "Your Mac is not answering, so this may have changed. Nothing was sent. Open Tasks to read it again."
         }
         if let item {
+            if let hold { return hold.words }
             if item.verified {
                 return item.look.state == .done ? "Verified one new line in README.md. No review needed." :
                     "Verified one new line in README.md. Your settings require review."
@@ -651,7 +677,7 @@ struct TideHome<Header: View, Footer: View>: View {
                 .font(.appBody)
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(3)
-                .lineLimit(4)
+                .lineLimit(hold == nil ? 4 : nil)
         }
         if item != nil || suggestions.isEmpty {
             ViewThatFits(in: .horizontal) {
@@ -798,14 +824,17 @@ struct TideHome<Header: View, Footer: View>: View {
 
     private var primary: some View {
         Button {
-            if let item {
+            if hold != nil {
+                lookedAtGit()
+            } else if let item {
+                guard GitHold.opens(item, hold: hold) else { return }
                 activity = TaskThreadTarget.open(item, mac: store.activeMac?.id)
             } else if needsSettings {
                 settings()
             } else { openChat(false) }
         } label: {
             HStack(spacing: 9) {
-                Text(item?.look.state == .yourTurn && item?.question == nil ? "Ask worker" :
+                Text(hold != nil ? "I have looked" : item?.look.state == .yourTurn && item?.question == nil ? "Ask worker" :
                     item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
                 Image(systemName: "arrow.right")
             }

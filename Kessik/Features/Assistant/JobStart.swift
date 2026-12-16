@@ -304,9 +304,14 @@ struct TaskRules {
     enum Review: String, CaseIterable { case inherit, always, exceptions }
     let defaults: UserDefaults
     let scope: String
+    /// The Mac and login, for the git check's hold (item 193).
+    private let host: Host
+    private let login: String
 
     init(mac: Host, user: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        host = mac
+        login = user
         let parts = [mac.id.uuidString, mac.address, mac.jump?.address ?? "", user]
         scope = "taskRules." + parts.map { Data($0.utf8).base64EncodedString() }.joined(separator: ".")
     }
@@ -509,12 +514,103 @@ extension TaskRules {
         copy.title = "README test"
         if Self.canVerify(job), check.verifiedVersion == job.updatedAt {
             copy.verified = true
-            if !requiresReview(job.path, verified: true) {
+            // Item 193: a job whose git check holds its review is never closed as done here.
+            if !requiresReview(job.path, verified: true), JobGitCheck.heldJob(job, checks: gitChecks) == nil {
                 copy.look = TaskLook(state: .done)
             } else if copy.look.state != .done {
                 copy.look = TaskLook(state: .ready)
             }
         }
         return copy
+    }
+}
+
+extension TaskRules {
+    /// The stored git checks for this Mac and login (item 191).
+    var gitChecks: JobGitCheck { JobGitCheck(mac: host, user: login, defaults: defaults) }
+}
+
+// MARK: Item 193, the git check's hold outside the chat
+
+/// The one gate every screen outside the chat asks before it marks a job done, closes it as done, opens its review or
+/// draws it as ready: the Tasks tab's rows, swipe and digest, Home, the task page's Mark done and "Open task" in a
+/// discussion. It reuses `JobGitCheck.heldJob`, the chat's gate, and shows the chat's words.
+struct GitHold: Equatable {
+    let job: Int
+    /// The chat's words for this job: the check's warning, or while it runs, the line saying so and
+    /// `JobGitCheck.lookedNote`.
+    let words: String
+
+    /// The word a held line shows instead of Ready for review, Finished or Done.
+    static let word = "Look at the git check"
+
+    static func refused(_ job: Int) -> String {
+        "Look at the git check for task #\(job) first. Nothing was opened or marked done."
+    }
+
+    /// Nil when the job is free: not held, warn only, "I have looked" for this end, or no job or checks.
+    static func of(_ job: Assistant.Job?, checks: JobGitCheck?, reach: JobGitCheck.Reach = .ready) -> GitHold? {
+        guard let id = JobGitCheck.heldJob(job, checks: checks), let job, let checks else { return nil }
+        switch checks.shown(job, reach: reach) {
+        case .pending(let text): return GitHold(job: id, words: text + "\n" + JobGitCheck.lookedNote)
+        case .warning(let text): return GitHold(job: id, words: text)
+        case .quiet, nil: return GitHold(job: id, words: JobGitGuard.summary(nil, folder: JobGitGuard.plain(job.path)) ?? "")
+        }
+    }
+
+    /// The line a screen draws. A held result is never Done, Ready for review or Finished: it waits for the owner,
+    /// so it sorts first and has no Done. Other states keep their own words.
+    static func line(_ item: TaskItem, hold: GitHold?) -> TaskItem {
+        guard let hold, item.jobID == hold.job, [.ready, .finished, .done].contains(item.look.state) else { return item }
+        var copy = item
+        copy.look = TaskLook(state: .needsInput)
+        return copy
+    }
+
+    /// The state word of a line: the held word while held.
+    static func word(_ item: TaskItem, hold: GitHold?) -> String? {
+        hold.map { $0.job == item.jobID } == true ? word : item.stateWord
+    }
+
+    static func canMarkDone(_ item: TaskItem, hold: GitHold?) -> Bool {
+        hold == nil && item.look.canMarkDone
+    }
+
+    /// Every Mark done outside the chat: marks the job seen at `updatedAt` only when it is free. False when held.
+    @discardableResult
+    static func markDone(_ item: TaskItem, hold: GitHold?, mac: UUID?, defaults: UserDefaults = .standard) -> Bool {
+        guard hold == nil, let job = item.jobID, item.updatedAt != nil else { return false }
+        TaskSeenStore.markSeen(mac: mac, job: job, updatedAt: item.updatedAt, defaults: defaults)
+        return true
+    }
+
+    /// Every open of a job's review outside the chat: the task page from a row, Home or a discussion.
+    static func opens(_ item: TaskItem, hold: GitHold?) -> Bool { hold.map { $0.job != item.jobID } ?? true }
+}
+
+/// The newest job list read for each Mac, for the screens that draw a task without its job (Home and the task page).
+/// In memory only; filled from Shell's job poll (`TideFocus.pick`) and the Tasks tab.
+enum GitHoldJobs {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var lists: [UUID: [Int: Assistant.Job]] = [:]
+
+    static func note(_ jobs: [Assistant.Job], mac: UUID?) {
+        guard let mac else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        var list = lists[mac] ?? [:]
+        for job in jobs {
+            if let known = list[job.id], let a = TaskItem.parse(known.updatedAt), let b = TaskItem.parse(job.updatedAt),
+               b < a { continue }
+            list[job.id] = job
+        }
+        lists[mac] = list
+    }
+
+    static func job(_ id: Int?, mac: UUID?) -> Assistant.Job? {
+        guard let id, let mac else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return lists[mac]?[id]
     }
 }

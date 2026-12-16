@@ -76,13 +76,56 @@ struct TasksView<Options: View>: View {
         _ = chats.reviewRevision
         let mac = store.activeMac?.id
         let rules = store.activeMac.map { TaskRules(mac: $0, user: user) }
+        let held = holds
         // A repeated or late copy of a job gives way to its newest version.
         return TaskDigest.newest(jobs.compactMap { job -> TaskItem? in
             guard let item = TaskItem(job: job) else { return nil }
             let result = rules?.reporting(item, job: job) ?? item
-            return waiting.applying(result.seen(mac: mac), account: account)
+            // Item 193: a job held by its git check is never drawn Done, Ready for review or Finished here.
+            return GitHold.line(waiting.applying(result.seen(mac: mac), account: account), hold: held[job.id])
         })
             + notes.map(TaskItem.init(note:))
+    }
+
+    /// Item 193: the jobs whose git check holds their review, with the chat's words. Read again on each draw, so a
+    /// result that comes back or "I have looked" shows at once.
+    private var holds: [Int: GitHold] {
+        _ = seenTick
+        guard let mac = store.activeMac else { return [:] }
+        let checks = TaskRules(mac: mac, user: user).gitChecks
+        let reach = gitReach(mac)
+        var held = [Int: GitHold]()
+        for job in jobs { if let hold = GitHold.of(job, checks: checks, reach: reach) { held[job.id] = hold } }
+        return held
+    }
+
+    private func gitReach(_ mac: Host) -> JobGitCheck.Reach {
+        JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected)
+    }
+
+    /// The hold on one line, read now: the row, its swipe and its open use this.
+    private func hold(_ item: TaskItem) -> GitHold? {
+        _ = seenTick
+        guard let mac = store.activeMac, let id = item.jobID else { return nil }
+        let job = jobs.first { $0.id == id && $0.updatedAt == item.updatedAt } ?? jobs.first { $0.id == id }
+        return GitHold.of(job, checks: TaskRules(mac: mac, user: user).gitChecks, reach: gitReach(mac))
+    }
+
+    /// Item 193: opens the task page unless the job is held; a held job opens nothing and says why.
+    private func open(_ item: TaskItem) {
+        guard GitHold.opens(item, hold: hold(item)) else {
+            error = item.jobID.map(GitHold.refused)
+            return
+        }
+        thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
+    }
+
+    /// "I have looked" for the end the hold is on, as in the chat.
+    private func lookedAtGit(_ job: Int) {
+        guard let mac = store.activeMac, let found = jobs.first(where: { $0.id == job }) else { return }
+        TaskRules(mac: mac, user: user).gitChecks.look(found)
+        if error == GitHold.refused(job) { error = nil }
+        withAnimation(Theme.Motion.standard) { seenTick += 1 }
     }
 
     private var shown: [TaskItem] {
@@ -153,6 +196,7 @@ struct TasksView<Options: View>: View {
             chats.tasksGroup = nil
         }
         .onChange(of: thread) { seenTick += 1; if thread == nil { refreshID += 1 } }
+        .onChange(of: jobs, initial: true) { _, list in GitHoldJobs.note(list, mac: store.activeMac?.id) }
         .onChange(of: DigestInput(loaded: loaded, items: items, removed: removedJobs), initial: true) { _, input in
             guard input.loaded else { return }
             digest = TaskDigest.make(input.items, account: account,
@@ -462,12 +506,17 @@ struct TasksView<Options: View>: View {
         } else {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 ring(item)
-                Button {
-                    thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
-                } label: {
-                    rowText(item)
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Button {
+                        open(item)
+                    } label: {
+                        rowText(item)
+                    }
+                    .buttonStyle(.plain)
+                    if let held = hold(item) {
+                        GitHoldNote(hold: held) { lookedAtGit(held.job) }
+                    }
                 }
-                .buttonStyle(.plain)
             }
             .contextMenu {
                 if let job = item.jobID {
@@ -481,9 +530,9 @@ struct TasksView<Options: View>: View {
                     Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
                 }
                 .tint(item.isNote ? Theme.danger : Theme.textSecondary)
-                if item.look.canMarkDone, let job = item.jobID {
+                if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {
                     // Item 137: a result the owner does not need to open is marked Done here.
-                    Button { markDone(job, updatedAt: item.updatedAt) } label: {
+                    Button { markDone(item) } label: {
                         Label("Done", systemImage: "checkmark")
                     }
                     .tint(Theme.online)
@@ -562,7 +611,7 @@ struct TasksView<Options: View>: View {
             return Text(verbatim: "Retried as #\(retry.jobID ?? 0)").fontWeight(.medium).foregroundStyle(Theme.textSecondary)
                 + Text(verbatim: " \u{00B7} " + (retry.stateWord ?? "")).foregroundStyle(Theme.textSecondary)
         }
-        let label = item.question?.setup == true ? "Setup pending" : item.stateWord
+        let label = item.question?.setup == true ? "Setup pending" : GitHold.word(item, hold: hold(item))
         let word = label.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
         // The standard start, wait and stop events repeat the state word.
         let repeatsState = ["needs", "started", "stop"].contains(item.lastEvent ?? "")
@@ -693,7 +742,7 @@ struct TasksView<Options: View>: View {
                 .frame(width: 44, height: 20)
             Button {
                 guard !missing else { return }
-                thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
+                open(item)
             } label: {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(verbatim: item.title)
@@ -760,9 +809,12 @@ struct TasksView<Options: View>: View {
         #endif
     }
 
-    /// A swipe can also mark a reviewed task as done.
-    private func markDone(_ job: Int, updatedAt: String?) {
-        TaskSeenStore.markSeen(mac: store.activeMac?.id, job: job, updatedAt: updatedAt)
+    /// A swipe can also mark a reviewed task as done, unless the job's git check holds it (item 193).
+    private func markDone(_ item: TaskItem) {
+        guard GitHold.markDone(item, hold: hold(item), mac: store.activeMac?.id) else {
+            error = item.jobID.map(GitHold.refused)
+            return
+        }
         withAnimation(Theme.Motion.standard) { seenTick += 1 }
     }
 
