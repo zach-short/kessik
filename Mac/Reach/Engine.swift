@@ -18,6 +18,7 @@ struct Source: Identifiable {
     let app: Product
     let title: String
     let lines: [String]
+    var sectionDetails: [Int: String]? = nil
 }
 
 struct Project: Identifiable {
@@ -69,6 +70,7 @@ struct Answer: Equatable {
 
 struct Conversation {
     var projects: [Project]
+    var sourceLabels = Set<String>()
     var savedNotes: [UUID: [String]] = [:]
     var index = 0
     var project: Project { projects[index] }
@@ -77,13 +79,25 @@ struct Conversation {
     var show: Product?
     private var omitted = Set<String>()
     private var last = ""
-    private var pending: (Product, [String], String)?
-    var choices: [String] { pending?.1 ?? [] }
+    private enum Decision {
+        case line(Product), destination, project
+    }
+    private struct Pending {
+        let decision: Decision
+        let options: [String]
+        let request: String
+        let selected: [Product: String]
+        let context: Answer?
+    }
+    private var pending: Pending?
+    private(set) var missingSource: Product?
+    var choices: [String] { pending?.options ?? [] }
 
     init(_ projects: [Project]) { self.projects = projects }
     mutating func stop(_ message: String = "Stopped. Nothing was sent.") {
         answer = nil
         pending = nil
+        missingSource = nil
         show = nil
         last = ""
         omitted = []
@@ -98,61 +112,121 @@ struct Conversation {
     mutating func ask(_ request: String) {
         var q = request.key.trimmingCharacters(in: CharacterSet(charactersIn: "?.!"))
         show = nil
+        missingSource = nil
         if Self.movieRequest(q) { stop("Select one test window in Reach to start a video."); return }
         if handleNote(request, q) { return }
         guard !q.isEmpty, q.utf8.count <= 512 else { stop("Use a short request."); return }
-        if ["stop", "stop recording", "cancel", "never mind"].contains(q) { stop(); return }
-        if let pending, let n = Int(q), pending.1.indices.contains(n - 1) {
-            self.pending = nil
-            resolve(pending.2, selection: (pending.0, pending.1[n - 1]))
+        if ["stop", "stop recording", "cancel", "never mind", "please stop"].contains(q) { stop(); return }
+        if let choice = pending, let selection = clarification(q, options: choice.options) {
+            pending = nil
+            answer = choice.context
+            var selected = choice.selected
+            switch choice.decision {
+            case .line(let app):
+                selected[app] = selection
+                resolve(choice.request, selected)
+            case .destination:
+                resolve(choice.request + " for " + selection.key, selected)
+            case .project:
+                ask(selection + " " + choice.request)
+            }
             return
         }
         pending = nil
-        if ["other project", "the other project", "switch projects"].contains(q) {
-            guard projects.count == 2 else { stop("Choose a project by name."); return }
-            index = 1 - index
-            let previous = answer
-            let omissions = omitted
-            answer = nil
-            if previous?.literal != nil {
-                recall(notes.count - 1)
-                if let destination = previous?.destination, answer != nil { ask("enter in " + destination) }
+        q = q.replacingOccurrences(of: #"^(?:(?:actually|sorry|please|no|i meant|i mean)[, ]+)+"#,
+                                    with: "", options: .regularExpression)
+        let other = q.matches(#"^(?:(?:use|try|switch to) )?(?:the )?other project(?: instead)?$|^switch projects$"#)
+        if other {
+            guard projects.count == 2 else {
+                if projects.count < 2 { stop("There is no other project in this selection."); return }
+                askFor(.project, projects.map(\.name), "", "Which project?")
                 return
             }
-            guard !last.isEmpty else { stop("Switched to " + project.name); return }
-            resolve(last)
-            guard answer != nil else { return }
-            if previous?.destination != nil && answer?.canDraft != true {
-                stop("Review the source separately before preparing a draft.")
-                return
-            }
-            answer?.destination = previous?.destination
-            answer?.question = previous?.question ?? true
-            for removal in omissions.sorted() { resolve(removal) }
-            if answer?.destination != nil { status = "Local draft. Nothing sent." }
+            switchProject(1 - index)
             return
-        } else {
-            let names = projects.indices.filter { i in
-                (" " + q + " ").contains(" " + projects[i].name.key + " ")
+        }
+        let names = projects.indices.filter { i in
+            (" " + q.terms.joined(separator: " ") + " ").contains(" " + projects[i].name.terms.joined(separator: " ") + " ")
+        }
+        if names.count > 1 {
+            var rest = q
+            for i in names { rest = rest.replacingOccurrences(of: projects[i].name.key, with: "") }
+            askFor(.project, names.map { projects[$0].name }, rest, "Which project?")
+            return
+        }
+        if let i = names.first {
+            q = q.replacingOccurrences(of: projects[i].name.key, with: "").key
+            if q.terms.allSatisfy({ ["use", "with", "in", "for", "try", "project", "the", "switch", "to", "instead"].contains($0) }) {
+                switchProject(i)
+                return
             }
-            guard names.count < 2 else { stop("Name one project."); return }
-            if let i = names.first {
-                if index != i { answer = nil; last = "" }
-                index = i
-                q = (" " + q + " ").replacingOccurrences(of: " " + project.name.key + " ", with: " ").trimmed
-                if q.isEmpty { stop("Switched to " + project.name); return }
-            }
+            if index != i { stop(); index = i }
         }
         resolve(q)
     }
 
-    private mutating func resolve(_ q: String, selection: (Product, String)? = nil) {
-        let words = Set(q.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+    private func clarification(_ text: String, options: [String]) -> String? {
+        if let n = Int(text), options.indices.contains(n - 1) { return options[n - 1] }
+        if Question(text).unsafe { return nil }
+        let ordinals = ["first", "second", "third", "fourth", "fifth"]
+        if let i = ordinals.firstIndex(where: text.terms.contains), options.indices.contains(i) { return options[i] }
+        let words = text.terms.filter { !["the", "one", "please", "use", "instead", "actually", "i", "mean", "meant"].contains($0) }
+        let matches = Question.matches(words, in: options)
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private mutating func switchProject(_ i: Int) {
+        let previous = answer
+        let omissions = omitted
+        let query = last
+        stop("Switched to " + projects[i].name)
+        index = i
+        if previous?.literal != nil {
+            recall(notes.count - 1)
+            if let destination = previous?.destination, answer != nil { ask("enter in " + destination) }
+            return
+        }
+        guard !query.isEmpty else { return }
+        resolve(query)
+        guard answer != nil else { return }
+        if previous?.destination != nil && answer?.canDraft != true {
+            stop("Review the source separately before preparing a draft.")
+            return
+        }
+        answer?.destination = previous?.destination
+        answer?.question = previous?.question ?? true
+        for removal in omissions.sorted() { resolve(removal) }
+        if answer?.destination != nil { status = "Local preview. Manual transfer required." }
+    }
+
+    private mutating func askFor(_ decision: Decision, _ options: [String], _ q: String,
+                                 _ prompt: String, _ selected: [Product: String] = [:]) {
+        pending = Pending(decision: decision, options: options, request: q, selected: selected, context: answer)
+        answer = nil
+        status = prompt
+    }
+
+    private mutating func source(_ app: Product) -> Source? {
+        guard let snapshot = project.sources[app] else {
+            stop("Add a \(app.rawValue) snapshot.")
+            missingSource = app
+            return nil
+        }
+        guard snapshot.lines.contains(where: { !$0.trimmed.isEmpty }) else {
+            stop("The \(app.rawValue) snapshot is empty. Choose a readable source.")
+            return nil
+        }
+        return snapshot
+    }
+
+    private mutating func resolve(_ q: String, _ selected: [Product: String] = [:]) {
+        let intent = Question(q, ignoring: sourceLabels)
+        let words = intent.words
         let apps = Product.allCases.filter { words.contains($0.rawValue.lowercased()) ||
-            ($0 == .terminal && !words.isDisjoint(with: ["terminal", "iterm"])) }
+            ($0 == .terminal && intent.log) || ($0 == .browser && words.contains("browser")) }
         let chats = apps.filter(\.chat)
-        guard chats.count < 2, words.isDisjoint(with: ["send","submit","post","paste","run","delete","execute","type","stop","cancel","not","never"]) else {
-            stop("Use one destination. Reach only reads snapshots and prepares local drafts.")
+        guard !intent.unsafe else {
+            stop("Reach does not support that action. You can look up local evidence or prepare an unsent preview.")
             return
         }
         if q.matches("^(bring|focus|raise|switch to|show window|open) ") {
@@ -163,10 +237,11 @@ struct Conversation {
             status = "Check the window before you bring it forward."
             return
         }
-        var a = answer?.literal == nil ? (answer ?? Answer(project: project.name)) : Answer(project: project.name)
+        let previous = answer?.literal == nil ? answer : nil
+        var a = previous ?? Answer(project: project.name)
         if q.matches("^(omit|remove|drop|leave out) ") {
-            if q.contains("check") || q.contains("failure") { a.failure = nil }
-            else if q.contains("section") || q.contains("guide") { a.section = nil; a.detail = nil }
+            if q.contains("check") || q.contains("failure") || q.contains("line 1") { a.failure = nil }
+            else if q.contains("section") || q.contains("guide") || q.contains("line 2") { a.section = nil; a.detail = nil }
             else if q.contains("line") || q.contains("detail") {
                 if a.detail != nil { a.detail = nil } else { a.section = nil }
             } else { stop("Specify the check, section or detail."); return }
@@ -176,44 +251,82 @@ struct Conversation {
             status = "Updated locally."
             return
         }
-        let draft = !chats.isEmpty || !words.isDisjoint(with: ["draft","question","handoff","ask"])
-        let failed = !words.isDisjoint(with: ["failed","fails","failing","failure","broke","broken","failures"])
-        let matching = !words.isDisjoint(with: ["matching","match","related","corresponding"])
-        let search = matching || q.matches("^(find|locate|look up|where is|search|show me) ")
-        guard failed || search || draft else { stop("Try a failed check, a search or a draft."); return }
-        if failed || search { omitted = [] }
-        if failed || (a.failure == nil && (matching || (draft && a.section == nil && !search))) {
+        if chats.count > 1 {
+            let request = q.terms.filter { !["claude", "chatgpt", "or"].contains($0) }.joined(separator: " ")
+            askFor(.destination, chats.map(\.rawValue), request, "Which draft destination?", selected)
+            return
+        }
+        let direct = intent.direct
+        let wantsReference = intent.guide && (intent.failure || direct.isEmpty)
+        let lookup = !intent.failure && !wantsReference && (intent.lookup || intent.guide || intent.log || intent.buildStatus)
+        let reuseFailure = wantsReference && !intent.failure && previous?.failure != nil
+        let needsFailure = intent.failure || wantsReference || (intent.draft && !lookup && previous == nil)
+        guard needsFailure || lookup || intent.draft else {
+            stop("Reach supports local checks, guide lookups and unsent drafts. Try asking what went wrong.")
+            return
+        }
+        if needsFailure || lookup {
             a = Answer(project: project.name)
-            guard let source = project.sources[.terminal] else { stop("Add an iTerm2 snapshot."); return }
-            let failures = source.lines.filter {
-                $0.key.matches(#"^(?:\[?fail(?:ed|ure)?\]?|error|x|✗|×|✘)[ :\t-]+\S|^.+\s(?:failed|failure|\[fail\])$"#)
-                && !$0.key.matches(#"^(?:0|no|none|[0-9]+ (?:tests?|checks?))\s"#)
+            omitted = []
+        }
+        var selections = selected
+        if reuseFailure {
+            a.failure = previous?.failure
+        } else if needsFailure {
+            guard let terminal = source(.terminal) else { return }
+            var failures = terminal.lines.filter { Question.failureName($0) != nil }
+            if intent.failure && !intent.topic.isEmpty {
+                failures = Question.matches(intent.topic, in: failures)
             }
-            guard let line = choose(failures, .terminal, q, selection) else { return }
+            if words.contains("latest") || words.contains("last") { failures = Array(failures.suffix(1)) }
+            if words.contains("first") { failures = Array(failures.prefix(1)) }
+            guard let line = choose(failures, .terminal, q, selections) else { return }
             a.failure = line
+            selections[.terminal] = line
         }
-        if search && (!failed || matching || apps.contains(.browser)) {
-            let app: Product = matching || apps.contains(.browser) ? .browser :
-                (apps.contains(.terminal) ? .terminal : .browser)
-            guard let source = project.sources[app] else { stop("Add a \(app.rawValue) snapshot."); return }
-            let needle: String
-            if matching {
-                needle = (a.failure ?? "").key
-                    .replacingOccurrences(of: #"^(?:\[?fail(?:ed|ure)?\]?|error|x|✗|×|✘)[ :\t-]+|\s(?:failed|failure|\[fail\])$"#,
-                                          with: "", options: .regularExpression).trimmed
+        if wantsReference || lookup {
+            let app: Product = (intent.log || intent.buildStatus) && !intent.guide ? .terminal : .browser
+            guard let snapshot = source(app) else { return }
+            let lines = snapshot.lines
+            let candidates: [String]
+            if wantsReference, let failure = a.failure {
+                let headings = snapshot.sectionDetails.map { details in
+                    lines.indices.filter { details[$0] != nil }.map { lines[$0] }
+                } ?? lines
+                candidates = Question.reference(for: failure, in: headings)
+            } else if app == .terminal && intent.topic.isEmpty && !intent.lookup {
+                let evidence = intent.buildStatus ? lines.filter {
+                    Question.failureName($0) != nil || $0.key.matches(#"\b(pass|passed|ok|success|succeeded|failed)\b"#)
+                } : lines
+                guard !evidence.isEmpty else { stop("No check status in iTerm2."); return }
+                let count = words.contains("last") || words.contains("latest") ? 1 : 6
+                a.section = evidence.suffix(count).joined(separator: "\n")
+                a.sectionApp = app
+                candidates = []
+            } else if !direct.isEmpty {
+                let literal = Question.matches(direct, in: lines)
+                candidates = literal.isEmpty && direct != intent.topic ? Question.matches(intent.topic, in: lines) : literal
             } else {
-                needle = q.replacingOccurrences(of: #"^(find|locate|look up|where is|search|show me) (?:for )?| (?:in |on )?(chrome|iterm2|terminal)$|^chrome "#,
-                                                with: "", options: .regularExpression).trimmed
+                stop("What should I look up in Chrome?")
+                return
             }
-            guard !needle.isEmpty else { stop("Enter a search phrase."); return }
-            let hits = source.lines.filter { $0.key.contains(needle) }
-            guard let line = choose(hits, app, q, selection), let i = source.lines.firstIndex(of: line) else { return }
-            a.section = line
-            a.sectionApp = app
-            a.detail = source.lines.indices.contains(i + 1) ? source.lines[i + 1] : nil
+            if a.section == nil {
+                guard let line = choose(candidates, app, q, selections),
+                      let i = lines.firstIndex(of: line) else { return }
+                a.section = line
+                a.sectionApp = app
+                if let details = snapshot.sectionDetails {
+                    a.detail = details[i].flatMap { $0.isEmpty ? nil : $0 }
+                } else if app == .browser && lines.indices.contains(i + 1) {
+                    a.detail = lines[i + 1]
+                }
+            }
         }
-        if draft {
-            guard let dest = chats.first?.rawValue ?? a.destination else { stop("Choose Claude or ChatGPT."); return }
+        if intent.draft {
+            guard let dest = chats.first?.rawValue ?? a.destination else {
+                askFor(.destination, ["Claude", "ChatGPT"], q, "Which draft destination?", selections)
+                return
+            }
             a.destination = dest
             if words.contains("handoff") { a.question = false }
             if words.contains("question") { a.question = true }
@@ -223,27 +336,19 @@ struct Conversation {
             return
         }
         answer = a
-        status = a.destination != nil ? "Local draft. Nothing sent." : "Found in the selected snapshot."
-        if failed || search || last.isEmpty {
-            last = q
-        } else if draft && a.section == nil && a.failure != nil {
-            last = "which check failed"
-        }
+        if a.destination != nil { status = "Local preview. Manual transfer required. Nothing sent." }
+        else if let app = a.sectionApp { status = "Found in \(app.rawValue) / \(project.sources[app]?.title ?? project.name)." }
+        else { status = "Found in iTerm2 / \(project.sources[.terminal]?.title ?? project.name)." }
+        if needsFailure || lookup || last.isEmpty { last = q }
     }
 
     private mutating func choose(_ hits: [String], _ app: Product, _ q: String,
-                                 _ selection: (Product, String)?) -> String? {
+                                 _ selected: [Product: String]) -> String? {
+        if let selection = selected[app], hits.filter({ $0 == selection }).count == 1 { return selection }
         if hits.count == 1 { return hits[0] }
-        if let selection, selection.0 == app, hits.filter({ $0 == selection.1 }).count == 1 { return selection.1 }
-        answer = nil
-        last = ""
-        pending = nil
-        if hits.isEmpty { status = "No matching line in \(app.rawValue)." }
-        else if Set(hits).count != hits.count { status = "Identical lines. Select a narrower source." }
-        else {
-            pending = (app, hits, q)
-            status = "Which line in \(app.rawValue)?"
-        }
+        if hits.isEmpty { stop("No matching line in \(app.rawValue). Check the selected snapshot.") }
+        else if Set(hits).count != hits.count { stop("Identical lines in \(app.rawValue). Select a narrower source.") }
+        else { askFor(.line(app), hits, q, "Which line in \(app.rawValue)?", selected) }
         return nil
     }
 }

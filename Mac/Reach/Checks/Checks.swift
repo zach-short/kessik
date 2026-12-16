@@ -194,6 +194,7 @@ struct Checks {
         try chrome()
         try cases()
         try visible()
+        try localQuestions()
         try await interruption()
         try notes()
         try await movieCheck()
