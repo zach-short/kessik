@@ -31,3 +31,32 @@ The Kessik gates are green. Tests: with the setting OFF the start path makes the
 
 - Whether to turn the setting on, and when to retire the old path.
 - From the reconciliation: item 12's "one card that updates in place in the chat" against the primary-thread design (item 126: job detail lives in the Tasks tab, the chat keeps a task line); item 13's automatic "Answered for you" lines against the 2026-12-16 rule that the Answer pill appears only after a tap; and signed Allow and Deny in the app against item 113's choice of no buttons for permission prompts.
+
+## Close-out, 2026-12-16
+
+Built on Opus 5.5, branch row-195-build, from main 998d58b.
+
+What was already present: the bridge client (`BridgeLink.previewStart`, `startTestJob`, `signed`), the target check and payloads (`Bridge.checkedStartTarget`, `signedStartPayload`, AssistantModels.swift item 144 section), and the tmux start in `ChatView.start`. Nothing of the setting or the chat's bridge path existed.
+
+What changed and why:
+- Setting "Start jobs through the bridge" (`SettingsKey.bridgeStart`, default `bridgeStartDefault = false`), in Settings > Tabs > Assistant. Registry entry `job.start-through-bridge`, class `deny` (`AgentDenied.bridgeStart`).
+- The start step moved from `ChatView.start` into `JobStart.launch` / `startDirect` / `startThroughBridge` behind a `JobStartCalls` protocol (`LinkStartCalls` in BridgeLink.swift is the real one), so both paths are recorded in tests. `startDirect` is the old code, call for call.
+- ON: connect, the repo list only when the home folder is unknown, `JobStart.check` (second layer), `start-preview`, the app's own target check, the signature (`start-freetext`, app unlock context, as item 144), `start`, then the clock read for the item 191 git check. The reply must name this job: number, `job-N` session, `job/N` branch, a clone named `job-N` in standard form, else it fails. `needs-trust` opens the job terminal as before; `exited` fails.
+- A bridge refusal becomes `JobStart.Rejected("the bridge refused: <the bridge's first line, home shown as ~, at most 140 chars>")`, so the card's `start failed:` note (200 chars) keeps the whole reason. No path retries on tmux.
+- Git check (141, 191, 193, 194): `JobGitCheck.Record.clone` keeps the clone; `JobGitCheck.folder(job)` is what the check reads and names, so a bridge job is checked in its clone. Tmux jobs keep `job.path`.
+- `Bridge.StartScope` (`.test` keeps item 144's rules; `.job` checks an absolute standard path in ~/Developer named for the repo and a model in `JobStart.models`).
+
+Measured: baseline on main (only the test added): SHA-256 of main's admin commands for one job (repo list, tmux start, clock) = c628aba00d5e9bafcf4e3f54480d981351e079eb7c2b57faf313e4222f5e8762. After: `testOffMakesMainsCalls` records the same hash, 4 calls (connect plus those 3). ON records exactly 5: connect, start-preview, sign, start, clock.
+Mutants (one combined run, each caught by its own test): default ON (testTheSettingIsOff...), fallback to tmux on refusal (testARefusal...: tmux calls seen), unsigned start (testOnMakesExactly...: no approval, 4 calls), git check on main checkout (testTheGitCheckReadsTheClone...).
+Gates: xcodegen ok; check-public clean; Kessik Home 680 tests, 1 skipped, 0 failures, exit 0; Kessik build succeeded; git diff --check clean.
+
+Decisions to confirm (each one line to reverse):
+- Effort: the bridge needs one and a card has none; `Bridge.jobEffort = "high"` for every bridge job. The tmux path passes no effort.
+- The clock read after a bridge start is kept (one `date +%s`), so the git check reads only files changed since the start.
+- With the setting ON, a typed "run a test task" no longer approves its card by itself (`runRequestedTest` returns); the card waits for a tap, because a bridge start is a signature. No README digest is tracked for a bridge job (the README check reads the main checkout, which a bridge job does not change), so it never shows as verified.
+
+Left owed:
+- A live start through the installed bridge in ~/Developer/sandbox/kessik-test, by the owner (needs the phone's approval key).
+- MacLink.run has a 20 s limit (not owned here); a slow bridge start (fetch, clone, up to 8 s pane read) can time out after the job started. The card then says failed while the job runs; the bridge refuses a second start of the card.
+- The home agent learns job ends from its own job-event hook, which the bridge's job settings do not install (item 107 territory), so the git check of a bridge job runs only once the job list shows the job ended.
+- A main checkout under ~/Projects is refused by the bridge (shown as its reason).

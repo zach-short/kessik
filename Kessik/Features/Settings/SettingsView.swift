@@ -28,6 +28,10 @@ enum SettingsKey {
     static let remotePad = "remotePad"
     /// Set once the launch splash has played on this phone. A cold install sees it once. See `KessikApp`.
     static let hasSeenSplash = "hasSeenSplash"
+    /// Item 195: Approve starts the job through the bridge on the Mac (`JobStart.startThroughBridge`) in place of
+    /// tmux. Off by default; only the owner turns it on, here. The agent registry marks it deny (`AgentDenied`).
+    static let bridgeStart = "jobs.startThroughBridge"
+    static let bridgeStartDefault = false
 }
 
 /// The pages of Settings, so code can open one (item 105): `SettingsView` takes a path of them,
@@ -89,6 +93,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.assistantEnabled) private var assistantEnabled = false
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
+    @AppStorage(SettingsKey.bridgeStart) private var bridgeStart = SettingsKey.bridgeStartDefault
     @State private var setup: TabSetup?
     /// The pages pushed over the first list. A place card can start Settings on a page.
     @State private var path: [SettingsPage] = []
@@ -252,6 +257,10 @@ struct SettingsView: View {
             NavigationLink {
                 TabSettings(title: "Assistant") {
                     AssistantSection()
+                    CalmCard {
+                        CalmRow { Toggle("Start jobs through the bridge", isOn: $bridgeStart) }
+                    }
+                    CalmFootnote("Approve asks the bridge on the Mac to start the job in its own copy of the repo, signed with your Face ID key. If the bridge refuses, the job does not start. Off starts jobs as before.")
                     CalmCard {
                         SetupRow(title: "Set up the Assistant") { setup = .assistant }
                     }

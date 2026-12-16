@@ -518,3 +518,238 @@ final class FactSharingTests: XCTestCase {
         XCTAssertEqual(bridge.calls, [])
     }
 }
+
+// MARK: - Item 195: the calls one Approve makes to start its job
+
+/// Records every call a start makes and answers like the Mac. Synthetic paths and replies only.
+@MainActor
+private final class RecordedStartCalls: JobStartCalls {
+    var calls: [String] = []
+    var home = "/Users/owner"
+    /// What `start-preview` and `start` answer. Nil: a good reply for the payload that came.
+    var previewReply: String?
+    var startReply: String?
+    var badTarget = false
+    let signature: [String: Any] = ["v": 1, "kind": "start-freetext", "sig": "c2lnbmF0dXJl", "key": "approval-biometric"]
+
+    func connect() async throws { calls.append("connect") }
+
+    func run(_ command: String) async throws -> String {
+        calls.append(command)
+        if command == JobStart.reposCommand { return "\(home)\n\(JobStartCallTests.path)\n" }
+        if command == JobGitCheck.clockCommand { return "1765900000\n" }
+        if command.hasPrefix(Bridge.program + " start-preview ") {
+            if let previewReply { return previewReply }
+            let p = try JobStartCallTests.payload(command, verb: "start-preview")
+            let base = String(repeating: "a", count: 40), home = String(repeating: "b", count: 40)
+            let target = badTarget ? "start:41:" + String(repeating: "0", count: 64) : Bridge.startTarget(
+                card: p["card"] as! Int, repo: p["repo"] as! String, path: p["path"] as! String, model: p["model"] as! String,
+                effort: p["effort"] as! String, base: base, claudeHome: home, task: p["task"] as! String)
+            return #"{"ok": true, "card": 41, "base": "\#(base)", "claude_home": "\#(home)", "level": 2, "target": "\#(target)"}"#
+        }
+        if command.hasPrefix(Bridge.program + " start ") {
+            return startReply ?? #"{"ok": true, "job": 41, "session": "job-41", "clone": "/Users/owner/Developer/sandbox/jobs/job-41", "branch": "job/41", "base": "aaaa", "level": 2, "state": "started"}"#
+        }
+        if command.contains(Tmux.startedMarker) { return Tmux.startedMarker + "\n" }
+        return ""
+    }
+
+    func sign(target: String, level: Int, job: Int) async throws -> [String: Any] {
+        calls.append("sign \(target) \(level) \(job)")
+        return signature
+    }
+}
+
+@MainActor
+final class JobStartCallTests: XCTestCase {
+    static let home = "/Users/owner"
+    static let path = "/Users/owner/Developer/acme/widget"
+    static let clone = "/Users/owner/Developer/sandbox/jobs/job-41"
+    static let job = Assistant.JobSpec(id: 41, session: "job-41", repo: "widget", path: path, tier: "Default",
+                                       model: "opus", task: "Fix the broken link in the README.")
+    /// Measured on main (12a692b + this test only, 2026-12-16): the SHA-256 of the admin login commands main's
+    /// `ChatView.start` builds for `job` with no home folder known yet: the repo list, the tmux start, the clock.
+    static let mainTranscript = "c628aba00d5e9bafcf4e3f54480d981351e079eb7c2b57faf313e4222f5e8762"
+
+    static func payload(_ command: String, verb: String) throws -> [String: Any] {
+        let prefix = Bridge.program + " \(verb) ", suffix = " || true"
+        guard command.hasPrefix(prefix), command.hasSuffix(suffix) else { throw Bridge.BadArgument() }
+        var b64 = String(command.dropFirst(prefix.count).dropLast(suffix.count))
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b64 += String(repeating: "=", count: (4 - b64.count % 4) % 4)
+        let data = try XCTUnwrap(Data(base64Encoded: b64))
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func launch(_ calls: RecordedStartCalls, bridge: Bool, home: String? = "/Users/owner",
+                        current: @escaping () -> Bool = { true }) async throws -> JobStart.Launched {
+        try await JobStart.launch(Self.job, throughBridge: bridge, home: home, testDigest: nil, calls: calls,
+                                  current: current, learned: { _ in })
+    }
+
+    override func setUp() {
+        super.setUp()
+        JobStart.remember(repos: [Self.path], home: Self.home)
+    }
+
+    // The setting off: the same calls as main, byte for byte.
+
+    func testOffMakesMainsCalls() async throws {
+        let calls = RecordedStartCalls()
+        var learned: String?
+        let launched = try await JobStart.launch(Self.job, throughBridge: false, home: nil, testDigest: nil, calls: calls,
+                                                 current: { true }, learned: { learned = $0 })
+        XCTAssertEqual(calls.calls.first, "connect")
+        let transcript = calls.calls.dropFirst().joined(separator: "\n--\n")
+        let digest = SHA256.hash(data: Data(transcript.utf8)).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(digest, Self.mainTranscript, "the tmux path must make main's calls")
+        XCTAssertEqual(calls.calls.count, 4)
+        XCTAssertFalse(calls.calls.contains { $0.contains("home-bridge") || $0.hasPrefix("sign") })
+        XCTAssertEqual(learned, Self.home)
+        XCTAssertEqual(launched, JobStart.Launched(session: "job-41", folder: Self.path, clone: nil, needsTrust: false,
+                                                   clock: "1765900000\n"))
+    }
+
+    // The setting on: start-preview, the signature, a signed start, the clock, and nothing else.
+
+    func testOnMakesExactlyPreviewThenASignedStartForThatCard() async throws {
+        let calls = RecordedStartCalls()
+        let launched = try await launch(calls, bridge: true)
+        XCTAssertEqual(calls.calls.count, 5, "\(calls.calls)")
+        XCTAssertEqual(calls.calls[0], "connect")
+        let preview = try Self.payload(calls.calls[1], verb: "start-preview")
+        XCTAssertEqual(Set(preview.keys), ["card", "repo", "path", "model", "effort", "task"])
+        XCTAssertEqual(preview["card"] as? Int, 41)
+        XCTAssertEqual(preview["path"] as? String, Self.path)
+        XCTAssertEqual(preview["repo"] as? String, "widget")
+        XCTAssertEqual(preview["model"] as? String, "opus")
+        XCTAssertEqual(preview["effort"] as? String, Bridge.jobEffort)
+        XCTAssertEqual(preview["task"] as? String, Self.job.task)
+        let target = Bridge.startTarget(card: 41, repo: "widget", path: Self.path, model: "opus", effort: Bridge.jobEffort,
+                                        base: String(repeating: "a", count: 40), claudeHome: String(repeating: "b", count: 40),
+                                        task: Self.job.task)
+        XCTAssertEqual(calls.calls[2], "sign \(target) 2 41", "the app signs the target it computed, at the preview's level")
+        var start = try Self.payload(calls.calls[3], verb: "start")
+        let approval = try XCTUnwrap(start.removeValue(forKey: "approval") as? [String: Any])
+        XCTAssertEqual(NSDictionary(dictionary: approval), NSDictionary(dictionary: calls.signature), "the start is signed")
+        XCTAssertEqual(NSDictionary(dictionary: start), NSDictionary(dictionary: preview), "the start is the previewed payload")
+        XCTAssertEqual(calls.calls[4], JobGitCheck.clockCommand)
+        XCTAssertFalse(calls.calls.contains { $0.contains("tmux") || $0 == JobStart.reposCommand })
+        XCTAssertEqual(launched, JobStart.Launched(session: "job-41", folder: Self.clone, clone: Self.clone,
+                                                   needsTrust: false, clock: "1765900000\n"))
+    }
+
+    func testOnFollowsTheTrustStateTheBridgeReturns() async throws {
+        let calls = RecordedStartCalls()
+        calls.startReply = #"{"ok": true, "job": 41, "session": "job-41", "clone": "\#(Self.clone)", "branch": "job/41", "state": "needs-trust"}"#
+        let launched = try await launch(calls, bridge: true)
+        XCTAssertTrue(launched.needsTrust)
+        XCTAssertEqual(launched.clone, Self.clone)
+    }
+
+    // A refusal: the bridge's reason, and nothing started anywhere else.
+
+    func testARefusalShowsTheBridgesReasonAndStartsNothing() async throws {
+        let refusals = [
+            ("start", "Refused: the breaker is on (the owner turned it on)", "the breaker is on"),
+            ("start", "Refused: free disk is 6.2 GB, below 10 GB", "free disk is 6.2 GB, below 10 GB"),
+            ("start", "Refused: the signature does not verify with any approval key", "the signature does not verify"),
+            ("start", "Refused: the job did not start: needs-trust for /Users/owner/Developer/sandbox/jobs/job-41",
+             "the job did not start: needs-trust for ~/Developer/sandbox/jobs/job-41"),
+            ("start-preview", "Refused: the path must be inside ~/Developer", "the path must be inside ~/Developer"),
+        ]
+        for (verb, error, reason) in refusals {
+            let calls = RecordedStartCalls()
+            let reply = #"{"ok": false, "error": "\#(error)"}"#
+            if verb == "start" { calls.startReply = reply } else { calls.previewReply = reply }
+            do {
+                _ = try await launch(calls, bridge: true)
+                XCTFail("\(error) must throw")
+            } catch {
+                XCTAssertTrue(error is JobStart.Rejected, "\(error)")
+                XCTAssertTrue(error.localizedDescription.contains("the bridge refused: " + reason), error.localizedDescription)
+                XCTAssertLessThanOrEqual(error.localizedDescription.count, 200, "the card note keeps all of it")
+            }
+            XCTAssertFalse(calls.calls.contains { $0.contains("tmux") || $0.contains(Tmux.startedMarker) },
+                           "no fallback to the tmux start: \(calls.calls)")
+            XCTAssertFalse(calls.calls.contains(JobGitCheck.clockCommand))
+            XCTAssertEqual(calls.calls.filter { $0.hasPrefix("sign") }.count, verb == "start" ? 1 : 0)
+        }
+    }
+
+    func testAPreviewThatDoesNotMatchIsNeverSignedOrStarted() async throws {
+        let calls = RecordedStartCalls()
+        calls.badTarget = true
+        do { _ = try await launch(calls, bridge: true); XCTFail("must throw") } catch {}
+        XCTAssertEqual(calls.calls.count, 2, "\(calls.calls)")
+    }
+
+    func testAReplyForAnotherJobIsAFailureNotAFollow() async throws {
+        for reply in [#"{"ok": true, "job": 42, "session": "job-42", "clone": "/Users/owner/Developer/sandbox/jobs/job-42", "branch": "job/42", "state": "started"}"#,
+                      #"{"ok": true, "job": 41, "session": "job-41", "clone": "/Users/owner/Developer/sandbox/jobs/../x/job-41", "branch": "job/41", "state": "started"}"#,
+                      #"{"ok": true, "job": 41, "session": "job-41", "branch": "job/41", "state": "started"}"#,
+                      #"{"ok": true, "job": 41, "session": "job-41", "clone": "\#(Self.clone)", "branch": "job/41", "state": "exited"}"#] {
+            let calls = RecordedStartCalls()
+            calls.startReply = reply
+            do { _ = try await launch(calls, bridge: true); XCTFail("must throw: \(reply)") } catch {}
+            XCTAssertFalse(calls.calls.contains { $0.contains("tmux") }, reply)
+        }
+    }
+
+    func testTheSecondLayerCheckRunsBeforeTheBridge() async throws {
+        let calls = RecordedStartCalls()
+        var job = Self.job
+        job.task = "/compact everything"
+        do {
+            _ = try await JobStart.launch(job, throughBridge: true, home: Self.home, testDigest: nil, calls: calls,
+                                          current: { true }, learned: { _ in })
+            XCTFail("must throw")
+        } catch {}
+        XCTAssertEqual(calls.calls, ["connect"], "JobStart.check refuses before any bridge call")
+        let other = RecordedStartCalls()
+        do { _ = try await launch(other, bridge: true, current: { false }); XCTFail("must throw") } catch {}
+        XCTAssertEqual(other.calls, ["connect"], "another active Mac: nothing sent")
+    }
+
+    // The setting.
+
+    func testTheSettingIsOffByDefaultAndTheAgentCannotChangeIt() throws {
+        XCTAssertFalse(SettingsKey.bridgeStartDefault)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "item195-\(UUID().uuidString)"))
+        XCTAssertFalse(defaults.bool(forKey: SettingsKey.bridgeStart))
+        let entry = try XCTUnwrap(AgentSurface.entry("job.start-through-bridge"))
+        XCTAssertEqual(entry.safety, .deny)
+        XCTAssertNil(entry.target)
+        XCTAssertNil(AgentRouter.resolve(id: entry.id, remote: true))
+        XCTAssertNil(AppCard.make(.init(id: entry.id), remote: true))
+    }
+
+    // Items 141, 191, 193, 194: the git check reads the clone the bridge returned.
+
+    func testTheGitCheckReadsTheCloneOfABridgeJob() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "item195-\(UUID().uuidString)"))
+        var mac = Host(name: "Mac", hostname: "example.invalid", username: "owner")
+        mac.id = UUID()
+        let checks = JobGitCheck(mac: mac, user: "agent", defaults: defaults)
+        checks.takeSnapshot([])
+        func job(_ id: Int) -> Assistant.Job {
+            Assistant.Job(id: id, session: "job-\(id)", repo: "widget", path: Self.path, tier: "Default", model: "opus",
+                          task: "Fix it", status: "finished", lastEvent: "stop", updatedAt: "2026-12-16T09:00:00Z", archivedAt: nil)
+        }
+        checks.noteStart(job: 41, path: Self.path, clock: "1765900000", clone: Self.clone)
+        checks.noteStart(job: 40, path: Self.path, clock: "1765900000")
+        XCTAssertEqual(checks.folder(job(41)), Self.clone)
+        XCTAssertEqual(checks.folder(job(40)), Self.path, "a tmux job keeps its folder")
+        XCTAssertNotNil(checks.start(job(41)), "the clock still dates the check")
+        guard case .pending(let words)? = checks.shown(job(41)) else { return XCTFail("pending") }
+        XCTAssertTrue(words.contains(Self.clone))
+        var read: [String] = []
+        let task = checks.run([job(41), job(40)], reach: .ready, check: { path, _ in
+            read.append(path)
+            return JobGitGuard.Report(complete: true, checked: 1, findings: [])
+        }, posted: {})
+        await task?.value
+        XCTAssertEqual(read, [Self.clone, Self.path])
+        XCTAssertFalse(checks.holds(job(41)), "a clean check of the clone releases the review")
+    }
+}

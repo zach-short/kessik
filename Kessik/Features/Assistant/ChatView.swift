@@ -13,6 +13,8 @@ struct ChatView: View {
     @Environment(\.openAgentTarget) private var openTarget
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
+    /// Item 195: Approve starts the job through the bridge. Off by default.
+    @AppStorage(SettingsKey.bridgeStart) private var bridgeStart = SettingsKey.bridgeStartDefault
     let target: ChatTarget
     /// The shell owns navigation and the composer for the primary conversation.
     let root: Bool
@@ -2007,7 +2009,8 @@ struct ChatView: View {
                 rules.scope == TaskRules(mac: active, user: user).scope && rules.permitsTest(path) &&
                 link.host.id == mac.id && link.host.sameLogin(as: mac) && link.host.jump == mac.jump
         }
-        guard busyCard == nil, current() else { return }
+        // Item 195: with bridge starts on, a typed request never signs a start by itself. The card waits for a tap.
+        guard !bridgeStart, busyCard == nil, current() else { return }
         busyCard = card.id
         defer { busyCard = nil }
         guard let expected = await ReadmeTest.digest(path, append: ReadmeTest.line(sent.message), link: link),
@@ -2017,11 +2020,13 @@ struct ChatView: View {
     }
 
     /// Approve, then start the job in tmux over the admin login. The assistant's user sends only fields;
-    /// `JobStart` checks them and builds the command here.
+    /// `JobStart` checks them and builds the command here. With bridge starts on (item 195) the bridge starts
+    /// it instead, signed, in its own clone; the choice is read once, at the tap.
     private func approve(_ card: Assistant.Card, edits: [String: Any]?,
                          test: (rules: TaskRules, expected: String)? = nil) async {
         guard let mac = store.activeMac else { return }
         let owner = user
+        let throughBridge = bridgeStart
         busyCard = card.id
         defer { busyCard = nil; checkingUsage = nil }
         error = nil
@@ -2069,8 +2074,10 @@ struct ChatView: View {
                     }
                 }
                 // A manual approval of the unchanged test still gets a verified result.
-                var expected = test?.expected
-                if edits == nil, let message = card.messageId,
+                // Item 195: a bridge job works in its clone, so the README digest of the main checkout says
+                // nothing about it, and no README check is kept for it.
+                var expected = throughBridge ? nil : test?.expected
+                if !throughBridge, edits == nil, let message = card.messageId,
                    ReadmeTest.matches(card, message: message, path: job.path), ReadmeTest.matches(job, card: card) {
                     guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
                           let digest = await ReadmeTest.digest(job.path, append: ReadmeTest.line(message), link: link),
@@ -2079,7 +2086,7 @@ struct ChatView: View {
                     }
                     expected = digest
                 }
-                try await start(job, on: mac, testDigest: expected)
+                try await start(job, on: mac, testDigest: expected, throughBridge: throughBridge)
                 if let expected {
                     TaskRules(mac: mac, user: owner).track(job: job.id, path: job.path,
                                                            message: card.messageId, digest: expected)
@@ -2100,31 +2107,19 @@ struct ChatView: View {
         }
     }
 
-    private func start(_ job: Assistant.JobSpec, on mac: Host, testDigest: String?) async throws {
-        _ = try await link.ensureConnected()
-        if assistant.macHome == nil, let output = try? await link.run(JobStart.reposCommand) {
-            assistant.macHome = JobStart.parseRepos(output)?.home
+    /// The start step (item 195 moved its calls to `JobStart`, unchanged for the tmux path). A bridge refusal throws
+    /// here like any failure: the card gets the bridge's reason and nothing starts in tmux.
+    private func start(_ job: Assistant.JobSpec, on mac: Host, testDigest: String?, throughBridge: Bool) async throws {
+        let calls = LinkStartCalls(link: link)
+        let current = {
+            link.host.id == mac.id && link.host.sameLogin(as: mac) && link.host.jump == mac.jump &&
+                store.activeMac?.id == mac.id && !Task.isCancelled
         }
-        guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
-              store.activeMac?.id == mac.id, !Task.isCancelled else {
-            throw JobStart.Rejected(reason: "the active Mac changed")
-        }
-        let arguments = try JobStart.claudeArguments(for: job, home: assistant.macHome ?? "", testDigest: testDigest)
-        // Item 191: the job's start time for the git check comes from the Mac's clock, never the phone's.
-        // It is read after the start, so a slow read cannot hold the start up; the 120 s margin covers the gap.
-        let output = try await link.run(Tmux.startDetachedCommand(name: job.session, path: job.path, claudeArguments: arguments))
-        let parsed = Tmux.parseStart(output)
-        if parsed == .started || parsed == .needsTrust {
-            let clock = try? await link.run(JobGitCheck.clockCommand)
-            JobGitCheck(mac: mac, user: user).noteStart(job: job.id, path: job.path, clock: clock)
-        }
-        switch parsed {
-        case .started, .alreadyRunning: break
-        case .needsTrust: open(job: job.id)   // Claude Code asks to trust a new folder; only a person can answer
-        case .exitedAtOnce: throw JobStart.Rejected(reason: "Claude Code ended as soon as it started")
-        case .noTmux: throw JobStart.Rejected(reason: "tmux is not installed on the Mac")
-        case nil: throw JobStart.Rejected(reason: "the Mac did not say whether it started")
-        }
+        let learned = { (home: String) in assistant.macHome = home }
+        let launched = try await JobStart.launch(job, throughBridge: throughBridge, home: assistant.macHome,
+                                                 testDigest: testDigest, calls: calls, current: current, learned: learned)
+        JobGitCheck(mac: mac, user: user).noteStart(job: job.id, path: job.path, clock: launched.clock, clone: launched.clone)
+        if launched.needsTrust { open(job: job.id) }   // Claude Code asks to trust a new folder; only a person can answer
     }
 
     private func reject(_ card: Assistant.Card) async {

@@ -208,6 +208,7 @@ enum AgentDenied: String, CaseIterable {
     #if KESSIK_HOME
     case assistantUser, assistantTab, capabilitiesToggle, approvalLevel, approvalKey, approvalPin, breaker
     case privacyTaint, privacySenderNotes, jobApprove, jobStart, draftSend, chatPurge, factDelete, factAdd
+    case bridgeStart
     #endif
 
     var entry: AgentSurfaceEntry {
@@ -236,6 +237,7 @@ enum AgentDenied: String, CaseIterable {
         case .chatPurge: .denied("chat.purge", "Purge a chat", "A delete with no undo. Yours, in Recently deleted")
         case .factDelete: .denied("fact.delete", "Delete a fact", "Yours, in About me")
         case .factAdd: .denied("fact.add", "Add a fact", "Yours, in About me, or tell the assistant to remember")
+        case .bridgeStart: .denied("job.start-through-bridge", "Start jobs through the bridge", "How every job starts. Yours, in Settings > Tabs > Assistant")
         #endif
         }
     }

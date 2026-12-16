@@ -859,6 +859,36 @@ extension Bridge {
         var state: String
     }
 
+    /// Who a start is for (item 195). `.test` is the test job sheet of item 144: tier `own` repos and Haiku only.
+    /// `.job` is an approved chat job: the bridge checks the folder itself, and the app checks the shape here.
+    enum StartScope { case test, job }
+
+    /// The thinking level of an approved job started through the bridge (item 195). The bridge needs one (item
+    /// 201) and a job card carries none, so this one constant is it until a card names its own level.
+    static let jobEffort = "high"
+
+    /// The reply of `start` for an approved job (bridge/start.py `run`): the job number, its tmux session, its
+    /// clone and branch, and the state the pane showed (`started`, `needs-trust` or `exited`).
+    struct JobStarted: Decodable, Equatable {
+        var job: Int
+        var session: String
+        var clone: String
+        var branch: String
+        var state: String
+    }
+
+    /// The clone of the reply, or a refusal when the reply is not for this job: its number, session `job-N`,
+    /// branch `job/N` and an absolute clone folder named `job-N`, in standard form.
+    static func checkedJobStarted(_ reply: JobStarted, job: Int, session: String) throws -> String {
+        let clone = reply.clone
+        guard reply.job == job, reply.session == session, session == "job-\(job)", reply.branch == "job/\(job)",
+              clone.hasPrefix("/"), (clone as NSString).standardizingPath == clone, !clone.contains("/."),
+              (clone as NSString).lastPathComponent == "job-\(job)" else {
+            throw StartRefused(reason: "The bridge's reply does not name job \(job). Look at the Mac before you start it again.")
+        }
+        return clone
+    }
+
     /// The app refused before anything was signed or sent. `reason` is one calm line.
     struct StartRefused: LocalizedError, Equatable {
         var reason: String
@@ -879,13 +909,24 @@ extension Bridge {
     }
 
     /// The fields checked the way the bridge parses them, so a bad start never leaves the phone.
-    static func checkedStartFields(_ f: StartFields) throws {
+    static func checkedStartFields(_ f: StartFields, scope: StartScope = .test) throws {
         guard (1...999_999_999).contains(f.card) else { throw StartRefused(reason: "The card number must be 1 to 999999999.") }
-        guard let repo = startRepos.first(where: { $0.name == f.repo }) else { throw StartRefused(reason: "That repo is not in the test list.") }
-        guard f.path.hasPrefix("/"), f.path.hasSuffix("/Developer/" + repo.folder), !f.path.contains("..") else {
-            throw StartRefused(reason: "The repo folder on the Mac is not what the app expects.")
+        switch scope {
+        case .test:
+            guard let repo = startRepos.first(where: { $0.name == f.repo }) else { throw StartRefused(reason: "That repo is not in the test list.") }
+            guard f.path.hasPrefix("/"), f.path.hasSuffix("/Developer/" + repo.folder), !f.path.contains("..") else {
+                throw StartRefused(reason: "The repo folder on the Mac is not what the app expects.")
+            }
+            guard startModels.contains(f.model) else { throw StartRefused(reason: "That model is not allowed for a test job.") }
+        case .job:
+            // The bridge refuses anything else too (bridge/start.py `check_repo`): an absolute path in standard
+            // form, inside ~/Developer, whose folder name is the repo name.
+            guard f.path.hasPrefix("/"), (f.path as NSString).standardizingPath == f.path, !f.path.contains("/."),
+                  f.path.contains("/Developer/"), (f.path as NSString).lastPathComponent == f.repo else {
+                throw StartRefused(reason: "The job folder is not a repo folder in ~/Developer named for its repo.")
+            }
+            guard JobStart.models.contains(f.model) else { throw StartRefused(reason: "That model is not allowed for a job.") }
         }
-        guard startModels.contains(f.model) else { throw StartRefused(reason: "That model is not allowed for a test job.") }
         guard startEfforts.contains(f.effort) else { throw StartRefused(reason: "That effort is not allowed.") }
         guard !f.task.contains("\0"),
               f.task.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count >= 8,
@@ -916,22 +957,22 @@ extension Bridge {
     }
 
     /// The `start-preview` payload: the fields, no approval and no tier.
-    static func startPreviewPayload(_ f: StartFields) throws -> [String: Any] {
-        try checkedStartFields(f)
+    static func startPreviewPayload(_ f: StartFields, scope: StartScope = .test) throws -> [String: Any] {
+        try checkedStartFields(f, scope: scope)
         return fieldPayload(f)
     }
 
     /// The `start` payload: the preview payload plus exactly one key, `approval`.
-    static func startPayload(_ f: StartFields, approval: [String: Any]) throws -> [String: Any] {
-        var payload = try startPreviewPayload(f)
+    static func startPayload(_ f: StartFields, approval: [String: Any], scope: StartScope = .test) throws -> [String: Any] {
+        var payload = try startPreviewPayload(f, scope: scope)
         payload["approval"] = approval
         return payload
     }
 
     /// The target to sign, or a refusal. The preview must be for this card, carry two 40 hex commits,
     /// and name the target the app computes itself from the fields and those commits.
-    static func checkedStartTarget(_ f: StartFields, preview: StartPreview) throws -> String {
-        try checkedStartFields(f)
+    static func checkedStartTarget(_ f: StartFields, preview: StartPreview, scope: StartScope = .test) throws -> String {
+        try checkedStartFields(f, scope: scope)
         guard preview.card == f.card else { throw StartRefused(reason: "The preview is for another card. Nothing was signed.") }
         guard isLowerHex40(preview.base), isLowerHex40(preview.claudeHome) else {
             throw StartRefused(reason: "The preview commits are not valid. Nothing was signed.")
@@ -946,10 +987,10 @@ extension Bridge {
 
     /// Checks the preview, then asks `signer` (target, level) for the approval. The signer never runs
     /// when the check refuses.
-    static func signedStartPayload(_ f: StartFields, preview: StartPreview,
+    static func signedStartPayload(_ f: StartFields, preview: StartPreview, scope: StartScope = .test,
                                    signer: (String, Int) async throws -> [String: Any]) async throws -> [String: Any] {
-        let target = try checkedStartTarget(f, preview: preview)
-        return try startPayload(f, approval: try await signer(target, preview.level))
+        let target = try checkedStartTarget(f, preview: preview, scope: scope)
+        return try startPayload(f, approval: try await signer(target, preview.level), scope: scope)
     }
 
     /// The first line of the bridge's reason: a leading "Refused: " dropped, the Mac home shown as "~", at most 200 characters.
@@ -1157,6 +1198,9 @@ struct JobGitCheck {
         var missed: Int?
         /// The quiet "not checked" line for an end before the check was on screen once.
         var quietShown: Bool?
+        /// Item 195: the job's own clone, as the bridge's start reply named it. The check reads this folder, not
+        /// the main checkout the job list names. Nil for a job Kessik started in tmux itself.
+        var clone: String?
     }
 
     /// Whether this phone can run the check for a job now.
@@ -1236,12 +1280,20 @@ struct JobGitCheck {
 
     /// Notes when Kessik started the job, from the Mac's clock. The first start a phone saw is kept: a second start
     /// of the same job (it was already running) must not move the time later and hide files.
-    func noteStart(job: Int, path: String, clock: String?) {
-        guard let start = Self.macStart(clock) else { return }
+    /// Item 195: a start through the bridge also notes the clone the bridge returned, once.
+    func noteStart(job: Int, path: String, clock: String?, clone: String? = nil) {
+        let start = Self.macStart(clock)
+        guard start != nil || clone != nil else { return }
         var record = record(job: job, path: path) ?? Record()
-        guard record.start == nil else { return }
-        record.start = start.timeIntervalSince1970
-        save(record, job: job, path: path)
+        let old = record
+        if let start, record.start == nil { record.start = start.timeIntervalSince1970 }
+        if let clone, record.clone == nil { record.clone = clone }
+        if record != old { save(record, job: job, path: path) }
+    }
+
+    /// The folder the git check reads: the job's clone when the bridge started it (item 195), else its folder.
+    func folder(_ job: Assistant.Job) -> String {
+        record(job: job.id, path: job.path)?.clone ?? job.path
     }
 
     func start(_ job: Assistant.Job) -> Date? {
@@ -1272,7 +1324,7 @@ struct JobGitCheck {
         if record.end != job.updatedAt { record.missed = nil }
         record.end = job.updatedAt
         record.missed = report == nil ? (record.missed ?? 0) + 1 : nil
-        record.summary = JobGitGuard.summary(report, folder: JobGitGuard.plain(job.path))
+        record.summary = JobGitGuard.summary(report, folder: JobGitGuard.plain(folder(job)))
         if record.summary != nil { record.looked = nil }
         save(record, job: job.id, path: job.path)
         return record.summary
@@ -1284,7 +1336,7 @@ struct JobGitCheck {
         let record = record(job: job.id, path: job.path)
         if record?.end == job.updatedAt, let summary = record?.summary { return .warning(summary) }
         guard due(job) else { return nil }
-        let folder = JobGitGuard.plain(job.path)
+        let folder = JobGitGuard.plain(self.folder(job))
         switch reach {
         case .ready:
             return .pending("Kessik is checking \(folder) for git files the job left. "
@@ -1358,7 +1410,7 @@ struct JobGitCheck {
         for job in due { Self.running.insert(key(job: job.id, path: job.path)) }
         return Task { @MainActor in
             for job in due {
-                let report = await check(job.path, start(job))
+                let report = await check(folder(job), start(job))
                 finish(job, report: report)
                 Self.running.remove(key(job: job.id, path: job.path))
                 posted()

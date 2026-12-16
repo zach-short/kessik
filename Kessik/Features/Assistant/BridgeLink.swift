@@ -272,3 +272,18 @@ extension BridgeLink {
         return try await call(Bridge.StartResult.self, "start", payload: payload)
     }
 }
+
+/// The calls of an approved job's start (item 195), on the admin login. Only `ChatView.approve` makes one, after
+/// the owner's tap on Approve; the signature uses the app unlock context, as the test job does (item 144).
+@MainActor
+struct LinkStartCalls: JobStartCalls {
+    let link: MacLink
+
+    func connect() async throws { _ = try await link.ensureConnected() }
+
+    func run(_ command: String) async throws -> String { try await link.run(command) }
+
+    func sign(target: String, level: Int, job: Int) async throws -> [String: Any] {
+        try await BridgeLink(link: link).signed(kind: Bridge.startKind, target: target, level: level, reason: "Start job \(job)")
+    }
+}

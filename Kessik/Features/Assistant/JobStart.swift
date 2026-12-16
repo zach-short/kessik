@@ -297,6 +297,115 @@ enum JobStart {
 }
 
 
+// MARK: - The start of an approved job (item 195)
+
+/// The calls one start makes on the admin login. `ChatView` passes the open link and the approval key
+/// (`LinkStartCalls`); tests pass a recorder, so the calls of each path are pinned.
+@MainActor
+protocol JobStartCalls {
+    func connect() async throws
+    func run(_ command: String) async throws -> String
+    /// The approval for a bridge start: the target signed with the Face ID key (the app unlock context, item 144).
+    func sign(target: String, level: Int, job: Int) async throws -> [String: Any]
+}
+
+extension JobStart {
+    /// What a start left: the session, the folder the job works in, whether Claude Code asks to trust the folder
+    /// (only a person answers that), and the Mac's clock after the start (item 191).
+    struct Launched: Equatable {
+        var session: String
+        /// The main checkout for a start in tmux; the clone the bridge returned for a bridge start.
+        var folder: String
+        var clone: String?
+        var needsTrust: Bool
+        var clock: String?
+    }
+
+    /// The one choice of path for an approved job: the bridge when the owner's setting is on, else tmux. Either path's
+    /// failure is the start's failure; nothing here retries on the other path.
+    @MainActor static func launch(_ job: Assistant.JobSpec, throughBridge: Bool, home: String?, testDigest: String?,
+                                  calls: JobStartCalls, current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+        if throughBridge {
+            return try await startThroughBridge(job, home: home, calls: calls, current: current, learned: learned)
+        }
+        return try await startDirect(job, home: home, testDigest: testDigest, calls: calls, current: current, learned: learned)
+    }
+
+    /// The start in tmux, as Kessik did it before item 195, call for call: the repo list when the home folder is
+    /// not known yet, the tmux command, then the clock. `current` is the caller's active-Mac check; `learned` hears
+    /// the home folder as soon as it is read.
+    @MainActor static func startDirect(_ job: Assistant.JobSpec, home: String?, testDigest: String?, calls: JobStartCalls,
+                            current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+        try await calls.connect()
+        let home = await knownHome(home, calls: calls, learned: learned)
+        guard current() else { throw Rejected(reason: "the active Mac changed") }
+        let arguments = try claudeArguments(for: job, home: home ?? "", testDigest: testDigest)
+        // Item 191: the job's start time for the git check comes from the Mac's clock, never the phone's.
+        // It is read after the start, so a slow read cannot hold the start up; the 120 s margin covers the gap.
+        let output = try await calls.run(Tmux.startDetachedCommand(name: job.session, path: job.path, claudeArguments: arguments))
+        let parsed = Tmux.parseStart(output)
+        var clock: String?
+        if parsed == .started || parsed == .needsTrust {
+            clock = try? await calls.run(JobGitCheck.clockCommand)
+        }
+        switch parsed {
+        case .started, .alreadyRunning, .needsTrust: break
+        case .exitedAtOnce: throw Rejected(reason: "Claude Code ended as soon as it started")
+        case .noTmux: throw Rejected(reason: "tmux is not installed on the Mac")
+        case nil: throw Rejected(reason: "the Mac did not say whether it started")
+        }
+        return Launched(session: job.session, folder: job.path, clone: nil, needsTrust: parsed == .needsTrust, clock: clock)
+    }
+
+    /// The start through the bridge (item 195, design 2.8): `start-preview`, the app's own target check, the
+    /// signature, then `start`, and the clock after a start the bridge reports. Kessik's `check` runs first, as a
+    /// second layer. A refusal, a bad reply or any other failure throws: this never falls back to `startDirect`.
+    @MainActor static func startThroughBridge(_ job: Assistant.JobSpec, home: String?, calls: JobStartCalls,
+                                   current: () -> Bool, learned: (String) -> Void) async throws -> Launched {
+        try await calls.connect()
+        let home = await knownHome(home, calls: calls, learned: learned)
+        guard current() else { throw Rejected(reason: "the active Mac changed") }
+        try check(job, home: home ?? "")
+        let fields = Bridge.StartFields(card: job.id, repo: job.repo, path: job.path, model: job.model,
+                                        effort: Bridge.jobEffort, task: job.task)
+        let reply: Bridge.JobStarted
+        do {
+            let ask = try Bridge.line("start-preview", payload: try Bridge.startPreviewPayload(fields, scope: .job))
+            let preview = try Bridge.decode(Bridge.StartPreview.self, from: try await calls.run(Bridge.command(ask)))
+            guard current() else { throw Rejected(reason: "the active Mac changed. Nothing was signed") }
+            let payload = try await Bridge.signedStartPayload(fields, preview: preview, scope: .job) { target, level in
+                try await calls.sign(target: target, level: level, job: job.id)
+            }
+            guard current() else { throw Rejected(reason: "the active Mac changed. Nothing was started") }
+            let start = try Bridge.line("start", payload: payload)
+            reply = try Bridge.decode(Bridge.JobStarted.self, from: try await calls.run(Bridge.command(start)))
+        } catch let refused as Bridge.Refused {
+            throw Rejected(reason: refusal(refused, home: home))
+        }
+        let clone = try Bridge.checkedJobStarted(reply, job: job.id, session: job.session)
+        switch reply.state {
+        case "started", "needs-trust": break
+        case "exited": throw Rejected(reason: "Claude Code ended as soon as it started")
+        default: throw Rejected(reason: "the bridge did not say whether it started")
+        }
+        let clock = try? await calls.run(JobGitCheck.clockCommand)
+        return Launched(session: reply.session, folder: clone, clone: clone, needsTrust: reply.state == "needs-trust", clock: clock)
+    }
+
+    /// The bridge's own reason, short enough that the card's note (200 characters) keeps all of it.
+    static func refusal(_ refused: Bridge.Refused, home: String?) -> String {
+        let line = Bridge.startRefusalLine(refused.detail, home: home)
+        return line.isEmpty ? "the bridge refused the start" : "the bridge refused: " + String(line.prefix(140))
+    }
+
+    @MainActor private static func knownHome(_ home: String?, calls: JobStartCalls, learned: (String) -> Void) async -> String? {
+        guard home == nil else { return home }
+        guard let output = try? await calls.run(reposCommand), let found = parseRepos(output)?.home else { return nil }
+        learned(found)
+        return found
+    }
+}
+
 /// Rules apply to explicit requests from this phone. No timer, model reply or
 /// restored chat can authorize a start. The mini resolves the configured model.
 struct TaskRules {
