@@ -57,6 +57,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 03:0x EST, builder 141 (Opus 5.5 medium): stopped by API safeguards ([cyber]) before any edit; worktree agent-afcfe5f8adc58d187 clean, branch row-141-build has no commits. Cause, inferred: the brief asked to reproduce the escape chain. One relaunch with a defensive-only brief (no reproduction; unit-test detection), Opus 5.5 medium, lane 2. If stopped again: hold 141 for the owner (Cyber Verification access, or build elsewhere).
 
+- ~04:15 EST, builder 140 (Opus 5.5 medium, one resume after the 60-turn limit): commits ba811ff (work), 18fce3b (lists 2.1.348 from a P11 match). 144 files incl. 45 screens; code +590/-13 in 10 files. Gates: Kessik Home 577 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic half); diff --check clean; check-job-reply pass (230 screens, 35 scenarios, 3 tables). Found: replies off on main for 2.1.347+ (list and the new bundle path layout). P11 2.1.348: 22/22 cells match, 35/35 dialogs unknown, live send 81 ms. Mutants: 8 Perl + 1 Swift, each passes main and fails branch. test-weakening: none. Open: N5; owner question on scheduling p11.sh and auto-listing. Deep review launched (Fable 5.2 high, auditor, lane 1).
+
 ## Judgment calls
 
 - 03:20 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
