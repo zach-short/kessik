@@ -91,6 +91,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~05:05 EST, builder 128 fix round 2: fd3ba9c. T1 restored (R1-R3 each killed alone), N1 (no scenePhase, tap resets), N3 wording; 45 frozen cases main 17 wrong -> 0, answers 6/6; 21 mutants killed; lane 1 588 tests 0 failures. Sent to the same Fable reviewer for final verification.
 - ~05:10 EST, hs108 relay builder (Opus 5.5 medium, 100-turn limit hit once): 091ef6d on row-108-build (wiring 9c27ce4, writer check ae50e62, close-out). bridge-test PASS (1193 checks, 69 item 108); assistant/loop/boundary PASS at 9c27ce4. 16/17 mutants killed; survivor: key check in ask_hook.output (writer still blocks; test owed). Live P2 (release path) and P4 passed in a scratch clone. test-weakening: none. Deep review (Fable 5.2 high) launched.
 
+- ~05:10 EST, Deep verification of 128 round 2: non-blocking (T1, N1, N3 closed). test-weakening: none. Landed: sign-off b52bf84, merge f21ec17 (615 tests 0 failures 1 skipped lane 1; build ok). Main fast-forwarded, pushed. Owed to the owner's phone review: design 10.2 screenshots of the pill.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
