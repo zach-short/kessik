@@ -32,7 +32,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 
 | Worker | Model | Scope | Place | State |
 |---|---|---|---|---|
-| Mac lead | Opus 5.5 | Evaluate T3 Code, make the first-result path work for real | ~/Developer/zach-short/kessik-desk, `kessik/candidate` | running |
+| Mac lead | Opus 5.5 | Evaluate T3 Code, make the first-result path work for real | ~/Developer/zach-short/kessik-desk, `kessik/candidate` | done at 75db2f0af9. 317k worker tokens, 30 min, 216 tool calls. 1 Codex title call. |
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | done at 7c92957. 198k worker tokens, 24 min, 0 Codex calls. |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | done at 96c8243. 216k worker tokens, 20 min, about 135 Claude calls (mostly Haiku), 0 Codex. |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
@@ -40,6 +40,11 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | done at 9571fc1. 14 scenarios S01-S14, fixtures in ~/Developer/sandbox/kessik-eval, check.py reads git truth, own mac/MANIFEST.json. Not yet run against an app. |
 | Neon R1 | Gemini 4 Neon high | Reach Accessibility backend (observe and operate ordinary apps), unit tested without permission | wk-302, `reach/ax-backend` from reach/general-operator | running |
 | Neon R2 | Gemini 4 Neon high | Reach acts while the person speaks: speculative planning on dictation partials, no wrong effects on a change of mind | wk-303, `reach/speak-while-planning` | running |
+| Desk front door | Opus 5.5 | Ask once: project resolved from the request, two-option question when uncertain, same-name checkout guard, "ask about this task" never reaches the worker | kessik-desk/.worktrees/front-door, `kessik/front-door` | running |
+| Desk phone bridge | Opus 5.5 | SSH JSON-line CLI on the Desk ledger: tasks with cursor, idempotent send (steer vs ask), pending, once-only reply, stop; PHONE-PROTOCOL.md | .worktrees/phone-bridge, `kessik/phone-bridge` | running |
+| Desk verified state | Gemini 4 Neon high | Truthful task states across projects from recorded events, task header, reopen last task on launch | .worktrees/verified-state, `kessik/verified-state` | running |
+| Desk safety defaults | Gemini 4 Neon medium | Default policy below Full access without needless prompts, previews on 127.0.0.1, remove T3 privacy and download links | .worktrees/safety-defaults, `kessik/safety-defaults` | running |
+| Desk Antigravity | Gemini 4 Neon high | Use the system agy sign-in, one real Neon turn through the app | .worktrees/antigravity-local, `kessik/antigravity-local` | running |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
@@ -82,6 +87,15 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - Worker results, 2 trials each: all 8 scenarios pass with 0 wrong actions and 0 unsupported claims. S1 (closed Chrome, Google Docs) and S2 (horse videos) are dry runs only. S3 to S6 and the guards are real runs in a testbed window that the code creates, not in real apps.
 - Coordinator rerun, Sonnet, 1 trial, 23:2x UTC: S3 change of mind pass (verified 4.8 s), S6 stop pass (0 effects and 0 plans after stop), G1 send without approval declined. Mutant verifiers: claim without observation flagged unsupported; pre-true check flagged unsupported in replay; real verifier 0 unsupported.
 - Limits: no Accessibility or Screen Recording permission on this Mac, so no real app observation or input; no acting while the person talks; no vision; 1 to 3 s per step. No Skydive parity is claimed.
+
+### Mac foundation (Opus lead, coordinator checked files)
+
+- Verdict: adapt T3 Code (upstream 3bea7a0) as Kessik Desk. One event ledger with sequence and command ids; native steering; rebrand in about 40 files.
+- Observed by the lead in the real Electron app with Claude Haiku: one Enter started work in ~/Developer/sandbox/kessik-test/desk-demo; a steer at about 5 s applied in the same turn (commit 1976790); diff panel; in-app browser found the preview and the counter worked; revision commit 726ed52; quit and relaunch kept the thread. Coordinator confirmed the commits, the bundle, the ledger database and evidence screenshots.
+- Launch: double-click ~/Developer/zach-short/kessik-desk/apps/desktop/.electron-runtime/Kessik Desk.app (runs the repo's built files; not a standalone package).
+- Costs: pnpm install 52 s, build 19 s cold, ready in about 1 s, idle about 865 MB and 1-2 percent CPU.
+- Gaps: no automatic project choice; "Done" means stopped; relaunch opens New thread; Full access default; preview bound to all interfaces; Antigravity driver needs its own Google sign-in; large release surface; DMG needs Rust.
+- The lead saw a SecurityAgent dialog and an accessibility warning on the screen of unknown origin, and an Antigravity instance added in Settings that it did not start. Owner to check.
 
 ## Next actions
 
