@@ -59,3 +59,8 @@ From `Tools/team`, run `python3 -B offline_tests.py .` and the unchanged relevan
 **Gates.** offline_tests 102 OK; hold team.py HOLD (6 failures); hold study exit 0; evidence_replay Clean 25; challenge Clean 22; test-weakening: none; git diff --check clean.
 
 **Owed.** Independent author for the fresh set; a labelled local live run (needs its own authorization); a correction-sensitive mutant once corrections score above zero.
+
+### Sign-off, 2026-12-15
+- Builder: Sonnet 5.5, medium (row-183-build). Audit trigger (numbers claimed) met by the coordinator rerunning the report on the branch: all counts match. Relay passes: 0. Fix rounds: 0.
+- Verdict: offline_tests 102 OK; holds, evidence 25 and challenge 22 unchanged; test-weakening none. Study support 27/99 (suite-like wording 21/42, fresh 6/57); invented work 0; unnecessary questions 0. Findings reported, not asserted.
+- Open: corrections score 0/12, so correction sensitivity is unproven; one author wrote the conversations; scripted drafts only.
