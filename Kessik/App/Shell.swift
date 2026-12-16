@@ -1360,7 +1360,7 @@ struct Shell: View {
             ? (inAccessory || atRest ? Binding(get: { false }, set: { if $0 { typing = true } }) : $typingFocus)
             : $typingFocus
         return HStack(alignment: .bottom, spacing: Theme.Space.s) {
-            PillComposer(text: $outbox.draft, prompt: "Message", isFocused: focus, inAccessory: inAccessory,
+            PillComposer(text: $outbox.draft, prompt: AnswerPrompt.prompt(AnswerPrompt.shared.title), isFocused: focus, inAccessory: inAccessory,
                          quiet: true, onJump: headerNavigation && outbox.showsJump && chats.state.path.isEmpty
                             ? returnToLatestChat : nil) { text in
                 outbox.submit(text, fromComposer: true)

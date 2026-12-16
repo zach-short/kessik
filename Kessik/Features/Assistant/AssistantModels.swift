@@ -36,7 +36,7 @@ enum Assistant {
         var choices: [String]? = nil
         /// Home-server item 219: the kind of a code-built task notice (role `notice`), and the
         /// tasks it names. Absent on an older mini and on every other message.
-        var notice: String? = nil
+        var notice: TaskNoticeName? = nil
         var refs: TaskNoticeRefs? = nil
 
         var replies: [String] {

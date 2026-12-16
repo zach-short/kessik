@@ -91,6 +91,8 @@ struct ChatView: View {
     @State private var answerAccount: AssistantListAccount?
     @State private var answering = false
     @State private var answerReceipt: AnswerReceipt?
+    /// Review B1: whether the owner typed while the pill could not be seen.
+    @State private var answerVisibility = AnswerVisibility()
     /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
     @State private var delivery = ChatDelivery()
@@ -340,10 +342,13 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            answerVisibility.appeared(composing: composing)
             if let taskWatch { chats.taskWatch = taskWatch }
             if root { outbox.showsJump = !atEnd && !readOnly }
         }
         .onDisappear {
+            answerVisibility.disappeared()
+            if root { AnswerPrompt.shared.title = nil }
             if chats.taskWatch?.instance == target.instance { chats.taskWatch = nil }
             if root { outbox.showsJump = false }
             delivery.setVisible(false)
@@ -521,8 +526,19 @@ struct ChatView: View {
             && waiting.key?.account == questionAccount
     }
 
+    /// True while this primary chat is the page in view with the shell's box under it: no page
+    /// pushed over it, no sheet or cover, the Chat tab showing and the app active.
+    private var answerOnTop: Bool {
+        root && !readOnly && chatVisible && scenePhase == .active && target.instance == chats.state.shown.instance
+            && chats.state.path.isEmpty && !outbox.boxHidden && thread == nil && taskDiscussion == nil
+            && activity == nil && launch == nil && editing == nil && boardRequest == nil && !showHealth
+    }
+
     /// The pill on screen. Routing reads only this: what the owner sees is where the send goes.
-    private var shownPill: AnswerPill? { answerReady ? answerState.pill : nil }
+    /// A pill hidden at any moment of the typing stays hidden until the box empties (review B1).
+    private var shownPill: AnswerPill? {
+        answerReady && answerOnTop && !answerVisibility.hiddenWhileComposing ? answerState.pill : nil
+    }
     private var pillLive: Bool { answerState.live(answerableJobs) }
 
     /// While the owner composes, the pill does not change (`AnswerPillState.refresh`).
@@ -532,7 +548,9 @@ struct ChatView: View {
 
     /// What changes the pill: the answerable jobs in their waits, readiness and composing.
     private var answerSignature: [String] {
-        answerableJobs.map { "\($0.id)@\($0.updatedAt)" } + ["ready:\(answerReady)", "composing:\(composing)"]
+        answerableJobs.map { "\($0.id)@\($0.updatedAt)" }
+            + ["ready:\(answerReady)", "composing:\(composing)", "top:\(answerOnTop)",
+               "pill:\(answerState.pill.map { "\($0.job)@\($0.updatedAt)" } ?? "")"]
     }
 
     /// The jobs that offer Answer on their line: answerable, and not the pill's job while live.
@@ -543,6 +561,8 @@ struct ChatView: View {
     }
 
     private func refreshAnswerTarget() {
+        answerVisibility.observe(composing: composing, onTop: answerOnTop)
+        if root { AnswerPrompt.shared.title = shownPill?.title }
         guard answerReady else { return }
         answerState.refresh(answerable: answerableJobs, composing: composing)
     }
@@ -554,7 +574,7 @@ struct ChatView: View {
 
     @ViewBuilder private var answerPillView: some View {
         if let pill = shownPill {
-            AnswerTargetPill(pill: pill, live: pillLive) { answerState.clear(also: answerableJobs) }
+            AnswerTargetPill(pill: pill, live: pillLive) { answerState.clear() }
                 .padding(.bottom, boxOverlap + Theme.Space.xs + (outbox.notice == nil ? 0 : 28))
                 .padding(.horizontal, QuietStyle.inset)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -906,8 +926,8 @@ struct ChatView: View {
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
         // Item 128: the target is the pill on screen at the press, read before anything else.
-        let pill = shownPill
-        let shownLive = pillLive
+        let press = AnswerPress.at(pill: shownPill, shownLive: pillLive, fromComposer: outbox.pending?.fromComposer == true,
+                                   root: root, onTop: answerOnTop, visibility: answerVisibility)
         guard let pending = outbox.pending, let body = outbox.take(for: target.instance) else { return }
         // An earlier chat never tries a send; the text goes back into the box.
         if readOnly {
@@ -918,8 +938,8 @@ struct ChatView: View {
             outbox.bounce(body, notice: ChatOutbox.deletingNotice)
             return
         }
-        if root, AnswerRoute.targets(pill, fromComposer: pending.fromComposer), let pill {
-            await answer(body, pill: pill, shownLive: shownLive)
+        if let press {
+            await answer(body, pill: press.pill, shownLive: press.shownLive)
             return
         }
         if thinking {
@@ -1571,6 +1591,7 @@ struct ChatView: View {
                 outbox.restore(body, notice: outcome.line)
             case .sent, .textLeft, .notConfirmed:
                 // The text may be in the job: the pill goes, so a second send is a new choice.
+                // The pill goes; nothing moves it to the next open question (review N2).
                 answerState.clear()
                 questionRead += 1
                 Task { await loadJobs() }

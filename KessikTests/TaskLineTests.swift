@@ -52,15 +52,25 @@ final class TaskLineTests: XCTestCase {
             case .discussion: "discussion"
             }
         }
+
+        var isTask: Bool { if case .task = self { true } else { false } }
     }
 
     enum Step {
         /// A job list and pane read arrive: the jobs, and which ones show a plain question or a
         /// permission prompt in their pane.
         case data([Assistant.Job], plain: Set<Int>, permission: Set<Int> = [])
+        /// The mini posts a task notice in the primary chat (default: needs input).
+        case notice(Int, String = "needs_input")
         case type(String)
         case clearX
         case choose(Int)
+        /// A send in the middle of the steps (its result is not scored).
+        case send(String, fresh: [Assistant.Job])
+        /// A page is pushed over the primary chat (Recently deleted, a project, a sheet).
+        case leave
+        /// The primary chat is on top again (the drawer's `aimSend` pops the page).
+        case back
         /// The app is closed and opened again: the draft is gone, the pill state is loaded.
         case relaunch
     }
@@ -77,10 +87,15 @@ final class TaskLineTests: XCTestCase {
 
     struct AnswerSim {
         var state = AnswerPillState()
+        var visibility = AnswerVisibility()
+        var onTop = true
         var draft = ""
         var jobs: [Assistant.Job] = []
         var plain: Set<Int> = []
         var permission: Set<Int> = []
+        var messages: [Assistant.Message] = []
+        /// As ChatView's `answerReady`: false after a relaunch until a job list and pane read came.
+        var ready = true
         let defaults: UserDefaults
         let account = AssistantListAccount(nil, "agent")
 
@@ -90,43 +105,70 @@ final class TaskLineTests: XCTestCase {
                 return plain.contains(job.id) ? TaskQuestion(title: "Which color?") : nil
             }
         }
+        /// As ChatView's `shownPill`.
+        var shown: AnswerPill? { onTop && !visibility.hiddenWhileComposing ? state.pill : nil }
 
-        mutating func refresh() { state.refresh(answerable: answerable, composing: !draft.isEmpty) }
+        /// As ChatView's `refreshAnswerTarget`.
+        mutating func refresh() {
+            visibility.observe(composing: !draft.isEmpty, onTop: onTop)
+            guard ready else { return }
+            state.refresh(answerable: answerable, composing: !draft.isEmpty)
+        }
 
         mutating func apply(_ step: Step) {
             switch step {
             case .data(let list, let p, let q):
                 jobs = list; plain = p; permission = q
-                refresh()
+                ready = true
+            case .notice(let job, let kind):
+                var m = Assistant.Message(id: messages.count + 1, role: "notice", text: "", cardId: nil,
+                                          createdAt: "2026-12-16T10:00:00Z")
+                m.notice = TaskNoticeName(kind)
+                m.refs = TaskNoticeRefs([TaskNoticeRef(job: job, thread: nil, title: "Task \(job)", state: nil)])
+                messages.append(m)
             case .type(let text):
                 draft = text
-                refresh()
             case .clearX:
-                state.clear(also: answerable)
-                refresh()
+                // As the pill's x in ChatView.
+                state.clear()
             case .choose(let id):
                 state.choose(id, answerable: answerable)
+            case .send(let text, let fresh):
+                _ = send(text, fresh: fresh, fromComposer: true)
+            case .leave:
+                visibility.disappeared()
+                onTop = false
+            case .back:
+                onTop = true
+                visibility.appeared(composing: !draft.isEmpty)
             case .relaunch:
                 state.save(account, defaults: defaults)
                 state = AnswerPillState.load(account, defaults: defaults)
+                visibility = AnswerVisibility()
                 draft = ""
                 jobs = []; plain = []; permission = []
+                ready = false
             }
+            refresh()
             state.save(account, defaults: defaults)
         }
 
-        /// The press: the pill on screen is read first, then the fresh list decides.
+        /// The press, as ChatView's `sendPending` and `answer`: `AnswerPress.at` from what is on
+        /// screen, then `AnswerRoute.decide` with the fresh list.
         mutating func send(_ text: String, fresh: [Assistant.Job]?, fromComposer: Bool) -> (Dest, AnswerRoute) {
-            let pill = state.pill
-            let live = state.live(answerable)
+            if draft.isEmpty { draft = text; refresh() }
+            let press = AnswerPress.at(pill: shown, shownLive: state.live(answerable), fromComposer: fromComposer,
+                                       root: true, onTop: onTop, visibility: visibility)
             draft = ""
-            let needsRead = AnswerRoute.targets(pill, fromComposer: fromComposer)
-            let route = AnswerRoute.decide(pill: pill, shownLive: live, fromComposer: fromComposer, text: text,
-                                           fresh: needsRead ? fresh : [])
+            defer { refresh() }
+            guard let press else { return (.chat, .chat) }
+            let route = AnswerRoute.decide(pill: press.pill, shownLive: press.shownLive, fromComposer: fromComposer,
+                                           text: text, fresh: fresh)
             switch route {
             case .chat: return (.chat, route)
             case .refuse: return (.refused, route)
             case .answer(let job, _):
+                // As ChatView after a send: the pill does not move to the next question.
                 state.clear()
                 return (.task(job.id), route)
             }
@@ -139,7 +181,6 @@ final class TaskLineTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         var sim = AnswerSim(defaults: defaults)
         for step in c.steps { sim.apply(step) }
-        if !c.text.isEmpty, sim.draft.isEmpty { sim.apply(.type(c.text)) }
         return sim.send(c.text, fresh: c.fresh, fromComposer: c.fromComposer)
     }
 
@@ -156,134 +197,190 @@ final class TaskLineTests: XCTestCase {
         }
     }
 
-    // MARK: Frozen routing cases (written before the pill code ran)
+    // MARK: Frozen routing cases
+    // F01 to F27 were written before the pill code ran, for a pill code could set by itself. The
+    // owner then chose tap-to-answer only (2026-12-16), so each expectation is now the one for a
+    // pill set only by Answer, and `.notice` steps show that a notice alone sets no pill. F28 to
+    // F38 were added in fix round 1 before its code ran (the x rule, home-agent text, B1).
 
     static let a2 = with(a, at: "2026-12-16T10:30:00Z")
     static let both = Step.data([a, b], plain: [41, 42])
+    static let noticeBoth: [Step] = [.notice(41), .notice(42), both]
 
     static let frozen: [Case] = [
-        Case(name: "F01 one plain question, send answers it", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [a], expect: .task(41)),
+        Case(name: "F01 one plain question, send answers it", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: [a], expect: .chat),
         Case(name: "F02 nothing waits, send goes to chat", steps: [.data([with(a, status: "started", event: "started")], plain: [])],
              text: "What is on my calendar", fresh: nil, expect: .chat),
-        Case(name: "F03 owner clears the pill, send goes to chat", steps: [.data([a], plain: [41]), .clearX],
+        Case(name: "F03 owner clears the pill, send goes to chat", steps: [.notice(41), .data([a], plain: [41]), .clearX],
              text: "Remind me to call Sam", fresh: [a], expect: .chat),
-        Case(name: "F04 permission prompt gives no pill", steps: [.data([a], plain: [], permission: [41])],
+        Case(name: "F04 permission prompt gives no pill", steps: [.notice(41), .data([a], plain: [], permission: [41])],
              text: "Yes go ahead", fresh: [a], expect: .chat),
-        Case(name: "F05 needs event (not a finished turn) gives no pill", steps: [.data([with(a, event: "needs")], plain: [41])],
+        Case(name: "F05 needs event (not a finished turn) gives no pill", steps: [.notice(41), .data([with(a, event: "needs")], plain: [41])],
              text: "Yes go ahead", fresh: [with(a, event: "needs")], expect: .chat),
-        Case(name: "F06 two wait, pill names the newest", steps: [both],
-             text: "Use the brand blue", fresh: [a, b], expect: .task(42)),
-        Case(name: "F07 two wait, owner picks the older", steps: [both, .choose(41)],
+        Case(name: "F06 two wait, pill names the newest", steps: noticeBoth,
+             text: "Use the brand blue", fresh: [a, b], expect: .chat),
+        Case(name: "F07 two wait, owner picks the older", steps: noticeBoth + [.choose(41)],
              text: "Use the brand blue", fresh: [a, b], expect: .task(41)),
-        Case(name: "F08 hardest: pill task stops waiting while typing", steps: [
-                both, .type("Use the brand"),
+        Case(name: "F08 hardest: pill task stops waiting while typing", steps: noticeBoth + [.type("Use the brand"),
                 .data([a, with(b, status: "started", event: "started", at: "2026-12-16T10:09:00Z")], plain: [41])],
              text: "Use the brand blue", fresh: [a, with(b, status: "started", event: "started", at: "2026-12-16T10:09:00Z")],
-             expect: .refused),
-        Case(name: "F09 hardest: picked task finishes while typing", steps: [
-                both, .choose(41), .type("Ship it"),
+             expect: .chat),
+        Case(name: "F09 hardest: picked task finishes while typing", steps: noticeBoth + [.choose(41), .type("Ship it"),
                 .data([with(a, status: "finished", event: "end", at: "2026-12-16T10:09:00Z"), b], plain: [42])],
              text: "Ship it", fresh: [with(a, status: "finished", event: "end", at: "2026-12-16T10:09:00Z"), b],
              expect: .refused),
         Case(name: "F10 a newer question while typing does not move the pill", steps: [
-                .data([a], plain: [41]), .type("Use the"),
-                .data([a, with(b, at: "2026-12-16T10:20:00Z")], plain: [41, 42])],
-             text: "Use the brand blue", fresh: [a, with(b, at: "2026-12-16T10:20:00Z")], expect: .task(41)),
+                .notice(41), .data([a], plain: [41]), .type("Use the"),
+                .notice(42), .data([a, with(b, at: "2026-12-16T10:20:00Z")], plain: [41, 42])],
+             text: "Use the brand blue", fresh: [a, with(b, at: "2026-12-16T10:20:00Z")], expect: .chat),
         Case(name: "F11 a question that arrives while typing shows no pill", steps: [
-                .data([], plain: []), .type("What is the weather"), .data([a], plain: [41])],
+                .data([], plain: []), .type("What is the weather"), .notice(41), .data([a], plain: [41])],
              text: "What is the weather", fresh: [a], expect: .chat),
-        Case(name: "F12 stale at the press: answered elsewhere, waits again", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [a2], expect: .refused),
-        Case(name: "F13 answered from the sheet: now working", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [with(a, status: "started", event: "started")], expect: .refused),
-        Case(name: "F14 the fresh read fails", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: nil, expect: .refused),
-        Case(name: "F15 a slash command never goes to the job", steps: [.data([a], plain: [41])],
-             text: "/clear", fresh: [a], expect: .refused),
-        Case(name: "F16 a suggestion chip goes to chat even with a pill", steps: [.data([a], plain: [41])],
+        Case(name: "F12 stale at the press: answered elsewhere, waits again", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: [a2], expect: .chat),
+        Case(name: "F13 answered from the sheet: now working", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: [with(a, status: "started", event: "started")], expect: .chat),
+        Case(name: "F14 the fresh read fails", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: nil, expect: .chat),
+        Case(name: "F15 a slash command never goes to the job", steps: [.notice(41), .data([a], plain: [41])],
+             text: "/clear", fresh: [a], expect: .chat),
+        Case(name: "F16 a suggestion chip goes to chat even with a pill", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
              text: "Tell me more", fresh: [a], fromComposer: false, expect: .chat),
-        Case(name: "F17 relaunch keeps the owner's pick", steps: [both, .choose(41), .relaunch, both],
+        Case(name: "F17 relaunch keeps the owner's pick", steps: noticeBoth + [.choose(41), .relaunch, both],
              text: "Use the brand blue", fresh: [a, b], expect: .task(41)),
-        Case(name: "F18 relaunch after the task moved on", steps: [.data([a], plain: [41]), .relaunch,
+        Case(name: "F18 relaunch after the task moved on", steps: [.notice(41), .data([a], plain: [41]), .relaunch,
                                                                     .data([with(a, status: "finished", event: "end")], plain: [])],
              text: "Thanks", fresh: [with(a, status: "finished", event: "end")], expect: .chat),
-        Case(name: "F19 relaunch keeps a cleared question cleared", steps: [.data([a], plain: [41]), .clearX, .relaunch,
+        Case(name: "F19 relaunch keeps a cleared question cleared", steps: [.notice(41), .data([a], plain: [41]), .clearX, .relaunch,
                                                                              .data([a], plain: [41])],
              text: "Book a table for two", fresh: [a], expect: .chat),
-        Case(name: "F20 a cleared task asks a new question", steps: [.data([a], plain: [41]), .clearX,
-                                                                      .data([a2], plain: [41])],
-             text: "Use the brand blue", fresh: [a2], expect: .task(41)),
-        Case(name: "F21 archived waiting job gives no pill", steps: [.data([with(a, archived: "2026-12-16T09:00:00Z")], plain: [41])],
+        Case(name: "F20 a cleared task asks a new question", steps: [.notice(41), .data([a], plain: [41]), .clearX,
+                                                                      .notice(41), .data([a2], plain: [41])],
+             text: "Use the brand blue", fresh: [a2], expect: .chat),
+        Case(name: "F21 archived waiting job gives no pill", steps: [.notice(41), .data([with(a, archived: "2026-12-16T09:00:00Z")], plain: [41])],
              text: "Use the brand blue", fresh: [with(a, archived: "2026-12-16T09:00:00Z")], expect: .chat),
-        Case(name: "F22 a job on another session gives no pill", steps: [.data([job(43, "Tidy", session: "manual-3")], plain: [43])],
+        Case(name: "F22 a job on another session gives no pill", steps: [.notice(43), .data([job(43, "Tidy", session: "manual-3")], plain: [43]), .choose(43)],
              text: "Use the brand blue", fresh: [job(43, "Tidy", session: "manual-3")], expect: .chat),
         Case(name: "F23 pick of a task with a permission prompt is ignored", steps: [
-                .data([a, b], plain: [41], permission: [42]), .choose(42)],
-             text: "Use the brand blue", fresh: [a, b], expect: .task(41)),
-        Case(name: "F24 fresh list shows the id twice", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [a, a], expect: .refused),
-        Case(name: "F25 same id, other task text", steps: [.data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [with(a, task: "Delete the old builds")], expect: .refused),
+                .notice(42), .notice(41), .data([a, b], plain: [41], permission: [42]), .choose(42)],
+             text: "Use the brand blue", fresh: [a, b], expect: .chat),
+        Case(name: "F24 fresh list shows the id twice", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: [a, a], expect: .chat),
+        Case(name: "F25 same id, other task text", steps: [.notice(41), .data([a], plain: [41])],
+             text: "Use the brand blue", fresh: [with(a, task: "Delete the old builds")], expect: .chat),
         Case(name: "F26 pane turns into a permission prompt while typing", steps: [
-                .data([a], plain: [41]), .type("Use"), .data([a], plain: [], permission: [41])],
+                .notice(41), .data([a], plain: [41]), .choose(41), .type("Use"), .data([a], plain: [], permission: [41])],
              text: "Use the brand blue", fresh: [a], expect: .refused),
-        Case(name: "F27 owner clears while typing, send goes to chat", steps: [
-                both, .type("Remind me"), .clearX],
+        Case(name: "F27 owner clears while typing, send goes to chat", steps: noticeBoth + [.choose(42), .type("Remind me"), .clearX],
              text: "Remind me to call Sam", fresh: [a, b], expect: .chat),
+        // Fix round 1.
+        Case(name: "F28 newest notice is a start, not a question: no automatic pill", steps: [
+                .notice(41), .notice(43, "started"), .data([a], plain: [41])],
+             text: "What is on my calendar", fresh: [a], expect: .chat),
+        Case(name: "F29 after an answer the pill does not move to the next question", steps: noticeBoth + [
+                .choose(41), .send("Use the brand blue", fresh: [a, b])],
+             text: "Book a table for two", fresh: [b], expect: .chat),
+        Case(name: "F30 the x dismisses the other open question too", steps: noticeBoth + [.choose(41), .clearX],
+             text: "What time is it", fresh: [a, b], expect: .chat),
+        Case(name: "F31 live pill, a numbered task question for the chat", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
+             text: "is task 41 done", fresh: [a], expect: .refused),
+        Case(name: "F32 live pill, a close request for the chat", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
+             text: "close task 7", fresh: [a], expect: .refused),
+        Case(name: "F33 live pill, a lookup of waiting work", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
+             text: "what is waiting for me", fresh: [a], expect: .refused),
+        Case(name: "F34 automatic pill, a numbered close for the chat", steps: [.notice(41), .data([a], plain: [41])],
+             text: "close task 41", fresh: [a], expect: .chat),
+        Case(name: "F35 no pill, a numbered task question goes the usual way", steps: [.data([a], plain: [41])],
+             text: "is task 41 done", fresh: [a], expect: .chat),
+        Case(name: "F36 B1: typed on a pushed page, lands in the primary chat", steps: [
+                .notice(41), .data([a], plain: [41]), .choose(41), .leave, .type("Remind me to call Sam"), .back],
+             text: "Remind me to call Sam", fresh: [a], expect: .chat),
+        Case(name: "F37 B1: typed with the pill, page pushed and popped before the send", steps: [
+                .notice(41), .data([a], plain: [41]), .choose(41), .type("Use the brand blue"), .leave, .back],
+             text: "Use the brand blue", fresh: [a], expect: .chat),
+        Case(name: "F38 B1: a page came and went with an empty box", steps: [
+                .notice(41), .data([a], plain: [41]), .choose(41), .leave, .back],
+             text: "Use the brand blue", fresh: [a], expect: .task(41)),
+        // Added after the owner's decision (tap only), before the tap-only code ran: the main
+        // cases above with the pill set by Answer.
+        Case(name: "F39 tapped: one plain question, send answers it", steps: [.data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: [a], expect: .task(41)),
+        Case(name: "F40 hardest, tapped: the pill's task stops waiting while typing", steps: noticeBoth + [.choose(42),
+                .type("Use the brand"), .data([a, with(b, status: "started", event: "started", at: "2026-12-16T10:09:00Z")], plain: [41])],
+             text: "Use the brand blue", fresh: [a, with(b, status: "started", event: "started", at: "2026-12-16T10:09:00Z")],
+             expect: .refused),
+        Case(name: "F41 tapped: a newer question while typing does not move the pill", steps: [
+                .data([a], plain: [41]), .choose(41), .type("Use the"), .notice(42),
+                .data([a, with(b, at: "2026-12-16T10:20:00Z")], plain: [41, 42])],
+             text: "Use the brand blue", fresh: [a, with(b, at: "2026-12-16T10:20:00Z")], expect: .task(41)),
+        Case(name: "F42 tapped: answered elsewhere, waits again at the press", steps: [.data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: [a2], expect: .refused),
+        Case(name: "F43 tapped: answered from the sheet, now working", steps: [.data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: [with(a, status: "started", event: "started")], expect: .refused),
+        Case(name: "F44 tapped: the fresh read fails", steps: [.data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: nil, expect: .refused),
     ]
 
-    func testFrozenCasesAfterTheChange() {
-        var wrong: [String] = []
-        for c in Self.frozen {
+    func score(_ cases: [Case]) -> (wrong: [String], misroutes: Int, answered: Int) {
+        var wrong: [String] = [], misroutes = 0, answered = 0
+        for c in cases {
             let (dest, _) = run(c)
             if dest != c.expect { wrong.append("\(c.name): got \(dest), want \(c.expect)") }
+            if case .task = dest, dest != c.expect { misroutes += 1 }
+            if c.expect.isTask, dest == c.expect { answered += 1 }
         }
-        XCTAssertEqual(wrong, [], "\(wrong.count) of \(Self.frozen.count) frozen cases routed wrong")
+        return (wrong, misroutes, answered)
+    }
+
+    func testFrozenCasesAfterTheChange() {
         XCTAssertGreaterThanOrEqual(Self.frozen.count, 20)
+        let result = score(Self.frozen)
+        XCTAssertEqual(result.wrong, [], "\(result.wrong.count) of \(Self.frozen.count) frozen cases routed wrong")
     }
 
     /// The baseline, printed for the close-out: how main (no pill) routes the same cases.
     func testFrozenCasesOnMainBaseline() {
-        var wrong = 0, workerMisroutes = 0, answered = 0
+        var wrong = 0, misroutes = 0
         for c in Self.frozen {
             let dest = mainDestination(c)
-            if dest != c.expect { wrong += 1 }
-            if case .task = dest, dest != c.expect { workerMisroutes += 1 }
-            if case .task = c.expect, dest == c.expect { answered += 1 }
+            // A read-only discussion is the main route for "is task 41 done": count it as chat.
+            let shown = dest == .discussion ? .chat : dest
+            if shown != c.expect { wrong += 1 }
+            if case .task = dest, dest != c.expect { misroutes += 1 }
         }
-        let wanted = Self.frozen.filter { if case .task = $0.expect { true } else { false } }.count
-        print("ITEM128 baseline(main): \(Self.frozen.count) cases, wrong \(wrong), worker misroutes \(workerMisroutes), answers delivered \(answered) of \(wanted)")
-        var after = 0, afterMisroutes = 0, afterAnswered = 0
-        for c in Self.frozen {
-            let (dest, _) = run(c)
-            if dest != c.expect { after += 1 }
-            if case .task = dest, dest != c.expect { afterMisroutes += 1 }
-            if case .task = c.expect, dest == c.expect { afterAnswered += 1 }
-        }
-        print("ITEM128 after: \(Self.frozen.count) cases, wrong \(after), worker misroutes \(afterMisroutes), answers delivered \(afterAnswered) of \(wanted)")
-        XCTAssertEqual(workerMisroutes, 0, "main never reaches a worker from the chat box")
-        XCTAssertGreaterThan(wrong, 0, "main has no answer route, so every answer case is wrong there")
+        let wanted = Self.frozen.filter(\.expect.isTask).count
+        let after = score(Self.frozen)
+        print("ITEM128 main: \(Self.frozen.count) cases, wrong \(wrong), worker misroutes \(misroutes), answers 0 of \(wanted)")
+        print("ITEM128 after: \(Self.frozen.count) cases, wrong \(after.wrong.count), worker misroutes \(after.misroutes), answers \(after.answered) of \(wanted)")
+        XCTAssertEqual(misroutes, 0)
     }
 
     // MARK: Route details
 
     func testRefusalSaysWhyAndNamesTheTask() {
-        let c = Self.frozen.first { $0.name.hasPrefix("F08") }!
-        guard case .refuse(let line) = run(c).1 else { return XCTFail("F08 must refuse") }
+        let c = Self.frozen.first { $0.name.hasPrefix("F40") }!
+        guard case .refuse(let line) = run(c).1 else { return XCTFail("F40 must refuse") }
         XCTAssertTrue(line.contains("Fix the login button colour on iPad"), line)
         XCTAssertTrue(line.contains("Nothing was sent"), line)
-        let slash = Self.frozen.first { $0.name.hasPrefix("F15") }!
-        XCTAssertEqual(run(slash).1, .refuse(JobReply.TextProblem.leadingCommand.message))
+        XCTAssertEqual(AnswerRoute.decide(pill: AnswerPill(Self.a), shownLive: true, fromComposer: true, text: "/clear",
+                                          fresh: [Self.a]),
+                       .refuse(JobReply.TextProblem.leadingCommand.message))
+        let close = Self.frozen.first { $0.name.hasPrefix("F32") }!
+        guard case .refuse(let chatLine) = run(close).1 else { return XCTFail("F32 must refuse") }
+        XCTAssertTrue(chatLine.contains("Clear the target"), chatLine)
     }
 
     func testAnswerCarriesTheCheckedTextAndTheFreshJob() {
-        let pill = AnswerPill(Self.a, chosen: false)
+        let pill = AnswerPill(Self.a)
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "  Use blue \n",
                                           fresh: [Self.b, Self.a]),
                        .answer(Self.a, "Use blue"))
         XCTAssertEqual(AnswerRoute.decide(pill: nil, shownLive: false, fromComposer: true, text: "Hi", fresh: nil), .chat)
         XCTAssertFalse(AnswerRoute.targets(pill, fromComposer: false))
+        // A chip or board choice never answers, even if a caller skips `targets` (mutant M07).
+        XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: false, text: "Use blue", fresh: [Self.a]),
+                       .chat)
         XCTAssertFalse(AnswerRoute.targets(nil, fromComposer: true))
     }
 
@@ -298,15 +395,6 @@ final class TaskLineTests: XCTestCase {
         state.save(one, defaults: defaults)
         XCTAssertEqual(AnswerPillState.load(one, defaults: defaults).pill?.job, 41)
         XCTAssertNil(AnswerPillState.load(two, defaults: defaults).pill)
-    }
-
-    func testClearedListIsBounded() {
-        var state = AnswerPillState()
-        for i in 1...(AnswerPillState.clearedLimit + 10) {
-            state.refresh(answerable: [Self.job(i, "T\(i)")], composing: false)
-            state.clear()
-        }
-        XCTAssertEqual(state.cleared.count, AnswerPillState.clearedLimit)
     }
 
     // MARK: Notices
@@ -334,9 +422,65 @@ final class TaskLineTests: XCTestCase {
 
     private func notice(_ id: Int, _ kind: String, job: Int = 41, title: String = "Fix the login button color") -> Assistant.Message {
         var m = Assistant.Message(id: id, role: "notice", text: "server text", cardId: nil, createdAt: "2026-12-16T10:00:00Z")
-        m.notice = kind
+        m.notice = TaskNoticeName(kind)
         m.refs = TaskNoticeRefs([TaskNoticeRef(job: job, thread: 9, title: title, state: nil)])
         return m
+    }
+
+    func testANoticeKindThatIsNotAStringDropsOnlyTheNotice() throws {
+        let list = try decodeMessages("""
+        [{"id": 1, "role": "notice", "text": "x", "created_at": "2026-12-16T10:00:00Z", "notice": 5,
+          "refs": [{"kind": "job", "job": 41, "title": "A"}]},
+         {"id": 2, "role": "notice", "text": "x", "created_at": "2026-12-16T10:00:00Z", "notice": {"a": 1}},
+         {"id": 3, "role": "assistant", "text": "Hi", "created_at": "2026-12-16T10:00:00Z"}]
+        """)
+        XCTAssertEqual(list.map(\.id), [1, 2, 3])
+        XCTAssertNil(list[0].taskNotice)
+        XCTAssertEqual(TaskChatRow.rows(list), [.message(list[2])])
+    }
+
+    // MARK: The press (review B1 and N5): the decision `sendPending` makes
+
+    func testPressRoutesOnlyWithThePillInViewForTheWholeTyping() {
+        let pill = AnswerPill(Self.a)
+        var seen = AnswerVisibility()
+        seen.observe(composing: true, onTop: true)
+        XCTAssertEqual(AnswerPress.at(pill: pill, shownLive: true, fromComposer: true, root: true, onTop: true, visibility: seen),
+                       AnswerPress(pill: pill, shownLive: true))
+        XCTAssertNil(AnswerPress.at(pill: pill, shownLive: true, fromComposer: true, root: true, onTop: false, visibility: seen))
+        XCTAssertNil(AnswerPress.at(pill: pill, shownLive: true, fromComposer: true, root: false, onTop: true, visibility: seen))
+        XCTAssertNil(AnswerPress.at(pill: pill, shownLive: true, fromComposer: false, root: true, onTop: true, visibility: seen))
+        XCTAssertNil(AnswerPress.at(pill: nil, shownLive: false, fromComposer: true, root: true, onTop: true, visibility: seen))
+        var away = AnswerVisibility()
+        away.observe(composing: true, onTop: false)
+        XCTAssertNil(AnswerPress.at(pill: pill, shownLive: true, fromComposer: true, root: true, onTop: true, visibility: away))
+        away.appeared(composing: true)
+        XCTAssertTrue(away.hiddenWhileComposing, "text typed away stays unrouted after the page closes")
+        away.observe(composing: false, onTop: true)
+        XCTAssertFalse(away.hiddenWhileComposing, "an empty box starts clean")
+        var left = AnswerVisibility()
+        left.disappeared()
+        left.appeared(composing: false)
+        XCTAssertFalse(left.hiddenWhileComposing)
+    }
+
+    func testOnlyATapMakesAPill() {
+        var state = AnswerPillState()
+        state.refresh(answerable: [Self.a, Self.b], composing: false)
+        XCTAssertNil(state.pill, "no automatic pill (owner, 2026-12-16)")
+        state.choose(42, answerable: [Self.a, Self.b])
+        XCTAssertEqual(state.pill?.job, 42)
+        state.refresh(answerable: [Self.a], composing: true)
+        XCTAssertEqual(state.pill?.job, 42, "a stale pill stays while the owner types")
+        state.refresh(answerable: [Self.a], composing: false)
+        XCTAssertNil(state.pill, "with an empty box a stale pill goes, and nothing takes its place")
+        // Answer is offered only after a finished turn with a plain question (mutants M08, M09).
+        let plain: (Assistant.Job) -> TaskQuestion? = { _ in TaskQuestion(title: "Which color?") }
+        XCTAssertEqual(AnswerPillState.answerable([Self.a], question: plain), [Self.a])
+        XCTAssertEqual(AnswerPillState.answerable([Self.with(Self.a, event: "needs")], question: plain), [])
+        XCTAssertEqual(AnswerPillState.answerable([Self.a]) { _ in TaskQuestion(title: "Allow?", permission: true) }, [])
+        XCTAssertEqual(AnswerPrompt.prompt("Fix it"), "Answer Fix it")
+        XCTAssertEqual(AnswerPrompt.prompt(nil), "Message")
     }
 
     func testRowsGroupStartedNoticesAndKeepOthersApart() {

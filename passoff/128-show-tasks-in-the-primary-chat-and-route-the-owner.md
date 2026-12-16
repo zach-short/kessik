@@ -25,3 +25,20 @@ Rules of the route: a pill shows only for a current job waiting after a finished
 Measured: 27 frozen routing cases (KessikTests/TaskLineTests.swift). Main: 16 wrong (no answer path: 0 of 7 answers delivered; 9 refusals went to chat), 0 worker misroutes. After: 0 wrong, 0 worker or stale routes, 7 of 7 delivered. Held-out 7 cases (KessikTests/AnswerRouteHeldOutTests.swift), written after freezing: first run 1 wrong (H03: after the owner picked a task and tapped x, code put the other open question in the pill at once); fixed so the x also dismisses the questions open at that moment (`clear(also:)`); then 0 wrong, frozen set still 0 wrong. 12 mutants, each applied alone, all killed: auto pill ignores the owner's pick; no same-wait (update time) check; shown-stale ignored; pill moves while typing; stale goes to the newest waiting task; stale goes to chat; chip takes the pill; clear not remembered; no finished-turn gate; permission prompt answerable; most recent waiting task instead of the pill's task; x clears only the pill (killed by held-out H03 only).
 
 Not verified / owed: no run against a live job on the mini; no UI test or screenshots of the pill and notices; the "record of the owner's words in the task thread" and the "Answered" notice of section 4.4 are not built (the mini has no record-only verb; `send` to a task thread starts a model turn), so the phone shows a local receipt only; a notice's question as quoted data waits on HS 108 (the phone shows the pane question it read).
+
+## Fix round 1, 2026-12-16
+
+Deep review (Fable 5.2) of f6907a5: one blocking finding (B1) and non-blocking ones (N2, N4, N5).
+
+Owner decision, 2026-12-16 04:00 EST: the pill appears only after the owner taps Answer; there is no automatic pill. This replaces section 4.4's "the composer shows a small target pill" for the newest open question. The automatic pill, its cleared-question list and the mode switch built earlier in this round were removed; nothing moves the pill to another question after an answer or a clear.
+
+What changed:
+- B1: `AnswerVisibility` (TaskLine.swift) records whether the owner typed while the pill could not be seen; `ChatView.answerOnTop` is true only for the primary chat in view with the box under it (no pushed page such as Recently deleted, no thread, discussion, activity, terminal, card edit, board or health sheet, Chat tab showing, app active). `shownPill` is nil unless on top and typed in view, and `sendPending` routes only through `AnswerPress.at` (root, on top, typed in view, composer send, pill on screen). A send typed elsewhere that lands in the primary chat goes the usual chat way, as on main.
+- With a pill set, text the chat already reads as a request for the home agent (`NamedWorkerRequest`, `ChatTaskLookup`, `ChatTaskClose.requested`) is refused with "This reads as a request for the chat ... Clear the target to send it to the chat."
+- The task name is in the composer's prompt while a pill is set ("Answer <title>"; `AnswerPrompt`, read by Shell.swift's one `PillComposer` prompt).
+- N4: a `notice` that is not a string drops only that notice (`TaskNoticeName`), tested.
+- N5: tests drive `AnswerPress.at` (the decision `sendPending` makes) and `AnswerVisibility` directly.
+
+Measured (tap-to-answer, the only mode): 44 frozen cases (F01 to F27 expectations rewritten for a pill set only by Answer; F28 to F38 and F39 to F44 added before their code ran, including home-agent text with a pill set and the B1 cases). Main: 14 wrong, 0 worker misroutes, 0 of 5 answers. After: 0 wrong, 0 worker or stale routes, 5 of 5 answers. Held-out 7: 0 wrong. 17 mutants, each alone, all killed (M07 chip-takes-pill and M08 no-finished-turn-gate first survived and were killed after adding direct assertions; the frozen set does not cover them because the press and the Answer offer already filter those cases).
+
+Still owed: a run against a live job on the mini; screenshots or a UI test of the pill and notices; the thread record and "Answered" notice of section 4.4 (no record-only verb on the mini). ChatView's `answerOnTop` itself is covered by reading, not by a test.

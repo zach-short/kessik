@@ -1566,6 +1566,18 @@ struct TaskNoticeRef: Equatable {
     var state: String?
 }
 
+/// The kind of a notice, read leniently: a value that is not a string reads as no kind, so the
+/// message draws nothing and the rest of the page still decodes (review N4).
+struct TaskNoticeName: Decodable, Equatable {
+    var name: String?
+
+    init(_ name: String?) { self.name = name }
+
+    init(from decoder: Decoder) throws {
+        name = try? decoder.singleValueContainer().decode(String.self)
+    }
+}
+
 /// The refs of a notice, read leniently: a malformed list or entry is dropped, never an error that
 /// loses the whole page.
 struct TaskNoticeRefs: Decodable, Equatable {
@@ -1620,15 +1632,17 @@ enum TaskNoticeKind: String, Equatable {
 extension Assistant.Message {
     /// A code-built task notice (item 219): role `notice`, a known kind and at least one job ref.
     var taskNotice: (kind: TaskNoticeKind, refs: [TaskNoticeRef])? {
-        guard role == "notice", let kind = notice.flatMap(TaskNoticeKind.init(rawValue:)),
+        guard role == "notice", let kind = notice?.name.flatMap(TaskNoticeKind.init(rawValue:)),
               let list = refs?.list, !list.isEmpty else { return nil }
         return (kind, list)
     }
 }
 
-/// The task the composer's next send answers. Code sets it, the owner sees it above the box before
-/// the send, and the owner can change or clear it. It names one job as it was when it was set: the
-/// send goes only while a fresh read shows that same job still waiting on that same question.
+/// The task the composer's next send answers. Only the owner's tap on Answer sets it (owner,
+/// 2026-12-16: no automatic pill, because a misroute is silent and cannot be recalled). The owner
+/// sees it above the box and in the box's prompt before the send, and can clear it. It names one
+/// job as it was when it was set: the send goes only while a fresh read shows that same job still
+/// waiting on that same question.
 struct AnswerPill: Codable, Equatable {
     var job: Int
     var repo: String
@@ -1636,22 +1650,17 @@ struct AnswerPill: Codable, Equatable {
     var path: String
     var session: String
     var updatedAt: String
-    /// True when the owner picked it, false when code picked the newest open question.
-    var chosen: Bool
 
-    init(_ job: Assistant.Job, chosen: Bool) {
+    init(_ job: Assistant.Job) {
         self.job = job.id
         repo = job.repo
         task = job.task
         path = job.path
         session = job.session
         updatedAt = job.updatedAt
-        self.chosen = chosen
     }
 
     var title: String { TaskLook.title(task) }
-    /// The question this pill answers: the job and the moment its wait began.
-    var key: String { "\(job)@\(updatedAt)" }
 
     /// The same job, in the same wait, as `job`.
     func names(_ job: Assistant.Job) -> Bool {
@@ -1660,19 +1669,15 @@ struct AnswerPill: Codable, Equatable {
     }
 }
 
-/// The pill and the questions the owner dismissed. ChatView keeps one per Mac and login, saves it,
-/// and changes it only through these functions.
+/// The pill. ChatView keeps one per Mac and login, saves it, and changes it only through these
+/// functions.
 struct AnswerPillState: Codable, Equatable {
     var pill: AnswerPill?
-    /// Keys of questions whose pill the owner cleared or answered. Code never offers them again.
-    var cleared: [String] = []
-
-    static let clearedLimit = 50
 
     /// The jobs whose question the chat may answer now, newest first: current, waiting after a
     /// finished turn (the only state item 113's checked send runs in), on the job's own session,
     /// with a plain question read from its pane. A permission prompt, a setup screen or no read
-    /// question gives no pill: those are answered in the task's thread.
+    /// question offers no Answer: those are answered in the task's thread.
     static func answerable(_ jobs: [Assistant.Job], question: (Assistant.Job) -> TaskQuestion?) -> [Assistant.Job] {
         jobs.filter { job in
             guard job.archivedAt == nil, job.status == "waiting", job.session == "job-\(job.id)",
@@ -1688,37 +1693,27 @@ struct AnswerPillState: Codable, Equatable {
         return answerable.contains(where: pill.names)
     }
 
-    /// New data, or the box emptied. While the owner composes (text in the box or a send on its
-    /// way) nothing changes: a pill never appears, moves or goes away under the owner's typing. A
-    /// pill whose task stopped waiting stays, marked stale, so the send is refused and not sent
-    /// to the chat or to another task. With an empty box: the owner's pick stays while it is live;
-    /// otherwise code shows the newest open question the owner has not cleared, or nothing.
+    /// New data, or the box emptied. Code never sets a pill. While the owner composes (text in the
+    /// box or a send on its way) nothing changes: the pill never goes away under the owner's
+    /// typing; if its task stopped waiting it stays, marked stale, so the send is refused and not
+    /// sent to the chat or to another task. With an empty box a pill that is no longer live goes.
     mutating func refresh(answerable: [Assistant.Job], composing: Bool) {
-        guard !composing else { return }
-        if let pill, pill.chosen, live(answerable) { return }
-        pill = answerable.first { !cleared.contains(AnswerPill($0, chosen: false).key) }.map { AnswerPill($0, chosen: false) }
+        guard !composing, !live(answerable) else { return }
+        pill = nil
     }
 
     /// The owner taps Answer on a task. Only a job answerable now can take the pill.
     mutating func choose(_ id: Int, answerable: [Assistant.Job]) {
         guard let job = answerable.first(where: { $0.id == id }) else { return }
-        pill = AnswerPill(job, chosen: true)
+        pill = AnswerPill(job)
     }
 
-    /// The answer went, or the owner tapped the x: the send after it goes to the chat. The x passes
-    /// the questions open now, so code does not put another of them in the pill the moment it is
-    /// cleared (found by held-out case H03); the owner can still pick one with Answer.
-    mutating func clear(also open: [Assistant.Job] = []) {
-        guard let pill else { return }
-        for key in [pill.key] + open.map({ AnswerPill($0, chosen: false).key }) where !cleared.contains(key) {
-            cleared.append(key)
-        }
-        if cleared.count > Self.clearedLimit { cleared.removeFirst(cleared.count - Self.clearedLimit) }
-        self.pill = nil
-    }
+    /// The answer went, or the owner tapped the x: the next send goes to the chat. Nothing moves
+    /// the pill to another open question.
+    mutating func clear() { pill = nil }
 
-    // Saved per Mac and login, so a relaunch keeps the owner's pick and the cleared questions.
-    // A saved pill is shown again only after `refresh` or `live` finds its job in the same wait.
+    // Saved per Mac and login, so a relaunch keeps the owner's pick. A saved pill is shown and
+    // routes only after `live` finds its job in the same wait; otherwise `refresh` drops it.
     static func key(_ account: AssistantListAccount) -> String {
         "answerPill/\(account.id?.uuidString ?? "none")/\(account.user)"
     }
@@ -1732,6 +1727,55 @@ struct AnswerPillState: Codable, Equatable {
     func save(_ account: AssistantListAccount, defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.key(account))
+    }
+}
+
+/// Item 128, review B1: whether the pill was on screen for the whole of the owner's typing. The
+/// pill draws only while the primary chat is on top and visible; a send typed anywhere else (a
+/// pushed page, a sheet, another tab) never answers a task, even when it lands in the primary chat.
+struct AnswerVisibility: Equatable {
+    /// True when, since the box last emptied, the owner composed while the pill could not be seen.
+    private(set) var hiddenWhileComposing = false
+
+    mutating func observe(composing: Bool, onTop: Bool) {
+        if !composing { hiddenWhileComposing = false }
+        else if !onTop { hiddenWhileComposing = true }
+    }
+
+    /// The primary chat left the screen (a page was pushed over it, or the tab changed). What is
+    /// typed from now on was typed without the pill in view.
+    mutating func disappeared() { hiddenWhileComposing = true }
+
+    /// The primary chat is back. Only an empty box starts clean.
+    mutating func appeared(composing: Bool) {
+        if !composing { hiddenWhileComposing = false }
+    }
+}
+
+/// Item 128: what `ChatView.sendPending` does with one send, decided at the press from what was on
+/// screen. Nil: the usual path to the chat.
+struct AnswerPress: Equatable {
+    var pill: AnswerPill
+    var shownLive: Bool
+
+    static func at(pill: AnswerPill?, shownLive: Bool, fromComposer: Bool, root: Bool, onTop: Bool,
+                   visibility: AnswerVisibility) -> AnswerPress? {
+        guard root, onTop, !visibility.hiddenWhileComposing, let pill,
+              AnswerRoute.targets(pill, fromComposer: fromComposer) else { return nil }
+        return AnswerPress(pill: pill, shownLive: shownLive)
+    }
+}
+
+/// Item 128: the task name in the shell's composer prompt while a pill is set. ChatView writes it;
+/// the shell reads it.
+@MainActor
+@Observable
+final class AnswerPrompt {
+    static let shared = AnswerPrompt()
+    var title: String?
+
+    static func prompt(_ title: String?) -> String {
+        title.map { "Answer \($0)" } ?? "Message"
     }
 }
 
@@ -1758,6 +1802,7 @@ enum AnswerRoute: Equatable {
     static func decide(pill: AnswerPill?, shownLive: Bool, fromComposer: Bool, text: String,
                        fresh: [Assistant.Job]?) -> AnswerRoute {
         guard let pill, fromComposer else { return .chat }
+        if readsAsChat(text) { return .refuse(chatLine(pill)) }
         guard shownLive else { return .refuse(staleLine(pill)) }
         guard let fresh else { return .refuse("I could not check \(pill.title). Nothing was sent.") }
         let found = fresh.filter { $0.id == pill.job }
@@ -1768,6 +1813,17 @@ enum AnswerRoute: Equatable {
         case .failure(let problem): return .refuse(problem.message)
         case .success(let checked): return .answer(job, checked)
         }
+    }
+
+    /// Text the chat already reads as a request to the home agent: a numbered task question or
+    /// close, a lookup of waiting work, or a close. With a pill set it goes nowhere: the owner
+    /// clears the target to send it to the chat.
+    static func readsAsChat(_ text: String) -> Bool {
+        NamedWorkerRequest(text) != nil || ChatTaskLookup(text) != nil || ChatTaskClose.requested(text)
+    }
+
+    static func chatLine(_ pill: AnswerPill) -> String {
+        "This reads as a request for the chat, not an answer to \(pill.title). Nothing was sent. Clear the target to send it to the chat."
     }
 
     static func staleLine(_ pill: AnswerPill) -> String {
