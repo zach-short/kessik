@@ -25,3 +25,50 @@ Kessik/Features/Assistant/QuestionCardView.swift (new), Kessik/Features/Assistan
 ## Done when
 
 The Kessik gates are green. Tests against recorded `pending` and `reply` JSON: a choice question sends exactly the chosen label; a free-text reply over the limit is refused before sending; an Allow is signed for that request id and job only and is never offered for a cut input; a Deny is signed; "Answer on the Mac" sends the release; an old-path job never calls `pending` or `reply`. Mutants: Allow offered on a cut input, an unsigned Allow, a reply to another request id, each fail a test. A live answer through the installed bridge is owed to the owner.
+
+## Close-out, 2026-12-16
+
+Built on Opus 5.5, branch row-196-build, from main 1f56f2c. Code commit 3ec5ea2. Deep (Fable 5.2) review not run yet.
+
+What was already present: the bridge client and signing (`BridgeLink.signed`, `Approval.message`/`sign`, kinds `permission-allow` and `permission-deny` at level 3 in `Approval.floors`), item 195's record of a bridge job (`JobGitCheck.Record.clone`), item 128's Answer tap and pill (TaskLine.swift `AnswerHereButton`, `AnswerPillState`; ChatView `chooseAnswer`). Nothing read `bridge pending` or sent `bridge reply`: on main `Bridge.verbs` held neither verb.
+
+What changed and why:
+- AssistantModels.swift: `pending` and `reply` verbs (`reply` needs a payload). The `pending` and `reply` shapes of home-server bridge/reply.py, and pure builders: `choicePayload` (option indexes; the bridge copies labels from its own copy), `freeTextPayload` (1 to 2000 characters, one line, no control or format character, as `check_free_text`), `plainPayload` (`JobReply.check`, 500), `releasePayload`, `permissionPayload`. `allowRefusal`: an Allow is offered only when `input_cut` is false, `input_chars` equals the shown input's length, its SHA-256 equals `input_sha256`, and the bridge's `target` equals `job-<N>:<rid>`. `permissionPayload` refuses an Allow that fails that check, and any approval whose kind or target is not this decision on this request.
+- BridgeLink.swift: `QuestionCalls` and `LinkQuestionCalls` (pending, reply, sign with level 3 as item 195 signs a start).
+- QuestionCardView.swift (new): `AnswerTapRoute` (a bridge job opens the card and never takes the pill; an old-path job takes the pill and never opens the card), `QuestionCardSend` (one send, no retry, the bridge's result as one word: Answered, Allowed, Denied, Released, Sent, Too late, Refused, Not sent, Not confirmed), and the card: the task, its oldest open request, choice rows, a reply field, Allow and Deny with the input as plain monospaced text, Answer on the Mac.
+- ChatView.swift: bridge jobs are the live jobs with a noted clone. While one exists, the chat reads `pending` every 20 s on the admin login when it is already connected to this chat's Mac (it never connects for it). A bridge job with an open request shows as needing input and offers Answer; the tap opens the card, which reads `pending` again. Bridge jobs are left out of the pill's answerable jobs. With no bridge job nothing reads `pending`.
+
+Evidence:
+- Recorded JSON: the `pending` line and the reply words in the tests were printed by the bridge's own code (home-server main 4842593: `decide.open_request`, `reply.pending`, `reply.run`, `decide.write`) in a temporary state folder.
+- Byte match: `testThePermissionTargetIsByteForByteTheBridges` compares `Approval.message` for `job-7:Rq_7-abcDEF0123456789xyz` with the bytes `signature.message(...)` printed. Further, `testWritePermissionFixtureForTheBridgeVerifier` wrote three reply lines signed with fresh P-256 keys (one Allow, two Denies, one on a cut input); the bridge's `parse_keys`, `parse_payload` and `verify` accepted all three, with kind and target equal to `permission-<decision>` and `reply.permission_target(job, rid)`, and refused each with a changed target ("ok 3 of 3").
+- Baseline on main: 0 of 3 request kinds (choice, permission, release) could be answered from the phone for a bridge job. Result: all 3, plus the plain reply.
+- Mutants, each failing a test: Allow offered on a cut input (`mayAllow` true for a cut input; testACutInput..., run alone, 2 failures); an unsigned Allow (send skips the signature; testAnAllowIsSigned..., testTheBridgesResultWord...); a reply to another job's request (the job filter in `Bridge.requests` and the job check on release removed; testPendingFromTheBridge..., testARequestOfAnotherJob..., testAnswerOnTheMac...).
+- Gates: xcodegen ok; check-public clean; Kessik Home 699 tests, 2 skipped, 0 failures, exit 0 (308 s); Kessik build succeeded; git diff --check clean.
+
+Decisions for the owner (each a one-line reversal):
+- An Allow signs with the app unlock context, as item 195's start does, so it may show no second Face ID prompt. A fresh prompt for each Allow needs `BridgeLink.signed` to take no app context.
+- The brief's "sends exactly the chosen label": the bridge's reply takes option indexes and maps them to its own labels; the test shows the index sent is the tapped label's (UIKit).
+- A bridge job is known by the clone this phone noted at its start. A bridge job started from another phone takes the old path.
+
+Not verified: the card on screen (no simulator screenshots at either text size); the plain reply mode is reachable only when the job list marks a bridge job waiting, which needs the job-event hook in bridge job settings (item 195's note), and the bridge's checked send needs a `stop` event too.
+
+Owed: a live answer through the installed bridge (a choice, a free text, a release, a signed Allow and Deny, and a cut input) in ~/Developer/sandbox/kessik-test, by the owner; the Deep review.
+
+## Fix round 1, 2026-12-16
+
+Deep (Fable 5.2) review: one blocking finding (B1) and N3; everything else held. Fixed in 1b13794.
+- B1: Allow was offered for an input with direction marks that Core Text draws in another order than the bridge runs it. `Bridge.allowRefusal` now refuses an Allow when the input holds any scalar in Cc (every one, newline and tab included: the input is JSON from `json.dumps`, which escapes them, so a raw one is never expected), Cf, Zl, Zp, Cs, Co or Cn. The card says why and to answer on the Mac; Deny still works. The card also draws each such scalar as a visible `<U+XXXX>` (`Bridge.visibleInput`). `freeText` uses the same set (`Bridge.hiddenScalar`). Test: the bridge's own pending line from the review (not cut, length and hash match) gives no Allow, no signature and no reply, and a signed Deny goes through; each hidden kind refuses alone; a plain input still allows and draws unchanged. Mutant (the check removed): the test fails (Allowed, signed).
+- N3: `JobGitCheck.noteStart` with no clone (a tmux start, its only such call) now clears a clone that an earlier bridge attempt noted, so the job is an old-path job again. Test: testATmuxStartClearsAnEarlierBridgeClone.
+- `LinkQuestionCalls.pending` no longer connects; it reads only on a link that is already up.
+- Gates: Kessik Home 701 tests, 2 skipped, 0 failures, exit 0; Kessik build succeeded; check-public clean; git diff --check clean.
+
+## Fix round 2, 2026-12-16
+
+The Fable verifier confirmed B1 closed and found B1b: a plain right-to-left letter (Bash `echo א ; . ./2 # 1`, drawn as `echo 1 # 2/. . ; א`) and invisible marks outside the round 1 set (U+034F, U+FE0F, U+180B, U+3164, U+00A0) still got an Allow. Fixed in 19c826b, per the coordinator's decision (reversible):
+- `Bridge.allowRefusal` offers Allow only when every scalar of the input is printable ASCII (U+0020 to U+007E). Anything else: "The input has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
+- The card draws every scalar outside printable ASCII as a visible `<U+XXXX>` (`Bridge.visibleInput`), on every permission card; an input that can be allowed holds none, so it draws unchanged.
+- The label says "Input, in full" whenever the input is not cut, refused or not; "Start of the input" only for a cut input.
+- The recorded small permission input is now ASCII ("List files", 82 characters, hash recomputed by the bridge's `decide.permission_input`); the old one with "é" is now among the refused cases.
+- Tests: testOnlyAPrintableASCIIInputOffersAllow (the bridge's rtl line and each of the five marks: no Allow, no signature, no reply, a signed Deny works; an ASCII input allows). Mutant (back to the round 1 set): 51 failures in two tests.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 medium (3ec5ea2, fix round 1 1b13794, fix round 2 19c826b). Deep review: Fable 5.2 high: blocking B1 at 109491f (bidi format characters reordered a permission input on the card); blocking B1b at e5ec87f (a right-to-left letter did the same); <coordinator fills>. Coordinator decision (reversible): Allow only for a printable ASCII input; anything else is answered on the Mac or denied. Owner to decide: a fresh Face ID per Allow (now the app unlock, per item 132). Owed: the card on screen at the largest text size with a 4000-character input; live answers through the installed bridge.
