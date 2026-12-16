@@ -180,9 +180,9 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 183 | Test the assistant on unfamiliar changes of plan | `OPEN` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
 | 184 | Verify that one tap always reaches the promised place | `OPEN` | Mechanical (Sonnet 5.5) | DI | 166, 185 | UITests/Home/SuggestedActionChallengeTests.swift |
 | 185 | Add UI fixtures for worker screens, suggestions and same-title tasks | `IN FLIGHT` | Default (Opus 5.5) | DM | - | Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/JobActivitySheet.swift, UITests/Home/FixtureSmokeTests.swift |
-| 186 | Keep every task list retry read-only | `IN FLIGHT` | Default (Opus 5.5) | DJ | - | Kessik/Features/Assistant/JobsView.swift, KessikTests/ReadOnlyRetryTests.swift |
+| 186 | Keep every task list retry read-only | `IN FLIGHT` | Default (Opus 5.5) | DJ | - | Kessik/Features/Assistant/JobsView.swift, KessikTests/JobActivitySheetTests.swift |
 | 187 | Offer both tasks when a number and a title disagree | `OPEN` | Default (Opus 5.5) | DK | 185 | Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/ChatView.swift, UITests/Home/TaskSelectionChallengeTests.swift, KessikTests/TaskIdentifierConflictTests.swift |
-| 188 | Keep unfinished notes on the phone with device protection | `IN FLIGHT` | Default (Opus 5.5) | DL | - | Kessik/Features/Assistant/TasksView.swift, KessikTests/NoteDraftStoreTests.swift |
+| 188 | Keep unfinished notes on the phone with device protection | `IN FLIGHT` | Default (Opus 5.5) | DL | - | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
