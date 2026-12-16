@@ -135,6 +135,12 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 07:56 EST, builder 194 (Sonnet 5.5 medium, lane 1): bdabf10, close-out 0f2047f, sign-off abf1991, merge 6dc0f97 (docs only). Chat line and Tasks line differ in 4/7 states on main -> 0/7; mutant fails 5 assertions; 671 tests 0 failures; build ok. test-weakening: none. Accepted (standard). Landed 6dc0f97, pushed. Owed: TaskLine word override so HeldTaskLine can go; item 191's source pin keeps a redundant reporting call.
 
+- 07:58 EST: reconciliation scout (Sonnet 5.5 medium) of rows 12 and 13: chat, drawer, toolbar pages present; JobCardView and QuestionCardView absent; Approve still builds tmux itself (main gap); result/close/stop verbs only on hs107's branch; question card, reply via bridge, signed Allow/Deny and Answer on the Mac absent (buildable on hs108). Split: child row 195 (bridge start behind a setting that ships OFF) added and claimed; builder Opus 5.5 medium, lane 1, independent review to follow. Item 12 stays OPEN as the integration row. Coordinator choice: a setting defaulting OFF keeps the owner's live start path unchanged until they turn it on.
+
+- 08:20 EST: Deep verification hs107 round 2: non-blocking at bd1b0a5 (F1 closed; fresh clones not rejected). Sign-off 28e5653; landed locally on home-server main 28e5653, board de51c53; not pushed. test-weakening: none. Open: close can be fooled by skip-worktree/assume-unchanged/exclude (job's own files); a file only the owner's global gitignore hides blocks close; mach-lookup and wk exit status untested.
+- 08:20 EST: claimed hs109 (4842593); worktree /Users/zachshort/Developer/home-server-row-109-build; builder Opus 5.5 medium launched (Deep review to follow). Chosen over hs202 because the owner named the chain to rows 13, 114, 117.
+- 08:20 EST, builder 195 (Opus 5.5 medium): 6486caf; 680 tests 0 failures; 4 mutants caught; OFF path call hash equals main. Independent review (Opus 5.5 medium) running.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -159,6 +165,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Owner decisions waiting
 
+- Row 12 vs item 126: one in-place job card in the chat, or the task-line model (detail in the Tasks tab)? Recommendation: the task-line model (the later approved design).
+- Row 13: automatic "Answered for you" lines vs the tap-only Answer rule; signed Allow and Deny in the app vs item 113's no-buttons choice. Recommendation: the question card opens from the Answer tap; Allow and Deny only through the bridge's pending path for bridge jobs.
+- Row 195: when to turn on "Start jobs through the bridge" (after make bridge-install with item 107 and one live job in kessik-test).
+
 - hs107 live check: set `gateCommand` in ~/Developer/sandbox/kessik-test/.personal-config.json (the item forbids the builder writing it). Recommendation: the test repo's own test command.
 
 - Row 141/191: should a planted-git finding after a job hold its review until the owner looks, or only warn? Recommendation: hold.
@@ -173,6 +183,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 08:12 EST: usage 16.0% weekly. Landed 12 Kessik rows (+194) plus hs108 locally. Agents: builder 195 (lane 1), Fable final verification of hs107 round 2 (bd1b0a5). Next: land hs107 locally if clean or non-blocking; then hs109 (unblocks row 13's quiet lines); Kessik 195 review.
 
 - 07:41 EST: usage 15.0% weekly. Landed 11 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149, 193) plus hs108 locally. Agents: builder 194 (lane 1), Fable verification of hs107 round 1. Next after hs107 lands: hs109 (matcher and shadow mode; unblocks Kessik 13), then hs210, hs202, hs194.
 
