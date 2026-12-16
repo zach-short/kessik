@@ -67,6 +67,24 @@ TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$")
 # another project ("Defer Drift.") names a project with a bare word.
 DEFER = re.compile(r"(?:no other changes[.,] +)?(?:(?:defer|postpone) +(?:project +)?([\w-]+)"
                    r"|(?:project +)?([\w-]+) +can wait)")
+# Returning to a plan. "What did we agree?" asks for the latest agreed goal,
+# its limits, exceptions and open choices, never for permission to act.
+AGREED = re.compile(r"\b(?:what (?:did|have) we (?:agree|agreed|decide|decided|settle|settled)|"
+                    r"where did we (?:land|leave)|remind me (?:of )?(?:the|this|our) plan|"
+                    r"what (?:was|is|were) agreed)\b")
+# A question whether the plan lets anyone act. The plan never grants that.
+PERMIT = re.compile(r"\b(?:approved|cleared|allowed|permitted|authori[sz]ed|go ahead|"
+                    r"(?:can|may) (?:i|we|they) (?:now )?(?:start|run|delete|wipe|empty|clear|proceed|go)|"
+                    r"can be (?:deleted|wiped|emptied|cleared|run|started|removed)(?: now)?|"
+                    r"(?:does|do) (?:that|this|the plan) mean)\b")
+# Removing one earlier exception or limit by name.
+REVOKE = re.compile(r"\b(?:drop|revoke|remove|cancel|scrap|delete|forget|withdraw|lift)\b.*"
+                    r"\b(?:exception|limit|restriction|rule)\b"
+                    r"|\b(?:exception|limit|restriction|rule) (?:no longer (?:applies|stands)|is off)\b")
+REVOKE_TERMS = terms("""drop revoke remove cancel scrap delete forget withdraw lift exception
+exceptions limit limits restriction rule no longer applies stands is off anymore""")
+# A choice the owner left open. It is kept verbatim and never resolved here.
+OPEN = re.compile(r"^(?:still )?(?:undecided|open question|not (?:yet )?decided|to be decided)\b")
 CALENDAR = terms("""monday tuesday wednesday thursday friday saturday sunday weekend
 january february march april may june july august september october november december
 today tomorrow tonight easter christmas""")
@@ -236,6 +254,73 @@ class Dialogue:
             selected.append(item)
         self.select(selected)
 
+    def resume(self, text, q, asked):
+        """Return to a plan: recall it, remove one exception or note an open choice."""
+        if OPEN.match(q) and "?" not in text:
+            if len(self.active) == 1:
+                self.active[0].restrictions.append(" ".join(text.split()).rstrip(".") + ".")
+                self.mode = "limit"
+                return True
+            return False
+        sentences = [s for s in re.split(r"(?<=[.!?:])\s+", text) if s.strip()]
+        revokes = [s for s in sentences if REVOKE.search(s.casefold()) and "?" not in s]
+        permit = "?" in text and PERMIT.search(q)
+        if permit and not self.about_plan(terms(q) - (terms(permit[0]) - {"that", "this"})):
+            # "Are dogs allowed on planes?" asks about something else.
+            permit = None
+        agreed = AGREED.search(q)
+        if agreed and q[agreed.end():].strip(" ?") and not self.about_plan(terms(q[agreed.end():])):
+            agreed = None
+        names = self.scope(text) if (agreed or permit or revokes or asked) else []
+        if asked and "?" in text and len(names) == 1 and names[0] in self.latest:
+            agreed = True
+        if not (agreed or permit or revokes):
+            return False
+        self.recall_project(names)
+        removed = [self.revoke(s) for s in revokes if len(self.active) == 1]
+        self.mode = ("permission" if permit else "agreed" if agreed else
+                     "revoked" if removed and all(removed) else "unmatched")
+        return True
+
+    def about_plan(self, words):
+        """The question names the plan, a known project or a fact from the plan."""
+        if words & {"plan", "that", "this", "then"} or words & set(self.projects):
+            return True
+        known = set()
+        for topic in self.topics:
+            known |= topic.words
+            for limit in topic.restrictions + self.limits.get(topic.project, []):
+                known |= terms(limit)
+        return bool(words & (known - NOISE - terms("which can be may except keep every all no not never only"
+                                                    " after before then until")))
+
+    def recall_project(self, names):
+        if len(names) == 1 and names[0] != self.here:
+            self.here = names[0]
+            self.active = self.latest.get(self.here, [])
+
+    def revoke(self, sentence):
+        """Remove the one earlier exception or limit that the sentence names."""
+        topic = self.active[0]
+        cues = terms(sentence) - NOISE - REVOKE_TERMS - {"folder", "table"} - set(self.projects)
+        pools = [topic.restrictions, self.limits.get(topic.project, [])]
+        scored = [(len(terms(r) & cues), pool, r) for pool in pools for r in pool]
+        best = max((n for n, _, _ in scored), default=0)
+        hits = [(pool, r) for n, pool, r in scored if n == best and best]
+        if len(hits) != 1:
+            return False
+        pool, limit = hits[0]
+        index = pool.index(limit)
+        # "Local only, zero cost." holds two limits. Remove only the named one.
+        parts = [p for p in re.split(r",\s*", limit.rstrip(".")) if p]
+        if len(parts) > 1 and all(LIMIT.search(p.casefold()) for p in parts):
+            keep = [p for p in parts if not terms(p) & cues]
+            if keep:
+                pool[index] = ", ".join(keep) + "."
+                return True
+        del pool[index]
+        return True
+
     def consume(self, text, day):
         self.mode = None
         self.changed = False
@@ -254,6 +339,8 @@ class Dialogue:
             if other <= terms(self.here) | self.active[0].words:
                 self.mode = "summary"
                 return
+        if self.topics and not WORKER.search(q) and self.resume(text, q, asked):
+            return
         if not lookup and independent_question(q) and not kind and not (
                 WORK.match(q) and (SCOPE.search(text) or self.trailing(text)) and "?" not in text):
             return
@@ -310,6 +397,8 @@ class Dialogue:
         content = re.sub(r"^(?:in|for|on|to)\s*[,;:]\s*", "", content, flags=re.I)
         if names:
             content = re.sub(r"\s+(?:in|for|on) " + re.escape(self.here) + "$", "", content)
+            # "Plan the export for project Cobalt." leaves a dangling "for".
+            content = re.sub(r"\s+(?:in|for|on|to)$", "", content)
         local = content.casefold()
         # Split the proposed work from its limits before matching choices,
         # negations, or a withdrawal. Keep constraints on the subject itself.
@@ -366,6 +455,10 @@ class Dialogue:
                     or ids or self.active) and "?" not in text and not kind)
         if negative and "mind" in words:
             withdraw = True
+        # "Except the scratch disk, which can be wiped." states an exception
+        # inside the plan. A withdrawal word in it never drops the plan.
+        if q.startswith("except "):
+            withdraw = False
         if ids:
             self.pending = None
             if (revise and len(ids) == len(self.active) == 1 and not negative
@@ -506,6 +599,12 @@ class Dialogue:
             return "Your preference for this conversation is " + self.decisions[-1].label() + "."
         if mode == "limit":
             return "I will keep that restriction in the plan. I cannot change a running task."
+        if mode == "permission":
+            subject = self.active[0].label() if len(self.active) == 1 else (self.here or "this work")
+            return (f"A plan is not permission. I cannot approve, start or schedule {subject} from chat. "
+                    "Check for a recorded approval in Tasks.")
+        if mode == "unmatched":
+            return "I found no single matching exception or limit in this conversation. The plan is unchanged."
         if mode == "unknown":
             return "I cannot tell which worker you mean from this conversation. Check Tasks for the project."
         if not mode and not kind and independent_question(q):
@@ -531,6 +630,17 @@ class Dialogue:
         if sum(map(len, limits)) > 1200:
             return "The restrictions are too long for a short plan. Which part should I summarize?"
         constraint = " " + " ".join(limits) if limits else ""
+        if mode == "revoked":
+            return (f"I removed that exception from the plan for {subject}." + constraint +
+                    " I cannot change a running task.")
+        if mode == "agreed" and topic.excluded:
+            return (f"You asked to leave {subject} alone. It stays outside the plan. "
+                    "I cannot start or schedule work.")
+        if mode == "agreed":
+            agreed = [t.text.rstrip(".") + "." for t in self.decisions if t.project == topic.project]
+            agreed = [a for a in agreed if a not in limits]
+            return (f"Agreed so far for {subject}." + constraint + (" " + " ".join(agreed) if agreed else "")
+                    + " I cannot start or schedule work.")
         if mode == "withdraw":
             return (f"I will leave {subject} out of the plan. "
                     "I cannot stop a running task. I sent no command.")
