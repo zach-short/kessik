@@ -112,6 +112,10 @@ struct ChatView: View {
     @State private var paged = true
     /// What the mini said about this chat: true for an earlier chat or a channel.
     @State private var replyReadOnly: Bool?
+    /// The summary records of this chat, newest first, without text (item 129). Read again after
+    /// each reply, because a running record moves.
+    @State private var compactions: [Assistant.Compaction] = []
+    @State private var showCompaction = false
     @Environment(\.dismiss) private var dismiss
 
     init(target: ChatTarget, root: Bool = false, earlier: Bool = false) {
@@ -184,7 +188,7 @@ struct ChatView: View {
                         }
                         if !readOnly, boardAdvice == nil, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
                         ForEach(rows.dropLast(recent)) { item in
-                            chatRow(item).id(item.id)
+                            markedRow(item, rows: rows).id(item.id)
                         }
                     }
                     // When the only lazy row is the loader, reserve its actual height.
@@ -193,7 +197,7 @@ struct ChatView: View {
                     if recent > 0 {
                         VStack(alignment: .leading, spacing: Theme.Space.m) {
                             ForEach(rows.suffix(recent)) { item in
-                                chatRow(item).id(item.id)
+                                markedRow(item, rows: rows).id(item.id)
                             }
                         }
                     }
@@ -396,6 +400,10 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showHealth) { HealthSheet() }
+        .task(id: compactionKey) { await loadCompactions() }
+        .sheet(isPresented: $showCompaction) {
+            CompactionSheet(records: CompactionMarker.sheetRecords(compactions), read: readCompaction)
+        }
         .sheet(item: $activity, onDismiss: {
             if let pendingLaunch { launch = pendingLaunch; self.pendingLaunch = nil }
         }) { target in
@@ -605,6 +613,77 @@ struct ChatView: View {
                 TaskLineList(items: other, onOpen: openThread, answerable: answerOffers, onAnswer: chooseAnswer)
             }
         }
+    }
+
+    /// A row, and under it the compaction marker when the newest summary ends in this row (item 129).
+    @ViewBuilder
+    private func markedRow(_ item: TaskChatRow, rows: [TaskChatRow]) -> some View {
+        if let place = compactionPlacement, rows.first(where: { $0.id >= place.afterMessage })?.id == item.id {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                chatRow(item)
+                compactionMarker
+            }
+        } else {
+            chatRow(item)
+        }
+    }
+
+    /// The one quiet divider: a line of small tertiary text that opens the read-only sheet.
+    private var compactionMarker: some View {
+        Button { showCompaction = true } label: {
+            HStack(spacing: Theme.Space.s) {
+                Rectangle().fill(Theme.stroke).frame(height: 1).accessibilityHidden(true)
+                Text(verbatim: CompactionMarker.line)
+                    .font(.appFootnote)
+                    .foregroundStyle(Theme.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                Rectangle().fill(Theme.stroke).frame(height: 1).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(CompactionMarker.line)
+        .accessibilityHint("Opens the summary")
+        .accessibilityIdentifier("compaction-marker")
+    }
+
+    private var compactionPlacement: CompactionMarker.Placement? {
+        CompactionMarker.placement(records: compactions, openTopicClean: CompactionMarker.openTopicClean(messages),
+                                   messageIDs: messages.map(\.id))
+    }
+
+    /// Read the records again when the chat, its newest message or the turn's state changes: a
+    /// running record moves after each reply.
+    private var compactionKey: String { "\(convID ?? 0)/\(messages.last?.id ?? 0)/\(thinking)/\(loaded)" }
+
+    private func loadCompactions() async {
+        #if DEBUG
+        if Self.sampleMode {
+            compactions = CompactionSamples.records
+            if SampleFlag.on("-KessikSampleCompactionSheet") { showCompaction = true }
+            return
+        }
+        #endif
+        guard canRead, loaded, !thinking, let mac = store.activeMac, target.mac == mac.id, let conv = convID else { return }
+        let source = questionAccount
+        let list = try? await assistant.call(AssistantReply.Compactions.self, to: mac, user: user,
+                                             "compactions", [conv]).compactions
+        guard !Task.isCancelled, source == questionAccount, convID == conv else { return }
+        // A mini older than home-server item 220 refuses the verb: no marker, no message.
+        compactions = (list ?? []).filter { $0.conv == conv }
+    }
+
+    /// The text of one record, for the sheet only.
+    private func readCompaction(_ id: Int) async throws -> String {
+        #if DEBUG
+        if Self.sampleMode { return CompactionSamples.text(id) }
+        #endif
+        guard let mac = store.activeMac, target.mac == mac.id else { throw CompactionSheet.Unavailable() }
+        return try await assistant.call(AssistantReply.OneCompaction.self, to: mac, user: user,
+                                        "compaction", [id]).compaction.text ?? ""
     }
 
     /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
@@ -2137,3 +2216,110 @@ private struct AnswerTargetHost<Pill: View>: ViewModifier {
             .onChange(of: signature, initial: true) { refresh() }
     }
 }
+
+/// The read-only sheet of the summary (item 129). The text comes from `compaction <id>`, is drawn
+/// as plain text and goes nowhere else: no send, no card, no log, no copy. It can hold words from mail.
+struct CompactionSheet: View {
+    struct Unavailable: LocalizedError {
+        var errorDescription: String? { "The summary could not be read. Try again later." }
+    }
+
+    let records: [Assistant.Compaction]
+    let read: (Int) async throws -> String
+    @State private var selected: Int?
+    @State private var text: String?
+    @State private var failure: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    if let record = current {
+                        Text(verbatim: Self.heading(record))
+                            .font(.appFootnote).foregroundStyle(Theme.textTertiary)
+                        if let failure {
+                            Label(failure, systemImage: "exclamationmark.triangle")
+                                .font(.appFootnote).foregroundStyle(Theme.warning)
+                        } else if let text {
+                            Text(verbatim: text).font(.appBody).foregroundStyle(Theme.textPrimary)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    let older = records.filter { $0.id != current?.id }
+                    if !older.isEmpty {
+                        Text("Older summaries").font(.appFootnote.weight(.medium)).foregroundStyle(Theme.textSecondary)
+                            .padding(.top, Theme.Space.m)
+                        ForEach(older) { record in
+                            Button { selected = record.id } label: {
+                                Text(verbatim: Self.heading(record))
+                                    .font(.appBody).foregroundStyle(Theme.textPrimary)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(QuietStyle.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle("Summary")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task(id: current?.id) { await load() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var current: Assistant.Compaction? {
+        records.first { $0.id == selected } ?? records.first
+    }
+
+    /// What the line says about a record: the topic's end or the running summary, its size, and
+    /// a note for a record that read outside text. No message count.
+    static func heading(_ record: Assistant.Compaction) -> String {
+        var parts = [record.final ? "Ended topic" : "Running summary"]
+        if let when = Assistant.date(record.updatedAt) ?? Assistant.date(record.createdAt) {
+            parts.append(when.formatted(date: .abbreviated, time: .shortened))
+        }
+        if record.tainted { parts.append("read outside text") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func load() async {
+        guard let record = current else { return }
+        text = nil
+        failure = nil
+        do {
+            let value = try await read(record.id)
+            guard !Task.isCancelled, current?.id == record.id else { return }
+            text = value.isEmpty ? "Nothing was kept." : value
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = (error as? LocalizedError)?.errorDescription ?? "The summary could not be read."
+        }
+    }
+}
+
+#if DEBUG
+/// Synthetic records for the sample-mode screenshots of the marker and its sheet.
+enum CompactionSamples {
+    static var records: [Assistant.Compaction] {
+        [Assistant.Compaction(id: 3, conv: 1, topic: 3, first: 1, last: 2, final: false, tainted: false, chars: 410,
+                              updatedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-600))),
+         Assistant.Compaction(id: 2, conv: 1, topic: 2, first: 1, last: 1, final: true, tainted: true, chars: 220,
+                              updatedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-86400))),
+         Assistant.Compaction(id: 1, conv: 1, topic: 1, first: 1, last: 1, final: true, tainted: false, chars: 300,
+                              updatedAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(-172800)))]
+    }
+
+    static func text(_ id: Int) -> String {
+        switch id {
+        case 3: "You want the sessions list and the composer cleaned up, and the new list style tried. Three jobs run for it. You asked not to touch the settings screen."
+        case 2: "A mail from the dentist asked to move Thursday. You wanted no reply sent."
+        default: "You decided to keep the backup job after midnight."
+        }
+    }
+}
+#endif

@@ -394,6 +394,7 @@ enum AssistantRequest {
         "repos-set", "card", "card-approve", "card-reject", "card-started", "jobs", "drafts", "draft-mark",
         "health", "digest", "capabilities", "proactive-set", "surface-set",
         "tasks", "task-ask", "task-add", "task-finish", "task-del",
+        "compactions", "compaction",
     ]
 
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil) throws -> String {
@@ -973,5 +974,145 @@ extension Bridge {
         }
         if let refused = error as? StartRefused { return refused.reason }
         return fallback(error)
+    }
+}
+
+// MARK: - Compaction records (item 129, home-server item 220)
+
+extension Assistant {
+    /// One summary record the mini keeps of the messages above a point in a chat. `compactions`
+    /// answers it without `text`; `compaction <id>` adds the text. Unknown fields are ignored.
+    /// `tainted` reads true when it is missing, so a record of unknown origin is never shown to a
+    /// clean topic. The text can hold words that came from mail: it goes to the read-only sheet
+    /// and nowhere else.
+    struct Compaction: Decodable, Equatable, Identifiable {
+        var id: Int
+        var conv: Int
+        var topic: Int?
+        var first: Int
+        var last: Int
+        var `final`: Bool
+        var tainted: Bool
+        var chars: Int
+        var createdAt: String
+        var updatedAt: String
+        var text: String?
+
+        init(id: Int, conv: Int, topic: Int? = nil, first: Int = 0, last: Int, final: Bool = true,
+             tainted: Bool = false, chars: Int = 100, createdAt: String = "", updatedAt: String = "",
+             text: String? = nil) {
+            self.id = id; self.conv = conv; self.topic = topic; self.first = first; self.last = last
+            self.final = final; self.tainted = tainted; self.chars = chars
+            self.createdAt = createdAt; self.updatedAt = updatedAt; self.text = text
+        }
+
+        private enum Key: String, CodingKey {
+            case id, conv, topic, first, last, final, tainted, chars, createdAt, updatedAt, text
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            id = try c.decode(Int.self, forKey: .id)
+            conv = try c.decode(Int.self, forKey: .conv)
+            topic = try? c.decodeIfPresent(Int.self, forKey: .topic)
+            first = (try? c.decodeIfPresent(Int.self, forKey: .first)) ?? 0
+            last = try c.decode(Int.self, forKey: .last)
+            final = Self.flag(c, .final) ?? false
+            tainted = Self.flag(c, .tainted) ?? true
+            chars = (try? c.decodeIfPresent(Int.self, forKey: .chars)) ?? 0
+            createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? ""
+            updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
+            text = try? c.decodeIfPresent(String.self, forKey: .text)
+        }
+
+        /// A JSON true or false, or the numbers 1 and 0.
+        private static func flag(_ c: KeyedDecodingContainer<Key>, _ key: Key) -> Bool? {
+            if let b = try? c.decodeIfPresent(Bool.self, forKey: key) { return b }
+            if let n = try? c.decodeIfPresent(Int.self, forKey: key) { return n != 0 }
+            return nil
+        }
+    }
+
+    /// A list that keeps the records it can read and drops one that is malformed, so one bad
+    /// record never hides the marker.
+    struct CompactionList: Decodable {
+        var records: [Compaction]
+        init(from decoder: Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            var out: [Compaction] = []
+            while !list.isAtEnd {
+                if let one = try? list.decode(Compaction.self) { out.append(one) } else { _ = try? list.decode(Skip.self) }
+            }
+            records = out
+        }
+        private struct Skip: Decodable {}
+    }
+}
+
+extension AssistantReply {
+    /// What `compactions` answers: `{"compactions": [...]}`, newest first, no text.
+    struct Compactions: Decodable {
+        var compactions: [Assistant.Compaction]
+        private enum Key: String, CodingKey { case compactions }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            compactions = try c.decode(Assistant.CompactionList.self, forKey: .compactions).records
+        }
+    }
+
+    /// What `compaction <id>` answers: the record with its text, as `{"compaction": {...}}`.
+    /// The record itself at the top level reads the same.
+    struct OneCompaction: Decodable {
+        var compaction: Assistant.Compaction
+        private enum Key: String, CodingKey { case compaction }
+        init(from decoder: Decoder) throws {
+            if let c = try? decoder.container(keyedBy: Key.self), c.contains(.compaction) {
+                compaction = try c.decode(Assistant.Compaction.self, forKey: .compaction)
+            } else {
+                compaction = try Assistant.Compaction(from: decoder)
+            }
+        }
+    }
+}
+
+/// Where the compaction marker goes and when it hides (item 129). Plain values over decoded
+/// records, so it tests without the app.
+enum CompactionMarker {
+    static let line = "The agent keeps a summary of the messages above"
+
+    struct Placement: Equatable {
+        var record: Assistant.Compaction
+        /// The message the marker is drawn below.
+        var afterMessage: Int
+    }
+
+    /// The newest record: the highest id. A running record keeps its id as it moves.
+    static func newest(_ records: [Assistant.Compaction]) -> Assistant.Compaction? {
+        records.max { $0.id < $1.id }
+    }
+
+    /// True when the open topic is clean: the newest message of the owner or the agent says so.
+    /// A missing flag (an older mini) or no message reads as not clean.
+    static func openTopicClean(_ messages: [Assistant.Message]) -> Bool {
+        messages.last { $0.role == "user" || $0.role == "assistant" }?.tainted == false
+    }
+
+    /// The marker of the newest record only. It hides when `chars` is 0, when the record is
+    /// tainted and the open topic is clean, and when message `last` is not among the messages on
+    /// screen (older than the first one loaded, or not read yet). It sits below the loaded message
+    /// with the highest id at or under `last`.
+    static func placement(records: [Assistant.Compaction], openTopicClean: Bool,
+                          messageIDs: [Int]) -> Placement? {
+        guard let record = newest(records), record.chars > 0,
+              !(record.tainted && openTopicClean),
+              let low = messageIDs.min(), let high = messageIDs.max(),
+              record.last >= low, record.last <= high,
+              let anchor = messageIDs.filter({ $0 <= record.last }).max() else { return nil }
+        return Placement(record: record, afterMessage: anchor)
+    }
+
+    /// The records the sheet lists: every one that kept something, newest first.
+    static func sheetRecords(_ records: [Assistant.Compaction]) -> [Assistant.Compaction] {
+        records.filter { $0.chars > 0 }.sorted { $0.id > $1.id }
     }
 }
