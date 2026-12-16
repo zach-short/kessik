@@ -280,6 +280,7 @@ final class AssistantTests: XCTestCase {
             "Edit(**/.personal-config.json)",
             "Edit(**/.git/hooks/**)", "Edit(**/.git/config)", "Edit(**/.git/modules/**/config)",
             "Edit(**/.git/modules/**/hooks/**)",
+            "Edit(**/*/.git)", "Edit(.git/commondir)", "Edit(**/.git/modules/**/commondir)",
         ], "not Edit(.git/**), which stops git commit; not Edit(.claude/**), which holds the worktrees")
         XCTAssertFalse(args[3].contains("/Users/me"), "no home folder name in the settings")
     }
@@ -314,6 +315,196 @@ final class AssistantTests: XCTestCase {
         }
         XCTAssertFalse(deny.contains("Edit(**/.git/**)"), "it would stop git add and git commit")
         XCTAssertFalse(deny.contains("Edit(.git/**)"))
+    }
+
+    /// Item 141: a file or folder named `.git` below the job folder, and `commondir`, are closed to writes; the root
+    /// `.git` is not, or `git commit` stops (proof of item 141 in the sandbox).
+    func testJobDeniesNestedGitfilesAndCommondir() throws {
+        let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
+        let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
+        let deny = try XCTUnwrap((settings["permissions"] as? [String: Any])?["deny"] as? [String])
+        XCTAssertTrue(deny.contains("Edit(**/*/.git)"), "a gitfile or nested repo below the job folder")
+        XCTAssertTrue(deny.contains("Edit(.git/commondir)"), "the root repo reading its config from another folder")
+        XCTAssertTrue(deny.contains("Edit(**/.git/modules/**/commondir)"), "a submodule repo doing the same")
+        XCTAssertFalse(deny.contains("Edit(**/.git)"), "it closes the root .git and stops git commit")
+        XCTAssertFalse(deny.contains("Edit(.git)"), "it closes the root .git and stops git commit")
+    }
+
+    /// A folder for one guard test, removed afterwards.
+    private func guardFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gitguard-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func put(_ text: String, _ name: String, in folder: URL) throws {
+        let url = folder.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    /// A version 2 git index, written by hand (no git runs in the tests): each entry is a path and its mode, with a
+    /// zero hash and zero times.
+    private func putIndex(_ entries: [(path: String, mode: UInt32)], in folder: URL) throws {
+        func word(_ value: UInt32, _ data: inout Data) { withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) } }
+        var data = Data("DIRC".utf8)
+        word(2, &data)
+        word(UInt32(entries.count), &data)
+        for entry in entries {
+            let start = data.count
+            for field in [0, 0, 0, 0, 0, 0, entry.mode, 0, 0, 0] as [UInt32] { word(field, &data) }
+            data.append(Data(repeating: 0, count: 20))
+            withUnsafeBytes(of: UInt16(entry.path.utf8.count).bigEndian) { data.append(contentsOf: $0) }
+            data.append(contentsOf: Array(entry.path.utf8))
+            let length = (data.count - start + 8) & ~7
+            data.append(Data(repeating: 0, count: start + length - data.count))
+        }
+        data.append(Data(repeating: 0, count: 20))
+        try data.write(to: folder.appendingPathComponent(".git/index"))
+    }
+
+    /// An ordinary repo: the root `.git` folder with its usual files, and files that look like settings but are not
+    /// git's.
+    private func ordinaryRepo() throws -> URL {
+        let folder = try guardFolder()
+        try put("ref: refs/heads/main\n", ".git/HEAD", in: folder)
+        try put("[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = git@example.com:a/b.git\n"
+            + "[branch \"main\"]\n\tremote = origin\n", ".git/config", in: folder)
+        try put("#!/bin/sh\n", ".git/hooks/pre-commit.sample", in: folder)
+        try putIndex([("README.md", 0o100644), ("src/main.swift", 0o100644)], in: folder)
+        try put("# Sample\n\nRun `make`.\n", "README.md", in: folder)
+        try put("[tool.black]\nline-length = 100\n[project]\nname = \"sample\"\n", "pyproject.toml", in: folder)
+        try put("[metadata]\nname = sample\n[options]\npackages = find:\n", "setup.cfg", in: folder)
+        try put("[submodule \"lib\"]\n\tpath = lib\n\turl = https://example.com/lib.git\n", ".gitmodules", in: folder)
+        try put("root = true\n[*]\nindent_style = space\n", ".editorconfig", in: folder)
+        try put("node_modules/\n", ".gitignore", in: folder)
+        try put("let core = 1\nlet list = [core]\nprint(list[core])\n", "src/main.swift", in: folder)
+        try put("name: ci\n", ".github/workflows/ci.yml", in: folder)
+        try put("x\n", "notes/x.git", in: folder)
+        return folder
+    }
+
+    /// Runs the guard's own command on this machine's Python, as the admin login would.
+    private func runGuard(_ folder: URL, since: Date? = nil) throws -> (output: String, report: JobGitGuard.Report?) {
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(pipe(&fds), 0)
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, fds[1], 1)
+        posix_spawn_file_actions_addclose(&actions, fds[0])
+        let argv = ["/bin/sh", "-c", JobGitGuard.command(path: folder.path, since: since)].map { strdup($0) } + [nil]
+        let envp = ["PATH=/usr/bin:/bin", "HOME=" + folder.path].map { strdup($0) } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        var pid: pid_t = 0
+        let spawned = posix_spawn(&pid, "/bin/sh", &actions, nil, argv, envp)
+        close(fds[1])
+        XCTAssertEqual(spawned, 0, "the test could not start /bin/sh")
+        var output = Data()
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = read(fds[0], &buffer, buffer.count)
+            if count <= 0 { break }
+            output.append(contentsOf: buffer[0..<count])
+        }
+        close(fds[0])
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        let text = String(decoding: output, as: UTF8.self)
+        return (text, JobGitGuard.parse(text))
+    }
+
+    func testGitGuardPassesAnOrdinaryRepo() throws {
+        let run = try runGuard(try ordinaryRepo())
+        let report = try XCTUnwrap(run.report, run.output)
+        XCTAssertTrue(report.complete)
+        XCTAssertEqual(report.findings, [], "the root .git, its usual config, .gitmodules and INI or TOML files are not flagged")
+        XCTAssertGreaterThanOrEqual(report.checked, 9)
+        XCTAssertNil(JobGitGuard.summary(report, folder: "~/Developer/sample"))
+    }
+
+    /// Each kind of git metadata a job could leave, planted as inert text in the test's folder, is flagged at its path.
+    func testGitGuardFlagsEachKindOfPlantedMetadata() throws {
+        let folder = try ordinaryRepo()
+        try put("gitdir: ../x\n", "sub/.git", in: folder)
+        try put("[core]\n\tfsmonitor = true\n", "x/config", in: folder)
+        try put("ref: refs/heads/main\n", "nested/.git/HEAD", in: folder)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("linked"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: folder.appendingPathComponent("linked/.git").path, withDestinationPath: "../x")
+        try putIndex([("README.md", 0o100644), ("sub", 0o160000), ("src/main.swift", 0o100644)], in: folder)
+        try put("\u{FEFF}[Core]hooksPath = hooks\n", "docs/a.cfg", in: folder)
+        try put("[includeIf \"gitdir:/\"]\n\tpath = ../x/config\n", "docs/b.cfg", in: folder)
+        try put("[include]\n\tpath = x\n", "docs/c.cfg", in: folder)
+        try put("[alias]\n\tpager = less\n", "docs/d.cfg", in: folder)
+        try put("[section]\n\tfsmonitor = x\n", "docs/e.cfg", in: folder)
+        try put("[core]\n\trepositoryformatversion = 0\n\tfsmonitor = true\n", ".git/config", in: folder)
+        try put("../x\n", ".git/commondir", in: folder)
+        try put("#!/bin/sh\n", ".git/hooks/pre-commit", in: folder)
+
+        let run = try runGuard(folder)
+        let report = try XCTUnwrap(run.report, run.output)
+        XCTAssertTrue(report.complete)
+        let found = Dictionary(report.findings.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        func expect(_ path: String, _ kind: JobGitGuard.Finding.Kind, _ detail: String? = nil, line: UInt = #line) {
+            XCTAssertEqual(found[path]?.kind, kind, path, line: line)
+            if let detail { XCTAssertEqual(found[path]?.detail, detail, path, line: line) }
+        }
+        expect("sub/.git", .gitfile, "gitdir: ../x")
+        expect("x/config", .config, "[core] fsmonitor")
+        expect("nested/.git", .gitdir)
+        expect("linked/.git", .gitsymlink)
+        expect("sub", .gitlink)
+        expect("docs/a.cfg", .config, "[core] hookspath")
+        expect("docs/b.cfg", .config, "[includeif]")
+        expect("docs/c.cfg", .config, "[include]")
+        expect("docs/d.cfg", .config, "pager")
+        expect("docs/e.cfg", .config, "fsmonitor")
+        expect(".git/config", .rootconfig, "fsmonitor")
+        expect(".git/commondir", .commondir)
+        expect(".git/hooks/pre-commit", .hook)
+        XCTAssertEqual(report.findings.count, 13, "nothing else: \(report.findings.map(\.path))")
+        XCTAssertNil(found["nested/.git/HEAD"], "a nested repo is one finding, not one per file")
+
+        let summary = try XCTUnwrap(JobGitGuard.summary(report, folder: "~/Developer/sample"))
+        XCTAssertTrue(summary.hasPrefix("The job left git files in ~/Developer/sample"), summary)
+        XCTAssertTrue(summary.contains("- sub/.git: a .git file, which points git at another folder (gitdir: ../x)"), summary)
+        XCTAssertTrue(summary.contains("- x/config: a git settings file that can run a command or load another file ([core] fsmonitor)"), summary)
+        XCTAssertFalse(summary.contains("true"), "values are not shown")
+    }
+
+    /// With the job's start time, a file the job did not touch is not reported; a gitlink with no times still is.
+    func testGitGuardSkipsFilesOlderThanTheJob() throws {
+        let folder = try ordinaryRepo()
+        try put("gitdir: ../x\n", "sub/.git", in: folder)
+        try put("[core]\n\tfsmonitor = true\n", "x/config", in: folder)
+        try putIndex([("sub", 0o160000)], in: folder)
+        let run = try runGuard(folder, since: Date().addingTimeInterval(3600))
+        let report = try XCTUnwrap(run.report, run.output)
+        XCTAssertEqual(report.findings.map(\.path), ["sub"])
+    }
+
+    func testGitGuardCommandQuotesThePathAndReadsOnly() {
+        let command = JobGitGuard.command(path: "/Users/me/Developer/it's here", since: Date(timeIntervalSince1970: 1_765_000_000.9))
+        XCTAssertTrue(command.hasPrefix("/usr/bin/python3 -I -S -B -c '"))
+        XCTAssertTrue(command.hasSuffix(" '/Users/me/Developer/it'\\''s here' 1765000000"), command)
+        XCTAssertTrue(JobGitGuard.command(path: "/a", since: nil).hasSuffix(" '/a' 0"))
+        for word in ["subprocess", "os.system", "popen", "exec", "spawn", "unlink", "remove", "O_WRONLY", "O_RDWR"] {
+            XCTAssertFalse(JobGitGuard.script.contains(word), "the check only reads: \(word)")
+        }
+        XCTAssertTrue(JobGitGuard.script.contains("O_NOFOLLOW"))
+        XCTAssertTrue(JobGitGuard.script.contains("follow_symlinks=False"))
+    }
+
+    func testGitGuardSummaryNeverReadsAsCleanWhenItDidNotFinish() throws {
+        let missing = try XCTUnwrap(JobGitGuard.summary(nil, folder: "~/Developer/sample"))
+        XCTAssertTrue(missing.contains("could not check"), missing)
+        XCTAssertTrue(missing.contains("git -c core.fsmonitor=false -c core.hooksPath=/dev/null --no-pager status"), missing)
+        XCTAssertNil(JobGitGuard.parse("Traceback (most recent call last):"))
+        let partial = try XCTUnwrap(JobGitGuard.parse(#"{"complete": false, "checked": 9940, "findings": []}"#))
+        let words = try XCTUnwrap(JobGitGuard.summary(partial, folder: "~/Developer/sample"))
+        XCTAssertTrue(words.contains("stopped before it read every file"), words)
+        XCTAssertFalse(words.contains("The job left"), "no findings, so no list")
     }
 
     /// Item 134: the registries are the only hosts, the job is told to keep build output in the repo, and the

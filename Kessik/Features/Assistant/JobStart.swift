@@ -145,13 +145,20 @@ enum JobStart {
     /// The `**/.git` forms (item 134, from home-server item 217) cover a nested repo or a submodule: a plain `git status`
     /// in the job folder runs a nested repo's `core.fsmonitor` and hooks. Not `**/.claude/**` (home-server item 229):
     /// it matches the root `.claude/worktrees` too.
+    /// Item 141: `**/*/.git` stops a job from making a file or folder named `.git` below the job folder (a gitfile
+    /// can point git at a config with any name, and `git add` then records a gitlink that the owner's `git status`
+    /// enters). In the sandbox it closes that path and all under it; the root `.git` has no folder before it, so
+    /// commit and branch still work (proof of item 141). `commondir` makes a repo read its config from another
+    /// folder, so it is closed in the root repo and in submodule repos. Not `**/.git`: it closes the root `.git` too
+    /// and stops `git commit`. `git worktree add` already fails in the sandbox (`.git/worktrees`), with or without this.
     static let fileDenyRules = ["Read(~/.ssh/**)", "Read(~/Library/**)", "Read(~/Developer/*/library/**)",
                                 "Edit(.claude/settings.json)", "Edit(.claude/settings.local.json)",
                                 "Edit(.claude/hooks/**)", "Edit(.claude/skills/**)", "Edit(.claude/agents/**)",
                                 "Edit(.claude/commands/**)", "Edit(.mcp.json)", "Edit(.envrc)", "Edit(.husky/**)",
                                 "Edit(.git/hooks/**)", "Edit(.git/config)", "Edit(**/.personal-config.json)",
                                 "Edit(**/.git/hooks/**)", "Edit(**/.git/config)", "Edit(**/.git/modules/**/config)",
-                                "Edit(**/.git/modules/**/hooks/**)"]
+                                "Edit(**/.git/modules/**/hooks/**)",
+                                "Edit(**/*/.git)", "Edit(.git/commondir)", "Edit(**/.git/modules/**/commondir)"]
 
     /// The Claude Code sandbox for a job's Bash commands (item 123), a second boundary next to auto mode. Writes go only
     /// to the working folder and the temporary folder (the sandbox default, so no write path is needed), no network
