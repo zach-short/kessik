@@ -58,3 +58,5 @@ substring digit match 9. The file was restored to the committed version after ea
 **Known limits:** a near-number reading can fire on a real word one slip from a number word ("threw" for
 three, "tenet" for tenth); it ranks as a near match only. A date such as 2026-12-05 still holds tokens 12 and
 05 (05 is not a number), so "12" matches it. Opening a result at the matched message is not in scope.
+
+Sign-off, 2026-12-16. Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-190-build, commit b3aa62c, one resume after a session restart, no fix rounds. Risk: standard. Review: builder evidence plus the coordinator's check; no independent auditor. test-weakening.py: none. Number queries: first row 10/20 -> 20/20, wrong opens 8 -> 0; row 176 frozen 12/12 kept; unseen 14/14. Open: near-number readings of real words rank as near matches; dates still split.
