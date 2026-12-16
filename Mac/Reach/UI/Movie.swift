@@ -116,6 +116,6 @@ final class Movie: NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
         Task { @MainActor in fail(error) }
     }
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
-        Task { @MainActor in stop() }
+        Task { @MainActor in fail(error) }
     }
 }

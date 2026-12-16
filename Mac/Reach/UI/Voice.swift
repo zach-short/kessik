@@ -1,0 +1,170 @@
+import AVFoundation
+import Speech
+import SwiftUI
+
+@MainActor
+final class Voice: ObservableObject {
+    @Published private(set) var active = false
+    @Published private(set) var listening = false
+    @Published var notice: String?
+    private(set) var updating = false
+    @Published private(set) var proposal: String?
+    private var preview: Task<Void, Never>?
+    private var session = UUID()
+
+    // A transcript can only produce a label. No calls to Desk.submit, capture, or a helper.
+    static func interpretation(_ text: String, desk: Desk) -> String? {
+        guard !text.trimmed.isEmpty, text.utf8.count <= 512,
+              !Conversation.movieRequest(text.key), !RequestMemory.interrupt(text),
+              desk.project.sources.values.allSatisfy({ $0.lines.count <= 80 }) else { return nil }
+        var copy = desk.turn
+        var memory = desk.pausedRequest
+        memory.ask(text, in: &copy)
+        if !copy.choices.isEmpty { return "Check the choices after Return." }
+        if let missing = copy.missingSource { return "Needs a " + missing.rawValue + " snapshot." }
+        guard let answer = copy.answer, answer.literal == nil else { return nil }
+        let subject = answer.section ?? answer.failure ?? ""
+        let purpose = answer.destination.map { "Draft for " + $0 } ?? "Explain"
+        return purpose + (subject.isEmpty ? "" : " / " + String(subject.prefix(88)))
+    }
+
+    private func revise(_ text: String, desk: Desk) {
+        preview?.cancel()
+        proposal = nil
+        updating = true
+        desk.input = text
+        updating = false
+        let id = session
+        let generation = desk.generation
+        preview = Task { [weak self, weak desk] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled, let self, let desk, session == id, listening, focused(),
+                  Voice.authorized(), desk.input == text, desk.generation == generation else { return }
+            proposal = Self.interpretation(text, desk: desk)
+        }
+    }
+    private var monitor: Task<Void, Never>?
+    nonisolated static func authorized() -> Bool {
+        AVCaptureDevice.authorizationStatus(for: .audio) == .authorized &&
+            SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
+    private var engine: AVAudioEngine?
+    private var task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+
+    func stop(_ reason: String? = nil) {
+        preview?.cancel()
+        preview = nil
+        proposal = nil
+        monitor?.cancel()
+        monitor = nil
+        session = UUID()
+        active = false
+        listening = false
+        engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
+        engine = nil
+        task?.cancel()
+        task = nil
+        recognizer = nil
+        notice = reason
+    }
+
+    var focused: () -> Bool = { false }
+    var microphoneAccess: () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+    var speechAccess: () async -> Bool = {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0 == .authorized) }
+        }
+    }
+
+    func start(_ desk: Desk) {
+        stop()
+        guard focused(), desk.movie == nil, !desk.busy, desk.selection == nil, desk.pendingSnapshot == nil else {
+            notice = "Select the bar and stop other capture before dictating."
+            return
+        }
+        desk.coolDown()
+        desk.cancelReview()
+        active = true
+        let id = session
+        let original = desk.input
+        let generation = desk.generation
+        Task { [self, desk] in
+            @MainActor func current() -> Bool {
+                guard session == id else { return false }
+                guard focused(), desk.generation == generation, desk.input == original else {
+                    stop()
+                    return false
+                }
+                return true
+            }
+            guard current() else { return }
+            let mic = await microphoneAccess()
+            guard current() else { return }
+            guard mic else {
+                stop("Microphone unavailable. Check Reach in Privacy & Security or type a request.")
+                return
+            }
+            let authorized = await speechAccess()
+            guard current() else { return }
+            guard authorized else {
+                stop("Speech recognition unavailable. Check Privacy & Security or type a request.")
+                return
+            }
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                  SFSpeechRecognizer.authorizationStatus() == .authorized else { stop(); return }
+            guard let speech = SFSpeechRecognizer(), speech.supportsOnDeviceRecognition, speech.isAvailable else {
+                stop("On-device speech is unavailable for this language. Type a request.")
+                return
+            }
+            guard desk.generation == generation, desk.input == original else { stop(); return }
+            let audio = AVAudioEngine()
+            let node = audio.inputNode
+            let format = node.outputFormat(forBus: 0)
+            guard format.channelCount > 0, format.sampleRate > 0 else {
+                stop("Connect a microphone or type a request.")
+                return
+            }
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.requiresOnDeviceRecognition = true
+            request.shouldReportPartialResults = true
+            engine = audio
+            recognizer = speech
+            node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                guard Voice.authorized() else { return }
+                request.append(buffer)
+            }
+            task = speech.recognitionTask(with: request) { [weak self, weak desk] result, error in
+                let words = result?.bestTranscription.formattedString
+                let final = result?.isFinal == true
+                let failed = error != nil
+                Task { @MainActor in
+                    guard let self, self.session == id, let desk else { return }
+                    guard self.focused(), desk.generation == generation,
+                          AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                          SFSpeechRecognizer.authorizationStatus() == .authorized else { self.stop(); return }
+                    if let words, !words.isEmpty {
+                        self.revise(original.isEmpty ? words : original + " " + words, desk: desk)
+                    }
+                    if final || failed { self.stop(failed ? "Speech stopped. Check your draft." : nil) }
+                }
+            }
+            do {
+                guard current() else { return }
+                try audio.start()
+                listening = true
+                monitor = Task { @MainActor [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(100))
+                        guard !Task.isCancelled, let self, self.session == id else { return }
+                        guard self.focused(), Voice.authorized(), self.engine?.isRunning == true else {
+                            self.stop("Dictation stopped. Check the sound input and permissions.")
+                            return
+                        }
+                    }
+                }
+            } catch { stop("Could not start the microphone. Check the sound input.") }
+        }
+    }
+}

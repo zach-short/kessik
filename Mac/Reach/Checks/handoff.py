@@ -260,7 +260,12 @@ def challenge(app):
                     };
                 }""")
                 correction(page, "other project")
-                page.wait_for_function("typeof window.release === 'function'")
+                # The offline page forbids eval. Poll the same condition with a bounded wait.
+                deadline = time.monotonic() + 5
+                while not page.evaluate("typeof window.release === 'function'"):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Delayed review callback was not installed.")
+                    page.wait_for_timeout(10)
                 if stop:
                     page.locator("#stop").click()
                 else:

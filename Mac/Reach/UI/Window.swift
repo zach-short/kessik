@@ -40,6 +40,13 @@ struct Pin {
         return Pin(app: app, owner: owner, window: window, title: title)
     }
 
+    var isOnlyWindow: Bool {
+        guard AXIsProcessTrusted(), owner.isActive, !owner.isTerminated,
+              let windows = Self.read(AXUIElementCreateApplication(owner.processIdentifier),
+                                      kAXWindowsAttribute) as? [AXUIElement] else { return false }
+        return windows.count == 1 && windows[0] == window
+    }
+
     func raise() -> String {
         guard AXIsProcessTrusted(), !owner.isTerminated,
               Self.read(window, kAXTitleAttribute) as? String == title,

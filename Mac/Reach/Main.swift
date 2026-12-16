@@ -5,9 +5,13 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let desk = Desk()
     var window: NSWindow!
     var panel: NSPanel?
+    var voice: Voice { desk.voice }
+    var bar: RequestPanel!
     var pinRequest: UUID?
+    var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        desk.configure(["Selection"])
         let root = Workspace(desk: desk) { [weak self] in self?.preparePin() }
         window = NSWindow(contentViewController: NSHostingController(rootView: root))
         window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
@@ -27,7 +31,77 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = menu
-        window.makeKeyAndOrderFront(nil)
+        bar = RequestPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                           backing: .buffered, defer: false)
+        bar.isReleasedWhenClosed = false
+        bar.delegate = self
+        bar.level = .floating
+        bar.hidesOnDeactivate = false
+        bar.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        bar.isOpaque = false
+        bar.backgroundColor = .clear
+        bar.hasShadow = true
+        bar.title = "Ask Reach"
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Reach")
+        item.button?.toolTip = "Show or hide Reach"
+        item.button?.target = self
+        item.button?.action = #selector(toggleBar)
+        statusItem = item
+        bar.dismiss = { [weak self] in self?.hideBar() }
+        voice.focused = { [weak self] in
+            guard let bar = self?.bar else { return false }
+            return bar.isVisible && bar.isKeyWindow && !bar.isMiniaturized && bar.occlusionState.contains(.visible)
+        }
+        let content = NSHostingView(rootView: Bar(desk: desk, voice: voice, workspace: { [weak self] in
+            self?.hideBar()
+            NSApp.activate()
+            self?.window.makeKeyAndOrderFront(nil)
+        }, resize: { [weak self] in self?.position($0) }))
+        content.sizingOptions = []
+        bar.contentView = content
+        showBar()
+    }
+
+    @objc func toggleBar() {
+        if bar.isVisible { hideBar() } else { showBar() }
+    }
+
+    func hideBar() {
+        desk.dismiss()
+        bar.orderOut(nil)
+    }
+
+    func showBar() {
+        position(desk.expanded)
+        bar.makeKeyAndOrderFront(nil)
+        desk.focusID = UUID()
+    }
+
+    func position(_ expanded: Bool) {
+        guard let frame = (bar.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let height: CGFloat = expanded ? 238 : 58
+        let width = min(frame.width - 24, 524)
+        bar.setFrame(NSRect(x: frame.midX - width / 2, y: frame.maxY - height - 10,
+                            width: width, height: height), display: true)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if notification.object as? NSWindow === bar {
+            voice.stop()
+            desk.lostFocus()
+        }
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if notification.object as? NSWindow === bar && voice.active && !voice.focused() { voice.stop() }
+    }
+
+    func applicationWillHide(_ notification: Notification) { voice.stop() }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showBar()
+        return false
     }
 
     // Keep the chosen app in front while the owner clicks the single pin button.
@@ -72,6 +146,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        voice.stop()
         desk.stop()
         desk.handoff?.close()
         guard desk.movie != nil else { return true }
@@ -83,6 +158,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        voice.stop()
         desk.stop()
         desk.handoff?.close()
         guard desk.movie != nil else { return .terminateNow }
@@ -93,7 +169,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateLater
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
 #if !CHECK

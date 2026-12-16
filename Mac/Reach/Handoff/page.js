@@ -13,6 +13,24 @@ async projects => {
     let pending = null;
     let history = [];
     let delivered = null;
+    let dirty = false;
+    let attempted = false;
+    const nativeValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get;
+    const readField = field => nativeValue.call(field);
+    // Remember intervening changes even if the page restores identical markup.
+    let changed = false;
+    const observer = new MutationObserver(() => { changed = true; });
+    const intact = () => !changed && !observer.takeRecords().length;
+    function watch() {
+        observer.disconnect();
+        changed = false;
+        for (const id of ["fields", "evidence", "preview", "destination", "place", "projects"]) {
+            observer.observe(byId(id), {subtree: true, characterData: true, childList: true, attributes: true,
+                attributeFilter: ["data-app", "data-project", "class", "readonly", "hidden", "aria-pressed", "id"]});
+        }
+        observer.observe(document.querySelector("title"), {subtree: true, childList: true, characterData: true});
+    }
+    window.reachCanClose = () => !dirty && fields.every(t => !readField(t.field)) && !request.value;
 
     function status(state, message) {
         notice.dataset.state = state;
@@ -20,6 +38,7 @@ async projects => {
     }
 
     function invalidate() {
+        observer.disconnect();
         ++generation;
         pending = null;
         place.disabled = true;
@@ -27,11 +46,13 @@ async projects => {
 
     function stop() {
         invalidate();
-        if (!delivered) status("stopped", "Stopped. No text entered. Review again to continue.");
+        if (!delivered) status("stopped", attempted
+            ? "Stopped. Placement unverified. Inspect the drafts."
+            : "Stopped. Review again to continue.");
     }
 
     function cancelOnChange() {
-        if (pending || notice.dataset.state === "reading") stop();
+        if (pending || ["reading", "checking"].includes(notice.dataset.state)) stop();
     }
 
     for (const project of projects) {
@@ -54,6 +75,7 @@ async projects => {
             byId("fields").append(label);
             fields.push({label, field, name, project: project.name, app});
             field.addEventListener("input", () => {
+                dirty = true;
                 invalidate();
                 status("edited", "Manual edit. Your text stays in this field.");
             });
@@ -97,7 +119,8 @@ async projects => {
         delivered = null;
         byId("choices").replaceChildren();
         const revision = generation;
-        const before = fields.map(({field}) => field.value);
+        const before = fields.map(({field}) => readField(field));
+        watch();
         status("reading", "Matching the check and guide...");
         let answer;
         try {
@@ -106,8 +129,9 @@ async projects => {
             answer = {error: "Reach could not read the test sources."};
         }
         if (revision !== generation) return;
-        if (!document.hasFocus() || document.hidden || !identitiesIntact() ||
-            fields.some(({field}, i) => field.value !== before[i])) return stop();
+        if (!intact() || !document.hasFocus() || document.hidden || !identitiesIntact() ||
+            fields.some(({field}, i) => readField(field) !== before[i])) return stop();
+        observer.disconnect();
         if (answer.error) {
             status("blocked", answer.error);
             return;
@@ -138,12 +162,13 @@ async projects => {
         byId("undo").disabled = !history.length;
         byId("preview").textContent = answer.body;
         byId("destination").textContent = target.name;
-        if (target.field.value !== "") {
+        if (readField(target.field) !== "") {
             status("occupied", "Existing draft preserved. Choose another destination.");
             return;
         }
         const observed = byId("evidence").innerHTML;
-        pending = {revision, target, before, body: answer.body, observed};
+        pending = {revision, target, before, body: answer.body, observed, confirmation: answer.confirmation};
+        watch();
         place.disabled = false;
         status("ready", "Empty field verified. Review the text before placing it.");
     }
@@ -194,6 +219,7 @@ async projects => {
     };
 
     request.addEventListener("input", () => {
+        dirty = true;
         invalidate();
         status("editing", "Press Return to review the change.");
     });
@@ -213,27 +239,47 @@ async projects => {
         if (event.key === "Escape") stop();
     });
 
-    place.addEventListener("click", event => {
+    place.addEventListener("click", async event => {
         const proposal = pending;
         if (!proposal || !event.isTrusted || event.detail > 1) return;
-        const {revision, target, before, body, observed} = proposal;
-        if (revision !== generation || !document.hasFocus() || document.hidden || request.value ||
-            !identitiesIntact() || target.field.value !== "" || target.field.disabled || target.field.readOnly ||
-            !target.field.checkVisibility() || !target.label.classList.contains("selected") ||
-            byId("destination").textContent !== target.name || byId("preview").textContent !== body ||
-            byId("evidence").innerHTML !== observed ||
-            fields.some(({field}, i) => field.value !== before[i])) return stop();
+        const {revision, target, before, body, observed, confirmation} = proposal;
+        pending = null;
+        place.disabled = true;
+        const valid = () => revision === generation && intact() && document.hasFocus() && !document.hidden &&
+            !request.value && identitiesIntact() && byId("place") === place && place.textContent === confirmation &&
+            !target.field.disabled && !target.field.readOnly && target.field.checkVisibility() &&
+            fields.every(t => t.label.classList.contains("selected") === (t === target)) &&
+            byId("destination").textContent === target.name && byId("preview").textContent === body &&
+            byId("evidence").innerHTML === observed;
+        const unchanged = () => valid() && fields.every((t, i) => readField(t.field) === before[i]);
+        if (!unchanged() || readField(target.field) !== "") return stop();
+        status("checking", "Checking " + target.name + "...");
+        if (typeof window.reviewPermit !== "function" || typeof window.reviewReadback !== "function") return stop();
+        let allowed = false;
+        try { allowed = await window.reviewPermit(); } catch {}
+        if (revision !== generation) return;
+        if (!allowed || !unchanged()) return stop();
+        const exact = () => valid() && fields.every((t, i) => readField(t.field) === (t === target ? body : before[i]));
+        const failed = () => {
+            if (generation !== revision) return;
+            invalidate();
+            status("failed", "Could not verify placement. Inspect the drafts. Reach will not retry.");
+        };
+        try {
+            dirty = true;
+            attempted = true;
+            target.field.value = body;
+            target.field.focus({preventScroll: true});
+            target.field.scrollIntoView({block: "nearest", behavior: "instant"});
+            if (!exact()) return failed();
+            if (!(await window.reviewReadback())) return failed();
+            if (!exact()) return failed();
+        } catch { return failed(); }
         invalidate();
-        target.field.value = body;
-        if (!identitiesIntact() || fields.some((t, i) => t.field.value !== (t === target ? body : before[i]))) {
-            status("failed", "The field check failed. Inspect the drafts. Reach will not retry.");
-            return;
-        }
         delivered = target;
         status("verified", "Verified in " + target.name + ". Unsent. Other fields unchanged.");
-        target.field.focus({preventScroll: true});
-        target.field.scrollIntoView({block: "nearest", behavior: "instant"});
     });
 
+    if (projects.length === 1) window.reachShorten = () => revise("Make that shorter");
     await review([]);
 }

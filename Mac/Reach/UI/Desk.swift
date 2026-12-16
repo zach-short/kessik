@@ -6,7 +6,47 @@ import UniformTypeIdentifiers
 @MainActor
 final class Desk: NSObject, ObservableObject {
     @Published private(set) var turn = Conversation(Project.samples)
-    @Published var input = ""
+    let voice = Voice()
+    var pausedRequest = RequestMemory()
+    @Published var expanded = false
+    @Published var focusID = UUID()
+    var waitingQuestion: String?
+    var sourceLabel: String {
+        if !custom { return "Sample / " + project.name }
+        let app = turn.answer?.sectionApp ?? .terminal
+        guard let source = project.sources[app] else { return "No snapshot" }
+        return source.title == "Dropped text" ? source.title : app.rawValue + " / " + source.title
+    }
+
+    func interrupt(_ text: String = "Stop") {
+        pausedRequest.pause(turn, wrongWindow: text.key.contains("wrong"))
+        waitingQuestion = nil
+        stop(pausedRequest.canResume ? "Paused. Continue when ready." : "Stopped.")
+    }
+
+    func dismiss() {
+        coolDown()
+        let draft = input
+        voice.stop()
+        if busy || selection != nil || pendingSnapshot != nil || handoff != nil || movie != nil || turn.show != nil || !turn.choices.isEmpty {
+            interrupt()
+        }
+        input = draft
+        expanded = false
+    }
+
+    @Published var input = "" {
+        willSet {
+            guard !voice.updating else { return }
+            if voice.active { voice.stop() }
+            if newValue != input {
+                coolDown()
+                waitingQuestion = nil
+                if busy || selection != nil || pendingSnapshot != nil || dismissPanel != nil { invalidate(); message = "Paused for your change." }
+                cancelReview()
+            }
+        }
+    }
     @Published var busy = false
     @Published var setup = false
     @Published private(set) var handoff: TestHandoff?
@@ -30,7 +70,48 @@ final class Desk: NSObject, ObservableObject {
         return pins[project.id]?[app]
     }
 
+    private var standby: TestHandoff?
+    private var warming: Task<Void, Never>?
+
+    func coolDown() {
+        warming?.cancel()
+        warming = nil
+        standby?.close()
+        standby = nil
+    }
+
+    private func prepareGuide() {
+        guard expanded, topic != nil, handoff == nil, movie == nil else { return }
+        let id = generation
+        warming = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self, generation == id, expanded, input.isEmpty,
+                  !voice.active, !busy, handoff == nil, topic != nil else { return }
+            let session = TestHandoff()
+            do { try session.prepare() } catch { return }
+            standby = session
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled, standby === session { coolDown() }
+        }
+    }
+
+    private var reviewID: UUID?
+    func cancelReview() {
+        guard let handoff else { return }
+        reviewID = nil
+        handoff.stop()
+        if message?.hasPrefix("Checking ") == true || message?.hasPrefix("Checked the local guide") == true {
+            message = "Review canceled. Check Chrome for any prior edit."
+        }
+    }
+
     func invalidate(keepMovie: Bool = false) {
+        waitingQuestion = nil
+        coolDown()
+        selection = nil
+        pendingSnapshot = nil
+        cancelReview()
+        if voice.active { voice.stop() }
         if !keepMovie { stopMovie() }
         generation = UUID()
         dismissPanel?()
@@ -43,45 +124,79 @@ final class Desk: NSObject, ObservableObject {
         message = nil
     }
 
-    func openHandoff() {
+    var topic: Diagnosis? {
+        guard let answer = turn.answer, let failure = answer.failure, answer.sectionApp == nil,
+              let topic = Diagnosis.inLine(failure), topic.code == answer.section else { return nil }
+        return topic
+    }
+
+    func openHandoff(topic requested: Diagnosis? = nil) {
+        guard requested == nil || requested == topic, !voice.active else { return }
+        let id = generation
         guard handoff == nil, !busy, movie == nil, input.isEmpty else { return }
-        let session = TestHandoff()
+        let session: TestHandoff
+        if requested != nil, let warm = standby, warm.helper.isRunning {
+            session = warm
+            standby = nil
+        } else {
+            session = TestHandoff()
+        }
+        coolDown()
+        let target = turn.review?.destination.rawValue ?? "Guide"
+        let opening = requested.map { "Checking " + $0.code + " / " + target + " in offline Chrome..." }
+            ?? "Checking the test handoff in offline Chrome..."
         do {
-            try session.start { [weak self] success in
+            reviewID = UUID()
+            let review = reviewID
+            let destination = requested == nil ? nil : turn.review?.destination
+            try session.start(topic: requested, destination: destination, brief: turn.answer?.brief == true,
+                              ready: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.generation == id, self.reviewID == review, self.handoff != nil, self.input.isEmpty,
+                          self.message == opening else { return }
+                    self.message = "Checked the local guide in Chrome. Review any test draft there."
+                }
+            }) { [weak self] success in
                 Task { @MainActor in
                     guard let self else { return }
                     self.handoff = nil
+                    guard self.generation == id, self.reviewID == review, self.input.isEmpty else { return }
                     if !success { self.message = "Test handoff unavailable. Check the local Chrome and Playwright setup." }
-                    else if self.message == Self.opening { self.message = "Test window closed. Local drafts were discarded." }
+                    else if self.message == opening || self.message?.hasPrefix("Checked the local guide") == true { self.message = "Test window closed. Local drafts were discarded." }
                 }
             }
             handoff = session
-            message = Self.opening
+            message = opening
         } catch {
             message = "Could not open the local test handoff."
         }
     }
 
-    private static let opening = "Review the test handoff in the isolated Chrome window."
-
     func stop(_ reason: String = "Stopped. Nothing was sent.") {
         invalidate()
-        handoff?.stop()
         turn.stop(reason)
         input = ""
     }
 
     func select(_ i: Int) {
+        pausedRequest = RequestMemory()
         stop("Selected " + turn.projects[i].name)
         turn.index = i
     }
 
     func configure(_ names: [String]) {
         stop()
+        pausedRequest = RequestMemory()
         pins = [:]
         images = [:]
         custom = !names.isEmpty
         turn = Conversation(custom ? names.map { Project(name: $0) } : Project.samples)
+        if custom {
+            turn.localGuide = { line in
+                guard !line.key.matches(#"^(?:pass|ok|no|0|success)\b"#) else { return nil }
+                return Diagnosis.inLine(line).map { ($0.code, $0.explanation) }
+            }
+        }
         setup = false
     }
 
@@ -92,19 +207,23 @@ final class Desk: NSObject, ObservableObject {
             return
         }
         if ["stop recording", "stop screen recording", "stop video"].contains(words) { stop(); return }
-        if ["stop", "cancel", "never mind"].contains(words) { stop(); return }
+        if RequestMemory.interrupt(words) { interrupt(query); return }
         invalidate(keepMovie: true)
         input = ""
-        turn.ask(query)
+        pausedRequest.ask(query, in: &turn)
+        waitingQuestion = turn.missingSource != nil ? query : nil
+        prepareGuide()
     }
 
     func takeNote(_ text: String) {
+        pausedRequest = RequestMemory()
         invalidate(keepMovie: true)
         input = ""
         turn.takeNote(text)
     }
 
     func recall(_ index: Int) {
+        pausedRequest = RequestMemory()
         invalidate(keepMovie: true)
         input = ""
         turn.recall(index)
@@ -129,7 +248,56 @@ final class Desk: NSObject, ObservableObject {
         } else { stop("Choose a UTF-8 file under 150 KB."); return }
     }
 
+    @Published private(set) var selection: SelectionReview?
+
+    func readSelection(accepting prior: SelectionReview? = nil) {
+        guard !busy, movie == nil, input.isEmpty, !voice.active, handoff == nil,
+              prior?.id == selection?.id else { return }
+        let question = prior?.question ?? waitingQuestion
+        let expected = turn.missingSource
+        let unavailable = "Cannot verify that selection. Drop test output or choose a window."
+        invalidate()
+        waitingQuestion = question
+        guard AXIsProcessTrusted(), let owner = NSWorkspace.shared.frontmostApplication,
+              owner.isActive, let app = Product(bundle: owner.bundleIdentifier ?? ""), !app.chat,
+              expected == nil || expected == app, prior == nil || owner == prior?.owner else {
+            message = unavailable
+            return
+        }
+        let pid = owner.processIdentifier
+        let id = generation
+        busy = true
+        message = "Checking the selected text in " + app.rawValue + "..."
+        let previous = prior?.sample
+        job = Task {
+            guard id == generation, !Task.isCancelled else { return }
+            guard owner.isActive, !owner.isTerminated else {
+                busy = false
+                message = unavailable
+                return
+            }
+            // A structured child inherits Stop. Never read a replacement control on Use.
+            async let worker = SelectedText.capture(pid, app, matching: previous)
+            let sample = await worker
+            guard id == generation, !Task.isCancelled else { return }
+            busy = false
+            guard let sample, owner.isActive, !owner.isTerminated, AXIsProcessTrusted(),
+                  NSWorkspace.shared.frontmostApplication == owner else {
+                message = unavailable
+                return
+            }
+            if prior == nil {
+                selection = SelectionReview(owner: owner, app: app, sample: sample, question: question)
+                message = nil
+            } else {
+                let lines = sample.text.split(whereSeparator: \.isNewline).map(String.init)
+                attach(Source(app: app, title: "Selection snapshot", lines: lines), followUp: question)
+            }
+        }
+    }
+
     func choose(video: Bool = false) {
+        let followUp = video ? nil : waitingQuestion
         guard movie == nil else { message = "Stop the current recording first."; return }
         stop(video ? "Select one disposable window to record without sound." : "Select one disposable test window.")
         let id = generation
@@ -141,12 +309,23 @@ final class Desk: NSObject, ObservableObject {
             guard let filter, filter.includedWindows.count == 1, let item = filter.includedWindows.first,
                   let owner = item.owningApplication, let app = Product(bundle: owner.bundleIdentifier),
                   video || !app.chat else { stop("Select a supported disposable window."); return }
-            if video {
-                self.busy = false
-                self.startMovie(filter, label: app.rawValue + " / " + String(item.windowID),
-                                owner: owner.processID)
+            guard let process = NSRunningApplication(processIdentifier: owner.processID),
+                  process.isActive, !process.isTerminated else {
+                stop("Bring the test window forward and select it again.")
                 return
             }
+            if video {
+                guard let pin = Pin.front(), pin.owner == process,
+                      item.title == pin.title, pin.isOnlyWindow else {
+                    stop("Recording requires one disposable window and existing Accessibility access. You can record Reach instead.")
+                    return
+                }
+                self.busy = false
+                self.startMovie(filter, label: app.rawValue + " / " + String(item.windowID),
+                                owner: owner.processID, watch: pin)
+                return
+            }
+            message = "Checking " + app.rawValue + " / Window " + String(item.windowID) + "..."
             let size = filter.contentRect.size
             let scale = CGFloat(filter.pointPixelScale)
             guard size.width > 0, size.height > 0, size.width * scale <= 6000, size.height * scale <= 6000 else {
@@ -160,8 +339,8 @@ final class Desk: NSObject, ObservableObject {
             job = Task {
                 let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
                 guard self.generation == id else { return }
-                guard let image else { self.stop("No snapshot available. Use a local test file."); return }
-                self.read(image, app, "Window \(item.windowID)")
+                guard process.isActive, !process.isTerminated, let image else { self.stop("No snapshot available. Use a local test file."); return }
+                self.read(image, app, "Window \(item.windowID)", selected: true, followUp: followUp, owner: process)
             }
         }
         picker?.start()
@@ -185,7 +364,7 @@ final class Desk: NSObject, ObservableObject {
         }
     }
 
-    private func startMovie(_ filter: SCContentFilter, label: String, owner: pid_t, ownSize: CGSize? = nil) {
+    private func startMovie(_ filter: SCContentFilter, label: String, owner: pid_t, ownSize: CGSize? = nil, watch: Pin? = nil) {
         guard movie == nil else { return }
         let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard foreground == owner || foreground == ProcessInfo.processInfo.processIdentifier else {
@@ -232,6 +411,15 @@ final class Desk: NSObject, ObservableObject {
         moviePanel = panel
         panel.orderFront(nil)
         movie?.begin(filter, ownSize: ownSize)
+        if let watch {
+            Task { [weak self] in
+                while let self, self.movieID == id {
+                    guard let front = Pin.front(), front.window == watch.window, front.title == watch.title,
+                          front.isOnlyWindow else { self.stopMovie(); return }
+                    try? await Task.sleep(for: .milliseconds(125))
+                }
+            }
+        }
     }
 
     @objc func stopMovie() {
@@ -242,11 +430,12 @@ final class Desk: NSObject, ObservableObject {
 
     func activated(_ pid: pid_t?) {
         guard let movieTarget else { return }
-        if pid != movieTarget && pid != ProcessInfo.processInfo.processIdentifier { stopMovie() }
+        if pid != movieTarget { stopMovie() }
     }
 
     // The reader may outlive cancellation. Only the current request can publish.
     func read(_ image: CGImage, _ app: Product, _ title: String,
+              selected: Bool = false, followUp: String? = nil, owner: NSRunningApplication? = nil,
               decoder: @escaping @Sendable (CGImage) throws -> Reading = { try Reading.decode($0) }) {
         invalidate()
         let id = generation
@@ -256,8 +445,22 @@ final class Desk: NSObject, ObservableObject {
             let result = await Task.detached(priority: .userInitiated) { try? decoder(image) }.value
             guard id == generation, !Task.isCancelled else { return }
             guard let result else { stop("Could not read this snapshot."); return }
-            install(result.source(app, title), result)
+            if selected {
+                guard let owner, owner.isActive, !owner.isTerminated else {
+                    stop("Focus changed. Select the test window again.")
+                    return
+                }
+                pendingSnapshot = (result.source(app, title), result, followUp)
+                busy = false
+                message = "Check this snapshot before using it."
+            } else { install(result.source(app, title), result) }
         }
+    }
+
+    @Published var pendingSnapshot: (source: Source, reading: Reading, question: String?)?
+    func acceptSnapshot(_ id: UUID) {
+        guard let pendingSnapshot, pendingSnapshot.source.id == id, input.isEmpty else { return }
+        attach(pendingSnapshot.source, reading: pendingSnapshot.reading, followUp: pendingSnapshot.question)
     }
 
     func install(_ source: Source, _ reading: Reading? = nil) {
@@ -265,6 +468,7 @@ final class Desk: NSObject, ObservableObject {
               source.lines.allSatisfy({ $0.utf8.count <= 1200 }) else {
             stop("Use a shorter, readable selection."); return
         }
+        waitingQuestion = nil
         let i = turn.index
         turn.projects[i].sources[source.app] = source
         images[project.id, default: [:]][source.app] = reading
@@ -272,8 +476,9 @@ final class Desk: NSObject, ObservableObject {
     }
 
     func lostFocus() {
-        if picker == nil && (busy || turn.show != nil || !turn.choices.isEmpty) {
-            stop("Paused after focus changed. Ask again.")
+        if voice.active { voice.stop() }
+        if picker == nil && (busy || selection != nil || turn.show != nil || !turn.choices.isEmpty) {
+            interrupt()
         }
     }
 }
@@ -367,13 +572,15 @@ struct Workspace: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let a = desk.turn.answer {
+                        if let pending = desk.pendingSnapshot {
+                            SnapshotReview(desk: desk, source: pending.source, reading: pending.reading)
+                        } else if let a = desk.turn.answer {
                             if let destination = a.destination {
                                 Label("For \(destination) / Unsent", systemImage: "square.and.pencil").font(.headline)
                             }
                             Text(verbatim: a.body).font(.system(size: 17)).lineSpacing(5).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let destination = a.destination {
+                            if let destination = a.destination, a.literal != nil || !desk.custom {
                                 Label("Manual transfer to \(destination)", systemImage: "hand.draw")
                                     .font(.callout.weight(.medium)).padding(8)
                                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
@@ -496,6 +703,22 @@ struct Workspace: View {
         Button { desk.submit(text) } label: {
             Label(text, systemImage: "arrow.up.right").multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }.buttonStyle(.link).font(.body)
+    }
+}
+
+struct SnapshotReview: View {
+    @ObservedObject var desk: Desk
+    let source: Source
+    let reading: Reading
+    var body: some View {
+        HStack {
+            Image(decorative: reading.snapshot.image, scale: 1).resizable().scaledToFit()
+            VStack(alignment: .leading) {
+                Text(source.app.rawValue + " / " + source.title)
+                Button("Use this snapshot") { desk.acceptSnapshot(source.id) }.foregroundStyle(Color.accentColor)
+                Button("Discard") { desk.interrupt() }
+            }
+        }.frame(height: 140)
     }
 }
 

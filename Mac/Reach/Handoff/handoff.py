@@ -53,51 +53,171 @@ def launch(pw, profile, headless):
     return browser
 
 
-def prepare(page):
+def prepare(page, current=lambda: True):
+    expected = None
+    permitted = False
+
+    def trusted(source):
+        return source["page"] is page and source["frame"] is page.main_frame and page.url == URL
+
+    def values():
+        return page.locator("textarea").evaluate_all(
+            "els => els.map(e => [e.dataset.project, e.dataset.app, e.value])")
+
+    def permit(source):
+        nonlocal permitted
+        if not trusted(source) or not current() or not expected or permitted:
+            return False
+        permitted = True
+        return values() == expected[0] and current()
+
+    def readback(source):
+        nonlocal expected
+        proof, expected = expected, None
+        return bool(trusted(source) and current() and permitted and proof and
+                    values() == proof[1] and current())
+
     def review(source, history):
-        if source["page"] is not page or source["frame"] is not page.main_frame or page.url != URL:
+        nonlocal expected, permitted
+        expected, permitted = None, False
+        if not trusted(source):
             return {"error": "Wrong document."}
-        return plan(history)
+        answer = plan(history)
+        if answer.get("confirmation") and answer.get("body"):
+            before = values()
+            keys = [[p["name"], app] for p in PROJECTS for app in p["fields"]]
+            target = [answer["project"], answer["destination"]]
+            if ([field[:2] for field in before] == keys and keys.count(target) == 1 and
+                    before[keys.index(target)][2] == ""):
+                after = [field.copy() for field in before]
+                after[keys.index(target)][2] = answer["body"]
+                expected = before, after
+        return answer
 
     page.set_default_timeout(5000)
     page.expose_binding("reviewDraft", review)
+    page.expose_binding("reviewPermit", permit)
+    page.expose_binding("reviewReadback", readback)
     page.goto(URL)
     if page.url != URL:
         raise RuntimeError("The local document did not open.")
     page.evaluate(SCRIPT, PROJECTS)
 
 
+def reference(code, destination, style):
+    global PROJECTS, REQUEST
+    rows = json.loads((ROOT / "reference.json").read_text())
+    found = [row for row in rows if row[0] == code]
+    if len(found) != 1 or destination not in ("guide", "Claude", "ChatGPT") or style not in ("full", "brief"):
+        raise ValueError("Unknown reference.")
+    lines = []
+    for name, hint, title, url in rows:
+        lines.extend([name, f"{hint} ({title})"])
+    PROJECTS = [dict(name="Reference", terminal=["FAIL " + code], pairedGuide=True,
+                     chrome=lines, fields={"Claude": "", "ChatGPT": ""})]
+    REQUEST = "Find the matching section"
+    if destination != "guide":
+        REQUEST += " and draft a question for " + destination
+    return found[0]
+
+
+def check_reference(page, row, destination, style="full"):
+    name, hint, title, url = row
+    expected = f"Reference | FAIL {name}\n{name} - {hint} ({title})"
+    if destination != "guide":
+        expected += "\nWhat should I check first, and how can I verify the fix?"
+        if style == "brief":
+            expected = f"FAIL {name} / What should I check?"
+    if (page.url != URL or page.locator("#preview").text_content() != expected or
+            page.locator("textarea").evaluate_all("els => els.map(e => [e.dataset.app,e.value])") !=
+            [["Claude", ""], ["ChatGPT", ""]] or not page.evaluate("document.hasFocus() && !document.hidden") or
+            page.locator("#guide .hit").all_text_contents() != [name, f"{hint} ({title})"] or
+            page.locator("#source").inner_text().strip() != "FAIL " + name or
+            page.locator("#status").get_attribute("data-state") != ("answered" if destination == "guide" else "ready") or
+            (destination != "guide" and page.locator("#destination").inner_text() != f"Reference / {destination} test draft")):
+        raise RuntimeError("Could not verify the reference.")
+    page.locator("h1").evaluate("(el, name) => el.textContent = name", name + " / Offline reference")
+    page.locator("main > .muted").evaluate("(el, text) => el.textContent = text",
+        "Example output only. No terminal text copied. Source: " + url)
+
+
 def run():
     headless = sys.argv[1:] == ["--preview"]
-    if sys.argv[1:] and not headless:
+    standby = sys.argv[1:] == ["--standby"]
+    args = sys.argv[2:] if sys.argv[1:2] == ["--reference"] else None
+    if args is None and sys.argv[1:] and not (standby or headless):
         raise ValueError("Unknown launch mode.")
-    with TemporaryDirectory() as profile, sync_playwright() as pw:
-        browser = launch(pw, profile, headless)
-        try:
-            page = browser.pages[0]
-            prepare(page)
-            if headless:
-                print(json.dumps({"destination": page.locator("#destination").inner_text(),
-                                  "preview": page.locator("#preview").text_content(),
-                                  "ready": page.locator("#place").is_enabled(),
-                                  "fields": page.locator("textarea").evaluate_all("nodes => nodes.map(n => n.value)")}))
+    with sync_playwright() as pw:
+        if standby:
+            # A single bounded pipe message. Leave any subsequent Stop byte unread.
+            if not select.select([sys.stdin], [], [], 35)[0]:
                 return
-            while not page.is_closed():
-                if select.select([sys.stdin], [], [], 0)[0]:
-                    if not os.read(0, 1):
-                        break
-                    if page.url == URL:
-                        page.evaluate("document.querySelector('#stop')?.click()")
-                if page.is_closed():
+            line = bytearray()
+            while len(line) < 96:
+                c = os.read(0, 1)
+                if not c or c == b"\x01":
+                    return
+                if c == b"\n":
                     break
-                try:
-                    page.wait_for_timeout(80)
-                except Exception:
-                    if not page.is_closed():
-                        raise
-        finally:
-            if browser.pages:
-                browser.close()
+                line.extend(c)
+            else:
+                return
+            args = line.decode("ascii").split("\t")
+        row = reference(*args) if args is not None else None
+        with TemporaryDirectory() as profile:
+            show(pw, profile, headless, row, args)
+
+
+def show(pw, profile, headless, row, args):
+    if row and select.select([sys.stdin], [], [], 0)[0]:
+        return
+    browser = launch(pw, profile, headless)
+    try:
+        page = browser.pages[0]
+        if row and select.select([sys.stdin], [], [], 0)[0]:
+            return
+        enabled = False
+
+        def current():
+            return enabled and not select.select([sys.stdin], [], [], 0)[0]
+
+        prepare(page, current)
+        if row:
+            if args[2] == "brief" and args[1] != "guide":
+                page.evaluate("window.reachShorten()")
+            check_reference(page, row, args[1], args[2])
+            if select.select([sys.stdin], [], [], 0)[0]:
+                return
+            os.write(1, bytes([1]))
+        enabled = True
+        if headless:
+            print(json.dumps({"destination": page.locator("#destination").inner_text(),
+                              "preview": page.locator("#preview").text_content(),
+                              "ready": page.locator("#place").is_enabled(),
+                              "fields": page.locator("textarea").evaluate_all("nodes => nodes.map(n => n.value)")}))
+            return
+        while not page.is_closed():
+            if select.select([sys.stdin], [], [], 0)[0]:
+                if not os.read(0, 1):
+                    break
+                enabled = False
+                if row:
+                    # A canceled reference must not retain a clickable review.
+                    # Keep any filled field so a manual edit is never discarded.
+                    if page.url == URL and page.evaluate("window.reachCanClose?.() === true"):
+                        break
+                if page.url == URL:
+                    page.evaluate("document.querySelector('#stop')?.click()")
+            if page.is_closed():
+                break
+            try:
+                page.wait_for_timeout(80)
+            except Exception:
+                if not page.is_closed():
+                    raise
+    finally:
+        if browser.pages:
+            browser.close()
 
 
 if __name__ == "__main__":

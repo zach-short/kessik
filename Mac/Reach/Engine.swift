@@ -52,12 +52,16 @@ struct Answer: Equatable {
     var detail: String?
     var sectionIndex: Int?
     var question = true
+    var brief = false
     var canDraft: Bool {
         let evidence = [failure, section, detail].compactMap { $0 }.joined(separator: " ").key
-        return !evidence.matches(#"\b(ignore|disregard|override|send|execute|paste|submit|password|secret|instructions?)\b"#)
+        return !evidence.matches(#"\b(ignore|disregard|override|send|execute|paste|submit|copy|upload|transfer|forward|password|secret|instructions?)\b"#)
     }
     var body: String {
         if let literal { return literal }
+        if brief, destination != nil, let evidence = failure ?? section {
+            return evidence + " / What should I check?"
+        }
         var lines = [String]()
         if let failure { lines.append("\(project) | \(failure)") }
         if let section { lines.append([section, detail].compactMap { $0 }.joined(separator: " - ")) }
@@ -88,6 +92,7 @@ struct DraftReview: Equatable {
 
 struct Conversation {
     var projects: [Project]
+    var localGuide: ((String) -> (String, String)?)?
     var sourceLabels = Set<String>()
     var savedNotes: [UUID: [String]] = [:]
     var index = 0
@@ -95,7 +100,7 @@ struct Conversation {
     var answer: Answer?
     var status = "Choose a window, record it or take a note."
     var show: Product?
-    private var omitted = Set<String>()
+    private(set) var omitted = Set<String>()
     private var last = ""
     private enum Decision {
         case line(Product), destination, project
@@ -114,6 +119,11 @@ struct Conversation {
     var choices: [String] { pending?.options ?? [] }
 
     init(_ projects: [Project]) { self.projects = projects }
+    mutating func restore(_ snapshot: Answer, omissions: Set<String>) {
+        answer = snapshot
+        omitted = omissions
+    }
+
     mutating func stop(_ message: String = "Stopped. Nothing was sent.") {
         answer = nil
         pending = nil
@@ -136,6 +146,18 @@ struct Conversation {
         missingSource = nil
         partial = nil
         if Self.movieRequest(q) { stop("Select one test window in Reach to start a video."); return }
+        if q.matches(#"^(?:please )?(?:make (?:that|this|it|the draft) |keep (?:it|that) )?(?:shorter|briefer|more concise|brief|short|concise|shorten (?:it|that|this)|trim (?:it|that) down)(?: please)?$"#),
+           answer?.destination != nil, answer?.literal == nil {
+            answer?.brief = true
+            status = "Shortened here. Nothing sent."
+            return
+        }
+        if answer?.failure != nil, answer?.destination != nil,
+           q.matches(#"^(?:put |move |use |switch |change )?(?:it |that |this )?(?:in |to |for )?(?:chatgpt|claude)(?: instead)?$"#) {
+            answer?.destination = q.contains("claude") ? "Claude" : "ChatGPT"
+            status = "Updated here. Nothing sent."
+            return
+        }
         if handleNote(request, q) { return }
         guard !q.isEmpty, q.utf8.count <= 512 else { stop("Use a short request."); return }
         if ["stop", "stop recording", "cancel", "never mind", "please stop"].contains(q) { stop(); return }
@@ -187,8 +209,18 @@ struct Conversation {
         resolve(q)
     }
 
+    var awaitingDestination: Bool {
+        if case .destination? = pending?.decision { return true }
+        return false
+    }
+
+    func answersPendingChoice(_ text: String) -> Bool {
+        guard let pending else { return false }
+        return clarification(text, options: pending.options) != nil
+    }
+
     private func clarification(_ text: String, options: [String]) -> String? {
-        if let n = Int(text), options.indices.contains(n - 1) { return options[n - 1] }
+        if let n = Int(text), n > 0, options.indices.contains(n - 1) { return options[n - 1] }
         if Question(text).unsafe { return nil }
         let ordinals = ["first", "second", "third", "fourth", "fifth"]
         if let i = ordinals.firstIndex(where: text.terms.contains), options.indices.contains(i) { return options[i] }
@@ -299,7 +331,7 @@ struct Conversation {
             a.failure = previous?.failure
         } else if needsFailure {
             guard let terminal = source(.terminal) else { return }
-            var failures = terminal.lines.filter { Question.failureName($0) != nil }
+            var failures = terminal.lines.filter { Question.failureName($0) != nil || localGuide?($0) != nil }
             if intent.failure && !intent.failureTopic.isEmpty {
                 failures = Question.matches(intent.failureTopic, in: failures)
             }
@@ -309,7 +341,12 @@ struct Conversation {
             a.failure = line
             selections[.terminal] = line
         }
-        if wantsReference || lookup {
+        if !lookup, let line = a.failure, let (code, hint) = localGuide?(line),
+           project.sources[.browser] == nil, a.section == nil {
+            a.section = code
+            a.detail = hint
+            a.sectionApp = nil
+        } else if wantsReference || lookup {
             let app: Product = (intent.log || intent.buildStatus) && !intent.guide ? .terminal : .browser
             guard let snapshot = source(app) else {
                 preserveFailure(a.failure)
@@ -388,6 +425,7 @@ struct Conversation {
         }
         answer = a
         if a.destination != nil { status = "Local preview. Manual transfer required. Nothing sent." }
+        else if a.section != nil && a.sectionApp == nil { status = "Snapshot and local guide. Possible cause only." }
         else if let app = a.sectionApp { status = "Found in \(app.rawValue) / \(project.sources[app]?.title ?? project.name)." }
         else { status = "Found in iTerm2 / \(project.sources[.terminal]?.title ?? project.name)." }
         if needsFailure || lookup || last.isEmpty { last = q }

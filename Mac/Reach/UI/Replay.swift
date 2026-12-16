@@ -47,8 +47,9 @@ enum Replay {
                   ($0.terminal + $0.chrome).allSatisfy({ $0.utf8.count <= 1200 && !$0.contains(where: \.isNewline) }) }),
               input.requests.count <= 64 else { throw CocoaError(.fileReadCorruptFile) }
         var turn = Conversation(input.projects.map(\.project))
+        var memory = RequestMemory()
         let results = input.requests.map { query in
-            turn.ask(query)
+            memory.ask(query, in: &turn)
             return Output(project: turn.project.name, status: turn.status, choices: turn.choices,
                           destination: turn.answer?.destination, body: turn.answer?.body, section: turn.answer?.section, windowProposal: turn.show?.rawValue,
                           sectionIndex: turn.answer?.sectionIndex, confirmation: turn.review == nil ? nil : DraftReview.confirmation,

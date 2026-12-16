@@ -1,0 +1,8 @@
+[
+  ["EADDRINUSE", "Another listener may already own this address. Check the host and port in the server start options or project configuration.", "Node.js / Common system errors", "https://nodejs.org/api/errors.html#common-system-errors"],
+  ["ECONNREFUSED", "The connection was refused. Compare the client endpoint with the service host and port. Check that the service is listening.", "Node.js / Common system errors", "https://nodejs.org/api/errors.html#common-system-errors"],
+  ["ENOENT", "Part of a path was missing. Compare the working directory and the configured file path before changing either.", "Node.js / Common system errors", "https://nodejs.org/api/errors.html#common-system-errors"],
+  ["EACCES", "Access was denied. Check the requested path and the account that owns it. The code alone cannot identify which permission is missing.", "Node.js / Common system errors", "https://nodejs.org/api/errors.html#common-system-errors"],
+  ["ModuleNotFoundError", "Python could not locate a module. Compare the selected interpreter and virtual environment with the project dependencies.", "Python / Built-in exceptions", "https://docs.python.org/3/library/exceptions.html#ModuleNotFoundError"],
+  ["FileNotFoundError", "Python could not find a file or directory. Check the path relative to the working directory of the process.", "Python / Built-in exceptions", "https://docs.python.org/3/library/exceptions.html#FileNotFoundError"]
+]
