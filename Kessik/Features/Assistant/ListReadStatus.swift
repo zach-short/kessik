@@ -5,12 +5,16 @@ struct AssistantListAccount: Hashable {
     let id: UUID?
     let address: String?
     let jump: JumpHost?
+    let kind: Host.Kind?
+    let deskProgram: String?
     let user: String
 
     init(_ mac: Host?, _ user: String) {
         id = mac?.id
         address = mac?.address
         jump = mac?.jump
+        kind = mac?.effectiveKind
+        deskProgram = mac?.customDeskProgram
         self.user = user
     }
 }
