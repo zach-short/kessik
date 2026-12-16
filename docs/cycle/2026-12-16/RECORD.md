@@ -37,7 +37,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | running |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
 | Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
-| Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | running |
+| Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | done at 9571fc1. 14 scenarios S01-S14, fixtures in ~/Developer/sandbox/kessik-eval, check.py reads git truth, own mac/MANIFEST.json. Not yet run against an app. |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
