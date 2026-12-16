@@ -1,0 +1,482 @@
+import XCTest
+@testable import Kessik
+
+/// Tests for `kessik-phone` protocol encoding/decoding, cursor resumption, offline outbox,
+/// duplicate-send recovery, once-only cross-device replies, and read-only guarantees using a
+/// fake transport that replays recorded JSON lines.
+@MainActor
+final class DeskPhoneTests: XCTestCase {
+    private let deskHost = Host(
+        name: "Studio Desk",
+        hostname: "studio.example.ts.net",
+        username: "owner",
+        kind: .desk,
+        deskProgram: "/opt/kessik/apps/server/bin/kessik-phone"
+    )
+
+    private enum FakeError: Error {
+        case connectionDropped
+        case nonZeroExit
+    }
+
+    /// Replays recorded JSON lines (or errors) and records every wire line sent by the phone.
+    @MainActor
+    private final class FakeDeskTransport: DeskTransport {
+        var isOnline: Bool = true
+        private(set) var recordedLines: [String] = []
+        private var handlers: [(String) throws -> String] = []
+
+        func enqueue(_ response: String) {
+            handlers.append { _ in response }
+        }
+
+        func enqueueError(_ error: Error) {
+            handlers.append { _ in throw error }
+        }
+
+        func enqueue(_ handler: @escaping (String) throws -> String) {
+            handlers.append(handler)
+        }
+
+        func run(line: String, on host: Host) async throws -> String {
+            recordedLines.append(line)
+            guard !handlers.isEmpty else {
+                XCTFail("Unexpected transport call: \(line)")
+                throw FakeError.connectionDropped
+            }
+            let next = handlers.removeFirst()
+            return try next(line)
+        }
+    }
+
+    // MARK: - Protocol encoding, decoding, and age calculation
+
+    func testRequestEncodingSortsNestedKeysAndUsesShellSafeBase64URL() throws {
+        let payload: [String: Any] = [
+            "text": "Fix spacing; rm -rf ~ && echo $HOME",
+            "request_id": "req-1",
+            "project": "proj-1",
+            "model": ["model": "claude-haiku-5-5", "instance": "claudeAgent"],
+        ]
+        let line = try DeskPhone.line("send", payload: payload)
+        let parts = line.split(separator: " ", maxSplits: 1)
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(parts[0], "send")
+        let encoded = String(parts[1])
+        XCTAssertNil(encoded.rangeOfCharacter(from: CharacterSet(charactersIn: "+/=;&$ ")))
+
+        // Decode raw base64url bytes to confirm keys are sorted at every level.
+        var b64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let rem = b64.count % 4
+        if rem != 0 { b64 += String(repeating: "=", count: 4 - rem) }
+        let jsonText = try String(decoding: XCTUnwrap(Data(base64Encoded: b64)), as: UTF8.self)
+        XCTAssertEqual(
+            jsonText,
+            #"{"model":{"instance":"claudeAgent","model":"claude-haiku-5-5"},"project":"proj-1","request_id":"req-1","text":"Fix spacing; rm -rf ~ && echo $HOME"}"#
+        )
+
+        XCTAssertEqual(try DeskPhone.command(line), "kessik-phone \(line)")
+        XCTAssertEqual(
+            try DeskPhone.command(line, program: "/path/with space/kessik-phone"),
+            "'/path/with space/kessik-phone' \(line)"
+        )
+        XCTAssertThrowsError(try DeskPhone.line("unknown"))
+    }
+
+    func testEnvelopeDecidesByOkAndDecodesStructuredErrors() throws {
+        let okLine = """
+        motd noise before json
+        {"ok":true,"protocol":1,"verb":"status","read_at":"2026-12-16T12:00:00Z","cursor":12,"counts":{"projects":2,"tasks":3,"working":1,"waiting_on_you":1},"host":{"origin":"http://127.0.0.1:3773"}}
+        """
+        let status = try DeskPhone.decode(DeskPhone.StatusReply.self, from: okLine)
+        XCTAssertEqual(status.cursor, 12)
+        XCTAssertEqual(status.counts.waitingOnYou, 1)
+        XCTAssertEqual(status.host?.origin, "http://127.0.0.1:3773")
+
+        let waitingErr = #"{"ok":false,"protocol":1,"verb":"send","error":{"code":"waiting_on_question","message":"Answer the pending question first.","retryable":false,"detail":{"question_ids":["q-99"]}}}"#
+        XCTAssertThrowsError(try DeskPhone.decode(DeskPhone.SendReply.self, from: waitingErr)) { error in
+            guard case DeskPhone.WireError.protocolError(let proto) = error else {
+                return XCTFail("Expected protocolError, got \(error)")
+            }
+            XCTAssertEqual(proto.code, "waiting_on_question")
+            XCTAssertEqual(proto.questionIDs, ["q-99"])
+            XCTAssertFalse(proto.retryable)
+        }
+
+        let noReplyErr = #"{"ok":false,"protocol":1,"verb":"send","error":{"code":"no_reply","message":"The Mac did not answer in time.","retryable":true}}"#
+        XCTAssertThrowsError(try DeskPhone.decode(DeskPhone.SendReply.self, from: noReplyErr)) { error in
+            XCTAssertTrue((error as? DeskPhone.WireError)?.isUncertain == true)
+        }
+
+        XCTAssertThrowsError(try DeskPhone.decode(DeskPhone.StatusReply.self, from: "no json here")) { error in
+            XCTAssertEqual(error as? DeskPhone.WireError, .noJSONLine)
+            XCTAssertTrue((error as? DeskPhone.WireError)?.isUncertain == true)
+        }
+    }
+
+    func testEffectiveAgeAddsElapsedTimeSinceReadAtToAgeS() throws {
+        let readAt = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:00:00Z"))
+        let now = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:02:30Z")) // +150s
+        let age = try XCTUnwrap(DeskPhone.effectiveAgeSeconds(readAt: readAt, ageS: 90, now: now))
+        XCTAssertEqual(age, 240, accuracy: 0.001)
+        XCTAssertEqual(DeskPhone.formatAge(age), "4m ago")
+        XCTAssertEqual(DeskPhone.shortAge(age), "4m")
+    }
+
+    // MARK: - Duplicate send recovers without a second effect
+
+    func testDuplicateSendRecoversWithoutSecondEffect() async throws {
+        let transport = FakeDeskTransport()
+        var ledgerEffects: [String: (seq: Int, text: String)] = [:]
+        var nextSeq = 40
+
+        // Attempt 1: ledger executes the command, then the SSH connection drops before the phone reads stdout.
+        transport.enqueue { line in
+            let payload = try XCTUnwrap(DeskPhone.decodePayload(from: line))
+            let reqID = try XCTUnwrap(payload["request_id"] as? String)
+            let text = try XCTUnwrap(payload["text"] as? String)
+            if ledgerEffects[reqID] == nil {
+                nextSeq += 1
+                ledgerEffects[reqID] = (nextSeq, text)
+            }
+            throw FakeError.connectionDropped
+        }
+
+        // Attempt 2: resend with the exact same request_id replays the ledger receipt with recovered: true.
+        transport.enqueue { line in
+            let payload = try XCTUnwrap(DeskPhone.decodePayload(from: line))
+            let reqID = try XCTUnwrap(payload["request_id"] as? String)
+            let existing = try XCTUnwrap(ledgerEffects[reqID])
+            return #"{"ok":true,"protocol":1,"verb":"send","request_id":"\#(reqID)","task_id":"task-1","kind":"steer","message_id":"msg-1","command_id":"phone:send:\#(reqID)","accepted_sequence":\#(existing.seq),"recovered":true,"delivery":"steer"}"#
+        }
+
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "task-1",
+            projectName: "Kessik",
+            transport: transport,
+            makeRequestID: { "uuid-fixed-1" }
+        )
+
+        let firstRaw = await session.send(kind: .steer, text: "Use the second layout")
+        let first = try XCTUnwrap(firstRaw)
+        XCTAssertEqual(first.id, "uuid-fixed-1")
+        XCTAssertEqual(first.state, .checkingArrival)
+        XCTAssertEqual(first.state.headline, "Checking whether it arrived")
+
+        let retriedRaw = await session.retryWrite(id: first.id)
+        let retried = try XCTUnwrap(retriedRaw)
+        XCTAssertEqual(retried.id, "uuid-fixed-1")
+        XCTAssertEqual(
+            retried.state,
+            .accepted(workerName: "task-1", sequence: 41, delivery: "steer", recovered: true)
+        )
+        XCTAssertEqual(retried.state.headline, "Accepted by task-1 (recovered)")
+
+        // Both attempts carried the exact same wire line (same request_id, same sorted payload).
+        XCTAssertEqual(transport.recordedLines.count, 2)
+        XCTAssertEqual(transport.recordedLines[0], transport.recordedLines[1])
+        // The ledger only executed one effect.
+        XCTAssertEqual(ledgerEffects.count, 1)
+        XCTAssertEqual(ledgerEffects["uuid-fixed-1"]?.seq, 41)
+    }
+
+    // MARK: - Reply after another device answered shows recorded choice and disables controls
+
+    func testReplyAfterAnotherDeviceAnsweredShowsRecordedChoiceAndDisablesControls() async throws {
+        let transport = FakeDeskTransport()
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":10,"task":{"id":"task-7","project_id":"proj-1","title":"Refine mobile onboarding","status":"waiting","latest_run_id":"run-2","model":{"instance":"claudeAgent","model":"claude-sonnet-4-6"},"runtime_mode":"auto-accept-edits","updated_at":"2026-12-16T11:58:00Z","age_s":120},"facts":{"run_status":{"status":"waiting","started_at":"2026-12-16T11:55:00Z"},"worker_reply":{"text":"Which layout should I ship?"}},"verification":{"verified":false,"message":"Not verified. The bridge does not check the work."},"pending":[{"task_id":"task-7","task_title":"Refine mobile onboarding","question_id":"q-42","kind":"question","request_kind":"user_question","created_at":"2026-12-16T11:58:00Z","age_s":120,"answerable":true,"questions":[{"id":"layout","header":"Layout","question":"Which layout should I use?","options":[{"label":"Layout A","value":"layout_a"},{"label":"Layout B","value":"layout_b"}],"multi_select":false,"allow_custom":true}]}],"recent":[{"seq":9,"type":"message","role":"assistant","text":"Which layout should I ship?","at":"2026-12-16T11:58:00Z"}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"reply","request_id":"req-reply-1","question_id":"q-42","recovered":false,"already_answered":true,"recorded":{"status":"answered","resolved_at":"2026-12-16T11:59:30Z","answers":{"layout":"layout_b"}}}
+        """)
+
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "task-7",
+            projectName: "Kessik",
+            transport: transport,
+            makeRequestID: { "req-reply-1" }
+        )
+
+        await session.refresh()
+        XCTAssertEqual(session.pending.count, 1)
+        let pendingQuestion = try XCTUnwrap(session.pending.first)
+        XCTAssertTrue(session.canAnswer(pendingQuestion))
+
+        let writeRaw = await session.replySingleQuestion(questionID: "q-42", answer: .single("layout_a"))
+        let write = try XCTUnwrap(writeRaw)
+        guard case .alreadyAnswered(let recorded) = write.state else {
+            return XCTFail("Expected .alreadyAnswered, got \(write.state)")
+        }
+        XCTAssertEqual(write.state.headline, "Answered on another device")
+        XCTAssertEqual(recorded?.summary, "layout_b")
+
+        // Controls are now closed/disabled for q-42 and show the recorded choice from the other device.
+        XCTAssertFalse(session.canAnswer(pendingQuestion))
+        let resolution = try XCTUnwrap(session.resolutions["q-42"])
+        XCTAssertTrue(resolution.alreadyAnsweredOnOtherDevice)
+        XCTAssertEqual(resolution.summary, "layout_b")
+
+        // Attempting to answer a second time must be a complete no-op (no transport call).
+        let callCountBefore = transport.recordedLines.count
+        let secondAttempt = await session.replySingleQuestion(questionID: "q-42", answer: .single("layout_a"))
+        XCTAssertNil(secondAttempt)
+        XCTAssertEqual(transport.recordedLines.count, callCountBefore)
+    }
+
+    // MARK: - Stale cursor fetches missed events and handles reset
+
+    func testStaleCursorFetchesMissedEventsAndHandlesResetOnTaskAndList() async throws {
+        let transport = FakeDeskTransport()
+
+        // 1) DeskStore list: initial read -> incremental after -> reset.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"projects","read_at":"2026-12-16T12:00:00Z","cursor":5,"projects":[{"id":"p1","title":"Kessik","path":"/work/kessik","tasks":2}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:00:00Z","cursor":10,"tasks":[{"id":"t1","project_id":"p1","title":"Task One","status":"running","working":true,"age_s":30},{"id":"t2","project_id":"p1","title":"Task Two","status":"idle","working":false,"age_s":60}]}
+        """)
+        // Delta read with after: 10 -> updates t1, adds t3, removes t2.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:01:00Z","cursor":15,"tasks":[{"id":"t1","project_id":"p1","title":"Task One","status":"waiting","working":false,"waiting_on_you":{"question_id":"q1","kind":"question","since":"2026-12-16T12:00:45Z"},"age_s":15},{"id":"t3","project_id":"p1","title":"Task Three","status":"running","working":true,"age_s":5}],"removed":["t2"]}
+        """)
+        // Stale cursor read with after: 15 -> reset: true replaces whole list.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T13:00:00Z","cursor":200,"reset":true,"tasks":[{"id":"t9","project_id":"p1","title":"Fresh Task","status":"completed","working":false,"age_s":10}]}
+        """)
+
+        let store = DeskStore(transport: transport)
+        await store.refresh(host: deskHost)
+        XCTAssertEqual(store.tasks.map(\.id), ["t1", "t2"])
+        XCTAssertEqual(store.tasksCursor, 10)
+
+        await store.refresh(host: deskHost)
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[2])?["after"] as? Int, 10)
+        XCTAssertEqual(store.tasks.map(\.id), ["t1", "t3"])
+        XCTAssertTrue(store.tasks[0].isWaitingOnYou)
+        XCTAssertEqual(store.tasksCursor, 15)
+
+        await store.refresh(host: deskHost)
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[3])?["after"] as? Int, 15)
+        XCTAssertTrue(store.lastReset)
+        XCTAssertEqual(store.tasks.map(\.id), ["t9"])
+        XCTAssertEqual(store.tasksCursor, 200)
+
+        // 2) DeskTaskSession: initial recent -> after cursor fetches missed events -> reset + truncated.
+        let taskTransport = FakeDeskTransport()
+        taskTransport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":20,"task":{"id":"t1","project_id":"p1","title":"Task One","status":"running","age_s":5},"facts":{"run_status":{"status":"running"},"process_exit":{"command":"swift test","exit_code":0},"files_changed_in_latest_run":["Kessik/App.swift"],"worker_reply":{"text":"Running checks"}},"verification":{"verified":false,"message":"Not verified."},"pending":[],"recent":[{"seq":20,"type":"message","role":"assistant","text":"Started work","at":"2026-12-16T11:59:55Z"}]}
+        """)
+        taskTransport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:02:00Z","cursor":23,"task":{"id":"t1","project_id":"p1","title":"Task One","status":"interrupted","age_s":12},"facts":{"run_status":{"status":"interrupted"}},"verification":{"verified":false,"message":"Not verified."},"pending":[],"events":[{"seq":21,"type":"command","command":"xcodebuild test","exit_code":1,"at":"2026-12-16T12:01:00Z"},{"seq":22,"type":"message","role":"assistant","text":"Stopped after test failure","at":"2026-12-16T12:01:48Z"}]}
+        """)
+        taskTransport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T14:00:00Z","cursor":500,"reset":true,"truncated":true,"task":{"id":"t1","project_id":"p1","title":"Task One","status":"completed","age_s":3},"facts":{"run_status":{"status":"completed"}},"verification":{"verified":false,"message":"Not verified."},"pending":[],"events":[{"seq":500,"type":"message","role":"assistant","text":"Latest snapshot","at":"2026-12-16T13:59:57Z"}]}
+        """)
+
+        let session = DeskTaskSession(host: deskHost, taskID: "t1", transport: taskTransport)
+        await session.refresh()
+        XCTAssertEqual(session.cursor, 20)
+        XCTAssertEqual(session.timeline.map(\.seq), [20])
+        XCTAssertEqual(session.facts.processExits.first?.exitCode, 0)
+        XCTAssertEqual(session.facts.filesChangedInLatestRun, ["Kessik/App.swift"])
+
+        await session.refresh()
+        XCTAssertEqual(DeskPhone.decodePayload(from: taskTransport.recordedLines[1])?["after"] as? Int, 20)
+        XCTAssertEqual(session.cursor, 23)
+        XCTAssertEqual(session.timeline.map(\.seq), [20, 21, 22])
+        XCTAssertTrue(session.isStoppedWithoutProof)
+
+        await session.refresh()
+        XCTAssertEqual(DeskPhone.decodePayload(from: taskTransport.recordedLines[2])?["after"] as? Int, 23)
+        XCTAssertTrue(session.didReset)
+        XCTAssertTrue(session.truncated)
+        XCTAssertEqual(session.timeline.map(\.seq), [500])
+        XCTAssertEqual(session.cursor, 500)
+    }
+
+    // MARK: - Offline send stays "Saved on this phone" and reads never write
+
+    func testOfflineSendStaysSavedOnThisPhoneAndReadsNeverWrite() async throws {
+        let transport = FakeDeskTransport()
+        transport.isOnline = false
+
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "t-offline",
+            projectName: "Kessik",
+            transport: transport,
+            makeRequestID: { "req-offline-1" }
+        )
+
+        let savedRaw = await session.send(kind: .ask, text: "Why did you pick that module?")
+        let saved = try XCTUnwrap(savedRaw)
+        XCTAssertEqual(saved.state, .savedOnPhone)
+        XCTAssertEqual(saved.state.headline, "Saved on this phone")
+        XCTAssertTrue(saved.state.canRetry)
+        XCTAssertTrue(saved.state.canCancel)
+        XCTAssertTrue(transport.recordedLines.isEmpty, "Offline send must not touch transport")
+
+        // Reconnect and run a read-only refresh: it must NOT send the saved write!
+        transport.isOnline = true
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:10:00Z","cursor":30,"task":{"id":"t-offline","project_id":"p1","title":"Module cleanup","status":"running","age_s":10},"facts":{},"verification":{"verified":false,"message":"Not verified."},"pending":[],"recent":[]}
+        """)
+        await session.refresh()
+        XCTAssertEqual(transport.recordedLines.count, 1)
+        XCTAssertTrue(DeskPhone.isReadLine(transport.recordedLines[0]))
+        XCTAssertEqual(session.writes.first?.state, .savedOnPhone, "Read must never dispatch saved writes")
+
+        // Explicit retry now sends the ask with the original request_id and distinct delivery.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"send","request_id":"req-offline-1","task_id":"t-offline","kind":"ask","message_id":"msg-9","command_id":"phone:send:req-offline-1","accepted_sequence":31,"recovered":false,"delivery":"queued_after_active_turn"}
+        """)
+        let sentRaw = await session.retryWrite(id: "req-offline-1")
+        let sent = try XCTUnwrap(sentRaw)
+        let sentPayload = try XCTUnwrap(DeskPhone.decodePayload(from: transport.recordedLines[1]))
+        XCTAssertEqual(sentPayload["kind"] as? String, "ask")
+        XCTAssertEqual(sentPayload["request_id"] as? String, "req-offline-1")
+        XCTAssertEqual(
+            sent.state,
+            .accepted(workerName: "t-offline", sequence: 31, delivery: "queued_after_active_turn", recovered: false)
+        )
+        XCTAssertTrue(sent.state.detail.contains("Queued after current turn"))
+    }
+
+    // MARK: - Stop, approval reply, failed read preserves old data, and TaskItem mapping
+
+    func testStopAndFailedReadPreservesCachedDataWithAge() async throws {
+        let transport = FakeDeskTransport()
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":10,"task":{"id":"t-stop","project_id":"p1","title":"Long build","status":"running","age_s":20},"facts":{},"verification":{"verified":false,"message":"Not verified."},"pending":[],"recent":[]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"stop","request_id":"req-stop-1","task_id":"t-stop","command_id":"phone:stop:req-stop-1","accepted_sequence":11,"recovered":false}
+        """)
+        transport.enqueueError(FakeError.connectionDropped)
+
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "t-stop",
+            transport: transport,
+            makeRequestID: { "req-stop-1" }
+        )
+
+        await session.refresh()
+        XCTAssertTrue(session.isWorking)
+
+        let stopRaw = await session.stop()
+        let stopWrite = try XCTUnwrap(stopRaw)
+        XCTAssertEqual(stopWrite.verb, "stop")
+        XCTAssertEqual(
+            stopWrite.state,
+            .accepted(workerName: "Long build", sequence: 11, delivery: "stop", recovered: false)
+        )
+
+        // Subsequent failed refresh keeps cached task data and marks it stale.
+        await session.refresh()
+        XCTAssertNotNil(session.detail)
+        XCTAssertTrue(session.isStale)
+        XCTAssertEqual(session.consecutiveReadFailures, 1)
+    }
+
+    func testTaskItemMapsDeskStatesHonestlyWithoutClaimingVerification() throws {
+        let readAt = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:00:00Z"))
+        let completed = DeskPhone.TaskSummary(
+            id: "t-done",
+            projectId: "p1",
+            title: "Update docs",
+            status: "completed",
+            working: false,
+            ageS: 45
+        )
+        let item = TaskItem(desk: completed, projectTitle: "Kessik", readAt: readAt)
+        XCTAssertEqual(item.deskID, "t-done")
+        XCTAssertEqual(item.stateWord, "Finished")
+        XCTAssertFalse(item.verified)
+        XCTAssertEqual(item.look.state, .finished)
+        XCTAssertEqual(item.repo, "Kessik")
+
+        let interrupted = DeskPhone.TaskSummary(
+            id: "t-int",
+            projectId: "p1",
+            title: "Run migration",
+            status: "interrupted",
+            working: false,
+            ageS: 10
+        )
+        XCTAssertEqual(TaskItem(desk: interrupted, projectTitle: "Kessik", readAt: readAt).stateWord, "Stopped")
+
+        let waiting = DeskPhone.TaskSummary(
+            id: "t-wait",
+            projectId: "p1",
+            title: "Choose API",
+            status: "waiting",
+            working: false,
+            waitingOnYou: DeskPhone.WaitingOnYou(questionId: "q-1", kind: "question", since: "2026-12-16T11:59:00Z"),
+            ageS: 60
+        )
+        let waitingItem = TaskItem(desk: waiting, projectTitle: "Kessik", readAt: readAt)
+        XCTAssertEqual(waitingItem.stateWord, "Needs input")
+        XCTAssertEqual(waitingItem.look.state, .needsInput)
+    }
+
+    func testArrayFactsApprovalReplyWaitingOnQuestionAndOfflineCreateTask() async throws {
+        let transport = FakeDeskTransport()
+        // Array-shaped facts + approval pending item.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":7,"task":{"id":"t-app","project_id":"p1","title":"Deploy preview","status":"waiting","age_s":15},"facts":[{"kind":"run_status","status":"waiting"},{"kind":"process_exit","command":"npm test","exit_code":0},{"kind":"files_changed_in_latest_run","files":["src/a.ts","src/b.ts"]},{"kind":"worker_reply","text":"Ready to run build"}],"verification":"Not verified.","pending":[{"task_id":"t-app","question_id":"apr-1","kind":"approval","prompt":"Run deploy script?","reason":"Modifies preview environment","decisions":[{"decision":"accept","label":"Accept"},{"decision":"decline","label":"Decline"}],"age_s":15,"answerable":true}],"recent":[]}
+        """)
+        // Steer refused with waiting_on_question.
+        transport.enqueue("""
+        {"ok":false,"protocol":1,"verb":"send","error":{"code":"waiting_on_question","message":"Answer the open approval first.","retryable":false,"detail":{"question_ids":["apr-1"]}}}
+        """)
+        // Approval reply accepted once.
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"reply","request_id":"req-apr-1","question_id":"apr-1","recovered":false,"already_answered":false,"recorded":{"status":"approved","decision":"accept"},"accepted_sequence":8}
+        """)
+
+        var ids = ["req-steer-blocked", "req-apr-1"]
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "t-app",
+            transport: transport,
+            makeRequestID: { ids.removeFirst() }
+        )
+
+        await session.refresh()
+        XCTAssertEqual(session.facts.runStatus?.status, "waiting")
+        XCTAssertEqual(session.facts.processExits.first?.command, "npm test")
+        XCTAssertEqual(session.facts.filesChangedInLatestRun, ["src/a.ts", "src/b.ts"])
+        XCTAssertEqual(session.facts.workerReply?.text, "Ready to run build")
+
+        let blockedRaw = await session.send(kind: .steer, text: "Continue anyway")
+        let blocked = try XCTUnwrap(blockedRaw)
+        guard case .refused(let code, _, let retryable, let qids) = blocked.state else {
+            return XCTFail("Expected waiting_on_question refusal, got \(blocked.state)")
+        }
+        XCTAssertEqual(code, "waiting_on_question")
+        XCTAssertFalse(retryable)
+        XCTAssertEqual(qids, ["apr-1"])
+
+        let approvalRaw = await session.replyApproval(questionID: "apr-1", decision: "accept")
+        let approval = try XCTUnwrap(approvalRaw)
+        XCTAssertEqual(approval.state, .accepted(workerName: "Deploy preview", sequence: 8, delivery: "reply", recovered: false))
+        XCTAssertEqual(session.resolutions["apr-1"]?.summary, "Accepted")
+        XCTAssertFalse(session.canAnswer(try XCTUnwrap(session.pending.first)))
+
+        // Offline createTask stays "Saved on this phone" and can be cancelled without hitting transport.
+        let storeTransport = FakeDeskTransport()
+        storeTransport.isOnline = false
+        let store = DeskStore(transport: storeTransport, makeRequestID: { "req-new-1" })
+        let createdRaw = await store.createTask(on: deskHost, project: "p1", text: "Add unit test", title: "Tests")
+        let created = try XCTUnwrap(createdRaw)
+        XCTAssertEqual(created.state, .savedOnPhone)
+        XCTAssertEqual(created.state.headline, "Saved on this phone")
+        XCTAssertTrue(storeTransport.recordedLines.isEmpty)
+        store.cancelSavedNewTask(id: created.id)
+        XCTAssertTrue(store.pendingNewTasks.isEmpty)
+    }
+}
