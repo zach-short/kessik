@@ -2008,3 +2008,197 @@ final class StaleReadTests: XCTestCase {
         XCTAssertEqual(none.recovery, .chooseMac)
     }
 }
+
+/// Item 188: an unfinished note is kept on this phone across a quit, for its own account only,
+/// in a file that is protected while the phone is locked and left out of backups. It is deleted
+/// on save, on discard and when its Mac is removed.
+@MainActor
+final class NoteDraftStoreTests: XCTestCase {
+    private var folder: URL!
+    private var store: NoteDraftStore { NoteDraftStore(directory: folder) }
+
+    private static let home = Host(name: "Home", hostname: "home.example.invalid", username: "owner")
+    private static let studio = Host(name: "Studio", hostname: "studio.example.invalid", username: "owner")
+    private let account = AssistantListAccount(home, "agent")
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "r188-\(UUID().uuidString)", directoryHint: .isDirectory)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// A fresh `NoteDrafts` on the same folder is the app after a quit and a restart.
+    private func relaunch() -> NoteDrafts { NoteDrafts(store: store) }
+
+    private func files() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+    }
+
+    private func type(_ words: String, into drafts: NoteDrafts, for account: AssistantListAccount) {
+        var entry = drafts[account]
+        _ = entry.tap(.newNote)
+        entry.draft = words
+        drafts[account] = entry
+    }
+
+    func testUnfinishedNoteSurvivesQuitAndRestart() {
+        let drafts = relaunch()
+        type("Call the plumber", into: drafts, for: account)
+        drafts[account].cancel()
+
+        let after = relaunch()[account]
+        XCTAssertEqual(after.draft, "Call the plumber")
+        XCTAssertFalse(after.editing, "The editor does not open by itself after a restart")
+        XCTAssertEqual(files().count, 1)
+    }
+
+    func testNoteThatDidNotReachTheMacSurvivesAsNotSavedYet() throws {
+        let drafts = relaunch()
+        type("Renew the passport", into: drafts, for: account)
+        let pending = try XCTUnwrap(drafts[account].save())
+        drafts[account].failed(pending.id)
+
+        let after = relaunch()[account]
+        XCTAssertEqual(after.draft, "")
+        XCTAssertEqual(after.pending.map(\.title), ["Renew the passport"])
+        XCTAssertEqual(after.pending.map(\.failed), [true], "Nothing is on its way after a restart")
+    }
+
+    func testDeletedOnSave() throws {
+        let drafts = relaunch()
+        type("Water the plants", into: drafts, for: account)
+        let pending = try XCTUnwrap(drafts[account].save())
+        XCTAssertEqual(relaunch()[account].draft, "", "Save takes the words out of the draft at once")
+        drafts[account].sent(pending.id)
+
+        XCTAssertEqual(files(), [], "Once the note is on the Mac nothing of it stays on this phone")
+        let after = relaunch()[account]
+        XCTAssertEqual(after.draft, "")
+        XCTAssertEqual(after.pending, [])
+    }
+
+    func testDeletedOnDiscard() {
+        let drafts = relaunch()
+        type("Book the dentist", into: drafts, for: account)
+        XCTAssertEqual(files().count, 1)
+        drafts[account].discard()
+
+        XCTAssertEqual(files(), [])
+        XCTAssertEqual(relaunch()[account].draft, "")
+    }
+
+    func testDeletedWhenItsMacIsRemovedFromThePhone() {
+        let drafts = relaunch()
+        let other = AssistantListAccount(Self.studio, "agent")
+        type("Home words", into: drafts, for: account)
+        type("Studio words", into: drafts, for: other)
+        XCTAssertEqual(files().count, 2)
+
+        drafts.removeAccounts(keepingMacs: [Self.studio.id])
+
+        XCTAssertEqual(drafts[account].draft, "", "Gone from memory as well as from disk")
+        XCTAssertEqual(files().count, 1)
+        let after = relaunch()
+        XCTAssertEqual(after[account].draft, "")
+        XCTAssertEqual(after[other].draft, "Studio words", "Another Mac's draft is untouched")
+    }
+
+    /// The stretch: no other account reads a draft, by the page, by a restart, or by a file that
+    /// was moved under its name.
+    func testAnotherAccountNeverReadsTheDraft() throws {
+        var moved = Self.home
+        moved.hostname = "elsewhere.example.invalid"
+        let others = [
+            AssistantListAccount(Self.studio, "agent"),
+            AssistantListAccount(Self.home, "owner"),
+            AssistantListAccount(moved, "agent"),
+            AssistantListAccount(nil, "agent"),
+        ]
+        XCTAssertEqual(Set(others + [account]).count, 5)
+        let drafts = relaunch()
+        type("Private words", into: drafts, for: account)
+
+        for other in others {
+            XCTAssertEqual(drafts[other].draft, "")
+            XCTAssertEqual(relaunch()[other].draft, "")
+            XCTAssertNotEqual(store.url(for: other), store.url(for: account))
+        }
+        // A file put in another account's place is checked against the account written inside it.
+        let theirs = store.url(for: others[1])
+        try FileManager.default.copyItem(at: store.url(for: account), to: theirs)
+        XCTAssertEqual(relaunch()[others[1]].draft, "")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: theirs.path), "A file that is not this account's is removed")
+        XCTAssertEqual(relaunch()[account].draft, "Private words")
+        XCTAssertFalse(files().joined().contains("home"), "No host or user name in a file name")
+    }
+
+    func testFileIsProtectedWhileLockedAndLeftOutOfBackups() throws {
+        let drafts = relaunch()
+        type("Protected", into: drafts, for: account)
+        type("Protected, written again", into: drafts, for: account)
+        let url = store.url(for: account)
+
+        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        // A simulator does not report protection; a phone does, and then it must be complete.
+        for path in [url.path, folder.path] {
+            if let protection = try FileManager.default.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType {
+                XCTAssertEqual(protection, .complete, path)
+            }
+        }
+    }
+
+    /// Every write of a draft asks for complete protection, so the words cannot be read while
+    /// the phone is locked.
+    func testEveryWriteAsksForCompleteProtection() throws {
+        final class Log: @unchecked Sendable { var options: [Data.WritingOptions] = [] }
+        let log = Log()
+        var recorded = store
+        recorded.write = { data, url, options in
+            log.options.append(options)
+            try data.write(to: url, options: options)
+        }
+        let drafts = NoteDrafts(store: recorded)
+        type("First", into: drafts, for: account)
+        type("First and second", into: drafts, for: account)
+        let pending = try XCTUnwrap(drafts[account].save())
+        drafts[account].failed(pending.id)
+
+        XCTAssertEqual(log.options.count, 3)
+        for options in log.options {
+            XCTAssertTrue(options.contains(.completeFileProtection), "\(options)")
+            XCTAssertTrue(options.contains(.atomic), "A half-written draft is never left behind")
+        }
+        XCTAssertEqual(relaunch()[account].pending.map(\.title), ["First and second"])
+    }
+
+    func testDraftsLiveInTheAppsOwnApplicationSupport() {
+        let path = NoteDraftStore.onPhone.directory.path
+        XCTAssertTrue(path.hasPrefix(URL.applicationSupportDirectory.path), path)
+        XCTAssertTrue(path.hasSuffix("/NoteDrafts"), path)
+        XCTAssertFalse(path.contains("Documents"), "Not in the folder Files and iTunes share")
+        XCTAssertEqual(NoteDraftStore.protection, .complete)
+    }
+
+    /// While the phone is locked the file cannot be read. The page then shows no draft, and
+    /// closing the editor must not delete the words it could not read.
+    func testUnreadableFileIsNeverReplacedByAnEmptyEntry() throws {
+        type("Kept while locked", into: relaunch(), for: account)
+        let url = store.url(for: account)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        XCTAssertEqual(store.load(account), .unreadable)
+
+        let locked = relaunch()
+        XCTAssertEqual(locked[account].draft, "")
+        locked[account].editing = false
+        locked[account].cancel()
+        locked.removeAccounts(keepingMacs: [Self.home.id])
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        XCTAssertEqual(relaunch()[account].draft, "Kept while locked")
+        XCTAssertEqual(locked[account].draft, "Kept while locked", "Read again once the phone is unlocked")
+    }
+}

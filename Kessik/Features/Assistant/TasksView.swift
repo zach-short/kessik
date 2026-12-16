@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 /// The active list. Its parent owns reads, the archive, and live activity.
@@ -30,7 +31,8 @@ struct TasksView<Options: View>: View {
     @State private var collapsed: Set<String> = []
     @Environment(\.openAgentTarget) private var openTarget
     /// Item 173: the note draft and the notes on their way to the Mac, kept per account outside
-    /// this view, so Cancel, Select, Archived tasks or a failed send do not lose them.
+    /// this view, so Cancel, Select, Archived tasks or a failed send do not lose them. Item 188:
+    /// they also survive a quit, in a protected file on this phone (`NoteDraftStore`).
     private var entry: NoteEntry {
         get { NoteDrafts.shared[account] }
         nonmutating set { NoteDrafts.shared[account] = newValue }
@@ -129,6 +131,10 @@ struct TasksView<Options: View>: View {
         .onChange(of: readSignal, initial: true) { old, new in history.observe(old, new, account: account, now: .now) }
         .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
         .sheet(isPresented: editorShown) { noteEditor }
+        // Item 188: a Mac removed from this phone takes its unfinished notes with it.
+        .onChange(of: store.hosts.map(\.id), initial: true) { _, macs in
+            NoteDrafts.shared.removeAccounts(keepingMacs: Set(macs))
+        }
         .onChange(of: AssistantListAccount(store.activeMac, user)) { old, _ in
             // The draft stays with its own account and is never shown under another.
             NoteDrafts.shared[old].editing = false
@@ -1108,16 +1114,156 @@ struct NoteEntry: Equatable {
     }
 }
 
-/// Item 173: each account's note entry for this run of the app. It is never written to disk and
-/// never shown under another account.
+/// Item 173 kept each account's note entry for this run of the app. Item 188 keeps the unfinished
+/// part (the draft and any note not yet on the Mac) on this phone across a quit, in that account's
+/// own file. It is never shown under another account.
 @MainActor @Observable
 final class NoteDrafts {
-    static let shared = NoteDrafts()
+    static let shared = NoteDrafts(store: NoteDraftStore.onPhone)
     private var entries: [AssistantListAccount: NoteEntry] = [:]
+    /// What each account's file held when first read. Not observed: reading must not redraw.
+    @ObservationIgnored private var read: [AssistantListAccount: NoteEntry] = [:]
+    @ObservationIgnored let store: NoteDraftStore?
+
+    init(store: NoteDraftStore?) { self.store = store }
 
     subscript(account: AssistantListAccount) -> NoteEntry {
-        get { entries[account] ?? NoteEntry() }
-        set { entries[account] = newValue }
+        get { entries[account] ?? stored(account) ?? NoteEntry() }
+        set {
+            let known = entries[account] != nil || stored(account) != nil
+            // A file that could not be read (the phone is locked) is never replaced by an empty entry.
+            if !known && NoteDraftStore.Saved(newValue).isEmpty { return }
+            let old = self[account]
+            entries[account] = newValue
+            if !known || NoteDraftStore.Saved(newValue) != NoteDraftStore.Saved(old) { store?.save(newValue, for: account) }
+        }
+    }
+
+    /// Deletes the drafts of every Mac no longer saved on this phone.
+    func removeAccounts(keepingMacs macs: Set<UUID>) {
+        for account in Set(entries.keys).union(read.keys) where account.id.map({ !macs.contains($0) }) == true {
+            entries[account] = nil
+            read[account] = nil
+        }
+        store?.removeAccounts(keepingMacs: macs)
+    }
+
+    private func stored(_ account: AssistantListAccount) -> NoteEntry? {
+        if let entry = read[account] { return entry }
+        guard let store else { return nil }
+        switch store.load(account) {
+        case .missing: read[account] = NoteEntry(); return NoteEntry()
+        case .found(let entry): read[account] = entry; return entry
+        case .unreadable: return nil
+        }
+    }
+}
+
+/// Item 188: one file per account under Application Support/NoteDrafts. Each file is written with
+/// complete file protection, so it cannot be read while the phone is locked, and it is excluded
+/// from backups, so it never leaves this phone. The file holds only words the owner has not saved
+/// yet, and it is deleted once nothing unsaved is left.
+struct NoteDraftStore: Sendable {
+    let directory: URL
+    /// How the bytes reach the disk. Tests record the options, since a simulator neither enforces
+    /// nor reports file protection.
+    var write: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
+    static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
+
+    static let onPhone = NoteDraftStore(directory: URL.applicationSupportDirectory.appending(path: "NoteDrafts", directoryHint: .isDirectory))
+    static let protection = FileProtectionType.complete
+
+    enum Load: Equatable { case missing, found(NoteEntry), unreadable }
+
+    /// The part of an entry that is kept: the draft and the notes that have not reached the Mac.
+    struct Saved: Codable, Equatable {
+        var draft: String
+        var unsent: [String]
+
+        init(_ entry: NoteEntry) {
+            draft = entry.draft
+            unsent = entry.pending.map(\.title)
+        }
+
+        var isEmpty: Bool { PillComposer.sendable(draft).isEmpty && unsent.isEmpty }
+    }
+
+    /// The account written inside the file, checked on every read.
+    private struct Owner: Codable, Equatable {
+        var id: UUID?
+        var address: String?
+        var jump: JumpHost?
+        var user: String
+
+        init(_ account: AssistantListAccount) {
+            id = account.id
+            address = account.address
+            jump = account.jump
+            user = account.user
+        }
+    }
+
+    private struct File: Codable {
+        var owner: Owner
+        var saved: Saved
+    }
+
+    /// The Mac's id, so removing a Mac finds its files without opening them, then a digest of the
+    /// rest of the account, so no host or user name appears in a file name.
+    func url(for account: AssistantListAccount) -> URL {
+        let owner = Owner(account)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let bytes = (try? encoder.encode(owner)) ?? Data(owner.user.utf8)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return directory.appending(path: "\(account.id?.uuidString ?? "none")-\(digest.prefix(32)).json")
+    }
+
+    func load(_ account: AssistantListAccount) -> Load {
+        let url = url(for: account)
+        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
+        guard let data = try? Data(contentsOf: url) else { return .unreadable }
+        guard let file = try? JSONDecoder().decode(File.self, from: data), file.owner == Owner(account) else {
+            // Not this account's words, or not readable as a draft: never shown, and removed.
+            try? FileManager.default.removeItem(at: url)
+            return .missing
+        }
+        var entry = NoteEntry()
+        entry.draft = file.saved.draft
+        // Nothing is on its way after a restart: each unsent note waits for the owner as failed.
+        entry.pending = file.saved.unsent.map { NoteEntry.Pending(title: $0, failed: true) }
+        return .found(entry)
+    }
+
+    func save(_ entry: NoteEntry, for account: AssistantListAccount) {
+        let saved = Saved(entry)
+        let url = url(for: account)
+        guard !saved.isEmpty else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: Self.protection])
+            var folder = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+            let data = try JSONEncoder().encode(File(owner: Owner(account), saved: saved))
+            try write(data, url, Self.writeOptions)
+            var file = url
+            try file.setResourceValues(values)
+        } catch {
+            // The phone is locked or out of space: the words stay in memory for this run.
+        }
+    }
+
+    func removeAccounts(keepingMacs macs: Set<UUID>) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names {
+            guard let id = UUID(uuidString: String(name.prefix(36))), !macs.contains(id) else { continue }
+            try? FileManager.default.removeItem(at: directory.appending(path: name))
+        }
     }
 }
 
