@@ -287,3 +287,35 @@ struct LinkStartCalls: JobStartCalls {
         try await BridgeLink(link: link).signed(kind: Bridge.startKind, target: target, level: level, reason: "Start job \(job)")
     }
 }
+
+/// The calls of a bridge job's question card (item 196), on the admin login. Only the card makes them, after the
+/// owner's tap on Answer opened it; the chat's own read of `pending` decides only whether Answer is offered.
+@MainActor
+protocol QuestionCalls {
+    /// The bridge's open requests (`bridge pending`).
+    func pending() async throws -> Bridge.Pending
+    /// One reply (`bridge reply <payload>`). A refusal throws `Bridge.Refused` with the bridge's reason.
+    func reply(_ payload: [String: Any]) async throws -> Bridge.ReplyResult
+    /// A signed payload for a permission decision: Face ID, then the approval key.
+    func sign(kind: String, target: String, job: Int, tool: String) async throws -> [String: Any]
+}
+
+@MainActor
+struct LinkQuestionCalls: QuestionCalls {
+    let link: MacLink
+
+    func pending() async throws -> Bridge.Pending {
+        _ = try await link.ensureConnected()
+        return try Bridge.pending(fromReply: try await link.run(Bridge.command(Bridge.pendingLine)))
+    }
+
+    func reply(_ payload: [String: Any]) async throws -> Bridge.ReplyResult {
+        try await BridgeLink(link: link).call(Bridge.ReplyResult.self, "reply", payload: payload)
+    }
+
+    func sign(kind: String, target: String, job: Int, tool: String) async throws -> [String: Any] {
+        let verb = kind == Bridge.permissionAllowKind ? "Allow" : "Deny"
+        return try await BridgeLink(link: link).signed(kind: kind, target: target, level: Approval.signedLevel,
+                                                       reason: "\(verb) \(tool) for task \(job)")
+    }
+}

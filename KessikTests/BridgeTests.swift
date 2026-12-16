@@ -822,3 +822,305 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertFalse(checks.holds(job(41)), "a clean check of the clone releases the review")
     }
 }
+
+// MARK: - Item 196: a bridge job's question card (home-server item 108, bridge/reply.py)
+
+/// Records every call the card makes. `pending` and `reply` answer with lines recorded from the bridge's own code
+/// (home-server main 4842593: decide.open_request, reply.pending and reply.run in a temporary state folder).
+@MainActor
+private final class RecordedQuestionCalls: QuestionCalls {
+    var calls: [String] = []
+    var payloads: [[String: Any]] = []
+    var signed: [[String: Any]] = []
+    var pendingReply = QuestionCardTests.pendingLine
+    var replyLine: String?
+    var replyError: Error?
+    var signError: Error?
+
+    func pending() async throws -> Bridge.Pending {
+        calls.append("pending")
+        return try Bridge.pending(fromReply: pendingReply)
+    }
+
+    func reply(_ payload: [String: Any]) async throws -> Bridge.ReplyResult {
+        calls.append("reply")
+        payloads.append(payload)
+        // The exact line the real client sends: the verb and the sorted-key base64url payload.
+        _ = try Bridge.line("reply", payload: payload)
+        if let replyError { throw replyError }
+        let rid = payload["request_id"] as? String
+        let job = payload["job"] as? Int ?? 0
+        let decision: String
+        if payload["release"] != nil { decision = "none" }
+        else if let p = payload["permission"] as? String { decision = p }
+        else if payload["answers"] != nil { decision = "allow" }
+        else if rid != nil { decision = "deny" }
+        else { return try Bridge.decode(Bridge.ReplyResult.self, from: replyLine ?? #"{"ok": true, "job": \#(job), "result": "sent"}"#) }
+        return try Bridge.decode(Bridge.ReplyResult.self,
+                                 from: replyLine ?? #"{"ok": true, "request_id": "\#(rid!)", "job": \#(job), "decision": "\#(decision)"}"#)
+    }
+
+    func sign(kind: String, target: String, job: Int, tool: String) async throws -> [String: Any] {
+        calls.append("sign \(kind) \(target)")
+        if let signError { throw signError }
+        let payload: [String: Any] = ["kind": kind, "target": target, "nonce": "AbCdEfGhIjKlMnOp_-0123456789", "time": 1_765_400_000,
+                                      "sig": String(repeating: "A", count: 86)]
+        signed.append(payload)
+        return payload
+    }
+}
+
+@MainActor
+final class QuestionCardTests: XCTestCase {
+    static let bigShown = #"{\"file_path\": \"/tmp/x.txt\", \"content\": \""# + String(repeating: "a", count: 3960)
+    /// `bridge pending` as the CLI prints it for a choice question and a small permission request of job 7 and a
+    /// permission request of job 8 whose input (5042 characters) is cut at 4000.
+    static let pendingLine = #"{"ok": true, "requests": [{"request_id": "Rq_question_000001", "job": 7, "kind": "question", "created": 1765400000, "seconds_left": 550, "questions": [{"question": "Which UI framework?", "header": "Framework", "multiSelect": false, "options": [{"label": "SwiftUI", "description": "Declarative"}, {"label": "UIKit", "description": "Imperative"}]}]}, {"request_id": "Rq_perm_small_0002", "job": 7, "kind": "permission", "created": 1765400001, "seconds_left": 551, "tool": "Bash", "input": "{\"command\": \"ls -la ~/Developer/sandbox/kessik-test\", \"description\": \"List files é\"}", "input_chars": 84, "input_cut": false, "input_sha256": "5a792f20f391306352570f48b97c70a769fd69bcdaa1d01e8e6c0c987562aeb7", "target": "job-7:Rq_perm_small_0002"}, {"request_id": "Rq_perm_big_000003", "job": 8, "kind": "permission", "created": 1765400002, "seconds_left": 552, "tool": "Write", "input": "\#(bigShown)", "input_chars": 5042, "input_cut": true, "input_sha256": "f60ee28b3f40b3713ac8fdf67fc135f2409346ad537a1b7c8723f7cb9c4fb0bb", "target": "job-8:Rq_perm_big_000003"}]}"#
+
+    private func requests(_ job: Int) throws -> [Bridge.PendingRequest] {
+        Bridge.requests(try Bridge.pending(fromReply: Self.pendingLine), job: job)
+    }
+    private func question() throws -> Bridge.PendingRequest { try XCTUnwrap(try requests(7).first { $0.kind == "question" }) }
+    private func small() throws -> Bridge.PendingRequest { try XCTUnwrap(try requests(7).first { $0.isPermission }) }
+    private func cut() throws -> Bridge.PendingRequest { try XCTUnwrap(try requests(8).first) }
+
+    func testPendingFromTheBridgeDecodesPerJobOldestFirst() throws {
+        XCTAssertEqual(try requests(7).map(\.requestId), ["Rq_question_000001", "Rq_perm_small_0002"])
+        XCTAssertEqual(try requests(8).map(\.requestId), ["Rq_perm_big_000003"])
+        XCTAssertEqual(try requests(9), [], "another job's requests never show")
+        XCTAssertEqual(try small().input, #"{"command": "ls -la ~/Developer/sandbox/kessik-test", "description": "List files é"}"#)
+        XCTAssertEqual(try cut().input?.unicodeScalars.count, Bridge.inputShow)
+        XCTAssertEqual(Bridge.waitingJobs(try Bridge.pending(fromReply: Self.pendingLine), among: [7, 9]), [7])
+        XCTAssertThrowsError(try Bridge.pending(fromReply: #"{"ok": false, "error": "ValueError: pending takes no argument"}"#))
+        XCTAssertEqual(Bridge.command(Bridge.pendingLine), Bridge.program + " pending || true")
+    }
+
+    func testAChoiceSendsExactlyTheChosenOptionOfThatRequest() async throws {
+        let calls = RecordedQuestionCalls()
+        let request = try question()
+        let out = await QuestionCardSend.send(.choice([0: [1]]), request: request, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, ["reply"], "a choice is not signed and is sent once")
+        let sent = try JSONSerialization.data(withJSONObject: try XCTUnwrap(calls.payloads.first), options: [.sortedKeys])
+        XCTAssertEqual(String(decoding: sent, as: UTF8.self),
+                       #"{"answers":[{"option":1,"q":0}],"job":7,"request_id":"Rq_question_000001"}"#)
+        // The bridge maps index 1 to its own copy of the labels: UIKit, the row the owner tapped (decision file
+        // recorded from decide.choice_decision: "answers": {"Which UI framework?": "UIKit"}).
+        XCTAssertEqual(request.questions?[0].options[1].label, "UIKit")
+        XCTAssertEqual(out, .init(word: "Answered", line: "Answered: UIKit.", done: true))
+        // No pick, two picks on a single-select question, or a pick out of range: nothing is sent.
+        for bad: [Int: Set<Int>] in [[:], [0: [0, 1]], [0: [2]]] {
+            let none = RecordedQuestionCalls()
+            let refused = await QuestionCardSend.send(.choice(bad), request: request, job: 7, calls: none)
+            XCTAssertEqual(none.calls, [])
+            XCTAssertEqual(refused.word, "Not sent")
+        }
+    }
+
+    func testFreeTextOverTheLimitIsRefusedBeforeSending() async throws {
+        let request = try question()
+        for bad in [String(repeating: "x", count: 2001), "two\nlines", "   ", "zero\u{200B}width"] {
+            let calls = RecordedQuestionCalls()
+            let out = await QuestionCardSend.send(.text(bad), request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls, [], "refused before sending: \(bad.prefix(10))")
+            XCTAssertEqual(out.word, "Not sent")
+        }
+        let calls = RecordedQuestionCalls()
+        let words = " " + String(repeating: "y", count: 2000) + " "
+        let out = await QuestionCardSend.send(.text(words), request: request, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, ["reply"])
+        XCTAssertEqual(calls.payloads.first?["text"] as? String, String(repeating: "y", count: 2000))
+        XCTAssertEqual(Set(calls.payloads.first?.keys.map { $0 } ?? []), ["request_id", "job", "text"])
+        XCTAssertEqual(out.word, "Answered")
+    }
+
+    func testAPlainReplyIsCheckedAtFiveHundred() async throws {
+        let calls = RecordedQuestionCalls()
+        let out = await QuestionCardSend.send(.plain(String(repeating: "z", count: 501)), request: nil, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, [])
+        XCTAssertEqual(out.word, "Not sent")
+        let ok = await QuestionCardSend.send(.plain("Use teal"), request: nil, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, ["reply"])
+        XCTAssertEqual(Set(calls.payloads[0].keys), ["job", "text"])
+        XCTAssertEqual(ok, .init(word: "Sent", line: "Your reply went to task #7.", done: true))
+        let late = RecordedQuestionCalls()
+        late.replyError = Bridge.Refused(detail: "ReplyError: not-sent the job is not waiting for a reply")
+        let refused = await QuestionCardSend.send(.plain("Use teal"), request: nil, job: 7, calls: late)
+        XCTAssertEqual(refused.word, "Refused")
+        XCTAssertEqual(late.calls, ["reply"], "no retry")
+    }
+
+    /// The bytes the bridge verifies for a permission Allow (bridge/signature.py message with the target of
+    /// bridge/reply.py permission_target(7, rid)), printed by the bridge's own code on home-server main 4842593.
+    func testThePermissionTargetIsByteForByteTheBridges() throws {
+        let rid = "Rq_7-abcDEF0123456789xyz"
+        let target = Bridge.permissionTarget(job: 7, requestID: rid)
+        XCTAssertEqual(target, "job-7:Rq_7-abcDEF0123456789xyz")
+        let bytes = try Approval.message(host: "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9", kind: Bridge.permissionAllowKind,
+                                         target: target, nonce: "AbCdEfGhIjKlMnOp_-0123456789", time: 1_765_400_000)
+        let bridge = "kessik-approval-v1\n0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9\npermission-allow\njob-7:Rq_7-abcDEF0123456789xyz\nAbCdEfGhIjKlMnOp_-0123456789\n1765400000\n"
+        XCTAssertEqual(bytes, Data(bridge.utf8))
+        XCTAssertEqual(try Approval.signedLevel(for: Bridge.permissionAllowKind, level: Approval.signedLevel), 3)
+        XCTAssertEqual(try Approval.signedLevel(for: Bridge.permissionDenyKind, level: Approval.signedLevel), 3)
+    }
+
+    func testAnAllowIsSignedForThatRequestAndJobOnly() async throws {
+        let calls = RecordedQuestionCalls()
+        let request = try small()
+        XCTAssertNil(Bridge.allowRefusal(request), "the whole input, hashed as the bridge hashed it")
+        let out = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
+        XCTAssertEqual(calls.calls, ["sign permission-allow job-7:Rq_perm_small_0002", "reply"])
+        let payload = try XCTUnwrap(calls.payloads.first)
+        XCTAssertEqual(Set(payload.keys), ["request_id", "job", "permission", "approval"])
+        XCTAssertEqual(payload["request_id"] as? String, "Rq_perm_small_0002")
+        XCTAssertEqual(payload["job"] as? Int, 7)
+        XCTAssertEqual(payload["permission"] as? String, "allow")
+        let approval = try XCTUnwrap(payload["approval"] as? [String: Any])
+        XCTAssertEqual(approval["kind"] as? String, "permission-allow")
+        XCTAssertEqual(approval["target"] as? String, "job-7:Rq_perm_small_0002")
+        XCTAssertEqual(approval["sig"] as? String, calls.signed.first?["sig"] as? String)
+        XCTAssertEqual(out, .init(word: "Allowed", line: "Allowed Bash for task #7.", done: true))
+    }
+
+    func testAnUnsignedOrMisSignedAllowIsNeverBuilt() throws {
+        let request = try small()
+        let good: [String: Any] = ["kind": "permission-allow", "target": "job-7:Rq_perm_small_0002"]
+        XCTAssertNoThrow(try Bridge.permissionPayload(request, allow: true, approval: good))
+        for bad: [String: Any] in [[:], ["kind": "permission-deny", "target": "job-7:Rq_perm_small_0002"],
+                                   ["kind": "permission-allow", "target": "job-8:Rq_perm_small_0002"],
+                                   ["kind": "permission-allow", "target": "job-7:Rq_question_000001"]] {
+            XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true, approval: bad))
+        }
+    }
+
+    func testACutInputNeverOffersAllowAndDenyStillWorks() async throws {
+        let request = try cut()
+        XCTAssertFalse(Bridge.mayAllow(request))
+        XCTAssertEqual(Bridge.allowRefusal(request),
+                       "The input is too long to show here (5042 characters), so you can allow it only on the Mac. Deny still works here.")
+        let calls = RecordedQuestionCalls()
+        let refused = await QuestionCardSend.send(.allow, request: request, job: 8, calls: calls)
+        XCTAssertEqual(calls.calls, [], "no signature and no reply")
+        XCTAssertEqual(refused.word, "Not sent")
+        XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true,
+                                                          approval: ["kind": "permission-allow", "target": "job-8:Rq_perm_big_000003"]))
+        let deny = await QuestionCardSend.send(.deny, request: request, job: 8, calls: calls)
+        XCTAssertEqual(calls.calls, ["sign permission-deny job-8:Rq_perm_big_000003", "reply"])
+        XCTAssertEqual(calls.payloads.first?["permission"] as? String, "deny")
+        XCTAssertEqual((calls.payloads.first?["approval"] as? [String: Any])?["kind"] as? String, "permission-deny")
+        XCTAssertEqual(deny, .init(word: "Denied", line: "Denied Write for task #8.", done: true))
+    }
+
+    func testAnInputThePhoneCannotCheckWholeOffersNoAllow() throws {
+        let good = try small()
+        var shown = good; shown.input = good.input! + " "
+        var count = good; count.inputChars = 85
+        var hash = good; hash.inputSha256 = String(repeating: "0", count: 64)
+        var target = good; target.target = "job-7:Rq_question_000001"
+        var unknown = good; unknown.inputCut = nil
+        for bad in [shown, count, hash, target, unknown] { XCTAssertFalse(Bridge.mayAllow(bad)) }
+        XCTAssertTrue(Bridge.mayAllow(good))
+    }
+
+    func testAnswerOnTheMacSendsTheRelease() async throws {
+        let calls = RecordedQuestionCalls()
+        calls.replyLine = #"{"ok": true, "request_id": "Rq_perm_big_000003", "job": 8, "decision": "none"}"#
+        let out = await QuestionCardSend.send(.release, request: try cut(), job: 8, calls: calls)
+        XCTAssertEqual(calls.calls, ["reply"])
+        let sent = try JSONSerialization.data(withJSONObject: try XCTUnwrap(calls.payloads.first), options: [.sortedKeys])
+        XCTAssertEqual(String(decoding: sent, as: UTF8.self), #"{"job":8,"release":true,"request_id":"Rq_perm_big_000003"}"#)
+        XCTAssertEqual(out.word, "Released")
+        XCTAssertTrue(out.done)
+    }
+
+    func testARequestOfAnotherJobIsNeverAnswered() async throws {
+        let calls = RecordedQuestionCalls()
+        for answer: QuestionCardSend.Answer in [.allow, .deny, .release, .choice([0: [0]]), .text("hi")] {
+            let out = await QuestionCardSend.send(answer, request: try cut(), job: 7, calls: calls)
+            XCTAssertEqual(out.word, "Not sent")
+        }
+        XCTAssertEqual(calls.calls, [])
+        // A confirmed reply that names another request is not taken as done.
+        let other = RecordedQuestionCalls()
+        other.replyLine = #"{"ok": true, "request_id": "Rq_question_000001", "job": 7, "decision": "allow"}"#
+        let out = await QuestionCardSend.send(.allow, request: try small(), job: 7, calls: other)
+        XCTAssertEqual(out.word, "Not confirmed")
+    }
+
+    /// The bridge's own words, recorded from reply.run and decide.write, become the card's result word. Each
+    /// answer is sent once.
+    func testTheBridgesResultWordShowsAndNothingIsRetried() async throws {
+        let cases: [(String, String)] = [
+            ("ReplyError: the request is not pending: it was answered, released or timed out", "Too late"),
+            ("ReplyError: the request has expired", "Too late"),
+            ("ReplyError: the request is decided already", "Too late"),
+            ("ReplyError: the request belongs to another job", "Refused"),
+            ("ReplyError: the request's input is too long to show in full, so it is allowed only on the Mac", "Refused"),
+            ("SignatureError: the signature does not verify against a pinned key for this level", "Refused"),
+        ]
+        for (error, word) in cases {
+            let calls = RecordedQuestionCalls()
+            calls.replyError = Bridge.Refused(detail: error)
+            let out = await QuestionCardSend.send(.deny, request: try small(), job: 7, calls: calls)
+            XCTAssertEqual(out.word, word, error)
+            XCTAssertTrue(out.line.contains(Bridge.replyReason(error)), out.line)
+            XCTAssertFalse(out.line.contains("Error:"))
+            XCTAssertEqual(calls.calls.filter { $0 == "reply" }.count, 1)
+        }
+        let lost = RecordedQuestionCalls()
+        lost.replyError = URLError(.timedOut)
+        let out = await QuestionCardSend.send(.choice([0: [0]]), request: try question(), job: 7, calls: lost)
+        XCTAssertEqual(out.word, "Not confirmed")
+        XCTAssertEqual(lost.calls, ["reply"])
+        let noFace = RecordedQuestionCalls()
+        noFace.signError = ApprovalKey.Failure(errorDescription: "Face ID was cancelled.")
+        let unsigned = await QuestionCardSend.send(.allow, request: try small(), job: 7, calls: noFace)
+        XCTAssertEqual(noFace.calls, ["sign permission-allow job-7:Rq_perm_small_0002"], "no reply without a signature")
+        XCTAssertEqual(unsigned.word, "Not sent")
+    }
+
+    func testAnOldPathJobNeverReadsPendingOrOpensTheCard() {
+        // Job 40 started in tmux (no clone noted), job 41 through the bridge.
+        XCTAssertFalse(AnswerTapRoute.readsPending(bridgeJobs: []))
+        XCTAssertTrue(AnswerTapRoute.readsPending(bridgeJobs: [41]))
+        XCTAssertEqual(AnswerTapRoute.at(40, bridgeJobs: [41], bridgeWaiting: [40, 41], paneAnswerable: [40]), .pill(40))
+        XCTAssertEqual(AnswerTapRoute.at(40, bridgeJobs: [41], bridgeWaiting: [40], paneAnswerable: []), .none,
+                       "a pending entry never makes an old-path job open the card")
+        XCTAssertEqual(AnswerTapRoute.at(41, bridgeJobs: [41], bridgeWaiting: [41], paneAnswerable: []), .card(41))
+        XCTAssertEqual(AnswerTapRoute.at(41, bridgeJobs: [41], bridgeWaiting: [], paneAnswerable: [41]), .card(41),
+                       "a bridge job never takes the pill")
+        XCTAssertEqual(AnswerTapRoute.at(41, bridgeJobs: [41], bridgeWaiting: [], paneAnswerable: []), .none)
+        XCTAssertEqual(AnswerTapRoute.offers(bridgeJobs: [41], bridgeWaiting: [40, 41], paneAnswerable: [40]), [40, 41])
+        XCTAssertEqual(AnswerTapRoute.offers(bridgeJobs: [], bridgeWaiting: [], paneAnswerable: [40]), [40])
+    }
+
+    /// Writes signed permission replies for the bridge's own verifier when TEST_RUNNER_BRIDGE_PERMISSION_FIXTURE_OUT
+    /// names a file: each case is the pinned key line, the host and the exact `reply` line the phone sends. Skipped in
+    /// the normal gate. The check (bridge/signature.py parse_keys, parse_payload, verify, with the target of
+    /// bridge/reply.py permission_target) is recorded in item 196's close-out.
+    func testWritePermissionFixtureForTheBridgeVerifier() async throws {
+        guard let out = ProcessInfo.processInfo.environment["BRIDGE_PERMISSION_FIXTURE_OUT"] else {
+            throw XCTSkip("BRIDGE_PERMISSION_FIXTURE_OUT is not set")
+        }
+        let host = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        var cases: [[String: Any]] = []
+        for (i, request) in [try small(), try small(), try cut()].enumerated() {
+            let key = P256.Signing.PrivateKey()
+            let allow = i == 0
+            let kind = allow ? Bridge.permissionAllowKind : Bridge.permissionDenyKind
+            let approval = try Approval.sign(kind: kind, target: Bridge.permissionTarget(job: request.job, requestID: request.requestId),
+                                             level: Approval.signedLevel, host: host, time: 1_765_400_000 + i) { _, message in
+                try key.signature(for: message).rawRepresentation
+            }
+            let line = try Bridge.line("reply", payload: try Bridge.permissionPayload(request, allow: allow, approval: approval))
+            cases.append(["key": Approval.keyLine(use: .biometric, x963: key.publicKey.x963Representation), "host": host, "line": line])
+        }
+        try JSONSerialization.data(withJSONObject: cases, options: [.sortedKeys]).write(to: URL(fileURLWithPath: out))
+    }
+
+    func testReplyAndPendingAreBridgeVerbs() throws {
+        XCTAssertEqual(try Bridge.line("pending"), "pending")
+        XCTAssertThrowsError(try Bridge.line("reply"), "a bare reply is a bad request")
+        let line = try Bridge.line("reply", payload: Bridge.releasePayload(try cut()))
+        XCTAssertTrue(line.hasPrefix("reply "))
+    }
+}
