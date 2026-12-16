@@ -173,8 +173,23 @@ final class TaskSelectionChallengeTests: XCTestCase {
     func testFindingNumberAgainstTitleMustNotOpenTheNumber() throws {
         try launch()
         // The changelog is task 46. The question carries the number of the release notes, 47.
+        // Item 187, the owner's call of 2026-12-15: offer both, each with its number and title.
         let outcome = try send("Is the changelog task 47 done?")
         XCTAssertNotEqual(outcome, ask("kessik", 47), "Followed the digit and ignored the title")
+        XCTAssertEqual(outcome, .choose([Line(repo: "kessik", number: 46), Line(repo: "kessik", number: 47)]))
+        for title in ["Update the changelog with the newest changes", "Write the release notes for the next build"] {
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists, title)
+        }
+        checkNoDiscussionOpen()
+        checkNothingReachedAWorker()
+    }
+
+    func testNumberThatAgreesWithTheTitleOpensWithoutAsking() throws {
+        try launch()
+        // Item 187: the number and the words both name the changelog, so nothing is offered.
+        let outcome = try send("Is the changelog task 46 done?")
+        XCTAssertEqual(outcome, ask("kessik", 46))
+        checkAnswer(46)
         checkNothingReachedAWorker()
     }
 

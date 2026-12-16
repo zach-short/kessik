@@ -1276,10 +1276,6 @@ struct LooseTaskQuestion: Equatable {
     /// `active` is the project of the task this chat discussed last, `last` its number.
     func match(jobs: [Assistant.Job], messages: [Assistant.Message], active: String?, last: Int?) -> Match {
         let open = jobs.filter(Self.askable)
-        if let number {
-            let found = open.filter { $0.id == number }
-            return found.count == 1 ? .one(found[0]) : .none
-        }
         let known = open.map { (job: $0, words: Self.evidence($0, messages: messages)) }
         // A near word names the work when a plain progress word stands beside it ("did the stack
         // fix land?") or when a current task uses it. Only otherwise is it a mistyped progress word.
@@ -1288,6 +1284,11 @@ struct LooseTaskQuestion: Equatable {
         }
         let misspelled = near.count - named.count
         let terms = self.terms + named
+        if let number {
+            let found = open.filter { $0.id == number }
+            guard found.count == 1 else { return .none }
+            return Self.numbered(found[0], terms: terms, known: known)
+        }
         if terms.isEmpty {
             // A progress word that is also in a task's name ("the stuck fix") may name that task.
             let naming = Set(cueWords.filter { word in
@@ -1309,6 +1310,24 @@ struct LooseTaskQuestion: Equatable {
             return found.count == 1 ? .one(found[0]) : .none
         }
         return Self.best(terms: terms, generic: generic, known: known, active: active)
+    }
+
+    /// Item 187: the number names one task and the title words may name another. The number opens
+    /// its task when no word fits any task, or when its task fits the words as well as any other.
+    /// Otherwise the owner chooses between the numbered task and the tasks the words fit best; with
+    /// more than `maxChoices` in all, the text stays in Chat. The words count first in a task's
+    /// evidence, then in its title alone, so a word from a shared request does not settle it.
+    private static func numbered(_ job: Assistant.Job, terms: [String],
+                                 known: [(job: Assistant.Job, words: Set<String>)]) -> Match {
+        guard !terms.isEmpty else { return .one(job) }
+        func fit(_ words: Set<String>) -> Int { terms.filter { term in words.contains { same(term, $0) } }.count }
+        let scored = known.map { item in (job: item.job, key: [fit(item.words), fit(Set(Self.words(item.job.task)))]) }
+        guard let mine = scored.first(where: { $0.job.id == job.id })?.key,
+              let top = scored.map(\.key).max(by: { $0.lexicographicallyPrecedes($1) }),
+              top[0] > 0, mine.lexicographicallyPrecedes(top) else { return .one(job) }
+        let others = scored.filter { $0.key == top }.map(\.job)
+        guard others.count < maxChoices else { return .none }
+        return .choice((others + [job]).sorted { $0.id < $1.id })
     }
 
     private static func best(terms: [String], generic: [String], known: [(job: Assistant.Job, words: Set<String>)],
