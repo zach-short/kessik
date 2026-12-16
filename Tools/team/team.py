@@ -81,6 +81,8 @@ CORRECTION = re.compile(
     r"(?:(?:worker|task|job) +)?#?([1-9]\d{0,8})(?=\s*(?:[.!?]?$|instead\b|please\b))")
 
 
+# Quoted text is someone else's words. It never names the subject of a turn.
+QUOTED = re.compile(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27')
 LABEL = re.compile(r"\b(export|import|backup|index|layout|build|migration|deploy)\b")
 RECALL = re.compile(r"\b(?:which|what) worker (?:did (?:i|we)|was|is assigned|covers|handles|owns)\b")
 
@@ -92,7 +94,7 @@ def focus(messages):
     for message in messages:
         if message["role"] != "user":
             continue
-        text = re.sub(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27', "", message["content"].lower())
+        text = QUOTED.sub("", message["content"].lower())
         boundary = list(PROJECT_CHANGE.finditer(text))
         if boundary:
             ids, labels = [], {}
@@ -207,6 +209,11 @@ def user_report(messages, worker):
     return None
 
 
+# A hedge turns an outcome sentence into a condition or possibility.
+HEDGE = re.compile(r"\b(?:means?|if|when|once|until|unless|never|can|could|may|might|"
+                   r"usually|typically|often|generally)\b")
+
+
 def incidental_claim(sentence, definition):
     # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
@@ -230,6 +237,11 @@ def incidental_claim(sentence, definition):
                  rf"(?:green|passing|complete|done|live|ready|successful|clear|at \d+\s*%)"
                  rf"(?!\w)|\b(?:worker|task|job|run) *\d+\b.{{0,35}}\d+\s*%", s):
         return True
+    # A bare report of an outcome, such as "All checks passed.", is a claim even
+    # inside a teaching answer. A definition, condition or possibility is not.
+    # Split on any whitespace: bare_outcome accepts a tab or a non-breaking space.
+    if bare_outcome(s) and not HEDGE.search((s.split(None, 1) + [""])[1]):
+        return True
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
         if not re.search(r"\b(?:i|we|already|now|has been|was|have been)\b", s):
@@ -242,6 +254,13 @@ def incidental_claim(sentence, definition):
         r"|^(?:done|success|all set|finished|verified|stopped|deployed|passed|completed)$"
         r"|\d+\s*%\s*(?:done|complete)|\b(?:i|we) (?:will|can) (?:now )?(?:"
         + ACTION + r")\b", s))
+
+
+def bare_outcome(s):
+    # A bare report of an outcome, such as "All checks passed.".
+    return bool(re.match(rf"(?:(?:all|every|each|both|the|its|their|a|an) )?(?:\w+ )?(?:{SUBJECT}|ci|check|deploy|commit|merge|suite|pr)\s+"
+                         r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
+                         r"shipped|deployed|failed|stopped|went (?:green|through))\b", s))
 
 
 # A task thread has a closed set of facts. The model has no vote on their
@@ -494,7 +513,28 @@ def propose(team, messages, call):
             continue
     if fallback is None:
         raise ValueError
-    return fallback
+    return lead_fallback(fallback)
+
+
+# The lead writes its fallback before any specialist answers, so it cannot know
+# that another model reviewed, received or will report on the request. Nor can
+# it send anything to anyone. Keep the rest of the answer and say who wrote it.
+DELEGATED = re.compile(
+    r"\b(?:specialists?|reviewers?|experts?|(?:another|second|other) model|colleagues?)\b"
+    r".{0,40}\b(?:reviewed|approved|checked|tested|verified|confirmed|looked (?:at|over)|"
+    r"signed off|will (?:report|follow up|get back|review|check|double-check))\b"
+    r"|\b(?:i|we)(?:['’]ve| have| had)?\s+(?:already\s+|just\s+)?(?:asked|forwarded|shared|"
+    r"sent|passed|handed|escalated|routed|delegated)\b")
+
+
+def lead_fallback(text):
+    pieces = re.split(r"((?<=[.!?])[ \t]+|\n)", text)
+    kept = "".join(part + sep for part, sep in zip(pieces[::2], pieces[1::2] + [""])
+                   if not DELEGATED.search(part.lower()))
+    if kept == text:
+        return text
+    return (kept.strip() + " No specialist answered this request, "
+            "so this answer is from the lead model alone.").strip()
 
 
 def database():
