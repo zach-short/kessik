@@ -133,6 +133,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 07:49 EST: Deep verification hs107 round 1 (Fable 5.2 high): B1-B5 confirmed fixed by its own probes; one new blocking F1 (close.py:93 "clean" always true once the head matches, so close closes a job with uncommitted work; an A14 check had been removed). Non-blocking N1-N7 (mach-lookup untested paths; git and cargo credentials files readable). Fix round 2 of 2 (last) sent to the relay builder. Coordinator decision (reversible): close reads the clone's status through gate.git_in_sandbox with safe options; any output or error means not clean.
 
+- 07:56 EST, builder 194 (Sonnet 5.5 medium, lane 1): bdabf10, close-out 0f2047f, sign-off abf1991, merge 6dc0f97 (docs only). Chat line and Tasks line differ in 4/7 states on main -> 0/7; mutant fails 5 assertions; 671 tests 0 failures; build ok. test-weakening: none. Accepted (standard). Landed 6dc0f97, pushed. Owed: TaskLine word override so HeldTaskLine can go; item 191's source pin keeps a redundant reporting call.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.

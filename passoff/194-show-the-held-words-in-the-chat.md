@@ -30,4 +30,4 @@ Measured on the old chat formula (`JobGitCheck.reporting` after the README rules
 
 Owed: no simulator screenshot of the held line was taken; `TaskLine` could take a word override later so `HeldTaskLine` can go.
 
-Sign-off, 2026-12-16. Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-194-build, bdabf10. Risk: standard (wording on the chat line). Review: builder evidence plus the coordinator's check. test-weakening.py: <coordinator fills>.
+Sign-off, 2026-12-16. Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-194-build, bdabf10. Risk: standard (wording on the chat line). Review: builder evidence plus the coordinator's check. test-weakening.py: none (coordinator).
