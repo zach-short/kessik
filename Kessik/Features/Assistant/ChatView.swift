@@ -84,6 +84,13 @@ struct ChatView: View {
     private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
     /// The task whose thread is open over the chat.
     @State private var thread: TaskThreadTarget?
+    /// Item 128: the answer target over the chat box, saved per Mac and login.
+    @State private var answerState = AnswerPillState()
+    /// The account `answerState` was loaded for. It is shown and changed only under that account,
+    /// after a job list and a pane read for it came back.
+    @State private var answerAccount: AssistantListAccount?
+    @State private var answering = false
+    @State private var answerReceipt: AnswerReceipt?
     /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
     @State private var delivery = ChatDelivery()
@@ -196,6 +203,7 @@ struct ChatView: View {
                         Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
                     }
                     if !closeChoices.isEmpty { closePicker }
+                    if let answerReceipt { answerReceiptView(answerReceipt) }
                     if let closeNotice = closeNotice ?? boardNote { Bubble(text: closeNotice, mine: false) }
                     if let receipt = delivery.receipt, receipt.message > (messages.last?.id ?? 0) {
                         Bubble(text: receipt.text, mine: true)
@@ -204,7 +212,7 @@ struct ChatView: View {
                     if let error { Notice.failure(error) }
                     // A physical end target includes the full composer clearance, even when
                     // the newest message sits in the measured page or has reply buttons.
-                    Color.clear.frame(height: boxOverlap + Theme.Space.xs)
+                    Color.clear.frame(height: boxOverlap + Theme.Space.xs + (shownPill == nil ? 0 : 52))
                         .accessibilityHidden(true).id("chat-end")
                 }
                 .padding(.horizontal, QuietStyle.inset)
@@ -285,6 +293,18 @@ struct ChatView: View {
             }
         }
         .background(Theme.background)
+        .modifier(AnswerTargetHost(pill: answerPillView, signature: answerSignature,
+                                   refresh: refreshAnswerTarget))
+        .onChange(of: answerState) {
+            if let answerAccount, answerAccount == questionAccount { answerState.save(answerAccount) }
+        }
+        .task(id: root ? questionAccount : nil) {
+            guard root else { return }
+            answerAccount = nil
+            answerReceipt = nil
+            answerState = AnswerPillState.load(questionAccount)
+            answerAccount = questionAccount
+        }
         // The shell's floating buttons sit over the top of the page, so the system navigation bar
         // (title and back chevron) would draw under them. It is hidden; the title is drawn in the
         // page below the buttons, and the edge swipe on a pushed page goes back (item 84).
@@ -483,6 +503,64 @@ struct ChatView: View {
             .filter { $0.look.state == .needsInput }
     }
 
+    // MARK: Answer target (item 128)
+
+    /// The jobs whose plain question this chat may answer now, newest first.
+    private var answerableJobs: [Assistant.Job] {
+        guard root, !readOnly else { return [] }
+        let account = questionAccount
+        return AnswerPillState.answerable(jobs.filter { _ in jobsAccount == account }) { job in
+            TaskItem(job: job).map { waiting.applying($0, account: account) }?.question
+        }
+    }
+
+    /// True once this account's pill state, jobs and pane questions are all in. Until then no pill
+    /// shows, and no send is routed by one.
+    private var answerReady: Bool {
+        root && !readOnly && answerAccount == questionAccount && jobsAccount == questionAccount
+            && waiting.key?.account == questionAccount
+    }
+
+    /// The pill on screen. Routing reads only this: what the owner sees is where the send goes.
+    private var shownPill: AnswerPill? { answerReady ? answerState.pill : nil }
+    private var pillLive: Bool { answerState.live(answerableJobs) }
+
+    /// While the owner composes, the pill does not change (`AnswerPillState.refresh`).
+    private var composing: Bool {
+        !outbox.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || outbox.pending != nil || answering
+    }
+
+    /// What changes the pill: the answerable jobs in their waits, readiness and composing.
+    private var answerSignature: [String] {
+        answerableJobs.map { "\($0.id)@\($0.updatedAt)" } + ["ready:\(answerReady)", "composing:\(composing)"]
+    }
+
+    /// The jobs that offer Answer on their line: answerable, and not the pill's job while live.
+    private var answerOffers: Set<Int> {
+        guard answerReady else { return [] }
+        let pillJob = pillLive ? shownPill?.job : nil
+        return Set(answerableJobs.map(\.id).filter { $0 != pillJob })
+    }
+
+    private func refreshAnswerTarget() {
+        guard answerReady else { return }
+        answerState.refresh(answerable: answerableJobs, composing: composing)
+    }
+
+    private func chooseAnswer(_ id: Int) {
+        guard answerReady, !answering else { return }
+        answerState.choose(id, answerable: answerableJobs)
+    }
+
+    @ViewBuilder private var answerPillView: some View {
+        if let pill = shownPill {
+            AnswerTargetPill(pill: pill, live: pillLive) { answerState.clear(also: answerableJobs) }
+                .padding(.bottom, boxOverlap + Theme.Space.xs + (outbox.notice == nil ? 0 : 28))
+                .padding(.horizontal, QuietStyle.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     /// Explicit lookups show every match. Otherwise the original turn owns its
     /// question, even when the owner has moved on to a different subject.
     @ViewBuilder private var outstandingTasks: some View {
@@ -500,7 +578,9 @@ struct ChatView: View {
             }
         } else if root {
             let other = TaskChatRow.unrepresented(needsInput, in: messages)
-            if !other.isEmpty { TaskLineList(items: other, onOpen: openThread) }
+            if !other.isEmpty {
+                TaskLineList(items: other, onOpen: openThread, answerable: answerOffers, onAnswer: chooseAnswer)
+            }
         }
     }
 
@@ -531,7 +611,7 @@ struct ChatView: View {
                 return TaskRules(mac: mac, user: user).reporting(live, job: job)
             }
             if !items.isEmpty {
-                TaskLineList(items: items, onOpen: openThread)
+                TaskLineList(items: items, onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
             }
             ForEach(list) { message in
                 if let card = message.card,
@@ -540,7 +620,36 @@ struct ChatView: View {
                         .font(.appFootnote).foregroundStyle(Theme.textSecondary)
                 }
             }
+        case .started(let list):
+            // A job whose card already draws as a task line is not listed twice.
+            let carded = Set(messages.compactMap { TaskChatRow.isTaskLine($0) ? $0.card?.id : nil })
+            let refs = list.flatMap { $0.taskNotice?.refs ?? [] }.filter { !carded.contains($0.job) }
+            let items = refs.compactMap(noticeItem)
+            if !items.isEmpty {
+                TaskLineList(items: items, onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
+            }
+            // A started task the phone's list does not hold (archived or not read yet) is a plain line.
+            ForEach(refs.filter { noticeItem($0) == nil }, id: \.job) { ref in
+                Label("Started: \(TaskLook.title(ref.title))", systemImage: "bubble.left")
+                    .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
+        case .notice(let message):
+            if let notice = message.taskNotice {
+                ForEach(notice.refs, id: \.job) { ref in
+                    let item = noticeItem(ref)
+                    TaskNoticeRow(kind: notice.kind, ref: ref, item: item, onOpen: openThread,
+                                  onAnswer: root && answerOffers.contains(ref.job) ? { chooseAnswer(ref.job) } : nil)
+                }
+            }
         }
+    }
+
+    /// The live task a notice names: the job now in the phone's list, with its read question.
+    private func noticeItem(_ ref: TaskNoticeRef) -> TaskItem? {
+        guard let job = jobs.first(where: { $0.id == ref.job }), job.archivedAt == nil,
+              let item = TaskItem(job: job) else { return nil }
+        return waiting.applying(item, account: questionAccount)
     }
 
     private func timeDivider(_ date: Date) -> some View {
@@ -796,6 +905,9 @@ struct ChatView: View {
     /// Sends what the shell's chat box aimed at this screen. While a reply is coming, the text
     /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
+        // Item 128: the target is the pill on screen at the press, read before anything else.
+        let pill = shownPill
+        let shownLive = pillLive
         guard let pending = outbox.pending, let body = outbox.take(for: target.instance) else { return }
         // An earlier chat never tries a send; the text goes back into the box.
         if readOnly {
@@ -804,6 +916,10 @@ struct ChatView: View {
         }
         if closing {
             outbox.bounce(body, notice: ChatOutbox.deletingNotice)
+            return
+        }
+        if root, AnswerRoute.targets(pill, fromComposer: pending.fromComposer), let pill {
+            await answer(body, pill: pill, shownLive: shownLive)
             return
         }
         if thinking {
@@ -1407,6 +1523,75 @@ struct ChatView: View {
         }
     }
 
+    /// Item 128: a send with the pill. `AnswerRoute.decide` picks the destination from the pill
+    /// as shown and a fresh job list; an answer goes through item 113's checked send to that job's
+    /// pane (its Mac script checks the pane, the Claude Code version and the echo). A refusal or a
+    /// send that typed nothing puts the text back in the box with the reason. Nothing here ever
+    /// sends the text to the chat or to another task.
+    private func answer(_ body: String, pill: AnswerPill, shownLive: Bool) async {
+        closeNotice = nil
+        answerReceipt = nil
+        answering = true
+        defer { answering = false }
+        let source = questionAccount
+        var fresh: [Assistant.Job]?
+        if shownLive, let mac = store.activeMac, mac.id == target.mac {
+            fresh = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
+        }
+        guard source == questionAccount, !Task.isCancelled else {
+            outbox.restore(body, notice: "The Mac changed. Nothing was sent.")
+            return
+        }
+        if let fresh { receiveJobs(fresh) }
+        switch AnswerRoute.decide(pill: pill, shownLive: shownLive, fromComposer: true, text: body, fresh: fresh) {
+        case .chat:
+            outbox.restore(body)
+        case .refuse(let line):
+            outbox.restore(body, notice: line)
+            closeNotice = line
+        case .answer(let job, let text):
+            guard let mac = store.activeMac, mac.id == target.mac, link.host.id == mac.id,
+                  link.host.sameLogin(as: mac), link.host.jump == mac.jump, source == questionAccount else {
+                let line = "Connect to the Mac for this task first. Nothing was sent."
+                outbox.restore(body, notice: line)
+                closeNotice = line
+                return
+            }
+            let outcome: JobReply.Outcome
+            do {
+                outcome = JobReply.outcome(of: try await link.run(JobReply.command(session: "job-\(job.id)", text: text)))
+            } catch {
+                outcome = JobReply.outcome(of: error)
+            }
+            answerReceipt = AnswerReceipt(title: pill.title, job: pill.job, text: text, line: outcome.line,
+                                          sent: outcome == .sent)
+            switch outcome {
+            case .notSent, .cleared:
+                // No key reached the job: the owner can try again with the same target.
+                outbox.restore(body, notice: outcome.line)
+            case .sent, .textLeft, .notConfirmed:
+                // The text may be in the job: the pill goes, so a second send is a new choice.
+                answerState.clear()
+                questionRead += 1
+                Task { await loadJobs() }
+            }
+        }
+    }
+
+    private func answerReceiptView(_ receipt: AnswerReceipt) -> some View {
+        VStack(alignment: .trailing, spacing: Theme.Space.xs) {
+            Bubble(text: receipt.text, mine: true)
+            Text(verbatim: "To \(receipt.title) #\(receipt.job). \(receipt.line)")
+                .font(.appFootnote)
+                .foregroundStyle(receipt.sent ? Theme.textSecondary : Theme.warning)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("answer.receipt")
+    }
+
     private func send(_ body: String, id: UUID, fromComposer: Bool, board: [String: Any]? = nil) async {
         guard let mac = store.activeMac, target.mac == mac.id else {
             outbox.restore(body, notice: ChatOutbox.noMacNotice)
@@ -1913,4 +2098,18 @@ struct SuggestionStamp: Hashable {
 struct SuggestionDrafts: Equatable {
     var account: AssistantListAccount
     var list: [Assistant.Draft]
+}
+
+/// Item 128: draws the answer target over the bottom of the chat and refreshes it when its inputs
+/// change. A modifier of its own keeps the chat's long modifier chain quick to type-check.
+private struct AnswerTargetHost<Pill: View>: ViewModifier {
+    var pill: Pill
+    var signature: [String]
+    var refresh: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) { pill }
+            .onChange(of: signature, initial: true) { refresh() }
+    }
 }

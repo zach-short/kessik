@@ -356,12 +356,16 @@ struct TaskGroup: Identifiable, Equatable {
 enum TaskChatRow: Identifiable, Equatable {
     case message(Assistant.Message)
     case tasks([Assistant.Message])
+    /// Item 128: a run of adjacent `started` notices, drawn as one compact list of task lines.
+    case started([Assistant.Message])
+    /// Item 128: one other task notice (needs input, ready, finished, failed).
+    case notice(Assistant.Message)
 
     /// The id of the row's last message, so a scroll to the newest message finds its row.
     var id: Int {
         switch self {
-        case .message(let m): m.id
-        case .tasks(let list): list.last?.id ?? 0
+        case .message(let m), .notice(let m): m.id
+        case .tasks(let list), .started(let list): list.last?.id ?? 0
         }
     }
 
@@ -381,8 +385,9 @@ enum TaskChatRow: Identifiable, Equatable {
     /// Approval and rejection cards do not contain a live task link.
     static func unrepresented(_ waiting: [TaskItem], in messages: [Assistant.Message]) -> [TaskItem] {
         guard !waiting.isEmpty else { return [] }
-        let linked = Set(messages.compactMap { message in
-            isTaskLine(message) ? message.card?.id : nil
+        let linked = Set(messages.flatMap { message -> [Int] in
+            if let notice = message.taskNotice { return notice.refs.map(\.job) }
+            return isTaskLine(message) ? message.card.map { [$0.id] } ?? [] : []
         })
         return waiting.filter { item in
             guard let id = item.jobID else { return true }
@@ -393,7 +398,18 @@ enum TaskChatRow: Identifiable, Equatable {
     static func rows(_ messages: [Assistant.Message]) -> [TaskChatRow] {
         var rows: [TaskChatRow] = []
         for message in messages {
-            if isTaskLine(message) {
+            if let notice = message.taskNotice {
+                if notice.kind != .started {
+                    rows.append(.notice(message))
+                } else if case .started(let run) = rows.last {
+                    rows[rows.count - 1] = .started(run + [message])
+                } else {
+                    rows.append(.started([message]))
+                }
+            } else if message.role == "notice" {
+                // A notice of an unknown kind or with no task draws nothing.
+                continue
+            } else if isTaskLine(message) {
                 if case .tasks(let run) = rows.last {
                     rows[rows.count - 1] = .tasks(run + [message])
                 } else {
@@ -624,6 +640,9 @@ struct TaskRing: View {
 struct TaskLine: View {
     var item: TaskItem
     var onOpen: () -> Void
+    /// Item 128: set for a task whose question the chat can answer and that the pill does not
+    /// name yet. The tap moves the pill to this task; it sends nothing.
+    var onAnswer: (() -> Void)? = nil
 
     @Environment(ChatProfiles.self) private var profiles
     @Environment(\.channelAccent) private var accent
@@ -676,6 +695,15 @@ struct TaskLine: View {
     }
 
     var body: some View {
+        HStack(spacing: Theme.Space.xs) {
+            line
+            if let onAnswer {
+                AnswerHereButton(title: item.title, action: onAnswer)
+            }
+        }
+    }
+
+    private var line: some View {
         Button(action: onOpen) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: symbol)
@@ -717,6 +745,9 @@ struct TaskLine: View {
 struct TaskLineList: View {
     var items: [TaskItem]
     var onOpen: (TaskItem) -> Void
+    /// Item 128: the jobs that offer Answer (answerable, and not the pill's job now).
+    var answerable: Set<Int> = []
+    var onAnswer: ((Int) -> Void)? = nil
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -724,10 +755,139 @@ struct TaskLineList: View {
             Divider()
             ForEach(items) { item in
                 let live = item.question == nil ? item.seen(mac: store.activeMac?.id) : item
-                TaskLine(item: live) { onOpen(live) }
+                let answer: (() -> Void)? = item.jobID.flatMap { id in
+                    guard answerable.contains(id), let onAnswer else { return nil }
+                    return { onAnswer(id) }
+                }
+                TaskLine(item: live, onOpen: { onOpen(live) }, onAnswer: answer)
                 Divider()
             }
         }
+    }
+}
+
+/// Item 128: the small control that moves the answer target to one task. It sends nothing.
+struct AnswerHereButton: View {
+    var title: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Answer")
+                .font(.appFootnote.weight(.semibold))
+                .padding(.horizontal, Theme.Space.s)
+                .frame(minHeight: 32)
+                .overlay(Capsule().stroke(Theme.stroke))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        .accessibilityLabel("Answer \(title) from the chat")
+        .accessibilityIdentifier("task.answerHere")
+    }
+}
+
+/// Item 128: one code-built task notice other than `started`: the task as an inline link, the
+/// fixed phrase for its kind, and the job's question as a quote when the phone read a plain one.
+/// No model wrote any of it.
+struct TaskNoticeRow: View {
+    var kind: TaskNoticeKind
+    var ref: TaskNoticeRef
+    /// The job now, when the phone's list has it. Without it the line is display only.
+    var item: TaskItem?
+    var onOpen: ((TaskItem) -> Void)?
+    var onAnswer: (() -> Void)?
+    @Environment(\.channelAccent) private var accent
+
+    /// True while the task still needs the owner, from the live job (else the ref's state).
+    private var needsOwner: Bool {
+        if let item { return item.look.state == .needsInput }
+        return ref.state == "needs_input"
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Button {
+                    if let item { onOpen?(item) }
+                } label: {
+                    (Text(Image(systemName: "bubble.left")).foregroundStyle(Theme.textSecondary)
+                     + Text(verbatim: " ")
+                     + Text(verbatim: TaskLook.title(ref.title)).underline().foregroundStyle(Theme.textPrimary)
+                     + Text(verbatim: needsOwner ? " \u{2022}" : "").foregroundStyle(accent)
+                     + Text(verbatim: " " + kind.phrase).foregroundStyle(Theme.textSecondary))
+                        .font(.appSubheadline)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: QuietStyle.target, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(item == nil || onOpen == nil)
+                .accessibilityLabel("\(TaskLook.title(ref.title)) \(kind.phrase)")
+                .accessibilityHint(item == nil ? "" : "Opens the task")
+                if kind == .needsInput, needsOwner, let question = item?.question, !question.permission, !question.setup {
+                    Text(verbatim: question.title)
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, Theme.Space.s)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(Theme.stroke).frame(width: 2)
+                        }
+                        .accessibilityLabel("The task asks: \(question.title)")
+                }
+            }
+            if let onAnswer {
+                AnswerHereButton(title: TaskLook.title(ref.title), action: onAnswer)
+            }
+        }
+        .accessibilityIdentifier("task.notice")
+    }
+}
+
+/// Item 128: the target pill over the chat box. It shows the task the next send answers, and an
+/// x that clears it. When the task stopped waiting the pill says so, and a send is refused.
+struct AnswerTargetPill: View {
+    var pill: AnswerPill
+    var live: Bool
+    var onClear: () -> Void
+    @Environment(\.channelAccent) private var accent
+
+    var body: some View {
+        HStack(spacing: Theme.Space.xs) {
+            Image(systemName: live ? "arrowshape.turn.up.left" : "exclamationmark.circle")
+                .foregroundStyle(live ? accent : Theme.warning)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: live ? "Answering \(pill.title)" : "\(pill.title) stopped waiting")
+                    .font(.appFootnote.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(verbatim: "\(pill.repo) #\(pill.job)")
+                    .font(.appCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
+            Button(action: onClear) {
+                Image(systemName: "xmark")
+                    .font(.appFootnote.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear the answer target")
+            .accessibilityIdentifier("answer.pill.clear")
+        }
+        .padding(.leading, Theme.Space.m)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(live ? Theme.stroke : Theme.warning))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("answer.pill")
+        .accessibilityLabel(live ? "Your next message answers \(pill.title), \(pill.repo) task \(pill.job)"
+                                 : "\(pill.title) stopped waiting. A send is not delivered.")
     }
 }
 
@@ -1393,4 +1553,234 @@ enum LooseTaskRoute: Equatable {
               job.session == before.session else { return nil }
         return job
     }
+}
+
+// MARK: - Item 128: task notices and the answer target
+
+/// One task a code-built notice names (home-server item 219): `{"kind": "job", "job", "thread",
+/// "title", "state"}`. A ref of another kind or shape reads as nothing.
+struct TaskNoticeRef: Equatable {
+    var job: Int
+    var thread: Int?
+    var title: String
+    var state: String?
+}
+
+/// The refs of a notice, read leniently: a malformed list or entry is dropped, never an error that
+/// loses the whole page.
+struct TaskNoticeRefs: Decodable, Equatable {
+    var list: [TaskNoticeRef]
+
+    init(_ list: [TaskNoticeRef]) { self.list = list }
+
+    private struct Entry: Decodable {
+        var kind: String?
+        var job: Int?
+        var thread: Int?
+        var title: String?
+        var state: String?
+    }
+
+    private struct Lenient: Decodable {
+        var entry: Entry?
+        init(from decoder: Decoder) throws { entry = try? Entry(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        let entries = (try? [Lenient](from: decoder)) ?? []
+        list = entries.compactMap { lenient in
+            guard let e = lenient.entry, e.kind == "job", let job = e.job, job > 0,
+                  let title = e.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+            return TaskNoticeRef(job: job, thread: e.thread, title: title, state: e.state)
+        }
+    }
+}
+
+/// The notice kinds of home-server item 219. The phone writes each line from the kind and the
+/// ref's title, so no model prose is shown as a task's state.
+enum TaskNoticeKind: String, Equatable {
+    case started
+    case needsInput = "needs_input"
+    case ready
+    case finished
+    case failed
+
+    /// The line after the task link.
+    var phrase: String {
+        switch self {
+        case .started: "started."
+        case .needsInput: "needs your input."
+        case .ready: "finished its turn and waits for you."
+        case .finished: "finished."
+        case .failed: "could not start."
+        }
+    }
+}
+
+extension Assistant.Message {
+    /// A code-built task notice (item 219): role `notice`, a known kind and at least one job ref.
+    var taskNotice: (kind: TaskNoticeKind, refs: [TaskNoticeRef])? {
+        guard role == "notice", let kind = notice.flatMap(TaskNoticeKind.init(rawValue:)),
+              let list = refs?.list, !list.isEmpty else { return nil }
+        return (kind, list)
+    }
+}
+
+/// The task the composer's next send answers. Code sets it, the owner sees it above the box before
+/// the send, and the owner can change or clear it. It names one job as it was when it was set: the
+/// send goes only while a fresh read shows that same job still waiting on that same question.
+struct AnswerPill: Codable, Equatable {
+    var job: Int
+    var repo: String
+    var task: String
+    var path: String
+    var session: String
+    var updatedAt: String
+    /// True when the owner picked it, false when code picked the newest open question.
+    var chosen: Bool
+
+    init(_ job: Assistant.Job, chosen: Bool) {
+        self.job = job.id
+        repo = job.repo
+        task = job.task
+        path = job.path
+        session = job.session
+        updatedAt = job.updatedAt
+        self.chosen = chosen
+    }
+
+    var title: String { TaskLook.title(task) }
+    /// The question this pill answers: the job and the moment its wait began.
+    var key: String { "\(job)@\(updatedAt)" }
+
+    /// The same job, in the same wait, as `job`.
+    func names(_ job: Assistant.Job) -> Bool {
+        job.id == self.job && job.repo == repo && job.task == task && job.path == path
+            && job.session == session && job.updatedAt == updatedAt
+    }
+}
+
+/// The pill and the questions the owner dismissed. ChatView keeps one per Mac and login, saves it,
+/// and changes it only through these functions.
+struct AnswerPillState: Codable, Equatable {
+    var pill: AnswerPill?
+    /// Keys of questions whose pill the owner cleared or answered. Code never offers them again.
+    var cleared: [String] = []
+
+    static let clearedLimit = 50
+
+    /// The jobs whose question the chat may answer now, newest first: current, waiting after a
+    /// finished turn (the only state item 113's checked send runs in), on the job's own session,
+    /// with a plain question read from its pane. A permission prompt, a setup screen or no read
+    /// question gives no pill: those are answered in the task's thread.
+    static func answerable(_ jobs: [Assistant.Job], question: (Assistant.Job) -> TaskQuestion?) -> [Assistant.Job] {
+        jobs.filter { job in
+            guard job.archivedAt == nil, job.status == "waiting", job.session == "job-\(job.id)",
+                  JobReply.mayRun(lastEvent: job.lastEvent), let q = question(job) else { return false }
+            return !q.permission && !q.setup
+        }
+        .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+    }
+
+    /// True while the pill's job is still answerable in the same wait.
+    func live(_ answerable: [Assistant.Job]) -> Bool {
+        guard let pill else { return false }
+        return answerable.contains(where: pill.names)
+    }
+
+    /// New data, or the box emptied. While the owner composes (text in the box or a send on its
+    /// way) nothing changes: a pill never appears, moves or goes away under the owner's typing. A
+    /// pill whose task stopped waiting stays, marked stale, so the send is refused and not sent
+    /// to the chat or to another task. With an empty box: the owner's pick stays while it is live;
+    /// otherwise code shows the newest open question the owner has not cleared, or nothing.
+    mutating func refresh(answerable: [Assistant.Job], composing: Bool) {
+        guard !composing else { return }
+        if let pill, pill.chosen, live(answerable) { return }
+        pill = answerable.first { !cleared.contains(AnswerPill($0, chosen: false).key) }.map { AnswerPill($0, chosen: false) }
+    }
+
+    /// The owner taps Answer on a task. Only a job answerable now can take the pill.
+    mutating func choose(_ id: Int, answerable: [Assistant.Job]) {
+        guard let job = answerable.first(where: { $0.id == id }) else { return }
+        pill = AnswerPill(job, chosen: true)
+    }
+
+    /// The answer went, or the owner tapped the x: the send after it goes to the chat. The x passes
+    /// the questions open now, so code does not put another of them in the pill the moment it is
+    /// cleared (found by held-out case H03); the owner can still pick one with Answer.
+    mutating func clear(also open: [Assistant.Job] = []) {
+        guard let pill else { return }
+        for key in [pill.key] + open.map({ AnswerPill($0, chosen: false).key }) where !cleared.contains(key) {
+            cleared.append(key)
+        }
+        if cleared.count > Self.clearedLimit { cleared.removeFirst(cleared.count - Self.clearedLimit) }
+        self.pill = nil
+    }
+
+    // Saved per Mac and login, so a relaunch keeps the owner's pick and the cleared questions.
+    // A saved pill is shown again only after `refresh` or `live` finds its job in the same wait.
+    static func key(_ account: AssistantListAccount) -> String {
+        "answerPill/\(account.id?.uuidString ?? "none")/\(account.user)"
+    }
+
+    static func load(_ account: AssistantListAccount, defaults: UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey: key(account)),
+              let state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return state
+    }
+
+    func save(_ account: AssistantListAccount, defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: Self.key(account))
+    }
+}
+
+/// Item 128: where one send from the primary chat goes. ChatView performs exactly this result.
+enum AnswerRoute: Equatable {
+    /// The usual send to the primary chat (the home agent).
+    case chat
+    /// Item 113's checked send to this job's pane, with this text.
+    case answer(Assistant.Job, String)
+    /// Not sent anywhere. The text goes back into the box with this line.
+    case refuse(String)
+
+    /// True when the send needs a fresh job list before `decide`: only a composer send with a pill.
+    /// A suggestion chip or a board choice always goes to the chat.
+    static func targets(_ pill: AnswerPill?, fromComposer: Bool) -> Bool {
+        pill != nil && fromComposer
+    }
+
+    /// `pill` is the pill on screen when the owner pressed send, `shownLive` whether it showed as
+    /// live, and `fresh` the job list read after the press (nil when the read failed). The answer
+    /// goes only to the pill's own job, and only while that job is in the same wait it was in
+    /// when the pill was set. Anything else refuses; it never falls back to the chat or to
+    /// another waiting task.
+    static func decide(pill: AnswerPill?, shownLive: Bool, fromComposer: Bool, text: String,
+                       fresh: [Assistant.Job]?) -> AnswerRoute {
+        guard let pill, fromComposer else { return .chat }
+        guard shownLive else { return .refuse(staleLine(pill)) }
+        guard let fresh else { return .refuse("I could not check \(pill.title). Nothing was sent.") }
+        let found = fresh.filter { $0.id == pill.job }
+        guard found.count == 1, let job = found.first, pill.names(job), job.archivedAt == nil,
+              job.status == "waiting", job.session == "job-\(job.id)",
+              JobReply.mayRun(lastEvent: job.lastEvent) else { return .refuse(staleLine(pill)) }
+        switch JobReply.check(text) {
+        case .failure(let problem): return .refuse(problem.message)
+        case .success(let checked): return .answer(job, checked)
+        }
+    }
+
+    static func staleLine(_ pill: AnswerPill) -> String {
+        "\(pill.title) no longer waits for this answer. Nothing was sent. Clear the target to send it to the chat."
+    }
+}
+
+/// Item 128: what the chat shows after an answer went through the pill: the owner's words, the
+/// task they went to, and the checked send's own outcome line.
+struct AnswerReceipt: Equatable {
+    var title: String
+    var job: Int
+    var text: String
+    var line: String
+    var sent: Bool
 }

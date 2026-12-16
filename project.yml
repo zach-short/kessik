@@ -151,6 +151,8 @@ targets:
           - JobActivitySheetTests.swift
           - JobReplyTests.swift
           - ProjectReadIntentTests.swift
+          - TaskLineTests.swift
+          - AnswerRouteHeldOutTests.swift
           - TaskUITests.swift
     dependencies:
       - target: Kessik
@@ -186,6 +188,8 @@ targets:
           - ProjectReadIntentTests.swift
           - OnboardingTests.swift
           - SetupFlowTests.swift
+          - TaskLineTests.swift
+          - AnswerRouteHeldOutTests.swift
           - TaskUITests.swift
     dependencies:
       - target: KessikHome
