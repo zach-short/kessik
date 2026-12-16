@@ -908,6 +908,9 @@ struct JobActivitySheet: View {
         .onAppear {
             if openedFor == nil { openedFor = AssistantListAccount(store.activeMac, user) }
             JobFollowers.shared.sheetOpened(target.id)
+            #if DEBUG
+            takeSampleScreen()
+            #endif
         }
         .fullScreenCover(item: $asking) { conversation in
             TaskDiscussionView(discussion: conversation, target: target, workerQuestion: question,
@@ -998,19 +1001,7 @@ struct JobActivitySheet: View {
                   link.host.jump == mac.jump, store.activeMac?.id == mac.id else { return .failed }
             let paneRead = JobReply.paneRead(try await link.run(Tmux.styledPaneCommand(session: session)))
             guard !Task.isCancelled, openedFor == AssistantListAccount(store.activeMac, user) else { return .failed }
-            if status == "waiting", read?.lastEvent == "stop" {
-                reports = ChatTaskWatch.finalReport(paneRead.capture).map { [$0] } ?? []
-            } else {
-                reports = WorkerUpdate.reports(paneRead.capture)
-            }
-            currentQuestion = status == "waiting" ? TaskQuestion.read(paneRead.capture) : nil
-            ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
-            pane = JobReply.classify(paneRead.capture)
-            paneVersion = paneRead.version
-            evidence = WorkEvidence.read(paneRead.capture)
-            let output = JobFollow.printed(paneRead.capture)
-            if let printed, printed != output { progressAt = .now }
-            printed = output
+            take(paneRead, status: status, lastEvent: read?.lastEvent)
         } catch {
             if error is TimedOut { return .timedOut }
             // A failed pane read keeps no old question once the Mac says the job no longer waits.
@@ -1022,4 +1013,36 @@ struct JobActivitySheet: View {
         }
         return .read(changed: activity.status != before)
     }
+
+    /// What one read of the worker's pane shows: its report, its question, a permission menu, the
+    /// checks and edits, and the printed output.
+    private func take(_ paneRead: (version: String?, capture: String), status: String, lastEvent: String?) {
+        if status == "waiting", lastEvent == "stop" {
+            reports = ChatTaskWatch.finalReport(paneRead.capture).map { [$0] } ?? []
+        } else {
+            reports = WorkerUpdate.reports(paneRead.capture)
+        }
+        currentQuestion = status == "waiting" ? TaskQuestion.read(paneRead.capture) : nil
+        ask = JobAsk(screen: JobReply.lines(of: paneRead.capture).plain.joined(separator: "\n"))
+        pane = JobReply.classify(paneRead.capture)
+        paneVersion = paneRead.version
+        evidence = WorkEvidence.read(paneRead.capture)
+        let output = JobFollow.printed(paneRead.capture)
+        if let printed, printed != output { progressAt = .now }
+        printed = output
+    }
+
+    #if DEBUG
+    /// Debug sample mode only (row 185): a UI test fixture's worker screen stands in for the live
+    /// pane read and goes through the same reads. A Release build has no TaskSamples, so no path to
+    /// sample text. A job with no fixture screen keeps the live behaviour.
+    private func takeSampleScreen() {
+        guard let screen = TaskSamples.screen(job: target.id) else { return }
+        // Keep this line long, so scripts/check-public.sh finds this path if it reaches a Release build.
+        NSLog("KessikFixture: the task page shows worker screen text from a fixture, not from a Mac")
+        checked = true
+        take((version: nil, capture: screen), status: target.activity.status,
+             lastEvent: target.activity.lastEvent ?? target.activity.currentStep)
+    }
+    #endif
 }

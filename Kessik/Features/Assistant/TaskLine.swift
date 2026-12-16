@@ -747,6 +747,9 @@ struct TaskSampleData {
     var thinking = false
     /// The jobs list opens in select mode.
     var selectsJobs = false
+    /// The worker's screen of each job, by job id, as one pane read returns it (row 185). The task
+    /// page reads it in place of the live pane read. A job with none has no screen.
+    var screens: [Int: String] = [:]
 }
 
 /// Synthetic tasks for simulator screenshots, where no Mac answers. Debug builds only:
@@ -773,6 +776,9 @@ enum TaskSamples {
     }
 
     static var fixture: TaskSampleData?
+
+    /// The worker's screen of a job that a fixture set, or nil. Nil outside the sample mode.
+    static func screen(job: Int) -> String? { any ? fixture?.screens[job] : nil }
 
     /// False in the UI test mode, which must not write the saved settings: it sets the seen
     /// records for the launch itself.

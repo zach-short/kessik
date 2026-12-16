@@ -30,3 +30,25 @@ Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistan
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh`, `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`, a build of the `Kessik` scheme and `git diff --check`. Run the new UI tests with `xcodebuild test -scheme "Kessik Home UI" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation -parallel-testing-enabled NO -only-testing:KessikHomeUITests/FixtureSmokeTests`. Give each fixture's launch arguments, so rows 181, 182 and 184 can use them.
+
+## Close-out, 2026-12-15
+
+**What changed and why.** Checked the lead first. In sample mode the task page drew no worker evidence because `follow()` gets its screen only from a live pane read (`link.run(Tmux.styledPaneCommand(...))`), and with no Mac that read never runs. Confirmed.
+- `TaskSampleData.screens` (job id to screen text) and `TaskSamples.screen(job:)` (nil unless a sample flag is on), both in TaskLine.swift inside the existing `#if DEBUG`.
+- JobActivitySheet: what follow() does after the pane read (report, question, permission menu, evidence, printed output) moved unchanged into `take(_:status:lastEvent:)`. Live follow() calls it with the same arguments as before. `takeSampleScreen()` sits under `#if DEBUG` and runs on appear. It feeds a fixture screen through `take`, so the same readers run as on a live read. A job with no fixture screen goes the live way.
+- UITestFixtures.swift: 9 new fixtures (below). The worker screens repeat the frozen cases in `CompletedTaskAnswerTests`.
+- UITests/Home/FixtureSmokeTests.swift: one smoke test for each fixture.
+
+**Fixtures (launch arguments `-KessikUITest -KessikFixture <name>`).**
+- Row 182 opens on the Tasks tab with one task, "Fix the sort order in the task list". Tap its row to open the page. `workerPass` (#181), `workerSkipped` (#182), `workerLaterFailed` (#183), `workerPartial` (#184), `workerPlainStop` (#185), `workerApproval` (#186, waiting/needs, permission menu), `workerNoScreen` (#187, finished, no screen).
+- Row 184: `chatSuggestions`. The last reply names task 91, project sample-app and the drafts.
+- Row 181: `sameTitleTasks`. The chat shows "Fix the sort order in the task list" as sample-app #91 and sample-site #92, plus an archived card #93 ("sample-app · Archived task #93"). The Tasks tab shows both jobs. #93 is not in the jobs list.
+
+**Results.** FixtureSmokeTests: Executed 9 tests, 0 failures (210 s including the build). Kessik Home: 556 tests, 1 skipped, 0 failures, TEST SUCCEEDED (137 s), the same count as main eb11978. Kessik scheme build: BUILD SUCCEEDED (112 s). check-public: clean (generic half only, no words file). git diff --check: clean.
+
+**Release has no sample-text path.** `xcodebuild build -scheme "Kessik Home" -configuration Release -destination "generic/platform=iOS Simulator"` gave BUILD SUCCEEDED (338 s). Scanning that app's executables found 0 hits for the sentinel "worker screen text from a fixture", 0 for "Result: Done. All tests pass.", 0 for "No tests found, exiting with code 0" and 0 `TaskSampleData`/`takeSampleScreen` symbols. `check-public.sh --test-strings-only` reports clean. The Debug app from the UI run gives 1, 2, 2 and 142 for the same checks, so the scan does detect the path. The sample path also cannot compile without DEBUG, because `TaskSamples` exists only under `#if DEBUG`.
+
+**Owed / not fixed.**
+- `StateTests.testNamesMatchTheApp` (UITests/Home/StateTests.swift, not owned) now fails: its list does not have the 9 new fixture names (measured in the same UI run). Fix: add the 9 names to `StateTests.states`, or let the owner decide whether they join the twice-picture check.
+- Row 184's stretch is missed. Only the `chat.suggestion.drafts` button can appear without a ChatView.swift change. In sample mode `load()` sets `jobs` but not `jobsAccount`, so `.task` stays `.checking`. `chats.repos` is empty, so `.project` stays `.checking`. Drafts are never read, so `.draft(N)` stays `.checking`. ChatView.swift is outside this row, so I did not edit it.
+- Row 182: case 1 (README-verified pass) is not a fixture. It depends on `target.verified`, which comes from the phone's own README check, not from a screen.

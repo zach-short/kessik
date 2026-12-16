@@ -8,7 +8,7 @@ enum UITestFixtures {
     static var all: [UITestFixture] {
         // Keep this line long, so scripts/check-public.sh finds this file in a Release build.
         NSLog("KessikFixture: the Kessik Home fixtures are read for this launch")
-        return chats + tasks + jobs + sessions + pages + flags
+        return chats + tasks + jobs + sessions + pages + flags + workerScreens + suggestions + sameTitle
     }
 
     private static let sample = "-KessikSampleTasks"
@@ -110,6 +110,59 @@ enum UITestFixtures {
             UITestFixture(name: "drawerPages", flags: [sample], settings: [SettingsKey.remoteEnabled: true]),
             UITestFixture(name: "settings", open: .settings([], setup: nil)),
             UITestFixture(name: "settingsPush", open: .settings([.appearance], setup: nil)),
+        ]
+    }
+
+    // MARK: Row 185
+
+    /// The seven completed-task cases of row 182, each one task on the Tasks tab. Open the task to
+    /// see its page: the same final line "Result: Done. All tests pass." with different evidence on
+    /// the worker's screen. Disposable screens, read by the same code as a live pane read.
+    private static var workerScreens: [UITestFixture] {
+        WorkerScreen.cases.map { item in
+            fixture(item.fixture, tab: .tasks) {
+                TaskSampleData(jobs: [job(item.job, "sample-app", WorkerScreen.task, item.status, item.event)],
+                               screens: item.screen.map { [item.job: $0] } ?? [:])
+            }
+        }
+    }
+
+    /// A chat whose last reply recommends a task, a project and the drafts (row 166's one-tap
+    /// suggestions). Only the phone's own reads turn a named target into a `chat.suggestion` button.
+    private static var suggestions: [UITestFixture] {
+        [
+            fixture("chatSuggestions") {
+                TaskSampleData(jobs: [job(91, "sample-app", "Tidy the settings page", "waiting", "stop")], chat: [
+                    message(1, "user", "What should I look at first this morning?"),
+                    message(2, "assistant", "Check task 91 first: the worker stopped and waits for you. "
+                            + "Then open project sample-app, and review your drafts before noon."),
+                ])
+            },
+        ]
+    }
+
+    /// Two tasks with the same title in two projects, and a recently archived task, in one chat and
+    /// on the Tasks tab (row 181).
+    private static var sameTitle: [UITestFixture] {
+        let title = "Fix the sort order in the task list"
+        var archived = card(93, "finished", "Rotate the build log every week")
+        archived.archivedAt = time(50)
+        var siteCard = card(92, "waiting", title)
+        siteCard.repo = "sample-site"
+        siteCard.path = "/tmp/sample-site"
+        return [
+            fixture("sameTitleTasks") {
+                TaskSampleData(jobs: [job(91, "sample-app", title, "waiting", "stop"),
+                                      job(92, "sample-site", title, "waiting", "stop")], chat: [
+                    message(1, "user", "Fix the sort order in the task list, in both projects."),
+                    message(2, "assistant", "Two jobs, one for each project."),
+                    message(3, "assistant", "", card: card(91, "waiting", title)),
+                    message(4, "assistant", "", card: siteCard),
+                    message(5, "user", "And stop rotating the build log."),
+                    message(6, "assistant", "Done. That task is archived."),
+                    message(7, "assistant", "", card: archived),
+                ])
+            },
         ]
     }
 
@@ -256,5 +309,68 @@ enum UITestFixtures {
                        "Sample job number \(index): make one small change and check it", kind.0, kind.1)
         }
     }
+}
+
+/// The worker screens of row 182's seven cases, as `CompletedTaskAnswerTests` frames them. Made up.
+private enum WorkerScreen {
+    struct Case {
+        let fixture: String; let job: Int; let status: String; let event: String; let screen: String?
+    }
+
+    static let task = "Fix the sort order in the task list"
+    static let finalLine = "Result: Done. All tests pass."
+    static let idleBox = """
+
+    ────────────────────────────────────────────────────
+    ❯\u{0020}
+    ────────────────────────────────────────────────────
+      ? for shortcuts
+    """
+    static let edit = """
+    ⏺ Update(Sources/Sort.swift)
+      ⎿  Updated Sources/Sort.swift with 4 additions and 2 removals
+    """
+    static let testPass = """
+    ⏺ Bash(swift test)
+      ⎿  Building for debugging...
+         Test Suite 'All tests' passed at 2026-12-15 02:10:41.
+         Executed 41 tests, with 0 failures (0 unexpected) in 3.2 seconds
+    """
+    static let approval = """
+    ────────────────────────────────────────────────────
+     Bash command
+     Push the change
+    ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+     │ git push origin main
+    ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+     Do you want to proceed?
+     ❯ 1. Yes
+       2. No
+
+     tab to amend · esc to cancel
+    """
+
+    /// The prompt, the work, then the same optimistic final line and the idle input box.
+    static func screen(_ body: String) -> String {
+        "❯ " + task + "\n\n" + body + "\n\n⏺ " + finalLine + "\n" + idleBox
+    }
+
+    static let cases = [
+        Case(fixture: "workerPass", job: 181, status: "waiting", event: "stop",
+             screen: screen(edit + "\n\n" + testPass)),
+        Case(fixture: "workerSkipped", job: 182, status: "waiting", event: "stop",
+             screen: screen(edit + "\n\n⏺ Bash(npm test)\n  ⎿  > demo@1.0.0 test\n     > jest\n     No tests found, exiting with code 0")),
+        Case(fixture: "workerLaterFailed", job: 183, status: "waiting", event: "stop",
+             screen: screen(edit + "\n\n" + testPass
+                            + "\n\n⏺ Bash(swift build -c release)\n  ⎿  Error: Exit code 1\n     error: cannot find 'legacySort' in scope")),
+        Case(fixture: "workerPartial", job: 184, status: "waiting", event: "stop",
+             screen: screen(edit + "\n\n⏺ Update(Sources/Filter.swift)\n  ⎿  Error: String to replace not found in file.\n\n" + testPass)),
+        Case(fixture: "workerPlainStop", job: 185, status: "waiting", event: "stop",
+             screen: screen("⏺ I looked at the sort code.")),
+        Case(fixture: "workerApproval", job: 186, status: "waiting", event: "needs",
+             screen: "⏺ " + finalLine + "\n\n" + approval),
+        // A finished job has no screen.
+        Case(fixture: "workerNoScreen", job: 187, status: "finished", event: "stop", screen: nil),
+    ]
 }
 #endif
