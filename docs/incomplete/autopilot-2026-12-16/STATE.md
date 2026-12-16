@@ -63,7 +63,11 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - ~03:12 EST, builder 128 (Opus 5.5 medium, one resume after the 60-turn limit): commit f6907a5, 7 files +1028/-9 (project.yml +4 registers two new test files). Notices decoded and drawn; Answer button; AnswerTargetPill over the composer; answers go through item 113's checked send only. Frozen 27 cases: wrong routes main 16/27 (modelled, main has no answer path) -> 0/27; answers 0/7 -> 7/7; held-out 7 cases 1 wrong -> fixed -> 0. 12/12 mutants killed. Gates lane 1: 586 tests 0 failures 1 skipped; Kessik build ok; check-public clean; diff --check clean. test-weakening: none. Not done: UI test or screenshots of the pill; live job run; 4.4 thread record and "Answered" notice. Rule slip: resent test calls with `wk run --slot xcode` when auto mode asked (same as 2026-12-15 row 171). Owner question: pill on its own vs only after Answer. Deep review launched (Fable 5.2 high, lane 1).
 
+- ~03:16 EST, builder 189 (Opus 5.5 medium; one question answered: tests in TaskUITests.swift): commit abbed82, 4 files +658/-55 (Shell.swift 54, TideHome.swift 199, TaskUITests.swift 422, item). 10 frozen sequences, 66 steps: wrong steps main 27 -> 0, empty-with-task 10 -> 0, rule breaks 37 -> 0; unseen seeds 1-300 (10,280 steps) 0 broken; row 178 StaleReadTests unchanged (0/58). Mutants: clear-at-start, first-seen age, mac dropped all fail. Gates lane 2: 582 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic); diff --check clean. test-weakening: none. Accepted (standard risk), land step sent ~03:20.
+
 ## Judgment calls
+
+- ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
 
 - 02:58 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
 - 02:58 EST: new row 189 (Home state: empty flash, ages, mac id, digest) from four 2026-12-15 defects the scout confirmed on main. In scope: responsiveness and monitoring. Shell.swift has the owner's uncommitted drawer edit; at landing this run saves it to branch wip-drawer-no-more-fold first. Reversal: mark 189 SETTLED AS NO.
@@ -85,7 +89,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Owner decisions waiting
 
-- Uncommitted edit in the primary checkout, 2026-12-15 18:37 EST, no row: removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
+- Drawer edit (was uncommitted, 2026-12-15 18:37 EST; now on branch wip-drawer-no-more-fold 0250d81, not merged): removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
 
 ## Held
 
