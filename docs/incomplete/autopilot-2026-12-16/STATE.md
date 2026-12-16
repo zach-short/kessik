@@ -170,6 +170,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Wakes
 
+- 07:41 EST: usage 15.0% weekly. Landed 11 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149, 193) plus hs108 locally. Agents: builder 194 (lane 1), Fable verification of hs107 round 1. Next after hs107 lands: hs109 (matcher and shadow mode; unblocks Kessik 13), then hs210, hs202, hs194.
+
 - 07:10 EST: usage 15% weekly. Landed 10 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149) plus hs108 locally. Agents: builder 193 (lane 2, first commit b948e53), hs107 relay fix round 1. Owed: MacBook build of the ChatView split (the MacBook gate script was lost in the restart).
 
 - 06:39 EST: usage 14% weekly. Landed: 189, 140, 190, 141, 128, Kessik 108, 129, 192, 191 (9) plus hs108 locally. Agents: builders 193 (lane 2), 149 (lane 1), hs107 (wiring). No other eligible row: the rest wait on hs107, hs109 or the owner's holds (150, 152).
