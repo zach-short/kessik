@@ -71,7 +71,12 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 17:41 EST, builder 197 (Opus 5.5 medium): ce056f3; 738 tests; 5 mutants; test-weakening none. Deep review (Fable 5.2 high): BLOCKING B1 lowering the setting accepts the passcode (deviceOwnerAuthentication), B2 the call site in `signed` and the picker's check are untested (two planted mutants passed 738 tests). Verified: one path to the key, fresh prompt is fresh, kinds match the bridge, no setting removes a signature. Fix round 1 sent. Owner note: "Only when the app is locked" means no fresh Face ID for sensitive actions (an opt-in).
 - 17:41 EST, hs232 fix round 2 (last): f152ab9 (gitlinks against the base tree; split index stops; any nested .git is a finding; no job text in reasons). Same defensive verifier resumed.
 
+- 17:47 EST, hs232 round 2 verification: B1 and B2 closed (update-index gitlink, split index, renamed tree all named; base tree read from the main checkout with safe options; furlough, usdeed-notes and a real submodule base close; bridge 1371 ok). BLOCKING B3 new in round 2: close.py:215 lists symlinks to folders as unreadable folders, so a clone with one (any SwiftPM .build) never closes; fails closed. One-line fix given. Two rounds spent: HELD (home-server fabb202). claude-home not pushed.
+- 17:47 EST, hs233 claimed (fabb202), dependency on 232 changed to file-only (232 held; its branch merges later); builder Opus 5.5 medium launched in /Users/zachshort/Developer/home-server-row-233-build.
+
 ## Held
+
+- hs232 (since 17:47 EST): needs the owner to allow a third round for close.py:215 (list only real folders: add `stat.S_ISDIR(os.stat(d, dir_fd=dfd, follow_symlinks=False).st_mode)`), plus a symlink-to-folder test and the renamed-tree-plus-new-file test. Then verification, local land, then the owner's make bridge-install, then the claude-home push.
 
 ## Wakes
 
