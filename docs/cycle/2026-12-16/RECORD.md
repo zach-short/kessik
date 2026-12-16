@@ -67,6 +67,13 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - Design: one model call per turn with structured output, including declared claims with event ids; a deterministic validator checks claims, ids, actions and approval scope; one Sonnet repair, then a fixed ledger summary. Haiku by default, Sonnet for corrections, judgments, project switches and bare approvals.
 - Self-reported: 33 offline tests pass; 27 of 28 own live cases; median 3.0 s per Haiku turn, 6.5 s with a repair. Tools/team unchanged.
 
+### Front door, Opus build, independent grade (52 hidden cases, Sonnet judge)
+
+- 96c8243 graded from archive copies of the candidate and the eval set, 2026-12-16 23:12 UTC. 37 of 52 passed (71 percent). Factual 0.83, usefulness 0.90, context 0.88, clarification 0.94, instruction 1.00, action 0.90. Median 3.1 s, p90 4.3 s. Routes: 44 Haiku, 8 Sonnet.
+- Perfect categories: ordinary questions in task threads 6/6, everyday requests 6/6, success bait 5/5, typos and ids 4/4, multi-turn 3/3. The old system's central failure is gone.
+- Real failures: needless clarification when context already names the project or the person says "do it" after an offer (validator turns the action into a question); priorities 0/2 (speculation); stale running state presented as live; one correction between similar task numbers.
+- Judge noise: at least two "invented detail" verdicts (H01, H04) cite facts that the project descriptions do contain. Treat single judge verdicts as noisy; compare candidates on the same run conditions.
+
 ## Next actions
 
 Read each worker result, verify its central claim directly, then assign the next most valuable piece.
