@@ -72,6 +72,8 @@ Time starts with the image and query available. It ends after drawing the image 
 
 ## Next integration
 
+The [Kessik Mac build plan](BUILD-PLAN.md) covers queue recovery, verification and independent measurement. Start with the shared task below.
+
 Keep state on the mini. Build one task record for the phone and Mac. Include the project, checkout, request, owner, status, next action, question ID, version and allowed replies. Separate a question about the product from a request for access. Use a checked reply with an idempotency key. Reject a stale version or a reply for a different account.
 
 The first test should send a synthetic question to both clients. Answer it on the phone. The Mac must show the answer after a reconnect and reject a second reply. The task must survive a closed provider session. Neither client may start a job or change a permission during this test.
