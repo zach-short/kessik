@@ -103,6 +103,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~05:33 EST, builder 129 tests: 199f567 (CompactionMarkerTests.swift, 20 tests; markedRows pure function), sign-off ea04c47, merge 68864e1 (docs only). 647 tests 0 failures; build ok; mutants taint, first-record, chars-0, draw-all each fail. test-weakening: none. Accepted (standard). Landed 68864e1, pushed.
 - ~05:28 EST: added and claimed row 192 (list and page agree on "Ready for review", from the 12-15 defect); builder Sonnet 5.5 medium, lane 2.
 
+- ~05:55 EST, builder 192 (Sonnet 5.5 medium, lane 2): d8f6466, 4782e76 (13 old-rule assertions updated one-to-one; ChatCardView .finished; swipe Done), sign-off 6e32d5b, canMarkDone 9a7c9b5 (TaskThreadView ownership added d52b694). Finished states 4 disagreements -> 0; 651 tests 0 failures; build ok; check-public clean (coordinator, at 9a7c9b5). test-weakening: none. Accepted (standard). Landed 9a7c9b5, pushed. Owner questions answered by coordinator (reversible): other page words unchanged; Today keeps Finished until opened.
+- ~05:50 EST, builder 191 (Opus 5.5 medium, lane 1): 0f7f861. JobGitCheck once per job end, Mac clock minus 120 s, holdsReview = true, hold in the chat only; 653 tests 0 failures; 6 mutants caught. Independent review (Opus 5.5 medium, significant risk) launched. Hold owed in TaskThreadView, TasksView, TideHome, TaskDiscussionView, TaskRules.reporting.
+- ~05:50 EST: hs108 fix round 1 (5f91d89, close-out 4a840b4): B1, B2, N1-N8 fixed; bridge-test 1211 PASS; 16 new mutants killed. Sent to the Fable reviewer for verification.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
