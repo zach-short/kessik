@@ -156,19 +156,6 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         allCases
         #endif
     }
-
-    /// The less used places, which the Kessik Home drawer folds under More so its place group
-    /// stays short. The public drawer shows every place.
-    var folded: Bool {
-        switch self {
-        #if KESSIK_HOME
-        case .health, .remote, .digest: true
-        case .drafts, .aboutMe, .sessions: false
-        #else
-        case .macs, .archived, .guides: false
-        #endif
-        }
-    }
 }
 
 /// Where the shell sends the parts that later rows replace. Each later row changes one line.
@@ -344,7 +331,7 @@ extension ShellPlace {
         #if KESSIK_HOME
         case .remote:
             .entry(.place("remote", title, "Control the Mac with a remote pad. Shows only while the Remote switch is on",
-                          symbol: symbol, path: "Menu > More > Remote", target: .place(self), needsRemote: true))
+                          symbol: symbol, path: "Menu > Remote", target: .place(self), needsRemote: true))
         case .drafts:
             .entry(.place("drafts", title, "Mail replies the assistant drafted for review. None of them is sent",
                           symbol: symbol, path: "Menu > Shadow drafts", target: .place(self)))
@@ -353,7 +340,7 @@ extension ShellPlace {
                           symbol: symbol, path: "Menu > About me", target: .place(self)))
         case .health:
             .entry(.place("health", title, "The mini's health: the model, the jobs and the loops",
-                          symbol: symbol, path: "Menu > More > Server health", target: .place(self)))
+                          symbol: symbol, path: "Menu > Server health", target: .place(self)))
         case .sessions:
             .entry(.place("sessions", title, "Terminal sessions on your Macs, with archived sessions inside",
                           symbol: symbol, path: "Menu > Sessions", target: .place(self)))
@@ -361,7 +348,7 @@ extension ShellPlace {
             // It sends: an action, which item 107's cards will draw. Not published before then.
             .entry(AgentSurfaceEntry(id: "digest", kind: .action, title: title,
                                      summary: "Sends the digest to Telegram, with counts only",
-                                     safety: .act, symbol: symbol, path: "Menu > More > Send digest",
+                                     safety: .act, symbol: symbol, path: "Menu > Send digest",
                                      target: .place(self)))
         #else
         case .macs:

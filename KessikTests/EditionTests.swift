@@ -104,8 +104,7 @@ final class EditionTests: XCTestCase {
     }
 
     /// Item 110: the drawer holds what the old Assistant page held. Jobs is the Work tab, so it
-    /// is not a place; Send digest is an action that asks first; the less used places fold under
-    /// More. The public drawer folds nothing.
+    /// is not a place; Send digest is an action that asks first. Every place shows, with no More fold.
     func testTheDrawerHoldsTheOldAssistantPlaces() {
         #if KESSIK_HOME
         let places = ShellPlace.visible(remote: true, assistant: true)
@@ -116,10 +115,6 @@ final class EditionTests: XCTestCase {
         XCTAssertEqual(ShellDestination.of(ShellPlace.aboutMe), .sheet(.aboutMe))
         XCTAssertEqual(ShellDestination.of(ShellPlace.health), .sheet(.health))
         XCTAssertEqual(ShellDestination.of(ShellPlace.digest), .confirmDigest)
-        XCTAssertEqual(places.filter { !$0.folded }, [.drafts, .aboutMe, .sessions])
-        XCTAssertEqual(places.filter(\.folded), [.remote, .health, .digest])
-        #else
-        XCTAssertTrue(ShellPlace.allCases.allSatisfy { !$0.folded })
         #endif
     }
 

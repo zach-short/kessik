@@ -578,7 +578,6 @@ struct ChatDrawer: View {
     var onAccount: () -> Void
 
     @State private var live: CGFloat?
-    @State private var moreOpen = false
     @State private var searching = false
     @State private var filter = ""
     @State private var showAll = false
@@ -594,9 +593,6 @@ struct ChatDrawer: View {
     }
     private var shown: CGFloat { live ?? (isOpen ? 1 : 0) }
 
-    private var primaryPlaces: [ShellPlace] { places.filter { !$0.folded } }
-    private var foldedPlaces: [ShellPlace] { places.filter(\.folded) }
-    private var hasMore: Bool { !foldedPlaces.isEmpty || assistantOn }
     private var rowShape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous) }
 
     var body: some View {
@@ -665,7 +661,6 @@ struct ChatDrawer: View {
                     filter = ""
                     searching = false
                     showAll = false
-                    moreOpen = false
                     return
                 }
                 if assistantOn { Task { await refresh() } }
@@ -980,32 +975,13 @@ struct ChatDrawer: View {
 
     // MARK: Places
 
-    /// The places: the often used ones, then More with the rest, Earlier chats and Recently deleted.
+    /// The places, then Earlier chats and Recently deleted. Every place shows; there is no More fold.
     private var placeGroup: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Divider().padding(.top, Theme.Space.m).padding(.horizontal, Theme.Space.m)
             heading("Tools")
-            ForEach(primaryPlaces) { place in placeRow(place) }
-            if hasMore {
-                Button {
-                    withAnimation(Theme.Motion.quick) { moreOpen.toggle() }
-                } label: {
-                    row(icon: "ellipsis", tint: Theme.textSecondary, label: "More") {
-                        Image(systemName: "chevron.down")
-                            .font(.appCaption.weight(.semibold))
-                            .foregroundStyle(Theme.textTertiary)
-                            .rotationEffect(.degrees(moreOpen ? 0 : -90))
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(.rowPress(in: rowShape))
-                .accessibilityLabel("More")
-                .accessibilityValue(moreOpen ? "Open" : "Closed")
-                if moreOpen {
-                    ForEach(foldedPlaces) { place in placeRow(place) }
-                    if assistantOn { chatHistoryRows }
-                }
-            }
+            ForEach(places) { place in placeRow(place) }
+            if assistantOn { chatHistoryRows }
         }
     }
 
