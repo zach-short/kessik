@@ -723,19 +723,21 @@ struct ChatView: View {
             .padding(.top, message.id == messages.first?.id ? 0 :
                 (message.isUser ? QuietStyle.turnGap : QuietStyle.replyGap) - Theme.Space.m)
         case .tasks(let list):
-            let items = list.compactMap { message -> TaskItem? in
+            let lines = list.compactMap { message -> ChatTaskLine.Line? in
                 guard let card = message.card else { return nil }
                 let job = jobs.first { ChatTaskWatch.matches($0, card) }
                 guard !TaskChatRow.isArchived(card, job: job) else { return nil }
                 guard let item = TaskItem(card: card, job: job) else { return nil }
                 var live = waiting.applying(item, account: questionAccount)
                 if let report = reports[card.id], report.job == job { live.workerUpdate = report.text }
-                guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return live }
-                // Item 191: a held job is not done until the owner has looked at its git check.
-                return JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting(live, job: job), job: job)
+                guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return ChatTaskLine.plain(live) }
+                // Items 191 and 194: a held job is not done until the owner has looked at its git check, and the line
+                // says what the Tasks tab says.
+                let gated = JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting(live, job: job), job: job)
+                return ChatTaskLine.shape(gated, job: job, rules: TaskRules(mac: mac, user: user), reach: gitReach)
             }
-            if !items.isEmpty {
-                TaskLineList(items: items, onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
+            if !lines.isEmpty {
+                taskLines(lines)
             }
             ForEach(list.compactMap { message in message.card.flatMap { card in
                 jobs.first { ChatTaskWatch.matches($0, card) } } }) { job in
@@ -752,11 +754,11 @@ struct ChatView: View {
             // A job whose card already draws as a task line is not listed twice.
             let carded = Set(messages.compactMap { TaskChatRow.isTaskLine($0) ? $0.card?.id : nil })
             let refs = list.flatMap { $0.taskNotice?.refs ?? [] }.filter { !carded.contains($0.job) }
-            let items = refs.compactMap(noticeItem)
-            if !items.isEmpty {
-                TaskLineList(items: items, onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
+            let lines = refs.compactMap(noticeItem).map(heldShape)
+            if !lines.isEmpty {
+                taskLines(lines)
             }
-            ForEach(items.compactMap { item in jobs.first { $0.id == item.jobID } }) { job in
+            ForEach(lines.compactMap { line in jobs.first { $0.id == line.item.jobID } }) { job in
                 gitNote(job)
             }
             // A started task the phone's list does not hold (archived or not read yet) is a plain line.
@@ -772,6 +774,32 @@ struct ChatView: View {
                     TaskNoticeRow(kind: notice.kind, ref: ref, item: item, onOpen: openThread,
                                   onAnswer: root && answerOffers.contains(ref.job) ? { chooseAnswer(ref.job) } : nil)
                 }
+            }
+        }
+    }
+
+    /// Item 194: a task line from a notice, shaped the way a card's line is.
+    private func heldShape(_ item: TaskItem) -> ChatTaskLine.Line {
+        guard item.question == nil, let mac = store.activeMac, mac.id == target.mac,
+              let job = jobs.first(where: { $0.id == item.jobID }) else { return ChatTaskLine.plain(item) }
+        return ChatTaskLine.shape(item, job: job, rules: TaskRules(mac: mac, user: user), reach: gitReach)
+    }
+
+    /// Item 194: the lines of a run. A held job's line says "Look at the git check" (`GitHold.word`), like the Tasks
+    /// tab; the rest draw as before, with item 128's Answer.
+    @ViewBuilder
+    private func taskLines(_ lines: [ChatTaskLine.Line]) -> some View {
+        ForEach(Array(ChatTaskLine.runs(lines).enumerated()), id: \.offset) { _, run in
+            if run.held {
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider()
+                    ForEach(run.lines, id: \.item.id) { line in
+                        HeldTaskLine(line: line, onOpen: { openThread(line.item) })
+                        Divider()
+                    }
+                }
+            } else {
+                TaskLineList(items: run.lines.map(\.item), onOpen: openThread, answerable: root ? answerOffers : [], onAnswer: chooseAnswer)
             }
         }
     }
@@ -2434,3 +2462,82 @@ enum CompactionSamples {
     }
 }
 #endif
+
+
+/// Item 194: the chat's task line for a job, from the same gate and words as the Tasks tab (`GitHold`). Before this
+/// the chat used `JobGitCheck.reporting`, which kept a held README job at "Ready for review".
+enum ChatTaskLine {
+    struct Line: Equatable {
+        var item: TaskItem
+        /// The word the line draws: the held word while held, else the item's own (`GitHold.word`).
+        var word: String?
+        var held: Bool
+    }
+
+    /// The line as the Tasks tab shapes it: the README rules, then the hold. A held line is never Ready for review,
+    /// Finished or Done, and says `GitHold.word`.
+    static func shape(_ item: TaskItem, job: Assistant.Job, rules: TaskRules, reach: JobGitCheck.Reach = .ready) -> Line {
+        let hold = GitHold.of(job, checks: rules.gitChecks, reach: reach)
+        let reported = rules.reporting(item, job: job)
+        let shaped = GitHold.line(reported, hold: hold)
+        // Held only where the hold changed the line: a working or failed job keeps its own word and look.
+        return Line(item: shaped, word: GitHold.word(shaped, hold: hold), held: shaped.look.state != reported.look.state)
+    }
+
+    /// A line the hold does not touch (no job read, another Mac's chat, or a question the chat answers).
+    static func plain(_ item: TaskItem) -> Line { Line(item: item, word: item.stateWord, held: false) }
+
+    struct Run { var held: Bool; var lines: [Line] }
+
+    /// Consecutive lines grouped by whether they are held, in order.
+    static func runs(_ lines: [Line]) -> [Run] {
+        var runs: [Run] = []
+        for line in lines {
+            if let last = runs.last, last.held == line.held { runs[runs.count - 1].lines.append(line) }
+            else { runs.append(Run(held: line.held, lines: [line])) }
+        }
+        return runs
+    }
+}
+
+/// Item 194: a held job's task line in the chat. It looks like `TaskLine` and says the held word. A held job has no
+/// question to answer here; a tap goes to `onOpen`, which the git gate refuses with its notice.
+private struct HeldTaskLine: View {
+    var line: ChatTaskLine.Line
+    var onOpen: () -> Void
+    @Environment(ChatProfiles.self) private var profiles
+    @Environment(\.channelAccent) private var accent
+
+    private var heading: String {
+        let item = line.item
+        let worker = item.jobID.map { "Worker #\($0) \u{00B7} " } ?? ""
+        return (item.repo.map { profiles.name($0) + " \u{00B7} " } ?? "") + worker + (line.word ?? "Task")
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "bubble.left").font(.appBody).foregroundStyle(QuietStyle.accent(accent))
+                    .frame(minWidth: 20)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(verbatim: heading).font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: line.item.title).font(.appTaskTitle).foregroundStyle(QuietStyle.accent(accent))
+                    if let update = line.item.workerUpdate {
+                        Text(verbatim: update).font(.appFootnote).foregroundStyle(Theme.textSecondary).lineLimit(3)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.appFootnote.weight(.medium)).foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.vertical, Theme.Space.s)
+            .frame(minHeight: QuietStyle.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(heading). \(line.item.title)")
+        .accessibilityHint("Opens the task")
+        .accessibilityIdentifier("task.held")
+    }
+}

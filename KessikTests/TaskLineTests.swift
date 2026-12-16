@@ -769,6 +769,73 @@ final class TaskLineTests: XCTestCase {
         }
     }
 
+    // MARK: Item 194, the chat's task line says the Tasks tab's word
+
+    /// What the chat said before item 194: the README rules, then `JobGitCheck.reporting`.
+    private func oldChatWord(_ item: TaskItem, job: Assistant.Job, rules: TaskRules) -> String? {
+        rules.gitChecks.reporting(rules.reporting(item, job: job), job: job).stateWord
+    }
+
+    /// What the Tasks tab says: the README rules, the hold, then `GitHold.word`.
+    private func tasksWord(_ item: TaskItem, job: Assistant.Job, rules: TaskRules) -> String? {
+        let hold = GitHold.of(job, checks: rules.gitChecks)
+        return GitHold.word(GitHold.line(rules.reporting(item, job: job), hold: hold), hold: hold)
+    }
+
+    /// Held (running, warned), held README-verified, looked-at and clean: the chat line and the Tasks line say one word
+    /// in every state. Baseline on main (the old chat formula): the held states differ; the target is zero.
+    func testTheChatLineAndTheTasksLineSayOneWord() throws {
+        var differs: [String] = []
+        var oldDiffers: [String] = []
+        func compare(_ name: String, _ job: Assistant.Job, _ rules: TaskRules, word: String?) throws {
+            let item = try XCTUnwrap(TaskItem(job: job))
+            let chat = ChatTaskLine.shape(item, job: job, rules: rules)
+            let tasks = tasksWord(item, job: job, rules: rules)
+            if chat.word != tasks { differs.append("\(name): chat \(chat.word ?? "-") tasks \(tasks ?? "-")") }
+            if oldChatWord(item, job: job, rules: rules) != tasks { oldDiffers.append(name) }
+            if let word { XCTAssertEqual(chat.word, word, name) }
+            XCTAssertEqual(chat.held, word == GitHold.word, name)
+        }
+        for readme in [true, false] {
+            let kind = readme ? "readme" : "plain"
+            let rules = try holdRules()
+            let job: Assistant.Job
+            if readme { job = try verifiedJob(94_001, rules: rules) } else {
+                job = Assistant.Job(id: 94_002, session: "job-94002", repo: "sample", path: "/work/sample", tier: "Light",
+                                    model: "opus", task: "Fix the sort order", status: "finished", lastEvent: "stop",
+                                    updatedAt: "2026-12-16T10:00:00Z", archivedAt: nil)
+            }
+            try compare("\(kind) check running", job, rules, word: GitHold.word)
+            rules.gitChecks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3,
+                findings: [.init(kind: .gitfile, path: "evil/.git", detail: "gitdir: /x")]))
+            try compare("\(kind) warned", job, rules, word: GitHold.word)
+            rules.gitChecks.look(job)
+            try compare("\(kind) looked at", job, rules, word: nil)
+            XCTAssertNotEqual(ChatTaskLine.shape(try XCTUnwrap(TaskItem(job: job)), job: job, rules: rules).word, GitHold.word)
+        }
+        // Clean: a check that found nothing.
+        let rules = try holdRules()
+        let job = Assistant.Job(id: 94_003, session: "job-94003", repo: "sample", path: "/work/sample", tier: "Light",
+                                model: "opus", task: "Fix the sort order", status: "finished", lastEvent: "stop",
+                                updatedAt: "2026-12-16T10:00:00Z", archivedAt: nil)
+        rules.gitChecks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3, findings: []))
+        try compare("clean", job, rules, word: nil)
+        XCTAssertEqual(differs, [], "target zero")
+        // Baseline: the old chat formula disagrees with the Tasks line for a held README job.
+        XCTAssertTrue(oldDiffers.contains("readme warned"), "\(oldDiffers)")
+        print("ITEM194 old-chat disagreements: \(oldDiffers.count) \(oldDiffers); new: \(differs.count)")
+    }
+
+    /// The chat draws every card and notice line through `ChatTaskLine.shape`; a mutant that goes back to
+    /// `JobGitCheck.reporting` alone (item 191's gate stays in front), or draws a held line without the held word, fails here.
+    func testTheChatDrawsItsTaskLinesThroughTheHold() throws {
+        let chat = try appSource("Kessik/Features/Assistant/ChatView.swift")
+        XCTAssertEqual(count("ChatTaskLine.shape(", in: chat), 2, "the card line and the notice line")
+                XCTAssertTrue(try member("    static func shape(", in: chat).contains("GitHold.line("))
+        XCTAssertTrue(try member("    static func shape(", in: chat).contains("GitHold.word("))
+        XCTAssertTrue(chat.contains("HeldTaskLine(line:"))
+    }
+
     /// Source with comments removed.
     private func appSource(_ path: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
