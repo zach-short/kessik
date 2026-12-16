@@ -1,5 +1,7 @@
 # 192. Make the task list and the task page agree on "Ready for review"
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator, from the 2026-12-15 run's open defect (RUNDOWN.md line 43; STATE.md line 373) and the 2026-12-16 scout.*
 
 **Model: Mechanical (Sonnet 5.5). Lane DQ.**
