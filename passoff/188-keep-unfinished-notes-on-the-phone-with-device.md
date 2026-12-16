@@ -54,3 +54,11 @@ Run `xcodegen generate`, `scripts/check-public.sh`, `xcodebuild test -scheme "Ke
 - If a Mac is removed while the Tasks page is not built, its file is deleted the next time the page appears, not at the moment of removal. Deleting it at once would need one call in `AppStore.removeMac` (Kessik/Models/Models.swift), which this row does not own.
 - If the owner changes a Mac's address or jump host, the old draft is not shown (it belongs to a different account). Its file stays on the phone, still protected and still out of backups, until that Mac is removed. Owner's call whether it should follow the edited Mac instead.
 - If the app quits while a note is being sent, that note comes back as Not saved yet. Saving it again could duplicate it on the Mac.
+
+### Sign-off, 2026-12-15 (owner decision of 2026-12-15 22:47 EST: "Unfinished notes: Preserve locally with appropriate device protection")
+- Builder: Opus 5.5, medium (row-188-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Turn limit reached once and continued.
+- Verdict: Kessik Home 566 tests, 1 skipped, 0 failures (third full run; two earlier runs lost the test host, not a test failure); Kessik build succeeded; check-public clean. Two mutants (no protection; file kept after save) each fail.
+- Storage: NSFileProtectionComplete, atomic writes, Application Support/NoteDrafts, one file per account (hashed name), account checked on every read, excluded from backup.
+- Coordinator decisions: a draft does not follow an edited Mac address (reversal: key by Mac id alone).
+- Open: a removed Mac's draft is deleted at the next Tasks appearance, not at removal (needs Kessik/Models/Models.swift); a quit during a send can bring a note back as "Not saved yet" and a second save could duplicate it.
+- Not verified: file protection and backup exclusion on a real phone (a simulator does not enforce them); no independent review.
