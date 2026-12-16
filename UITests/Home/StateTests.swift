@@ -43,6 +43,9 @@ final class StateTests: XCTestCase {
         UIState("chatSuggestions", shows: "Open task #91"),
         UIState("chatSuggestionDrafts", shows: "Open Drafts"),
         UIState("sameTitleTasks", shows: "Archived task #93"),
+        // Already fixtures at main (used by PreviewTests), listed so the names match.
+        UIState("drawerPages", shows: "What is on my calendar tomorrow"),
+        UIState("liveChatTask", shows: "Check the layout", varies: "the task changes state every 3 seconds"),
     ]
 
     // Two identical pictures can still hide the last message behind the composer.

@@ -52,3 +52,18 @@ Run `xcodegen generate`, `scripts/check-public.sh`, `xcodebuild test -scheme "Ke
 - `StateTests.testNamesMatchTheApp` (UITests/Home/StateTests.swift, not owned) now fails: its list does not have the 9 new fixture names (measured in the same UI run). Fix: add the 9 names to `StateTests.states`, or let the owner decide whether they join the twice-picture check.
 - Row 184's stretch is missed. Only the `chat.suggestion.drafts` button can appear without a ChatView.swift change. In sample mode `load()` sets `jobs` but not `jobsAccount`, so `.task` stays `.checking`. `chats.repos` is empty, so `.project` stays `.checking`. Drafts are never read, so `.draft(N)` stays `.checking`. ChatView.swift is outside this row, so I did not edit it.
 - Row 182: case 1 (README-verified pass) is not a fixture. It depends on `target.verified`, which comes from the phone's own README check, not from a screen.
+
+**Round 2 (coordinator decisions, after main ebfced1 was merged).**
+- StateTests.states now lists the 10 new fixtures. It also lists `drawerPages` and `liveChatTask`: both were fixtures at main (used by PreviewTests) but missing from the list, so testNamesMatchTheApp already failed at main. `liveChatTask` is marked `varies` because it changes every 3 s.
+- ChatView: sample-mode logic lives in methods and adds no modifiers. `takeSampleSuggestionReads()` runs only for a fixture with `suggestionReads`: it marks the jobs as read under the account on screen and sets the projects. In sample mode `freshDrafts` returns the fixture's drafts. Everything is DEBUG only, and the live paths are unchanged.
+- `chatSuggestions` now names task 91, project sample-app and draft 12. The new `chatSuggestionDrafts` names the drafts. A reply holds at most 3 suggestions, and a numbered draft replaces the Drafts button, so covering all four kinds takes two chats.
+- Row 182 case 1 (README-verified pass) gets no fixture: `verified` is set only in JobStart.swift, which this row does not own. It stays with row 182.
+- Results with Xcode idle: FixtureSmokeTests 10 tests, 0 failures. testNamesMatchTheApp passed. testEachStateTwice: all 12 added states had 0.00000% picture difference with no failures. It still fails on the existing states jobsList, jobsMany, sessionsEmpty and sampleTasks (did not come to rest, or picture or tree changed). None of their paths changed here. Whether they also fail at main is unproven. Next test: run testEachStateTwice at main with Xcode idle.
+- Two earlier UI runs failed because another session's `Kessik Home` test ran on the same iPhone 17 at the same time and replaced the installed app (kAXError -25218, and the fixture list did not include the new names). The shared simulator is a hazard for UI runs.
+- Kessik Home: 556 tests, 1 skipped, 0 failures (307 s). Kessik build succeeded. check-public clean. diff --check clean.
+
+### Sign-off, 2026-12-15
+- Builder: Opus 5.5, medium (row-185-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Turn limit reached once and continued.
+- Coordinator decisions: StateTests.swift and ChatView.swift added to the row so the state list stays whole and every suggestion kind has a fixture (reversal: move the ChatView sample data to its own row).
+- Release proof: no sample text, sentinel or sample symbols in a Release build.
+- Not verified: rows 181, 182 and 184's own checks; no real Mac.
