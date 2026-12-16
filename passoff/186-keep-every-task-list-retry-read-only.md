@@ -67,3 +67,9 @@ Results (the two `-only-testing` runs used `KessikHomeTests/JobActivitySheetTest
 **Questions answered.** A retry can be told apart from the first load, so the first load keeps the archive.
 
 **Left owed.** No check on a device or simulator that a real Try again sends no `job-archive`; the proof is the unit seam plus the source scan of every entry point. The source scan reads JobsView with fixed patterns, so a write added in another file that JobsView calls would need its own test.
+
+### Sign-off, 2026-12-15 (owner decision of 2026-12-15 22:47 EST: "Retry: Always read-only")
+- Builder: Opus 5.5, medium (row-186-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: Kessik Home 561 tests, 1 skipped, 0 failures; Kessik build succeeded; check-public clean; red run 3 failures, green 0, mutants caught by 3 tests.
+- Coordinator decisions: tests placed in KessikTests/JobActivitySheetTests.swift because project.yml lists test files and Codex reserves it; only a page appearance with no prior failure archives, and pull to refresh is read-only (reversal: let a refresh with no prior failure archive).
+- Not verified: no tap in a simulator or on a device; the red run used the extraction, not the true base; the source scan reads JobsView only.
