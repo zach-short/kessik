@@ -35,3 +35,9 @@ UITests/Home/SuggestedActionChallengeTests.swift
 ## Hand back
 
 Run `xcodegen generate` and `xcodebuild test -scheme "Kessik Home UI" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation -parallel-testing-enabled NO -only-testing:KessikHomeUITests/SuggestedActionChallengeTests`. Confirm the test count. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Held, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+
+- Done: a Sonnet 5.5 builder (medium) probed the UI harness on branch row-184-build (close-out only, c8e88b3; not landed). Seven fixtures (sampleTasks, shortChat, longChat, lateReply, connectedAssistant, emptyChat, liveChatTask) draw no element with an id starting `chat.suggestion`. Sample mode adds no assistant reply after a send, reads no jobs under an account and has no drafts read, so row 166's suggestion buttons cannot appear.
+- Left: every case is unproven (valid destination, stale card, stale account, double tap, back-out, swapped destination, the sensitivity proof). Denominator 0.
+- Needed first: a fixture in Kessik/Features/Assistant/Testing/UITestFixtures.swift (open row 147 owns it) with a chat whose last message is an assistant reply such as "Check task 42, then open the project kessik, and review the drafts", jobs read under an account, a drafts list and a repo list, and a way to change the account or remove the target after the reply. Then rebuild this row.
