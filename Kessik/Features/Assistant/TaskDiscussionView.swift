@@ -117,6 +117,11 @@ struct TaskDiscussionView: View {
                         VStack(alignment: .leading, spacing: QuietStyle.replyGap) {
                             Bubble(text: turn.question, mine: true)
                             VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                                if turn.id == discussion.arrived {
+                                    Label(Self.arrivedLine, systemImage: "checkmark.circle")
+                                        .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                                        .accessibilityIdentifier("task.ask.arrived")
+                                }
                                 if turn.historical == true {
                                     Label("Task updated since this answer", systemImage: "clock")
                                         .font(.appFootnote).foregroundStyle(Theme.textSecondary)
@@ -134,12 +139,19 @@ struct TaskDiscussionView: View {
                     phoneEvidence
                     if let question = discussion.pending {
                         Bubble(text: question.text, mine: true)
+                        if question.id == discussion.resumed {
+                            Label(Self.uncertainLine, systemImage: "questionmark.circle")
+                                .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+                                .accessibilityIdentifier("task.ask.uncertain")
+                        }
                     } else if discussion.turns?.isEmpty == true, discussion.draft.isEmpty,
                               !discussion.busy, discussion.error == nil {
                         suggestions
                     }
                     if discussion.busy {
-                        ProgressView(discussion.pending == nil ? "Loading questions" : "Checking task")
+                        ProgressView(discussion.pending == nil ? "Loading questions"
+                                     : discussion.pending?.id == discussion.resumed ? "Checking whether it arrived"
+                                     : "Checking task")
                             .font(.appFootnote)
                     }
                     if let error = discussion.error {
@@ -230,6 +242,10 @@ struct TaskDiscussionView: View {
     static func adviceLine(job: Int) -> String {
         "The assistant's answers are advice and never reach the worker. Reply to task \(job) from the task page."
     }
+
+    /// Item 172: after a lost connection the page says which question came back and whether it arrived.
+    static let uncertainLine = "Sent before the connection dropped. Not confirmed yet."
+    static let arrivedLine = "Answered while you were away"
 
     /// Nil while the worker asks what it asked when this opened.
     static func changeNote(first: TaskQuestion?, now: TaskQuestion?) -> String? {

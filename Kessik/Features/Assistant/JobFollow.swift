@@ -252,6 +252,179 @@ enum JobFollow {
     }
 }
 
+/// What the worker's screen shows about its work (item 177): the checks its commands ran and the
+/// files its edits changed, read from the tool output under each `⏺` call. The worker's own words
+/// never count, so a final line such as "All tests pass" adds nothing here. Only the visible screen
+/// is read: a check that scrolled away is not seen, and the lines say "on screen" for that reason.
+struct WorkEvidence: Equatable {
+    enum Outcome: String, Equatable { case passed, failed, skipped, unknown }
+    enum Step: Equatable {
+        case check(String, Outcome)
+        case edit(String, applied: Bool)
+    }
+
+    /// One check: its last run, and whether an applied edit came after that run.
+    struct Check: Equatable {
+        var command: String
+        var outcome: Outcome
+        var stale: Bool
+    }
+
+    var steps: [Step]
+
+    init(steps: [Step]) { self.steps = steps }
+
+    /// A command is a check when it tests, builds, lints or verifies.
+    static func isCheck(_ command: String) -> Bool {
+        command.range(of: #"(?i)\b(test|tests|check|lint|build|verify|pytest|jest|vitest|tsc|typecheck|xcodebuild|mypy|ruff|swiftlint|clippy)\b"#,
+                      options: .regularExpression) != nil
+    }
+
+    /// The outcome a check's printed output shows. A failure wins over a skip, a skip over a pass;
+    /// output with none of these, or cut off, is unknown.
+    static func outcome(_ output: String) -> Outcome {
+        var text = output
+        for zero in [#"(?i)\b0 (failed|failures?|errors?)\b"#, #"(?i)\bwith 0 failures\b"#] {
+            text = text.replacingOccurrences(of: zero, with: "", options: .regularExpression)
+        }
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        if has(#"(?i)error: exit code [1-9]|\b[1-9][0-9]* (failed|failures?|errors?)\b|\bfail(ed|ure|s)?\b|\bFAIL\b|\berror:|traceback"#) {
+            return .failed
+        }
+        if has(#"(?i)user rejected|\binterrupted\b|no tests (found|ran|to run|were run)|\bexecuted 0 tests\b|(^|[^0-9])0 tests\b|\bskipp(ed|ing)\b|\bnot run\b"#) {
+            return .skipped
+        }
+        if has(#"(?i)\bpass(ed|es|ing)?\b|\bsucceeded\b|\bok\b|✓|✔|with 0 failures|\bbuild complete\b"#)
+            || output.range(of: #"(?i)with 0 failures"#, options: .regularExpression) != nil {
+            return .passed
+        }
+        return .unknown
+    }
+
+    /// Reads the tool calls on a screen. Only `Bash` calls that check and file edits count.
+    static func read(_ capture: String) -> WorkEvidence {
+        let lines = JobReply.lines(of: capture).plain.suffix(200)
+        var steps: [Step] = []
+        var call: (tool: String, argument: String)?
+        var output: [String] = []
+        func close() {
+            guard let current = call else { return }
+            let text = output.joined(separator: "\n")
+            switch current.tool {
+            case "Bash" where isCheck(current.argument):
+                steps.append(.check(current.argument, outcome(text)))
+            case "Update", "Edit", "Write", "MultiEdit":
+                let failed = text.range(of: #"(?i)^\s*(error|user rejected|interrupted)|string to replace not found|error editing file"#,
+                                        options: .regularExpression) != nil
+                steps.append(.edit(current.argument, applied: !failed))
+            default:
+                break
+            }
+            call = nil
+            output = []
+        }
+        for raw in lines {
+            if raw.hasPrefix("⏺ ") || raw.hasPrefix("❯") || (!raw.isEmpty && !raw.hasPrefix(" ")) {
+                close()
+                let text = String(raw.dropFirst(2))
+                if raw.hasPrefix("⏺ "), let open = text.firstIndex(of: "("), text.hasSuffix(")") {
+                    let tool = String(text[..<open])
+                    if tool.allSatisfy({ $0.isLetter }) {
+                        call = (tool, String(text[text.index(after: open)..<text.index(before: text.endIndex)]))
+                    }
+                }
+                continue
+            }
+            guard call != nil else { continue }
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            output.append(line.hasPrefix("⎿") ? String(line.dropFirst()).trimmingCharacters(in: .whitespaces) : line)
+        }
+        close()
+        return WorkEvidence(steps: steps)
+    }
+
+    /// The last run of each check, in the order of those runs.
+    var checks: [Check] {
+        var result: [Check] = []
+        for (index, step) in steps.enumerated() {
+            guard case .check(let command, let outcome) = step else { continue }
+            let stale = steps[(index + 1)...].contains { if case .edit(_, true) = $0 { return true } else { return false } }
+            result.removeAll { $0.command == command }
+            result.append(Check(command: command, outcome: outcome, stale: stale))
+        }
+        return result
+    }
+
+    /// Files whose last edit applied.
+    var changed: [String] { files(applied: true) }
+    /// Files whose last edit did not apply.
+    var notApplied: [String] { files(applied: false) }
+
+    private func files(applied wanted: Bool) -> [String] {
+        var last: [(String, Bool)] = []
+        for case .edit(let file, let applied) in steps {
+            last.removeAll { $0.0 == file }
+            last.append((file, applied))
+        }
+        return last.filter { $0.1 == wanted }.map(\.0)
+    }
+
+    /// True when a check failed after another check had passed.
+    var failedAfterPass: Bool {
+        var passed = false
+        for case .check(_, let outcome) in steps {
+            if outcome == .passed { passed = true }
+            if outcome == .failed, passed { return true }
+        }
+        return false
+    }
+
+    /// What blocks the result, most serious first, or nil when every check on screen passed after the
+    /// last change.
+    enum Gap: Equatable { case failed, notApplied, skipped, stale, unknown, noCheck }
+
+    var gap: Gap? {
+        let checks = checks
+        if checks.contains(where: { $0.outcome == .failed }) { return .failed }
+        if !notApplied.isEmpty { return .notApplied }
+        if checks.contains(where: { $0.outcome == .skipped }) { return .skipped }
+        if checks.contains(where: { $0.stale }) { return .stale }
+        if checks.contains(where: { $0.outcome == .unknown }) { return .unknown }
+        if checks.isEmpty { return .noCheck }
+        return nil
+    }
+
+    /// The lines under the headline: which checks ran and how, and what changed.
+    var lines: [String] {
+        var lines: [String] = []
+        let checks = checks
+        if checks.isEmpty {
+            lines.append("No check ran on the worker's screen.")
+        } else {
+            let each = checks.map { check -> String in
+                let word: String = switch check.outcome {
+                case .passed: "passed"
+                case .failed: "failed"
+                case .skipped: "skipped or ran no tests"
+                case .unknown: "result not shown"
+                }
+                return JobFollow.capped(check.command, max: 60) + " " + word + (check.stale ? ", before the last change" : "")
+            }
+            lines.append("Checks on screen: " + each.joined(separator: "; ") + ".")
+        }
+        let changed = changed, missing = notApplied
+        if !changed.isEmpty || !missing.isEmpty {
+            var parts: [String] = []
+            if !changed.isEmpty { parts.append("Changed: " + changed.joined(separator: ", ") + ".") }
+            if !missing.isEmpty { parts.append("Did not apply: " + missing.joined(separator: ", ") + ".") }
+            lines.append(parts.joined(separator: " "))
+        } else if checks.isEmpty {
+            lines[0] = "No check or change on the worker's screen."
+        }
+        return lines
+    }
+}
+
 /// One follow loop per job (item 122): the job sheet owns the loop of its job while it is up, and
 /// the card of that job pauses its own loop until the sheet closes.
 @MainActor
