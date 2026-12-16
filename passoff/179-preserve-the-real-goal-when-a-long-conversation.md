@@ -95,7 +95,7 @@ Each mutant fails `test_resume_context.py`:
 - (2) 2 tests;
 - (3) `test_a_plan_is_never_permission`.
 
-The suite also checks this itself in its `Mutants` class. On main, all 9 behavior tests in the file fail.
+The suite also checks this itself in its `Mutants` class. On main, 8 of the 9 behavior tests in the file fail. The everyday-question test passes on main by design, because it guards against false positives.
 
 Candidates: 4 of 6 used, shared counter.
 - c1: the resume path. Dev 12/12, night 4/4, first held-out run 11/12.
