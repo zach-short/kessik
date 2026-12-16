@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import CoreText
 import NIOSSH
 @testable import Kessik
 
@@ -1206,6 +1207,87 @@ final class QuestionCardTests: XCTestCase {
         }
         XCTAssertTrue(Bridge.mayAllow(try small()), "a plain ASCII input still allows")
         XCTAssertTrue(try small().input!.unicodeScalars.allSatisfy(Bridge.printableASCII))
+    }
+
+    /// Fix round 3, B2: a space at a wrap point draws as nothing, so `rm -rf ~/ aaaa...` (bash: `~/` and a file) and
+    /// `rm -rf ~/aaaa...` (one argument) laid out row for row the same. Both are allowable; the card must draw them apart.
+    private func allowable(_ input: String) throws -> Bridge.PendingRequest {
+        var r = try small()
+        r.input = input
+        r.inputChars = input.unicodeScalars.count
+        r.inputSha256 = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        return r
+    }
+
+    /// The rows Core Text lays out for `s` in the card's monospaced face, each as the eye gets it: trailing spaces draw as nothing.
+    private func rows(_ s: String, width: CGFloat, size: CGFloat) -> [String] {
+        let font = CTFontCreateWithName("Menlo" as CFString, size, nil)
+        let text = NSAttributedString(string: s, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        let setter = CTFramesetterCreateWithAttributedString(text)
+        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0),
+                                             CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 1_000_000), transform: nil), nil)
+        let ns = s as NSString
+        return (CTFrameGetLines(frame) as! [CTLine]).map { line in
+            let r = CTLineGetStringRange(line)
+            var t = ns.substring(with: NSRange(location: r.location, length: r.length))
+            while t.last?.isWhitespace == true { t.removeLast() }
+            return t
+        }
+    }
+
+    func testEverySpaceOfAPermissionInputIsDrawnSoTwoCommandsNeverDrawAlike() throws {
+        let word = String(repeating: "a", count: 60)
+        let two = try allowable(#"{"command": "rm -rf ~/ "# + word + #""}"#)
+        let one = try allowable(#"{"command": "rm -rf ~/"# + word + #""}"#)
+        XCTAssertTrue(Bridge.mayAllow(two) && Bridge.mayAllow(one), "both pass the Allow check")
+        let drawnTwo = PermissionInputDrawing.text(two.input!), drawnOne = PermissionInputDrawing.text(one.input!)
+        XCTAssertNotEqual(drawnTwo, drawnOne)
+        XCTAssertEqual(drawnTwo, #"{"command":·"rm·-rf·~/·"# + word + #""}"#)
+        // The reviewer's measurement on the drawn strings: 23 widths by 5 text sizes, every pair laid out apart.
+        var apart = 0, total = 0
+        for width in stride(from: CGFloat(200), through: 420, by: 10) {
+            for size in [CGFloat(11), 13, 17, 23, 33] {
+                total += 1
+                let a = rows(drawnTwo, width: width, size: size), b = rows(drawnOne, width: width, size: size)
+                if a != b { apart += 1 }
+                XCTAssertEqual(a.joined(), drawnTwo, "no character is lost at a wrap, \(width) pt, \(size) pt")
+            }
+        }
+        XCTAssertEqual(total, 115)
+        XCTAssertEqual(apart, 115, "laid out apart at every width and size")
+        // A space at the start of a row, runs of spaces, only spaces, and a 4000-character input: every space is a
+        // visible mark, nothing drawn is whitespace, and the drawing is one to one on printable ASCII.
+        var seed: UInt64 = 196
+        func next(_ n: Int) -> Int {   // a fixed linear congruential sequence, so every run checks the same inputs
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(n))
+        }
+        let ascii = (0x20...0x7E).map { Character(Unicode.Scalar(UInt8($0))) }
+        var inputs = [" ls", "ls ", "a  b", "a   b", "     ", " ", "a b", "a\u{00B7}b",
+                      String(repeating: "ab ", count: 1334)]
+        for _ in 0..<300 {
+            inputs.append(String((0..<(1 + next(80))).map { _ in next(2) == 0 ? " " : ascii[next(ascii.count)] }))
+        }
+        var drawnSeen: [String: String] = [:]
+        for input in inputs {
+            let drawn = PermissionInputDrawing.text(input)
+            XCTAssertFalse(drawn.contains { $0.isWhitespace }, "nothing drawn is whitespace: \(input)")
+            XCTAssertEqual(drawn.filter { $0 == PermissionInputDrawing.space }.count,
+                           input.filter { $0 == " " }.count, "one mark per space: \(input)")
+            XCTAssertEqual(String(PermissionInputDrawing.attributed(input).characters), drawn, "the card draws the same characters")
+            if input.unicodeScalars.allSatisfy(Bridge.printableASCII) {
+                XCTAssertTrue(Bridge.mayAllow(try allowable(input)), input)
+                if let earlier = drawnSeen[drawn] { XCTAssertEqual(earlier, input, "two inputs drew alike") }
+                drawnSeen[drawn] = input
+            } else {
+                XCTAssertFalse(Bridge.mayAllow(try allowable(input)), "a real middle dot is never allowable")
+            }
+        }
+        XCTAssertEqual(PermissionInputDrawing.text("a\u{00B7}b"), "a<U+00B7>b", "a real middle dot draws as its code, never as a space mark")
+        let long = PermissionInputDrawing.text(String(repeating: "ab ", count: 1334))
+        XCTAssertEqual(rows(long, width: 200, size: 33).joined(), long, "a very long input loses nothing at any wrap")
+        // A cut input still offers no Allow, and the old checks stand.
+        XCTAssertFalse(Bridge.mayAllow(try cut()))
     }
 
     func testReplyAndPendingAreBridgeVerbs() throws {

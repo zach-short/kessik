@@ -159,6 +159,34 @@ enum QuestionCardSend {
     }
 }
 
+/// Fix round 3 (B2): how the card draws a permission input. A space at a wrap point draws as nothing, so
+/// `rm -rf ~/ aaaa...` (two arguments) and `rm -rf ~/aaaa...` (one) laid out row for row the same. Every space is
+/// drawn as a dimmed middle dot, which is not printable ASCII, so it can never be read as a character of an input
+/// that can be allowed (Allow is offered only for printable ASCII). Every other scalar outside printable ASCII is
+/// drawn as `<U+XXXX>` (`Bridge.visibleInput`), so a real middle dot in an input draws as `<U+00B7>`, never as `·`.
+/// Two printable ASCII inputs that differ in any character therefore draw differently, and nothing in a drawn
+/// input is whitespace that a wrap could hide.
+enum PermissionInputDrawing {
+    static let space: Character = "\u{00B7}"
+
+    /// The characters the card draws.
+    static func text(_ input: String) -> String {
+        String(Bridge.visibleInput(input).map { $0 == " " ? space : $0 })
+    }
+
+    /// `text`, with each space mark dimmed so it reads as a mark and not as part of a word.
+    static func attributed(_ input: String) -> AttributedString {
+        var out = AttributedString()
+        var mark = AttributedString(String(space))
+        mark.foregroundColor = Theme.textTertiary
+        for (i, part) in Bridge.visibleInput(input).split(separator: " ", omittingEmptySubsequences: false).enumerated() {
+            if i > 0 { out += mark }
+            out += AttributedString(String(part))
+        }
+        return out
+    }
+}
+
 /// The task the card is for, from the tapped line.
 struct QuestionCardTarget: Identifiable, Equatable {
     var job: Int
@@ -301,8 +329,10 @@ struct QuestionCardView: View {
     @ViewBuilder private func permission(_ request: Bridge.PendingRequest) -> some View {
         let refusal = Bridge.allowRefusal(request)
         Text(verbatim: "Task #\(request.job) asks to use \(request.tool ?? "a tool")").font(.appHeadline)
-        Text(request.inputCut == false ? "Input, in full" : "Start of the input").font(.appFootnote).foregroundStyle(Theme.textSecondary)
-        Text(verbatim: Bridge.visibleInput(request.input ?? ""))
+        Text(verbatim: (request.inputCut == false ? "Input, in full" : "Start of the input")
+             + ((request.input ?? "").contains(" ") ? ", \(PermissionInputDrawing.space) marks a space" : ""))
+            .font(.appFootnote).foregroundStyle(Theme.textSecondary)
+        Text(PermissionInputDrawing.attributed(request.input ?? ""))
             .font(.system(.footnote, design: .monospaced))
             .textSelection(.enabled)
             .padding(Theme.Space.m)
