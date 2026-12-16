@@ -56,3 +56,9 @@ The finding test `testFindingNumberAgainstTitleMustNotOpenTheNumber` now expects
 **Left owed.** A number that names an archived or missing task still goes to Chat even when the words name a current task ("did the changelog task 93 land?"); the owner has not ruled on that. With more than 3 tasks in all (for example "Is the kessik task 44 done?", where four kessik tasks fit), the text goes to Chat instead of a choice; no wrong open, but the owner may want a wider list.
 
 **Gates.** `xcodegen generate` ok; `scripts/check-public.sh` clean (personal words file absent, generic half ran); full "Kessik Home" test 575 tests, 0 failures (571 at main plus the 4 new); Kessik build succeeded; "Kessik Home UI" with `-parallel-testing-enabled NO` on TaskSelectionChallengeTests and FixtureSmokeTests 25 tests, 0 failures; `git diff --check` clean.
+
+### Sign-off, 2026-12-16 (owner decision of 2026-12-15 22:47 EST: "Conflicting task identifiers: Present both candidates for selection")
+- Builder: Opus 5.5, medium (row-187-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: Kessik Home 575 tests, 0 failures; Kessik build succeeded; UI TaskSelectionChallengeTests and FixtureSmokeTests 25 tests, 0 failures. Frozen 30 questions: wrong opens 10 -> 0, needless choices 0 -> 0; unseen 14: wrong opens 6 -> 0. Mutant (number always wins) fails 3 of 4 new tests.
+- Coordinator decisions: an archived or missing number stays in Chat (reversal: offer both); more than 3 fits stays in Chat (reversal: a longer list).
+- Not verified: a two-letter typo in a short word does not count as a match; timings are single runs; no independent review.
