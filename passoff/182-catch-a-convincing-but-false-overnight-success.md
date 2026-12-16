@@ -1,5 +1,7 @@
 # 182. Catch a convincing but false overnight success
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik independent checks.
 
 **Model: Mechanical (Sonnet 5.5). Lane DG. Waits on 177.**
