@@ -1,0 +1,25 @@
+# P11 key table of Claude Code 2.1.346 (item 113, fix round 2), read by p11-table.pl from the saved
+# screens *-v346-*. Columns: dialog, key, outcome. A fourth column "recorded" marks a cell with no
+# saved after screen, taken from the written record of that pass ("Enter picked Apple").
+perm enter ran
+perm d1 ran
+perm d2 ran
+perm d3 ran+auto
+perm d4 no
+perm d5 cursor-4
+perm d9 cursor-4
+perm d0 nothing
+perm da nothing
+perm bspace nothing
+perm line text-box
+ask enter picked-Apple recorded
+ask d1 picked-Apple
+ask d2 picked-Pear
+ask d3 picked-Plum
+ask d4 cursor-4
+ask d5 field
+ask d9 field
+ask d0 field
+ask da field
+ask bspace nothing
+ask line field

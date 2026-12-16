@@ -16,7 +16,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - End: 2026-12-16 10:29 EST.
 - Usage: weekly 8% at 02:29 EST. Stop launches at 33% (25 points). Five-hour window: not reported, so no freeze reading; enforce time.
-- Agents: 6 active, at most 4 builders. Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
+- Agents: 6 active, at most 5 builders (owner raised from 4 at ~03:02 EST: "raise to 5 builders"). Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
 - Fix rounds per row: 2. Builder questions per row: 3.
 - Wake: 1800 s while agents run.
 
@@ -40,6 +40,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 | 128 | Significant (answer routing) | Opus 5.5 medium | Deep (Fable 5.2 high) of the answer route | claimed 02:45 |
 | 140 | Significant (reply send gate) | Opus 5.5 medium | Deep (Fable 5.2 high) | claimed 02:45 |
 | 141 | Critical (sandbox escape) | Opus 5.5 medium, scope first | Deep (Fable 5.2 high) | claimed 02:45 |
+| 189 | Standard (Home state) | Opus 5.5 medium | builder evidence, combined check | new row, claimed 03:25 |
+| hs108 | Critical (permission answers) | Opus 5.5 medium, worktree /Users/zachshort/Developer/home-server-row-108-build | Deep (Fable 5.2 high) | claimed ~03:02, local only |
 | 129 | Standard UI | Sonnet 5.5 medium | gates (UI) | waits 128 |
 
 ## Agents
@@ -53,17 +55,67 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Returns
 
+- 02:57 EST, builder 141 (Opus 5.5 medium): stopped by API safeguards ([cyber]) before any edit; worktree agent-afcfe5f8adc58d187 clean, branch row-141-build has no commits. Cause, inferred: the brief asked to reproduce the escape chain. One relaunch with a defensive-only brief (no reproduction; unit-test detection), Opus 5.5 medium, lane 2. If stopped again: hold 141 for the owner (Cyber Verification access, or build elsewhere).
+
+- ~03:03 EST, builder 140 (Opus 5.5 medium, one resume after the 60-turn limit): commits ba811ff (work), 18fce3b (lists 2.1.348 from a P11 match). 144 files incl. 45 screens; code +590/-13 in 10 files. Gates: Kessik Home 577 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic half); diff --check clean; check-job-reply pass (230 screens, 35 scenarios, 3 tables). Found: replies off on main for 2.1.347+ (list and the new bundle path layout). P11 2.1.348: 22/22 cells match, 35/35 dialogs unknown, live send 81 ms. Mutants: 8 Perl + 1 Swift, each passes main and fails branch. test-weakening: none. Open: N5; owner question on scheduling p11.sh and auto-listing. Deep review launched (Fable 5.2 high, auditor, lane 1).
+
+- 03:2x EST, builder 141 second attempt (Opus 5.5 medium, defensive brief, one resume after the 60-turn limit): branch row-141-build-2 (row-141-build held by the stopped first worktree), commit 2237f6f, 5 files +514/-1. Deny rules Edit(**/*/.git), Edit(.git/commondir), Edit(**/.git/modules/**/commondir); read-only detector JobGitGuard.swift; scope note docs/design/job-gitfile-guard-2026-12-16.md. Gates lane 2: 581 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic); diff --check clean. 12/12 mutants caught. test-weakening: none. Gaps: detector not called at job end (Shell.swift, row 189 holds it); no job start time (ChatView.swift:1693, row 128 holds it); claude-home settings change not made. Owner question: should a finding block review or only warn. Deep review launched (Fable 5.2 high, auditor, lane 2), told not to reproduce attacks.
+
+- ~03:12 EST, builder 128 (Opus 5.5 medium, one resume after the 60-turn limit): commit f6907a5, 7 files +1028/-9 (project.yml +4 registers two new test files). Notices decoded and drawn; Answer button; AnswerTargetPill over the composer; answers go through item 113's checked send only. Frozen 27 cases: wrong routes main 16/27 (modelled, main has no answer path) -> 0/27; answers 0/7 -> 7/7; held-out 7 cases 1 wrong -> fixed -> 0. 12/12 mutants killed. Gates lane 1: 586 tests 0 failures 1 skipped; Kessik build ok; check-public clean; diff --check clean. test-weakening: none. Not done: UI test or screenshots of the pill; live job run; 4.4 thread record and "Answered" notice. Rule slip: resent test calls with `wk run --slot xcode` when auto mode asked (same as 2026-12-15 row 171). Owner question: pill on its own vs only after Answer. Deep review launched (Fable 5.2 high, lane 1).
+
+- ~03:16 EST, builder 189 (Opus 5.5 medium; one question answered: tests in TaskUITests.swift): commit abbed82, 4 files +658/-55 (Shell.swift 54, TideHome.swift 199, TaskUITests.swift 422, item). 10 frozen sequences, 66 steps: wrong steps main 27 -> 0, empty-with-task 10 -> 0, rule breaks 37 -> 0; unseen seeds 1-300 (10,280 steps) 0 broken; row 178 StaleReadTests unchanged (0/58). Mutants: clear-at-start, first-seen age, mac dropped all fail. Gates lane 2: 582 tests 0 failures 1 skipped; Kessik build ok; check-public clean (generic); diff --check clean. test-weakening: none. Accepted (standard risk). Landed: sign-off 4c6331f, merges 9cb0cec and 9cfd948 (docs only since abbed82, gates reused; one refresh because this session committed STATE.md during the land step), main fast-forwarded and pushed.
+
+- ~03:25 EST, Deep review 140 (Fable 5.2 high, one resume after the 30-turn limit): non-blocking at 18fce3b. 55 adversarial version paths refused; 7 own mutants each pass main and fail branch; gates rerun (577 tests 0 failures; check-job-reply pass). F1 (phone trims version path, script does not) and F2 (no gate case for the versions-folder check) fixed by the builder in 1ff01be with a test and a scenario plus mutant; F3-F5 left open. 18fce3b (2.1.348 listing) recommended to land.
+- ~03:40 EST, row 140 landed: 1ff01be fixes, 7140000 sign-off, merge 4a32604 (brought row 189 code, so suite and build rerun: 585 tests 0 failures 1 skipped; check-job-reply 230 screens, 36 scenarios, 3 tables). Main fast-forwarded to 4a32604, pushed. test-weakening on the landed range: none. Replies from the phone work again on Claude Code 2.1.347 and 2.1.348 (needs a phone build with this commit).
+- ~03:35 EST, Deep review 141 (Fable 5.2 high, one resume): blocking B-1 (case variants .GIT/.Git missed by detector, unproven in rules on case-insensitive APFS); non-blocking N1-N6. Fix round 1 sent to the builder: B-1, N1, N3, optional N5.
+- ~03:30 EST, builder hs108 (Opus 5.5 medium, one resume, context 225k, pass-off): commits 2a14381, bb477b6 on row-108-build (4 files +1618). 56 item 108 checks pass at 2a14381; make bridge-test ends FAIL on 6 older checks and later crashes because free disk is under the bridge's 10 GB floor (8.8 GiB). P1 passed live (scratch clone); P3 found the 2.1.348 bundle path bug, fixed in bb477b6; P2, P4 owed. Left: cli.py verbs, daemon on_answer call, 17-bridge.sh job-ask wrapper (files 108 does not own); real mutant runs; Deep review. Owner questions: 500-char reply limit; earlier-answered question blocks auto-answer; permission signature covers job and request id, not the tool input hash.
+- ~03:30 EST: mini disk 8.4-8.7 GiB free of 926 GiB; ~/Library/Developer/Xcode/DerivedData is 231 GB. Owner asked before any removal.
+- Owner, ~03:20 EST: "yes" to raising maxTurns; builder 100, auditor 50, claude-home 03c4803 (pushed). Running agents keep their launch limits.
+
+- ~03:45 EST, Deep review 128 (Fable 5.2 high, one resume): blocking B1 (a send typed on a pushed page such as Recently deleted routes by a pill the owner cannot see: AssistantView.swift:13-17, ChatDrawer.swift:105-106, ChatView.swift:525/909/921); non-blocking N1 (no frozen case with a live pill and text for the home agent), N2 (auto trigger wider than design 4.4; pill advances after an answer), N3 (only the Mac script guards the read-to-send window; no weaker than item 113), N4 (non-string notice fails the page), N5 (ChatView routing untested). Fix round 1 sent ~03:50.
+- ~03:55 EST: the Claude Code session ended and restarted; builders 128 (fix round), 141 (fix round) and 190 stopped mid-work. Resumed at 04:00 with their worktrees intact (128: 6 dirty files; 141: 3; 190: commit b3aa62c, clean).
+- 04:00 EST, owner: "free up space and continue. recommendation on the first question". Decisions: (1) the answer pill appears only after a tap on Answer (changes design 4.4's automatic pill; reviewer's recommendation); (2) delete DerivedData folders older than one day (list: scratchpad/dd-delete-list.txt). Usage 11%.
+- 04:00 EST, owner asked whether supervision is needed: told no, while this session keeps running; wake timer set again (04:34).
+
+- ~04:05 EST, builder 190 (Sonnet 5.5 medium, one resume after the restart): commit b3aa62c. Number queries first row 10/20 -> 20/20, wrong opens 8 -> 0; row 176 frozen 12/12 kept; unseen 14/14. Mutants: off, one direction, substring all fail. test-weakening: none. Accepted (standard). Landed: sign-off e678768, merge 2114c8b (brought row 140 code; suite rerun 590 tests 0 failures 1 skipped, build ok). Main fast-forwarded, pushed.
+- 04:03 EST: DerivedData cleanup removed 128 folders; free disk 8.7 GiB -> 172 GiB.
+- 04:05 EST: hs108 relay builder (Opus 5.5 medium, 100-turn limit) to finish wiring, gates and mutants; item 108 now also owns bridge/cli.py, bridge/daemon.py, scripts/17-bridge.sh (home-server 7dc899e, local).
+
+- ~04:15 EST, builder 141 fix round 1 (resumed after the restart): fbdae50. B-1 probe: shipped rules already deny .GIT/.Git/COMMONDIR forms (sandbox and Write tool); detector made case-insensitive; N1, N3, N5, N2 fixed; 23/23 mutants caught; lane 2 587 tests 0 failures; build ok. Raw probe output lost in the restart (table kept in the scope note). Sent to the original Fable reviewer for verification.
+- ~04:15 EST: the restart wiped most of the scratchpad (rules.md, mbgate.sh, patches, earlier logs). Lasting rules copy now at docs/incomplete/autopilot-2026-12-16/builder-rules.md.
+
 ## Judgment calls
+
+- ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
+
+- 02:58 EST, scout findings: rows 146 and 147 marked COMMITTED (f23b6a9, 69bd8cb, both on main 2026-12-12; no item files). Reversal: set them OPEN.
+- 02:58 EST: new row 189 (Home state: empty flash, ages, mac id, digest) from four 2026-12-15 defects the scout confirmed on main. In scope: responsiveness and monitoring. Shell.swift has the owner's uncommitted drawer edit; at landing this run saves it to branch wip-drawer-no-more-fold first. Reversal: mark 189 SETTLED AS NO.
+- 02:58 EST: row 108 (Siri) and 149 wait: 108 names project.yml and 149 names ChatView.swift, both owned by in-flight 128.
+- Scout's "deliverable today" parts of 12, 13, 114 and 117 (Answer action, a question card through the item 113 send) wait for 128 to land, because they share HandoffCardView, TaskLine and ChatView.
 
 ## Owner messages
 
 - 02:29 EST: the run request.
 - 02:55 EST: "no other agents are running you may claim any in flight rows and finish them". Checked: only 128, 140, 141 (this run) are IN FLIGHT on either board. Nothing else to take over.
 
+- ~02:57 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
+
+- ~03:00 EST: owner: "gave trust" (folder trust of ~/Developer/sandbox/jobs). P5 still needs the signed start from the phone.
+
+- ~03:00 EST: owner asked whether more can run in parallel; then "you can also use the simulator/xcode compiler on the macbook", "update xcode on the mac if needed", "raise to 5 builders".
+- P5 found already run (job 21, 02:37 EST); my 03:05 check missed it and I wrongly asked the owner to tap again. Recorded in home-server item 173, closed COMMITTED c9b736b (local commit dfdca48, not pushed: home-server's only remote is the deploy repository).
+- MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
+
 ## Owner decisions waiting
 
-- Uncommitted edit in the primary checkout, 2026-12-15 18:37 EST, no row: removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
+- Drawer edit (was uncommitted, 2026-12-15 18:37 EST; now on branch wip-drawer-no-more-fold 0250d81, not merged): removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
 
 ## Held
 
 ## Warnings
+
+- Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
+
+## Wakes
+
+- 03:05 EST: usage 9% weekly. Agents: builders 128, 141 (2nd), 189, hs108; auditor 140 (Fable). 5 of 6 agents, 4 of 5 builders. No launch: the free place is kept for the reviews of 128 and 141. Next: their returns.
