@@ -105,3 +105,11 @@ target. The AX5 figure is a character-count model, not a rendered screen.
 Nobody has checked on a real pane that a worker reads "Option 2" as the intended pick. A failed pane
 read also sets the question to nil, which drops a choice; the owner then taps it again (one action). This
 is intentional and errs toward not sending.
+
+**Coordinator decision, 2026-12-15 (reversal: return to the bare "Option N").** The reply sent to the worker
+is now "Option N: <option text>", so the worker can check the pick against its own list. It still starts
+with a word, so the leadingDigit rule holds. If the option text would fail the reply check (an @, a line
+break, over 500 characters), the reply falls back to the bare "Option N". Tests that compare the reply text
+were updated, and a fallback case was added. The frozen-visit scoring now reads the option number from
+either form. The outcome table above is unchanged: the full suite reran with 484 tests, 1 skipped, 0
+failures, and every ITEM167 total matched the earlier run.

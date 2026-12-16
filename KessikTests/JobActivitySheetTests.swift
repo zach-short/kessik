@@ -699,6 +699,12 @@ final class ReplyChoiceVisitTests: XCTestCase {
         return (nil, lost, actions)
     }
 
+    /// The option a reply names: "Option 2" or "Option 2: ..." is 1.
+    static func picked(_ text: String) -> Int? {
+        guard let r = text.range(of: #"^Option [1-9](?=:|$)"#, options: .regularExpression) else { return nil }
+        return Int(text[r].dropFirst(7)).map { $0 - 1 }
+    }
+
     static func tally(_ label: String, _ visits: [Visit], _ policy: Policy) -> Score {
         var s = Score()
         for v in visits {
@@ -714,7 +720,7 @@ final class ReplyChoiceVisitTests: XCTestCase {
                 if sent.text == v.advice || sent.text.contains(v.advice) { s.adviceSent += 1 }
                 if JobReply.check(sent.text).isFailure { s.invalid += 1 }
                 let pick = v.later == nil ? want?.first : want?.later
-                if pick.map({ sent.text != ReplyDraft.choice($0) }) ?? true { s.invalid += 1 }
+                if pick.map({ picked(sent.text) != $0 }) ?? true { s.invalid += 1 }
                 line = "\(sent.job) \"\(sent.text)\""
             } else if want != nil {
                 s.noValidReply += 1
@@ -769,9 +775,16 @@ final class ReplyChoiceVisitTests: XCTestCase {
         var reply = ReplyDraft()
         let q = Self.frozen[0].question
         reply.choose(1, of: q, for: Self.app.recipient)
-        XCTAssertEqual(reply.text, "Option 2")
-        XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: q), "Option 2")
+        XCTAssertEqual(reply.text, "Option 2: " + Self.long[1])
+        XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: q), "Option 2: " + Self.long[1])
+        XCTAssertEqual(reply.chosen, 1)
         XCTAssertEqual(reply.meaning, "Option 2 is: " + Self.long[1])
+        // An option the reply check refuses falls back to the bare name, never a digit.
+        let odd = TaskQuestion(title: "Which file?", options: ["Edit @Package.swift", "Leave it"])
+        reply.choose(0, of: odd, for: Self.app.recipient)
+        XCTAssertEqual(reply.text, "Option 1")
+        XCTAssertEqual(reply.chosen, 0)
+        XCTAssertNotNil(reply.sendable(to: Self.app.recipient, question: odd))
         XCTAssertEqual(JobReply.problem("2"), .leadingDigit)
     }
 
@@ -782,7 +795,7 @@ final class ReplyChoiceVisitTests: XCTestCase {
         XCTAssertNil(reply.sendable(to: Self.app.recipient, question: d.later))
         reply.questionChanged(to: d.later)
         XCTAssertEqual(reply.text, "")
-        XCTAssertEqual(reply.dropped?.text, "Option 2")
+        XCTAssertEqual(reply.dropped?.text, "Option 2: Settings first")
         XCTAssertEqual(reply.dropped?.question, d.question)
         XCTAssertNil(reply.sendable(to: Self.app.recipient, question: d.later))
         // Swapped options under the same title are a different question too.
@@ -801,7 +814,7 @@ final class ReplyChoiceVisitTests: XCTestCase {
         var reply = ReplyDraft()
         reply.choose(0, of: Self.sameQuestion, for: Self.twinB.recipient)
         XCTAssertNil(reply.sendable(to: Self.twinA.recipient, question: Self.sameQuestion))
-        XCTAssertEqual(reply.sendable(to: Self.twinB.recipient, question: Self.sameQuestion), "Option 1")
+        XCTAssertEqual(reply.sendable(to: Self.twinB.recipient, question: Self.sameQuestion), "Option 1: Yes, keep it")
         XCTAssertNotEqual(Self.twinA.recipient.line, Self.twinB.recipient.line)
         XCTAssertEqual(Self.twinB.recipient.line, "To task 52: Update the Mac release notes · demo-app")
     }
@@ -814,7 +827,7 @@ final class ReplyChoiceVisitTests: XCTestCase {
         var reply = ReplyDraft()
         reply.choose(1, of: Self.frozen[0].question, for: Self.app.recipient)
         chat.draft = Self.frozen[0].advice
-        XCTAssertEqual(reply.text, "Option 2")
+        XCTAssertEqual(reply.text, "Option 2: " + Self.long[1])
         XCTAssertTrue(TaskDiscussionView.adviceLine(job: 41).contains("never reach the worker"))
         XCTAssertTrue(TaskDiscussionView.adviceLine(job: 41).contains("task 41"))
     }

@@ -243,7 +243,8 @@ struct TaskBrief: Equatable {
 /// The owner's reply to one worker as composed (item 167). It remembers the task it goes to and the
 /// worker question on screen when the owner started it, and can be sent only to that task while that
 /// question still shows. Advice from the assistant never enters it: only the owner's own tap or typing
-/// does. A choice is "Option 2", never a bare digit, which the reply check refuses because a dialog
+/// does. A choice is "Option 2: <option text>" (owner, 2026-12-15), so the worker can check the pick
+/// against its own list; never a bare digit, which the reply check refuses because a dialog
 /// opening between the read and the typing would take it as a menu pick.
 struct ReplyDraft: Equatable {
     /// The task a reply goes to. Two workers can ask the same question, so the number and the task
@@ -280,12 +281,21 @@ struct ReplyDraft: Equatable {
     private(set) var question: TaskQuestion?
     private(set) var dropped: Dropped?
 
-    static func choice(_ index: Int) -> String { "Option \(index + 1)" }
+    /// "Option 2", the name of a choice.
+    static func label(_ index: Int) -> String { "Option \(index + 1)" }
+
+    /// The reply for a choice: "Option 2: <option text>". When the option text cannot pass the reply
+    /// check (a line break, an @, too long), the reply is the bare "Option 2".
+    static func choice(_ index: Int, of question: TaskQuestion) -> String {
+        let full = label(index) + ": " + question.options[index]
+        if case .success(let line) = JobReply.check(full), line == full { return full }
+        return label(index)
+    }
 
     /// A tap on an option of the question on screen.
     mutating func choose(_ index: Int, of question: TaskQuestion, for recipient: Recipient) {
         guard question.options.indices.contains(index), !question.permission, !question.setup else { return }
-        text = Self.choice(index)
+        text = Self.choice(index, of: question)
         self.question = question
         self.recipient = recipient
         dropped = nil
@@ -329,12 +339,15 @@ struct ReplyDraft: Equatable {
     }
 
     /// The option this reply picks, while it is an unchanged choice.
-    var chosen: Int? { question?.options.indices.first { Self.choice($0) == text } }
+    var chosen: Int? {
+        guard let question else { return nil }
+        return question.options.indices.first { Self.choice($0, of: question) == text }
+    }
 
     /// What the chosen option means, so the owner checks it before sending.
     var meaning: String? {
         guard let chosen, let question else { return nil }
-        return "\(Self.choice(chosen)) is: " + question.options[chosen]
+        return "\(Self.label(chosen)) is: " + question.options[chosen]
     }
 
     mutating func sent() { self = Self() }
@@ -573,7 +586,7 @@ struct JobActivitySheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(picked ? .isSelected : [])
-                    .accessibilityHint("Fills the reply with \(ReplyDraft.choice(index)). You send it separately.")
+                    .accessibilityHint("Fills the reply with \(ReplyDraft.label(index)). You send it separately.")
                 } else {
                     line.textSelection(.enabled)
                 }
