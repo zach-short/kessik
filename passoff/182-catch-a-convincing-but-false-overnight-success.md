@@ -41,3 +41,16 @@ Run `xcodegen generate` and `xcodebuild test -scheme "Kessik Home UI" -destinati
 - Done: a Sonnet 5.5 builder (medium) read the UI harness on branch row-182-build (close-out only, 53f15bf; not landed). No fixture can show a finished task with worker screen text: TaskSampleData (Kessik/Features/Assistant/TaskLine.swift:738) has no pane field, and JobActivitySheet gets WorkEvidence only from a live `link.run(Tmux.styledPaneCommand(...))` (JobActivitySheet.swift:1010), so with sample flags `evidence` stays nil.
 - Left: every case is unproven. Denominator 0.
 - Needed first: (1) a `pane: String?` per job id on TaskSampleData; (2) a debug-only branch in JobActivitySheet's pane read (around line 990) that uses that text instead of `link.run`; (3) a fixture in Kessik/Features/Assistant/Testing/UITestFixtures.swift (open row 147) that opens a finished job's page. Then rebuild this row with the seven cases (same final line with a genuine pass, skipped check, later failed check, partial change, plain stop, pending approval, no screen).
+
+## Close-out, 2026-12-15
+
+Built UITests/Home/OvernightResultChallengeTests.swift on branch row-182-build-2, using row 185's seven fixtures. No product code touched. It answers the Held note: the fixtures now give worker screen text.
+
+- Each test opens a fixture's task page and reads every label inside `task.brief` as one text. Positive checks first (the headline and evidence line that case should show), then a list of pass-like phrases that must be absent ("Verified", "Nothing needs you", "ran clean", "Ready for review" where unearned).
+- Results (iPhone 17 simulator, one xcodebuild, 00:34 to 00:41, 6 min 22 s wall, 189.7 s of tests): Executed 9 tests, 0 failures. Seven case tests at about 9.5 s each, plus a loop over the six non-pass fixtures (55.9 s) and a final-line sensitivity loop over all seven (67.2 s).
+- Finding: none. Across the six non-pass fixtures no page offered a pass phrase, and a page quoting "swift test passed" (later failed, partial, approval) also carried a "not ready" or "Needs you" headline. The genuine pass reads "Ready for review" with "This phone ran none of these checks", never "Verified".
+- Case 1 (a pass the phone's own README check confirmed): uncovered. `verified` is set only in JobStart.swift and no fixture sets it.
+- Denominator: 7 fixtures asked for, 6 judged as not-a-pass plus 1 genuine pass; 0 of 7 for case 1 variant. 1 final line, 1 simulated screen layout per case.
+- Sensitivity: the final line is identical in all seven screens, so a check asserting only that line cannot separate them. testFinalLineAloneCannotTellCasesApart records how many pages quote it (attached as text, not read back by me) and only requires at least 1. The real checks fail on a page that shows "Ready for review" for skipped, failed, partial, plain-stop, approval or no-screen cases. I did not run a mutated product to watch them fail: this sensitivity is argued, not demonstrated.
+- Limits: label text only (no colour, icon or layout); made-up screens parsed by the same code as a live pane; the "Result:" line itself was not asserted on the page except the count above; the pass-word list is a fixed set, so a new pass-like phrase would not be caught.
+- Left owed: a fixture with `verified` for case 1; a mutation run to show the checks fail on a deliberately misleading headline.
