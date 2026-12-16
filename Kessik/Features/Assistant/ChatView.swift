@@ -98,6 +98,10 @@ struct ChatView: View {
     @State private var answerReceipt: AnswerReceipt?
     /// Review B1: whether the owner typed while the pill could not be seen.
     @State private var answerVisibility = AnswerVisibility()
+    /// Item 196: the bridge jobs with an open request in the last `pending` read, for this account only.
+    @State private var bridgeAsks: (account: AssistantListAccount, jobs: Set<Int>)?
+    /// Item 196: the question card, opened only by the owner's tap on Answer.
+    @State private var questionCard: QuestionCardTarget?
     /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
     @State private var delivery = ChatDelivery()
@@ -194,6 +198,10 @@ struct ChatView: View {
                                    refresh: refreshAnswerTarget))
         .onChange(of: answerState) {
             if let answerAccount, answerAccount == questionAccount { answerState.save(answerAccount) }
+        }
+        .task(id: bridgeReadKey) { await readBridgeAsks() }
+        .sheet(item: $questionCard, onDismiss: { questionRead += 1 }) { card in
+            QuestionCardView(target: card, calls: LinkQuestionCalls(link: link))
         }
         .task(id: root ? questionAccount : nil) {
             guard root else { return }
@@ -539,18 +547,77 @@ struct ChatView: View {
     /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
     /// turn is not one of them.
     private var needsInput: [TaskItem] {
-        jobs.filter { $0.archivedAt == nil }.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
+        let asking = bridgeWaitingIDs
+        return jobs.filter { $0.archivedAt == nil }.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
+            .map { item in
+                // Item 196: a bridge job with an open request waits for the owner, whatever its status says.
+                guard let id = item.jobID, asking.contains(id) else { return item }
+                var asked = item
+                asked.look = TaskLook(state: .needsInput)
+                return asked
+            }
             .filter { $0.look.state == .needsInput }
     }
 
     // MARK: Answer target (item 128)
 
-    /// The jobs whose plain question this chat may answer now, newest first.
+    /// The jobs whose plain question this chat may answer now, newest first: item 113's pane path. A bridge job
+    /// (item 196) is answered on its question card, so it never takes the pill.
     private var answerableJobs: [Assistant.Job] {
+        let bridge = bridgeJobIDs
+        return paneAnswerableJobs.filter { !bridge.contains($0.id) }
+    }
+
+    /// Item 128's answerable jobs, bridge jobs included: a plain question read from the pane.
+    private var paneAnswerableJobs: [Assistant.Job] {
         guard root, !readOnly else { return [] }
         let account = questionAccount
         return AnswerPillState.answerable(jobs.filter { _ in jobsAccount == account }) { job in
             TaskItem(job: job).map { waiting.applying($0, account: account) }?.question
+        }
+    }
+
+    /// Item 196: the live jobs this phone started through the bridge (item 195 noted their clone), on this
+    /// chat's Mac and login. Every other job keeps item 113's pane path.
+    private var bridgeJobIDs: Set<Int> {
+        guard root, !readOnly, jobsAccount == questionAccount, let checks = gitChecks() else { return [] }
+        return Set(jobs.filter { $0.archivedAt == nil && !JobGitCheck.ended($0) && checks.record(job: $0.id, path: $0.path)?.clone != nil }
+            .map(\.id))
+    }
+
+    /// Item 196: the bridge jobs with an open request, from the last `pending` read for this account.
+    private var bridgeWaitingIDs: Set<Int> {
+        guard let bridgeAsks, bridgeAsks.account == questionAccount else { return [] }
+        return bridgeAsks.jobs.intersection(bridgeJobIDs)
+    }
+
+    /// Item 196: what restarts the `pending` read: the account, the live bridge jobs, a pull to refresh, the link.
+    private var bridgeReadKey: BridgeReadKey {
+        BridgeReadKey(account: questionAccount, jobs: bridgeJobIDs.sorted(), revision: questionRead,
+                      connected: link.state == .connected)
+    }
+
+    private struct BridgeReadKey: Equatable {
+        var account: AssistantListAccount
+        var jobs: [Int]
+        var revision: Int
+        var connected: Bool
+    }
+
+    /// Item 196: reads `pending` while this chat has a live bridge job, every 20 seconds, on the admin login only
+    /// when it is connected to this chat's Mac (it never connects by itself). No bridge job: no read at all.
+    private func readBridgeAsks() async {
+        let account = questionAccount
+        while !Task.isCancelled {
+            let bridge = bridgeJobIDs
+            guard AnswerTapRoute.readsPending(bridgeJobs: bridge) else { bridgeAsks = nil; return }
+            if gitReach == .ready, let pending = try? await LinkQuestionCalls(link: link).pending(),
+               !Task.isCancelled, account == questionAccount {
+                bridgeAsks = (account, Bridge.waitingJobs(pending, among: bridge))
+            } else if !Task.isCancelled {
+                bridgeAsks = nil
+            }
+            try? await Task.sleep(for: .seconds(20))
         }
     }
 
@@ -569,6 +636,7 @@ struct ChatView: View {
         root && !readOnly && chatVisible && target.instance == chats.state.shown.instance
             && chats.state.path.isEmpty && !outbox.boxHidden && thread == nil && taskDiscussion == nil
             && activity == nil && launch == nil && editing == nil && boardRequest == nil && !showHealth
+            && questionCard == nil
     }
 
     /// The pill on screen. Routing reads only this: what the owner sees is where the send goes.
@@ -590,11 +658,13 @@ struct ChatView: View {
                "pill:\(answerState.pill.map { "\($0.job)@\($0.updatedAt)" } ?? "")"]
     }
 
-    /// The jobs that offer Answer on their line: answerable, and not the pill's job while live.
+    /// The jobs that offer Answer on their line: answerable, and not the pill's job while live. Item 196: a
+    /// bridge job with an open request, or with a plain question read from its pane, offers Answer too.
     private var answerOffers: Set<Int> {
         guard answerReady else { return [] }
         let pillJob = pillLive ? shownPill?.job : nil
-        return Set(answerableJobs.map(\.id).filter { $0 != pillJob })
+        return AnswerTapRoute.offers(bridgeJobs: bridgeJobIDs, bridgeWaiting: bridgeWaitingIDs,
+                                     paneAnswerable: Set(paneAnswerableJobs.map(\.id))).filter { $0 != pillJob }
     }
 
     private func refreshAnswerTarget() {
@@ -606,8 +676,21 @@ struct ChatView: View {
 
     private func chooseAnswer(_ id: Int) {
         guard answerReady, !answering, answerOnTop else { return }
-        answerState.choose(id, answerable: answerableJobs)
-        if answerState.pill?.job == id { answerVisibility.tapped() }
+        let pane = paneAnswerableJobs
+        switch AnswerTapRoute.at(id, bridgeJobs: bridgeJobIDs, bridgeWaiting: bridgeWaitingIDs,
+                                 paneAnswerable: Set(pane.map(\.id))) {
+        case .card(let job):
+            // Item 196: the bridge job's question card, read fresh from `pending` when it opens.
+            guard gitReach == .ready, let found = jobs.first(where: { $0.id == job }) else { return }
+            let plain = pane.contains(where: { $0.id == job })
+                ? TaskItem(job: found).map { waiting.applying($0, account: questionAccount) }?.question?.title : nil
+            questionCard = QuestionCardTarget(job: job, title: TaskLook.title(found.task), plainQuestion: plain)
+        case .pill:
+            answerState.choose(id, answerable: answerableJobs)
+            if answerState.pill?.job == id { answerVisibility.tapped() }
+        case .none:
+            return
+        }
     }
 
     @ViewBuilder private var answerPillView: some View {

@@ -455,9 +455,10 @@ enum Bridge {
 
     static let program = #""$HOME"/Services/home-bridge/bin/bridge"#
     static let preferencesFile = "/Users/Shared/home-agent/export/preferences.json"
-    static let verbs: Set<String> = ["status", "export", "breaker", "prefs-add", "prefs-del", "start-preview", "start"]
+    static let verbs: Set<String> = ["status", "export", "breaker", "prefs-add", "prefs-del", "start-preview", "start",
+                                     "pending", "reply"]
     /// The verbs that mean nothing without a payload (item 144): a bare one is a bad request.
-    static let payloadVerbs: Set<String> = ["start-preview", "start"]
+    static let payloadVerbs: Set<String> = ["start-preview", "start", "reply"]
     /// The words a verb may take before its payload, such as `breaker off`.
     static let words: Set<String> = ["on", "off"]
     static let preferenceMax = 200
@@ -1032,6 +1033,221 @@ extension Bridge {
     }
 }
 
+// MARK: - A bridge job's questions and permission requests (item 196, home-server item 108)
+
+/// What `bridge pending` lists and what `bridge reply` takes (home-server bridge/reply.py). The phone
+/// shows a request only as the bridge listed it, and every reply names that request's own id and job.
+/// A permission Allow is offered only when the phone can show the whole input and has checked that the
+/// text it shows is the text the bridge hashed (`mayAllow`); the bridge refuses a cut input's Allow too.
+extension Bridge {
+    /// Free text for a choice question (bridge/reply.py TEXT_MAX).
+    static let freeTextMax = 2000
+    /// A plain reply typed into the pane (bridge/reply.py PLAIN_MAX, the same as `JobReply.maxLength`).
+    static let plainMax = 500
+    /// Characters of a permission input the bridge lists (bridge/decide.py INPUT_SHOW).
+    static let inputShow = 4000
+    static let permissionAllowKind = "permission-allow"
+    static let permissionDenyKind = "permission-deny"
+    /// A request id (bridge/spool.py RID).
+    static let requestID = #"^[A-Za-z0-9_-]{6,64}$"#
+    static let pendingLine = "pending"
+
+    struct PendingOption: Decodable, Equatable {
+        var label: String
+        var description: String?
+    }
+
+    struct PendingQuestion: Decodable, Equatable {
+        var question: String
+        var header: String?
+        var multiSelect: Bool?
+        var options: [PendingOption]
+
+        var multi: Bool { multiSelect == true }
+    }
+
+    /// One open request, as `pending` lists it. A question has `questions`; a permission request has
+    /// the tool, the input (cut at 4000 characters), its full length, the cut flag, the SHA-256 of the
+    /// full input and the target the phone signs.
+    struct PendingRequest: Decodable, Equatable, Identifiable {
+        var requestId: String
+        var job: Int
+        var kind: String
+        var created: Int
+        var secondsLeft: Int?
+        var questions: [PendingQuestion]?
+        var tool: String?
+        var input: String?
+        var inputChars: Int?
+        var inputCut: Bool?
+        var inputSha256: String?
+        var target: String?
+
+        var id: String { requestId }
+        var isPermission: Bool { kind == "permission" }
+    }
+
+    struct Pending: Decodable, Equatable {
+        var requests: [PendingRequest]
+    }
+
+    /// The reply of `bridge reply`: a decision for a request, or the checked send's result word for a plain reply.
+    struct ReplyResult: Decodable, Equatable {
+        var requestId: String?
+        var job: Int
+        var decision: String?
+        var result: String?
+    }
+
+    /// The `pending` reply: the bridge's list, decoded. A refusal or a bad line throws.
+    static func pending(fromReply output: String) throws -> Pending {
+        try decode(Pending.self, from: output)
+    }
+
+    /// The requests of one job that the phone can show, oldest first: a valid id, this job, a known kind,
+    /// and for a question 1 to 4 questions with options. Anything else is left out, never guessed at.
+    static func requests(_ pending: Pending, job: Int) -> [PendingRequest] {
+        pending.requests.filter { r in
+            guard r.job == job, r.requestId.range(of: requestID, options: .regularExpression) != nil else { return false }
+            switch r.kind {
+            case "question":
+                guard let qs = r.questions, (1...4).contains(qs.count) else { return false }
+                return qs.allSatisfy { !$0.question.isEmpty && !$0.options.isEmpty }
+            case "permission":
+                return r.tool != nil && r.input != nil
+            default:
+                return false
+            }
+        }
+        .sorted { ($0.created, $0.requestId) < ($1.created, $1.requestId) }
+    }
+
+    /// The jobs with at least one request the phone can show.
+    static func waitingJobs(_ pending: Pending, among jobs: Set<Int>) -> Set<Int> {
+        Set(jobs.filter { !requests(pending, job: $0).isEmpty })
+    }
+
+    /// The target a permission decision is signed for (bridge/reply.py permission_target): one request of one job.
+    static func permissionTarget(job: Int, requestID: String) -> String {
+        "job-\(job):\(requestID)"
+    }
+
+    /// Why an Allow is not offered for a permission request, or nil when it may be offered. The input must be
+    /// whole: not cut, as long as the bridge says, and hashing to the bridge's SHA-256, so the text on the card is
+    /// byte for byte the input the bridge holds. The target the bridge names must be the one the phone builds.
+    static func allowRefusal(_ r: PendingRequest) -> String? {
+        guard r.isPermission, let input = r.input else { return "This is not a permission request." }
+        if r.inputCut != false {
+            let count = r.inputChars.map { " (\($0) characters)" } ?? ""
+            return "The input is too long to show here\(count), so you can allow it only on the Mac. Deny still works here."
+        }
+        // Fix round 1, B1: a scalar that draws as nothing or reorders the text (a direction mark, a zero-width
+        // character, a control) could make the card show another command than the bytes the bridge runs.
+        // Fix round 2, B1b: a right-to-left letter, an invisible mark, a combining mark or a look-alike can make the card
+        // draw another command than the bytes the bridge runs. Allow only an input of printable ASCII (U+0020 to U+007E).
+        if !input.unicodeScalars.allSatisfy(printableASCII) {
+            return "The input has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
+        }
+        let hash = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard r.inputChars == input.unicodeScalars.count, r.inputSha256 == hash,
+              r.target == permissionTarget(job: r.job, requestID: r.requestId) else {
+            return "Kessik could not check that this is the whole input, so you can allow it only on the Mac. Deny still works here."
+        }
+        return nil
+    }
+
+    static func mayAllow(_ r: PendingRequest) -> Bool { allowRefusal(r) == nil }
+
+    /// A scalar the card cannot show as written: a control (every Cc, newline and tab included: the bridge's input
+    /// is JSON, which escapes them, so a raw one is never expected), a format character (direction marks and
+    /// zero-width characters), a line or paragraph separator, a surrogate, a private-use or an unassigned scalar.
+    static func hiddenScalar(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: true
+        default: false
+        }
+    }
+
+    /// The only scalars an input that can be allowed holds: printable ASCII, U+0020 to U+007E.
+    static func printableASCII(_ scalar: Unicode.Scalar) -> Bool { (0x20...0x7E).contains(scalar.value) }
+
+    /// The input as the card draws it: every scalar outside printable ASCII as a visible `<U+XXXX>`, so nothing in it
+    /// draws as nothing, turns the text around or looks like another letter. An input that can be allowed is drawn
+    /// unchanged, since it holds none.
+    static func visibleInput(_ input: String) -> String {
+        var out = ""
+        for scalar in input.unicodeScalars {
+            if !printableASCII(scalar) { out += String(format: "<U+%04X>", scalar.value) } else { out.unicodeScalars.append(scalar) }
+        }
+        return out
+    }
+
+    /// `{request_id, job, answers}` for the owner's picks: one entry per question, `option` for a single-select
+    /// question and `options` for a multi-select one. The bridge takes the labels from its own copy of the
+    /// question, so only indexes go. Throws unless every question has a valid pick.
+    static func choicePayload(_ r: PendingRequest, picks: [Int: Set<Int>]) throws -> [String: Any] {
+        guard r.kind == "question", let qs = r.questions, picks.count == qs.count else { throw BadArgument() }
+        var answers: [[String: Any]] = []
+        for (i, q) in qs.enumerated() {
+            guard let pick = picks[i], !pick.isEmpty, pick.allSatisfy({ q.options.indices.contains($0) }),
+                  q.multi || pick.count == 1 else { throw BadArgument() }
+            answers.append(q.multi ? ["q": i, "options": pick.sorted()] : ["q": i, "option": pick.first!])
+        }
+        return ["request_id": r.requestId, "job": r.job, "answers": answers]
+    }
+
+    /// The text the bridge accepts as free text for a choice question (bridge/reply.py check_free_text): one
+    /// line of 1 to 2000 characters after trimming, with no control or format character. Nil otherwise.
+    static func freeText(_ raw: String) -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.unicodeScalars.count <= freeTextMax, !text.unicodeScalars.contains(where: hiddenScalar) else {
+            return nil
+        }
+        return text
+    }
+
+    /// `{request_id, job, text}`: the owner's own words for a choice question. Throws for text the bridge refuses.
+    static func freeTextPayload(_ r: PendingRequest, text: String) throws -> [String: Any] {
+        guard r.kind == "question", let text = freeText(text) else { throw BadArgument() }
+        return ["request_id": r.requestId, "job": r.job, "text": text]
+    }
+
+    /// `{request_id, job, release: true}`: "Answer on the Mac". The hook leaves at once, so the dialog shows there.
+    static func releasePayload(_ r: PendingRequest) -> [String: Any] {
+        ["request_id": r.requestId, "job": r.job, "release": true]
+    }
+
+    /// `{request_id, job, permission, approval}`. The approval must be signed for this request of this job, with
+    /// the kind for the decision. An Allow for an input the phone cannot show whole is never built.
+    static func permissionPayload(_ r: PendingRequest, allow: Bool, approval: [String: Any]) throws -> [String: Any] {
+        guard r.isPermission, !allow || mayAllow(r),
+              approval["kind"] as? String == (allow ? permissionAllowKind : permissionDenyKind),
+              approval["target"] as? String == permissionTarget(job: r.job, requestID: r.requestId) else { throw BadArgument() }
+        return ["request_id": r.requestId, "job": r.job, "permission": allow ? "allow" : "deny", "approval": approval]
+    }
+
+    /// `{job, text}`: a plain reply to a bridge job that stopped with a question in its text, under the rules of
+    /// item 113's checked send (`JobReply.check`, the same rules the bridge holds).
+    static func plainPayload(job: Int, text: String) throws -> [String: Any] {
+        guard case .success(let checked) = JobReply.check(text) else { throw BadArgument() }
+        return ["job": job, "text": checked]
+    }
+
+    /// The bridge's own reason from a refusal, without the error class name: one line, at most 200 characters.
+    static func replyReason(_ detail: String) -> String {
+        var line = (detail.split(separator: "\n").first.map(String.init) ?? "").trimmingCharacters(in: .whitespaces)
+        for head in ["ReplyError: ", "SignatureError: ", "DecisionError: ", "UnknownKind: ", "ValueError: "] where line.hasPrefix(head) {
+            line = String(line.dropFirst(head.count))
+        }
+        return String(line.prefix(200))
+    }
+
+    /// A refusal that means the request is gone: answered, released, timed out or decided already.
+    static func replyTooLate(_ reason: String) -> Bool {
+        ["is not pending", "has expired", "decided already"].contains { reason.contains($0) }
+    }
+}
+
 // MARK: - Compaction records (item 129, home-server item 220)
 
 extension Assistant {
@@ -1297,11 +1513,16 @@ struct JobGitCheck {
     /// Item 195: a start through the bridge also notes the clone the bridge returned, once.
     func noteStart(job: Int, path: String, clock: String?, clone: String? = nil) {
         let start = Self.macStart(clock)
-        guard start != nil || clone != nil else { return }
         var record = record(job: job, path: path) ?? Record()
         let old = record
         if let start, record.start == nil { record.start = start.timeIntervalSince1970 }
-        if let clone, record.clone == nil { record.clone = clone }
+        if let clone {
+            if record.clone == nil { record.clone = clone }
+        } else {
+            // Item 196, fix round 1 (N3): a start in tmux (the only call with no clone) makes this job an old-path
+            // job again, so an earlier bridge attempt's clone no longer routes its git check or its questions.
+            record.clone = nil
+        }
         if record != old { save(record, job: job, path: path) }
     }
 
