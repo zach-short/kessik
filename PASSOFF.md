@@ -177,7 +177,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 180 | Resume a Mac work queue after a forced interruption | `OPEN` | Default (Opus 5.5) | DE | 175 | Mac/ |
 | 181 | Try to fool task selection with nearly identical requests | `COMMITTED, 2026-12-15, ed89db0` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
 | 182 | Catch a convincing but false overnight success | `OPEN` | Mechanical (Sonnet 5.5) | DG | 177, 185 | UITests/Home/OvernightResultChallengeTests.swift |
-| 183 | Test the assistant on unfamiliar changes of plan | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
+| 183 | Test the assistant on unfamiliar changes of plan | `COMMITTED, 2026-12-15, f43b6bf` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
 | 184 | Verify that one tap always reaches the promised place | `OPEN` | Mechanical (Sonnet 5.5) | DI | 166, 185 | UITests/Home/SuggestedActionChallengeTests.swift |
 | 185 | Add UI fixtures for worker screens, suggestions and same-title tasks | `IN FLIGHT` | Default (Opus 5.5) | DM | - | Kessik/Features/Assistant/Testing/UITestFixtures.swift, Kessik/Features/Assistant/TaskLine.swift, Kessik/Features/Assistant/JobActivitySheet.swift, UITests/Home/FixtureSmokeTests.swift, UITests/Home/StateTests.swift, Kessik/Features/Assistant/ChatView.swift |
 | 186 | Keep every task list retry read-only | `COMMITTED, 2026-12-15, 321b7c3` | Default (Opus 5.5) | DJ | - | Kessik/Features/Assistant/JobsView.swift, KessikTests/JobActivitySheetTests.swift |
