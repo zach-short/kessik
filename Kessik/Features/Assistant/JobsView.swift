@@ -73,7 +73,7 @@ private struct JobsPage: View {
             archiveList
         } else {
             TasksView(jobs: jobs, notes: $notes, loaded: loaded, reading: reading, failure: failure,
-                      reload: load, select: startSelecting, archive: { id in
+                      reload: { await load(.retry) }, select: startSelecting, archive: { id in
                           Task { await setArchived([id], true) }
                       }, options: taskOptions)
                 .toolbar(.hidden, for: .navigationBar)
@@ -89,7 +89,7 @@ private struct JobsPage: View {
             if failure != nil || (reading && !jobs.isEmpty) {
                 ListReadStatus(name: archivedList ? "archived tasks" : "tasks", loaded: loaded,
                                reading: reading, failure: failure) {
-                    Task { await load() }
+                    Task { await load(.retry) }
                 }.plainRow()
             } else if jobs.isEmpty {
                 ListPlaceholder(loading: !loaded || reading, name: "archived tasks",
@@ -106,7 +106,7 @@ private struct JobsPage: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .environment(\.editMode, $editMode)
-        .refreshable { await load() }
+        .refreshable { await load(.refresh) }
     }
 
     var body: some View {
@@ -142,12 +142,12 @@ private struct JobsPage: View {
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         // The chat box and the shell's tab bar step aside, so Select all and Archive are free.
         .preference(key: ShellBottomBarsHidden.self, value: selecting)
-        .task { await load() }
+        .task { await load(.appear) }
         #if DEBUG
         .sheet(isPresented: $showingRecovery) { RecoveryPreview() }
         #endif
         .sheet(isPresented: $startingTest) {
-            TestJobStartSheet(nextCard: (jobs.map(\.id).max() ?? 0) + 1) { Task { await load() } }
+            TestJobStartSheet(nextCard: (jobs.map(\.id).max() ?? 0) + 1) { Task { await load(.afterAction) } }
         }
         .sheet(item: $activity, onDismiss: {
             if let pendingLaunch { launch = pendingLaunch; self.pendingLaunch = nil }
@@ -157,7 +157,7 @@ private struct JobsPage: View {
                 activity = nil
             }
         }
-        .fullScreenCover(item: $launch, onDismiss: { Task { await load() } }) { launch in
+        .fullScreenCover(item: $launch, onDismiss: { Task { await load(.afterAction) } }) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
         .overlay(alignment: .top) {
@@ -314,7 +314,7 @@ private struct JobsPage: View {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, on ? "job-archive" : "job-restore", ids)
         } catch {
             self.error = SSHSession.message(for: error, host: AssistantLink.host(for: mac, user: user))
-            await load()
+            await load(.afterAction)
             return
         }
         // The jobs whose session started again. Only these count as a restore for the toast (item 143).
@@ -358,7 +358,7 @@ private struct JobsPage: View {
         if !refused.isEmpty {
             self.error = "The session was not started again. " + refused.joined(separator: "; ") + "."
         }
-        if undo { await load(); return }
+        if undo { await load(.afterAction); return }
         // A restore toast only for sessions that started; the line above says what happened to the rest.
         guard let text = JobRestoreOutcome.toast(archived: on, ids: ids, started: started) else { return }
         undoIDs = ids  // Undo takes back the whole action, as the assistant restored every job record.
@@ -373,22 +373,15 @@ private struct JobsPage: View {
         }
     }
 
-    /// Archives on the mini, with the existing `job-archive` verb, each Done job the owner saw 7
-    /// days ago or more. A failure stays quiet: the next load tries again.
-    private func archiveDone(_ mac: Host) async {
-        let items = jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac.id) }
-        let due = TaskSeenStore.archiveDue(items, mac: mac.id)
-        guard !due.isEmpty else { return }
-        do {
+    /// The 7-day archive after a list read. Only `JobsAutoArchive` decides whether it may run.
+    private func archiveDone(_ mac: Host, cause: JobsReadCause, afterFailure: Bool) async {
+        let archived = await JobsAutoArchive.run(cause: cause, afterFailure: afterFailure, jobs: jobs, mac: mac.id) { due in
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
-            jobs.removeAll { due.contains($0.id) }
-            TaskSeenStore.forget(mac: mac.id, jobs: due)
-        } catch {
-            return
         }
+        jobs.removeAll { archived.contains($0.id) }
     }
 
-    private func load() async {
+    private func load(_ cause: JobsReadCause) async {
         #if DEBUG
         // Simulator screenshots, where no Mac answers (`-KessikSampleTasks`).
         if TaskSamples.any, !archivedList {
@@ -410,6 +403,8 @@ private struct JobsPage: View {
         } else if reading {
             return
         }
+        // A read that follows a failed one is a retry, whatever started it (item 186).
+        let afterFailure = failure != nil
         let token = UUID()
         request = token
         failure = nil
@@ -440,7 +435,7 @@ private struct JobsPage: View {
             failure = notesFailure
             if !archivedList, store.activeMac != nil {
                 TaskSeenStore.observe(result, mac: mac.id)
-                await archiveDone(mac)
+                await archiveDone(mac, cause: cause, afterFailure: afterFailure)
             }
             selection.formIntersection(result.map(\.id))
         } catch {
@@ -449,11 +444,53 @@ private struct JobsPage: View {
         }
         reading = false
         #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
-        await ListReadFixture.active?.didLoad(archivedList ? "archived-jobs" : "jobs") { await load() }
+        await ListReadFixture.active?.didLoad(archivedList ? "archived-jobs" : "jobs") { await load(.refresh) }
         #endif
     }
 }
 
+
+/// What started a Tasks list read (item 186).
+enum JobsReadCause: CaseIterable {
+    /// The page appears (`.task`): the ordinary load.
+    case appear
+    /// Try again or a recovery option on the read status line, or the Tasks page's own reload.
+    case retry
+    /// Pull to refresh on the archive list, or the list fixture's second read.
+    case refresh
+    /// A read after something else: a test job started, the terminal closed, a failed archive, an Undo.
+    case afterAction
+}
+
+/// The one write a Tasks list read makes: the 7-day archive of Done jobs (item 137), with the existing
+/// `job-archive` verb, for each Done job the owner saw 7 days ago or more. A failure stays quiet: a later
+/// load tries again.
+@MainActor
+enum JobsAutoArchive {
+    /// Whether a read may archive: only the page's appearance with no failed read before it (item 186).
+    /// Every retry, refresh and reload only reads (owner, 2026-12-15: "Retry: Always read-only"); the
+    /// archive waits for the next appearance.
+    static func allowed(_ cause: JobsReadCause, afterFailure: Bool) -> Bool {
+        cause == .appear && !afterFailure
+    }
+
+    /// Sends the due Done jobs through `send` when the read may write, and returns the ids archived.
+    static func run(cause: JobsReadCause, afterFailure: Bool, jobs: [Assistant.Job], mac: UUID,
+                    now: Date = .now, defaults: UserDefaults = .standard,
+                    send: ([Int]) async throws -> Void) async -> [Int] {
+        guard allowed(cause, afterFailure: afterFailure) else { return [] }
+        let items = jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac, defaults: defaults) }
+        let due = TaskSeenStore.archiveDue(items, mac: mac, now: now, defaults: defaults)
+        guard !due.isEmpty else { return [] }
+        do {
+            try await send(due)
+        } catch {
+            return []
+        }
+        TaskSeenStore.forget(mac: mac, jobs: due, defaults: defaults)
+        return due
+    }
+}
 
 /// The value that opens the archived jobs list, so the push goes into the stack's path.
 struct ArchivedJobsRoute: Hashable {}
