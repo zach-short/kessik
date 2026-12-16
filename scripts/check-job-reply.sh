@@ -19,6 +19,10 @@
 #    which steps the wall clock back an hour after its first reading, so a deadline timed with the
 #    wall clock fails the pause scenarios, or runs past the 10 second limit of each run; only the
 #    monotonic clock passes.
+# 4. Key tables: each scripts/job-reply/tables/V.txt is the P11 key table of a listed or checked
+#    version. p11-table.pl must read the same table from the saved screens of that version (a cell
+#    marked "recorded" has no saved after screen and must read "missing"), so the table that
+#    p11.sh compares a new version with is the one its screens show (item 140).
 #
 # It exits 0 when every check passes, 1 when one fails, 2 on a usage or setup error.
 set -u
@@ -114,6 +118,28 @@ for s in "$dir"/scenarios/*/; do
 done
 if [ $bad = 0 ]; then
   echo "ok   send: $runs scenarios gave their expected result and keys"
+else
+  fail=1
+fi
+
+# 4. Key tables.
+tables=0
+bad=0
+for table in "$dir"/tables/*.txt; do
+  [ -f "$table" ] || continue
+  v=$(basename "$table" .txt)
+  case "$v" in 2.1.*) tag="v${v##*.}" ;; *) tag="v$(echo "$v" | tr . -)" ;; esac
+  want=$(grep -v "^#" "$table" | awk "NF { print \$1, \$2, (\$4 == \"recorded\" ? \"missing\" : \$3) }")
+  got=$("$perl" "$dir/p11-table.pl" "$dir/fixtures/saved" "$tag")
+  tables=$((tables + 1))
+  if [ "$got" != "$want" ] || [ "$(echo "$want" | wc -l | tr -d " ")" != 22 ]; then
+    echo "FAIL tables: the saved $tag screens do not give the key table in tables/$v.txt"
+    diff <(echo "$want") <(echo "$got") | sed "s/^/     /"
+    bad=$((bad + 1))
+  fi
+done
+if [ $bad = 0 ]; then
+  echo "ok   tables: $tables key tables read the same from their saved screens"
 else
   fail=1
 fi

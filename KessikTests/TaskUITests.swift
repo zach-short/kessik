@@ -2202,3 +2202,425 @@ final class NoteDraftStoreTests: XCTestCase {
         XCTAssertEqual(locked[account].draft, "Kept while locked", "Read again once the phone is unlocked")
     }
 }
+
+/// Item 189: what Home shows through a sequence of reads. A machine is fed the events Shell sees
+/// and answers with what Home would draw. The rules (what the owner may be shown) are computed
+/// here from the events alone; the code under test never sees them.
+@MainActor
+protocol HomeStateMachine {
+    mutating func apply(_ event: HomeStateTests.Event, now: Date)
+    func read(link: AssistantLink.State, kept: HomeKept?, account: AssistantListAccount, now: Date) -> HomeRead
+    func keep(_ kept: HomeKept?, read: HomeRead, account: AssistantListAccount, now: Date) -> HomeKept?
+    var suggestions: Int { get }
+    var failed: Bool { get }
+}
+
+@MainActor
+final class HomeStateTests: XCTestCase {
+    enum Event: Equatable {
+        /// Shell starts a read: the app came forward, Home opened, the link or the account changed.
+        case begin(String)
+        /// No read can run now: the scene is not active or the link is not connected.
+        case stop
+        /// The jobs read succeeded and Home's pick is this task (nil: none) with this job status.
+        case found(String?, String)
+        /// The ranked suggestions arrived (after the notes and the boards).
+        case ranked(Int)
+        /// The read threw.
+        case fail
+        /// The assistant link changed state.
+        case link(AssistantLink.State)
+        /// The owner left Home and came back: Home's own memory starts again.
+        case away
+    }
+
+    struct Case {
+        var name: String
+        var steps: [(minute: Double, event: Event)]
+    }
+
+    struct Screen: Equatable {
+        var state: ListReadState
+        var shown: String?
+        var since: Date?
+        var headline: String
+    }
+
+    nonisolated static let base = Date(timeIntervalSince1970: 1_800_000_000)
+    nonisolated static let empty = "What is on your mind?"
+    nonisolated static func account(_ name: String) -> AssistantListAccount { AssistantListAccount(nil, "agent-\(name)") }
+    /// A job whose look is `status`'s, named by its title. Same title, same job.
+    nonisolated static func task(_ title: String, _ status: String) -> TaskItem {
+        TaskItem(job: Assistant.Job(id: abs(title.hashValue % 10_000) + 1, session: "job-1", repo: "sample-app",
+                                    path: "/work/sample-app", tier: "Default", model: "opus", task: title, status: status,
+                                    lastEvent: nil, updatedAt: "2026-12-15T06:00:00Z", archivedAt: nil))!
+    }
+    nonisolated static func label(_ item: TaskItem?) -> String? { item.map { "\($0.request) [\($0.look.state)]" } }
+    nonisolated static func suggestions(_ n: Int) -> [HomeSuggestion] {
+        (0..<n).map { HomeSuggestion(repo: "other-\($0)", title: "Open item \($0)", reason: "Open in TODO.md",
+                                     destination: .board, priority: 6) }
+    }
+
+    /// The frozen sequences. "W" waits for an answer; the same title "finished" is its result.
+    static let cases: [Case] = [
+        Case(name: "same task read again", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(1)),
+            (10, .begin("A")), (10.2, .found("W", "waiting")), (10.3, .ranked(1))]),
+        Case(name: "first launch", steps: [
+            (0, .link(.connecting)), (0, .begin("A")), (0, .stop),
+            (0.1, .link(.connected)), (0.1, .begin("A")), (0.3, .found("W", "waiting")), (0.4, .ranked(0))]),
+        Case(name: "first launch with nothing open", steps: [
+            (0, .begin("A")), (0.2, .found(nil, "")), (0.3, .ranked(0))]),
+        Case(name: "read fails", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(1)),
+            (30, .begin("A")), (31, .fail)]),
+        Case(name: "away, slow read fails, next read finds it finished", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (60, .begin("A")), (60, .stop),
+            (600, .begin("A")), (601, .fail),
+            (602, .begin("A")), (603, .found("W", "finished")), (603.5, .ranked(0))]),
+        Case(name: "polled, then a read fails", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (30, .found("W", "waiting")), (30, .ranked(0)), (30.5, .begin("A")), (31, .fail)]),
+        Case(name: "link drops and comes back", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (5, .link(.connecting)), (5, .begin("A")), (5, .stop),
+            (6, .link(.connected)), (6, .begin("A")), (6.2, .found("W", "waiting")), (6.3, .ranked(0))]),
+        Case(name: "leave Home and come back, read fails", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (20, .away), (20, .begin("A")), (21, .fail)]),
+        Case(name: "another account", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (5, .begin("B")), (5.2, .found(nil, "")), (5.3, .ranked(0))]),
+        Case(name: "the task ends and nothing is left", steps: [
+            (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(0)),
+            (10, .begin("A")), (10.2, .found(nil, "")), (10.3, .ranked(0))]),
+    ]
+
+    /// What the owner may be shown, from the events only.
+    struct Truth {
+        var account = "A"
+        var task: String?
+        var good: Date?
+        var reading = false
+        var failedSince = false
+        var foundNothing = false
+        var link = AssistantLink.State.connected
+
+        mutating func see(_ event: Event, now: Date) {
+            switch event {
+            case .begin(let name):
+                if name != account { self = Truth(account: name, link: link) }
+                reading = true
+            case .stop: reading = false
+            case .found(let title, let status):
+                task = title.map { HomeStateTests.label(HomeStateTests.task($0, status))! }
+                good = now; failedSince = false; foundNothing = title == nil
+            case .ranked: reading = false
+            case .fail: reading = false; failedSince = true
+            case .link(let state): link = state
+            case .away: break
+            }
+        }
+
+        /// Each rule the screen breaks.
+        func broken(_ screen: Screen) -> [String] {
+            var out = [String]()
+            let settledNothing = foundNothing && !reading && !failedSince && link == .connected
+            if screen.headline == HomeStateTests.empty, !settledNothing {
+                out.append(task != nil ? "empty shown while a task waits" : "empty shown before a read found nothing")
+            }
+            if let task, screen.shown == nil { out.append("the known task vanished (\(task))") }
+            if let shown = screen.shown, shown != task { out.append("wrong task shown (\(shown))") }
+            if screen.shown != nil, screen.state != .live, screen.since != good { out.append("age not from the last good read") }
+            if screen.shown != nil, failedSince || link != .connected, screen.state == .live {
+                out.append("a stale task shown as live")
+            }
+            return out
+        }
+    }
+
+    /// The headline TideHome draws, transcribed from TideHome.headline.
+    static func headline(_ read: HomeRead, suggestions: Int, failed: Bool) -> String {
+        if let item = read.shown { return item.verified ? "README test passed" : item.title }
+        if suggestions == 0 || read.state != .live {
+            return read.missing(connected: true, macError: false, taskReadFailed: failed).title
+        }
+        return "Up next"
+    }
+
+    static func run(_ start: some HomeStateMachine, _ test: Case) -> [(Screen, [String])] {
+        var machine = start
+        var truth = Truth()
+        var kept: HomeKept?
+        var out = [(Screen, [String])]()
+        for (minute, event) in test.steps {
+            let now = base.addingTimeInterval(minute * 60)
+            // TideHome is drawn with `.id(account)`: leaving Home or another account starts its memory again.
+            if event == .away { kept = nil }
+            if case .begin(let name) = event, name != truth.account { kept = nil }
+            machine.apply(event, now: now)
+            truth.see(event, now: now)
+            let who = account(truth.account)
+            let read = machine.read(link: truth.link, kept: kept, account: who, now: now)
+            kept = machine.keep(kept, read: read, account: who, now: now)
+            let screen = Screen(state: read.state, shown: label(read.shown), since: read.since,
+                                headline: headline(read, suggestions: machine.suggestions, failed: machine.failed))
+            out.append((screen, truth.broken(screen)))
+        }
+        return out
+    }
+
+    struct Score: CustomStringConvertible {
+        var steps = 0, wrong = 0, flashes = 0, rules = 0
+        var misses = [String]()
+        var description: String {
+            "\(wrong) wrong steps of \(steps), \(flashes) empty with a task waiting, \(rules) rule breaks"
+        }
+    }
+
+    static func score(_ machine: some HomeStateMachine) -> Score {
+        var score = Score()
+        for test in cases {
+            for (index, (screen, broken)) in run(machine, test).enumerated() {
+                score.steps += 1
+                guard !broken.isEmpty else { continue }
+                score.wrong += 1
+                score.rules += broken.count
+                if broken.contains("empty shown while a task waits") { score.flashes += 1 }
+                score.misses.append("\(test.name) step \(index + 1): \(broken.joined(separator: "; ")) [\(screen.headline)]")
+            }
+        }
+        return score
+    }
+
+    /// Shell and Home on main at 658cbf8, transcribed from Shell.loadTaskBadge and TideHome.
+    struct MainShell: HomeStateMachine {
+        var item: TaskItem?
+        var list = 0
+        var failed = false
+        var account: String?
+        var suggestions: Int { list }
+
+        mutating func apply(_ event: Event, now: Date) {
+            switch event {
+            case .begin(let name):
+                list = 0
+                item = nil // at Home
+                if name != account { item = nil; failed = false; account = name }
+            case .stop: item = nil // the link is not connected
+            case .found(let title, let status): item = title.map { HomeStateTests.task($0, status) }; failed = false
+            case .ranked(let n): list = n
+            case .fail: item = nil; failed = true
+            case .link, .away: break
+            }
+        }
+
+        func read(link: AssistantLink.State, kept: HomeKept?, account: AssistantListAccount, now: Date) -> HomeRead {
+            HomeRead.judge(item: item, suggestions: list, connected: true, link: link, taskReadFailed: failed,
+                           macError: false, kept: kept, account: account)
+        }
+
+        func keep(_ kept: HomeKept?, read: HomeRead, account: AssistantListAccount, now: Date) -> HomeKept? {
+            HomeKept.update(kept, given: item, live: read.state == .live, suggestions: list, account: account, now: now)
+        }
+    }
+
+    func testMainShowsTheEmptyStateWithATaskWaiting() {
+        let start = Date.now
+        let score = Self.score(MainShell())
+        print("r189 main: \(score) in \(Int(Date.now.timeIntervalSince(start) * 1_000_000)) us")
+        score.misses.forEach { print("r189 main miss: \($0)") }
+        XCTAssertGreaterThan(score.flashes, 0, "the frozen set must catch the flash on main")
+    }
+
+    /// Shell and Home after item 189: HomeFeed, judged with its read state and read time.
+    struct FeedShell: HomeStateMachine {
+        enum Mutant { case none, clearAtStart, staleAge }
+        var mutant = Mutant.none
+        var feed = HomeFeed()
+        var suggestions: Int { feed.suggestions.count }
+        var failed: Bool { feed.failed }
+
+        mutating func apply(_ event: Event, now: Date) {
+            switch event {
+            case .begin(let name):
+                feed.begin(HomeStateTests.account(name), enabled: true)
+                if mutant == .clearAtStart { feed.item = nil; feed.suggestions = [] }
+            case .stop: feed.stop()
+            case .found(let title, let status):
+                feed.found(title.map { HomeStateTests.task($0, status) }, at: now, settled: false)
+            case .ranked(let n): feed.ranked(HomeStateTests.suggestions(n))
+            case .fail: feed.fail()
+            case .link, .away: break
+            }
+        }
+
+        private var readAt: Date? { mutant == .staleAge ? nil : feed.readAt }
+
+        func read(link: AssistantLink.State, kept: HomeKept?, account: AssistantListAccount, now: Date) -> HomeRead {
+            HomeRead.judge(item: feed.item, suggestions: suggestions, connected: true, link: link,
+                           taskReadFailed: feed.failed, macError: false, kept: kept, account: account,
+                           reading: feed.pending, readAt: readAt, now: now)
+        }
+
+        func keep(_ kept: HomeKept?, read: HomeRead, account: AssistantListAccount, now: Date) -> HomeKept? {
+            HomeKept.update(kept, given: feed.item, live: [.live, .empty].contains(read.state), suggestions: suggestions,
+                            account: account, now: now, readAt: readAt)
+        }
+    }
+
+    func testHomeNeverShowsEmptyWithATaskWaiting() {
+        let start = Date.now
+        let score = Self.score(FeedShell())
+        print("r189 result: \(score) in \(Int(Date.now.timeIntervalSince(start) * 1_000_000)) us")
+        XCTAssertEqual(score.wrong, 0, score.misses.joined(separator: "\n"))
+    }
+
+    /// The hardest case step by step: what the owner reads.
+    func testAwaySlowFailThenFinished() {
+        let test = Self.cases.first { $0.name.hasPrefix("away") }!
+        let screens = Self.run(FeedShell(), test).map(\.0)
+        XCTAssertFalse(screens.contains { $0.headline == Self.empty })
+        // The read after time away: the waiting task stays, labelled with its last read.
+        XCTAssertEqual(screens[5].state, .checking)
+        XCTAssertEqual(screens[5].shown, "W [needsInput]")
+        XCTAssertEqual(screens[5].since, Self.base.addingTimeInterval(6))
+        // The read failed: old, from the same read.
+        XCTAssertEqual(screens[6].state, .old)
+        XCTAssertEqual(screens[6].since, Self.base.addingTimeInterval(6))
+        // The next read found it finished.
+        XCTAssertEqual(screens[8].state, .live)
+        XCTAssertEqual(screens[8].shown, "W [ready]")
+    }
+
+    /// Restoring the clear at the start of a read, or the age from the first sighting, must fail.
+    func testMutantsScoreWorse() {
+        let clean = Self.score(FeedShell())
+        for mutant in [FeedShell.Mutant.clearAtStart, .staleAge] {
+            let score = Self.score(FeedShell(mutant: mutant))
+            print("r189 mutant \(mutant): \(score)")
+            XCTAssertGreaterThan(score.wrong, clean.wrong, "\(mutant) must fail the frozen set")
+        }
+        XCTAssertGreaterThan(Self.score(FeedShell(mutant: .clearAtStart)).flashes, 0)
+    }
+
+    /// Unseen sequences: seeded random reads as Shell runs them, checked against the rules only.
+    func testUnseenSequences() {
+        struct Rand {
+            var state: UInt64
+            mutating func next(_ n: Int) -> Int {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return Int((z ^ (z >> 31)) % UInt64(n))
+            }
+        }
+        var broken = [String]()
+        var steps = 0
+        for seed in 1...300 {
+            var rand = Rand(state: UInt64(seed))
+            var events = [(minute: Double, event: Event)]()
+            var minute = 0.0
+            var name = "A"
+            var link = AssistantLink.State.connected
+            for _ in 0..<12 {
+                minute += [0.1, 0.5, 2, 30, 300][rand.next(5)]
+                switch rand.next(7) {
+                case 0: name = name == "A" ? "B" : "A"
+                case 1:
+                    link = [AssistantLink.State.connected, .connecting, .idle, .failed("offline")][rand.next(4)]
+                    events.append((minute, .link(link)))
+                case 2: events.append((minute, .away))
+                default: break
+                }
+                events.append((minute, .begin(name)))
+                guard link == .connected else { events.append((minute, .stop)); continue }
+                minute += [0.05, 0.5, 3][rand.next(3)]
+                let title = [nil, "W", "X"][rand.next(3)]
+                let status = ["waiting", "started", "finished", "failed"][rand.next(4)]
+                switch rand.next(5) {
+                case 0: events.append((minute, .fail))
+                case 1: events.append((minute, .found(title, status)))
+                default:
+                    events.append((minute, .found(title, status)))
+                    minute += 0.1
+                    events.append((minute, .ranked(rand.next(3))))
+                    if rand.next(3) == 0 {
+                        // A later attempt of the same read. The clock only moves forward.
+                        minute += 30
+                        events.append((minute, .found(title, status)))
+                        events.append((minute, .ranked(rand.next(3))))
+                    }
+                }
+            }
+            let test = Case(name: "seed \(seed)", steps: events)
+            for (index, (screen, rules)) in Self.run(FeedShell(), test).enumerated() {
+                steps += 1
+                if !rules.isEmpty { broken.append("seed \(seed) step \(index + 1): \(rules) [\(screen.headline)]") }
+            }
+        }
+        print("r189 unseen: \(broken.count) broken of \(steps) steps, seeds 1-300")
+        XCTAssertEqual(broken, [], broken.prefix(5).joined(separator: "\n"))
+    }
+
+    /// The suggestions Shell ranks carry the Mac's id, so a failure the owner already opened
+    /// there is not suggested again (item 163's filter).
+    func testSuggestionsKnowTheMac() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "r189-\(UUID().uuidString)"))
+        let mac = UUID()
+        let job = Assistant.Job(id: 41, session: "job-41", repo: "sample-app", path: "/work/sample-app", tier: "Default",
+                                model: "opus", task: "Fix the login", status: "failed", lastEvent: nil,
+                                updatedAt: "2026-12-15T06:00:00Z", archivedAt: nil)
+        let now = try XCTUnwrap(TaskItem.parse("2026-12-15T07:00:00Z"))
+        func suggested(_ mac: UUID) -> [String] {
+            HomeFeed.suggest(jobs: [job], notes: [], projects: [], pinned: [], boards: [], excluding: nil,
+                             mac: mac, now: now, defaults: defaults).map(\.title)
+        }
+        XCTAssertEqual(suggested(mac), ["Fix the login"], "an unopened failure is suggested")
+        TaskSeenStore.markSeen(mac: mac, job: 41, updatedAt: job.updatedAt, now: now, defaults: defaults)
+        XCTAssertEqual(suggested(mac), [], "a failure opened on this Mac is not suggested again")
+        XCTAssertEqual(suggested(UUID()), ["Fix the login"], "another Mac has its own record")
+        // The mutant that drops the Mac: ranked with no Mac suggests it again.
+        XCTAssertEqual(HomeSuggestion.ranked(jobs: [job], notes: [], projects: [], pinned: [], boards: [], excluding: nil,
+                                             now: now, defaults: defaults).count, 1)
+    }
+
+    /// Home's digest line: only with a last visit and something new besides the task on screen.
+    func testDigestLine() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "r189-\(UUID().uuidString)"))
+        let mac = UUID()
+        func job(_ id: Int, _ title: String, _ updated: String) -> Assistant.Job {
+            Assistant.Job(id: id, session: "job-\(id)", repo: "sample-app", path: "/work/sample-app", tier: "Default",
+                          model: "opus", task: title, status: "waiting", lastEvent: nil, updatedAt: updated, archivedAt: nil)
+        }
+        let seen = job(1, "Old question", "2026-12-14T20:00:00Z")
+        let visit = try XCTUnwrap(TaskItem.parse("2026-12-14T21:00:00Z"))
+        let fresh = job(2, "New question", "2026-12-15T05:00:00Z")
+        let other = job(3, "Another question", "2026-12-15T05:30:00Z")
+        var feed = HomeFeed()
+        feed.begin(Self.account("A"), enabled: true)
+        // No record of a visit: no "since", no line.
+        feed.observe([seen, fresh], rules: nil, mac: mac, defaults: defaults)
+        XCTAssertNil(feed.missed)
+        feed.leave()
+        TaskSeenStore.markSeen(mac: mac, job: 1, updatedAt: seen.updatedAt, now: visit, defaults: defaults)
+        feed.observe([seen, fresh], rules: nil, mac: mac, defaults: defaults)
+        feed.found(TaskItem(job: fresh), at: .now, settled: true)
+        XCTAssertNil(feed.missed, "the only new thing is the task already on screen")
+        feed.observe([seen, fresh, other], rules: nil, mac: mac, defaults: defaults)
+        let missed = try XCTUnwrap(feed.missed)
+        XCTAssertEqual(missed.since, visit)
+        XCTAssertEqual(missed.summary, "3 questions")
+        feed.digestOpened = true
+        XCTAssertNil(feed.missed, "opened once, the line leaves for this visit")
+        feed.leave()
+        feed.observe([seen, fresh, other], rules: nil, mac: mac, defaults: defaults)
+        XCTAssertNotNil(feed.missed, "a new visit shows it again")
+        // Another account starts from nothing.
+        feed.begin(Self.account("B"), enabled: true)
+        XCTAssertNil(feed.missed)
+        XCTAssertNil(feed.item)
+    }
+}

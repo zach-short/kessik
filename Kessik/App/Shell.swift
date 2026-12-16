@@ -586,10 +586,8 @@ struct Shell: View {
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
     @State private var showsHome = TideFocus.startsAtHome
-    @State private var focusTask: TaskItem?
-    @State private var suggestions: [HomeSuggestion] = []
-    @State private var taskReadFailed = false
-    @State private var focusAccount: AssistantListAccount?
+    /// What Home shows, kept across reads (item 189).
+    @State private var feed = HomeFeed()
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, assistantUser) }
     private var atHome: Bool {
         showsHome && tab == .chat && assistantEnabled && chats.state.path.isEmpty && outbox.pending == nil
@@ -700,14 +698,14 @@ struct Shell: View {
             .animation(nil, value: atHome)
             .overlay {
                 if atHome {
-                    TideHome(item: focusAccount == account ? focusTask : nil, taskReadFailed: taskReadFailed,
-                             suggestions: focusAccount == account ? suggestions : [],
+                    TideHome(feed: feed.account == account ? feed : HomeFeed(account: account),
                              header: { topBar },
                              footer: { if !headerNavigation { homeBottomBar } },
                              openChat: { focus in
                                  showsHome = false
                                  if focus { focusChatComposer() }
-                             }, tasks: showHomeTasks, settings: { present(.settings) })
+                             }, tasks: showHomeTasks, settings: { present(.settings) },
+                             openDigest: { feed.digestOpened = true; showHomeTasks(nil) })
                         .id(account)
                         .transition(.opacity)
                 }
@@ -763,7 +761,7 @@ struct Shell: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { profiles.today = .now }
-                else { completions = CompletionTracker() }
+                else { completions = CompletionTracker(); feed.leave() }
             }
             .environment(\.channelAccent, profiles.profile().accent)
             .tint(profiles.profile().accent)
@@ -1058,14 +1056,9 @@ struct Shell: View {
     private func loadTaskBadge() async {
         let source = account
         let watch = chatWatch
-        suggestions = []
-        if atHome { focusTask = nil }
-        if source != focusAccount || !assistantEnabled {
-            tasksWaiting = 0
-            focusTask = nil
-            taskReadFailed = false
-            focusAccount = source
-        }
+        // Item 189: the last known state stays on Home while the read runs.
+        if source != feed.account || !assistantEnabled { tasksWaiting = 0 }
+        feed.begin(source, enabled: assistantEnabled)
         guard assistantEnabled else { return }
         #if DEBUG
         if TaskSamples.any {
@@ -1080,30 +1073,30 @@ struct Shell: View {
                 var old = jobs.first
                 old?.archivedAt = "archived"
                 let current = [old].compactMap { $0 }
-                focusTask = TideFocus.pick(current, mac: nil)
+                feed.found(TideFocus.pick(current, mac: nil), at: .now, settled: false)
                 let boards = [
                     ProjectInspection.OpenItem(repo: "sample-app", title: "Restore the draft after a restart",
                                                source: "Open in TODO.md", modified: 2),
                     ProjectInspection.OpenItem(repo: "sample-site", title: "Check the mobile checkout flow",
                                                source: "Open in PASSOFF.md", modified: 1)
                 ]
-                suggestions = HomeSuggestion.ranked(jobs: current, notes: [], projects: boards.map(\.repo),
-                                                    pinned: ["sample-site"], boards: boards, excluding: nil)
+                feed.ranked(HomeSuggestion.ranked(jobs: current, notes: [], projects: boards.map(\.repo),
+                                                  pinned: ["sample-site"], boards: boards, excluding: nil))
                 return
             }
             #endif
-            focusTask = TideFocus.pick(jobs, mac: nil)
-            suggestions = HomeSuggestion.ranked(jobs: jobs, notes: TaskSamples.notes, projects: [],
-                                                pinned: [], boards: [], excluding: focusTask?.repo)
+            feed.found(TideFocus.pick(jobs, mac: nil), at: .now, settled: false)
+            feed.ranked(HomeSuggestion.ranked(jobs: jobs, notes: TaskSamples.notes, projects: [],
+                                              pinned: [], boards: [], excluding: feed.item?.repo))
             return
         }
         #endif
-        guard scenePhase == .active, let mac = store.activeMac else { return }
+        guard scenePhase == .active, let mac = store.activeMac else { feed.stop(); return }
         guard assistant.state == .connected else {
             if let watch {
                 chats.taskUpdate = .init(watch: watch, jobs: [], attempt: 0, failed: true)
             }
-            focusTask = nil
+            feed.stop()
             return
         }
         do {
@@ -1150,8 +1143,8 @@ struct Shell: View {
                     }
                 }
                 guard !Task.isCancelled, account == source else { return }
-                focusTask = picked
-                taskReadFailed = false
+                feed.found(picked, at: .now, settled: !atHome)
+                feed.observe(jobs, rules: rules, mac: mac.id)
                 if atHome, attempt == 0 {
                     notes = (try? await assistant.call(AssistantReply.Tasks.self, to: mac, user: assistantUser,
                                                           "tasks", payload: ["filter": "all"]).tasks) ?? []
@@ -1161,10 +1154,10 @@ struct Shell: View {
                     guard !Task.isCancelled, account == source else { return }
                 }
                 if atHome {
-                    suggestions = HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: projects,
-                                                        pinned: rules.pins, boards: boards, excluding: picked?.repo)
+                    feed.ranked(HomeFeed.suggest(jobs: jobs, notes: notes, projects: projects, pinned: rules.pins,
+                                                 boards: boards, excluding: picked?.repo, mac: mac.id))
                 }
-                let following = atHome && focusTask?.look.state == .working
+                let following = atHome && feed.item?.look.state == .working
                 if let update, let delay = update.delay {
                     if attempt == 300 || Date.now >= followUntil {
                         chats.taskUpdate = .init(watch: update.watch, jobs: [], attempt: attempt, failed: true)
@@ -1181,8 +1174,7 @@ struct Shell: View {
             if let watch, watch == chatWatch {
                 chats.taskUpdate = .init(watch: watch, jobs: [], attempt: 0, failed: true)
             }
-            focusTask = nil
-            taskReadFailed = true
+            feed.fail()
         }
     }
     #endif

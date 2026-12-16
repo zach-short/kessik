@@ -56,7 +56,9 @@ enum JobReply {
     static let refusedCategories: Set<Unicode.GeneralCategory> = [
         .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned,
     ]
-    static let leadingRefused: Set<Character> = ["/", "!", "#", "&", "?"]
+    /// Read on the first Unicode scalar, as the Mac script reads its first code point: a `/` plus a
+    /// combining mark is one grapheme that is not `/`, but its first scalar is (item 140, N1).
+    static let leadingRefused: Set<Unicode.Scalar> = ["/", "!", "#", "&", "?"]
 
     /// The text to send, trimmed, or why it cannot go.
     static func check(_ raw: String) -> Result<String, TextProblem> {
@@ -67,10 +69,10 @@ enum JobReply {
             return .failure(.badCharacter)
         }
         if text.unicodeScalars.count > maxLength { return .failure(.tooLong) }
-        if let first = text.first, leadingRefused.contains(first) { return .failure(.leadingCommand) }
+        if let first = text.unicodeScalars.first, leadingRefused.contains(first) { return .failure(.leadingCommand) }
         if text.unicodeScalars.first?.properties.generalCategory == .decimalNumber { return .failure(.leadingDigit) }
         if text.hasSuffix("\\") { return .failure(.trailingBackslash) }
-        if text.contains("@") { return .failure(.fileReference) }
+        if text.unicodeScalars.contains("@") { return .failure(.fileReference) }
         return .success(text)
     }
 
@@ -81,15 +83,17 @@ enum JobReply {
     }
 
     /// Splits the output of `Tmux.styledPaneCommand`: the version on its first line (nil when the
-    /// line is missing or empty) and the capture after it.
+    /// line is missing or empty) and the capture after it. The line holds the executable path under
+    /// the versions folder, which `version(fromPath:)` reads; a path it cannot read gives nil.
     static func paneRead(_ output: String) -> (version: String?, capture: String) {
         let head = Tmux.paneVersionMarker + " "
         guard output.hasPrefix(head) else { return (nil, output) }
         let end = output.firstIndex(of: "\n") ?? output.endIndex
+        // Not trimmed: the script reads the path as lsof prints it, so "2.1.346 " is no version here
+        // either (item 140 review, F1).
         let version = output[output.index(output.startIndex, offsetBy: head.count)..<end]
-            .trimmingCharacters(in: .whitespaces)
         let capture = end < output.endIndex ? String(output[output.index(after: end)...]) : ""
-        return (version.isEmpty ? nil : version, capture)
+        return (JobReply.version(fromPath: String(version)), capture)
     }
 
     // MARK: Classifier
@@ -110,15 +114,33 @@ enum JobReply {
     /// the transcript starts at the left edge.
     static let optionPattern = #"^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)"#
     /// The Claude Code versions whose dialogs and keys proof P11 recorded (2.1.345 in item 113,
-    /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2). A pane that runs any other version
+    /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2, 2.1.348 by
+    /// scripts/job-reply/p11.sh in item 140). A pane that runs any other version
     /// gets no reply: the script refuses it, and the sheet shows no field.
-    static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346"]
+    static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346", "2.1.348"]
 
     /// Whether a version read from the pane's process is one that P11 checked. No version, or
     /// one not on the list, is not.
     static func versionChecked(_ version: String?) -> Bool {
         guard let version else { return false }
         return claudeVersions.contains(version)
+    }
+    /// The path of a Claude Code executable under the versions folder: the version file itself
+    /// (2.1.346 and before), or, since 2.1.347, the app bundle that the version file links to,
+    /// `bundles/<version>@<build>/claude.app/Contents/MacOS/claude`. lsof names the bundle, so
+    /// without the second form every version from 2.1.347 on reads as unchecked (item 140). The
+    /// version is group 1 or group 2. Anything else, a longer name included, is no version.
+    static let versionPathPattern = #"^(?:([0-9]+\.[0-9]+\.[0-9]+)|bundles/([0-9]+\.[0-9]+\.[0-9]+)@[0-9a-f]+\.[0-9a-f]+/claude\.app/Contents/MacOS/claude)\z"#
+
+    /// The version that an executable path under the versions folder runs, read as the send
+    /// script reads it, or nil.
+    static func version(fromPath path: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: versionPathPattern),
+              let match = regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) else { return nil }
+        for group in 1...2 {
+            if let range = Range(match.range(at: group), in: path) { return String(path[range]) }
+        }
+        return nil
     }
     /// A full rule line, as above and below the input box.
     static let rulePattern = #"^\s*─{20,}\s*$"#
@@ -437,6 +459,7 @@ enum JobReply {
     my $OPTION = '\#(optionPattern)'; $OPTION = qr/$OPTION/;
     my $RULE = '\#(rulePattern)'; $RULE = qr/$RULE/;
     my %VERSIONS = map { $_ => 1 } (\#(Tmux.perlList(claudeVersions)));
+    my $VERPATH = q'\#(versionPathPattern)'; $VERPATH = qr/$VERPATH/;
     my $BOX = "❯\x{A0}";
     sub now { return clock_gettime(CLOCK_MONOTONIC); }
     sub done { print "$MARK $_[0]\n"; exit 0; }
@@ -523,7 +546,8 @@ enum JobReply {
     my $dir = "$home/\#(Tmux.claudeVersionsFolder)";
     my $exe = out($LSOF, '-a', '-p', $pid, '-d', 'txt', '-Fn');
     my ($path) = defined $exe ? $exe =~ /^n(.*)$/m : ();
-    done('not-sent identity') unless defined $path && index($path, $dir) == 0 && $VERSIONS{substr($path, length $dir)};
+    my $ver = defined $path && index($path, $dir) == 0 && substr($path, length $dir) =~ $VERPATH ? ($1 // $2) : undef;
+    done('not-sent identity') unless defined $ver && $VERSIONS{$ver};
     my $t0 = now();
     my ($s0, undef, undef, $above0) = read_pane($pane);
     done('not-sent screen') unless $s0 eq 'idle-empty';

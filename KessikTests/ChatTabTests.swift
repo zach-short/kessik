@@ -1954,3 +1954,152 @@ final class ChatRecallTests: XCTestCase {
 private extension Assistant.Conversation {
     func account(in history: [ChatRecallBench.Chat]) -> String? { history.first { $0.id == id }?.account }
 }
+
+/// Item 190: a remembered number matches however it was written. The history is disposable: one
+/// chat per number, then chats that hold the same number inside a longer token (a version, a
+/// year, a bigger count) or a near word, which must not match.
+enum ChatRecallNumberBench {
+    struct Case { var query: String; var target: Int? }
+
+    static func chat(_ id: Int, _ title: String, _ text: String, _ day: Int = 5) -> ChatRecallBench.Chat {
+        ChatRecallBench.Chat(id: id, title: title, updatedAt: String(format: "2026-12-%02dT09:00:00Z", day),
+                             lines: ["Can you help me with this?", text, "Thanks."])
+    }
+
+    static let history: [ChatRecallBench.Chat] = [
+        chat(301, "Atlas rollout", "We agreed on four deploys a week for Atlas, none on Friday."),
+        chat(302, "Harbor invoices", "12 invoices are still unpaid from the Harbor client."),
+        chat(303, "Harbor taxes", "The accountant meets us on the second of March about the Harbor taxes."),
+        chat(304, "Birch office", "Ninth floor walkthrough for the Birch office, bring the lease."),
+        chat(305, "Larkspur dinner", "Reserve a table for 8 at Larkspur on the 15th."),
+        chat(306, "Meridian concert", "Twenty one tickets are left for the Meridian concert."),
+        chat(307, "Quillfeather costs", "Third quarter review: cut 30 percent of the Quillfeather hosting."),
+        chat(308, "Sparrow release", "The 1st release candidate of Sparrow needs the signing fix."),
+        chat(309, "Tern standup", "Keep the Tern standup to fifteen minutes."),
+        chat(310, "Pelican beta", "Open the Pelican beta to 100 users."),
+        chat(311, "Osprey lease", "The thirty-first of January is the Osprey deadline."),
+        chat(312, "Wren roof", "We got seven bids for the Wren roof."),
+        chat(313, "Project Two", "The 4th deploy needs a rollback plan for Project Two."),
+        // Chats that hold the numbers inside other tokens, or near words.
+        chat(321, "Atlas notes", "Atlas v4.2 shipped on 2026-12-05 with 24 builds, the 42nd review and fourteen deploys.", 9),
+        chat(322, "Harbor reminders", "Harbor sent 120 invoices in 2012; the twelfth reminder is a form letter.", 9),
+        chat(323, "Harbor tax forms", "Forms for the Harbor taxes: secondary filing, sec 2.1, 2nd floor office.", 9),
+        chat(324, "Birch lease", "Birch lease on the 19th floor, 90 desks, ninety days notice, 9.5 percent.", 9),
+        chat(325, "Larkspur menu", "Larkspur menu: 80 covers, eighth course, 18 tables, the 150th guest.", 9),
+        chat(326, "Meridian tour", "Meridian tour: 201 tickets, twenty tickets, 21.5 euro fee, 2021 dates.", 9),
+        chat(327, "Quillfeather plan", "Quillfeather quarter plan: 300 percent growth, thirteen hosts, 3.0 release.", 9),
+        chat(328, "Sparrow notes", "Sparrow 11 release notes, the 21st candidate and the 31 fixes.", 9),
+        chat(329, "Tern duties", "Tern standup at 15:30, 150 minutes, fifty minutes, fifth floor.", 9),
+        chat(330, "Pelican list", "Pelican beta has 1000 users, 10 groups, ten testers, the 100th bug.", 9),
+        chat(331, "Osprey dates", "Osprey: 131 dates, 3rd of 31 slots, the thirteenth, thirtieth of June.", 9),
+        chat(332, "Wren parts", "Wren roof 7.5 m, 17 tiles, seventeen bolts, 70 nails, the seventh gate.", 9),
+        chat(333, "Project Twenty", "The fourth deploy for project 24 and project 20 and v4.2 slipped.", 9),
+        chat(334, "Project Twelve", "Project 12 had a fourth deploy for project 2012 on the 42nd.", 9),
+    ]
+
+    /// Frozen before the code (sha256 in the item's close-out). Digits to words, words to digits, ordinals.
+    static let frozen: [Case] = [
+        .init(query: "4 deploys atlas", target: 301), .init(query: "twelve invoices harbor", target: 302),
+        .init(query: "12 invoices harbor", target: 302), .init(query: "2nd of march accountant", target: 303),
+        .init(query: "second march taxes", target: 303), .init(query: "9th floor birch", target: 304),
+        .init(query: "table for eight larkspur", target: 305), .init(query: "fifteenth larkspur", target: 305),
+        .init(query: "21 tickets meridian", target: 306), .init(query: "twenty-one tickets meridian", target: 306),
+        .init(query: "3rd quarter quillfeather", target: 307), .init(query: "thirty percent hosting", target: 307),
+        .init(query: "first release candidate sparrow", target: 308), .init(query: "15 minutes tern", target: 309),
+        .init(query: "one hundred users pelican", target: 310), .init(query: "31st osprey", target: 311),
+        .init(query: "7 bids wren roof", target: 312), .init(query: "the fouth deploy for project 2", target: 313),
+        .init(query: "four deploys atlas", target: 301), .init(query: "8 table larkspur", target: 305),
+    ]
+
+    static func score(_ cases: [Case], search: (String) -> [Int]) -> (found: Int, first: Int, wrong: Int) {
+        var found = 0, first = 0, wrong = 0
+        for c in cases {
+            let ids = search(c.query)
+            guard let target = c.target, let at = ids.firstIndex(of: target) else { wrong += ids.count; continue }
+            found += 1
+            if at == 0 { first += 1 }
+            wrong += at
+        }
+        return (found, first, wrong)
+    }
+}
+
+@MainActor
+final class ChatRecallNumberTests: XCTestCase {
+    private let owner = AssistantListAccount(nil, "agent")
+
+    private func model(_ history: [ChatRecallBench.Chat] = ChatRecallNumberBench.history) -> EarlierChatsModel {
+        var model = EarlierChatsModel(account: owner)
+        model.accept(list: history.map(\.conv), from: owner)
+        for chat in history {
+            let lines = chat.lines.enumerated().map {
+                ChatRecall.Line(id: chat.id * 100 + $0.offset, mine: $0.offset % 2 == 0, text: $0.element, at: chat.updatedAt)
+            }
+            model.accept(lines: lines, conv: chat.id, updatedAt: chat.updatedAt, from: owner)
+        }
+        return model
+    }
+
+    private func ids(_ m: EarlierChatsModel, _ query: String) -> [Int] {
+        m.results(m.list(fallback: [], fallbackAccount: nil), query: query).map(\.conv.id)
+    }
+
+    func testFrozenNumberQueriesFindTheChatOnTheFirstRow() {
+        let m = model()
+        let s = ChatRecallNumberBench.score(ChatRecallNumberBench.frozen) { ids(m, $0) }
+        for c in ChatRecallNumberBench.frozen where ids(m, c.query).first != c.target { print("R190 miss \(c.query) -> \(ids(m, c.query))") }
+        print("R190 frozen \(ChatRecallNumberBench.frozen.count): found \(s.found) first \(s.first) wrong opens \(s.wrong)")
+        XCTAssertEqual(s.found, ChatRecallNumberBench.frozen.count)
+        XCTAssertEqual(s.first, ChatRecallNumberBench.frozen.count)
+        XCTAssertEqual(s.wrong, 0)
+    }
+
+    /// Written after the method was frozen (the same history, new wordings), before the first run of
+    /// this set. It reports; the first-row count and the wrong opens are asserted loosely.
+    func testUnseenNumberQueries() {
+        let unseen: [ChatRecallNumberBench.Case] = [
+            .init(query: "ninth floor birch office", target: 304), .init(query: "9th birch office", target: 304),
+            .init(query: "tickets twenty one concert", target: 306), .init(query: "30 percent quillfeather", target: 307),
+            .init(query: "pelican 100 users", target: 310), .init(query: "seven bids", target: 312),
+            .init(query: "thirty first january osprey", target: 311), .init(query: "1st sparrow", target: 308),
+            .init(query: "fifteen tern standup", target: 309), .init(query: "eight larkspur 15th", target: 305),
+            .init(query: "second march harbor", target: 303), .init(query: "twelve harbor unpaid", target: 302),
+            .init(query: "forth deploy project two", target: 313), .init(query: "4th deploy rollback", target: 313),
+            .init(query: "fourth deploy atlas", target: nil),
+        ]
+        let m = model()
+        let s = ChatRecallNumberBench.score(unseen) { ids(m, $0) }
+        print("R190 unseen \(unseen.count): found \(s.found) first \(s.first) wrong opens \(s.wrong)")
+        XCTAssertGreaterThanOrEqual(s.first, 13)
+    }
+
+    func testANumberIsAWholeTokenNotADigitInsideAnotherNumber() {
+        let m = model()
+        // 4 is in v4.2, 24, 42nd and fourteen; 2 is in 2026, 24, 2.1 and 2012; none of them match.
+        XCTAssertEqual(ids(m, "4 deploys"), [301])
+        XCTAssertEqual(ids(m, "2 project"), [313])
+        XCTAssertFalse(ids(m, "four").contains(321))
+        XCTAssertFalse(ids(m, "12 reminder").contains(322))
+        XCTAssertEqual(ids(m, "9 floor"), [])
+        XCTAssertEqual(ids(m, "ninth floor"), [304])
+        XCTAssertEqual(ids(m, "3 slots"), [])
+    }
+
+    func testNearSpellingDoesNotTurnForIntoFour() {
+        let m = model()
+        let one = model([ChatRecallNumberBench.chat(340, "Plan", "We will deploy four times.")])
+        XCTAssertEqual(ids(one, "for"), [])
+        XCTAssertEqual(ids(one, "4 deploy"), [340])
+        XCTAssertFalse(ids(m, "deploys for atlas").isEmpty)
+        // A near spelling of a number word still finds the number.
+        XCTAssertEqual(ids(m, "fouth deploy project 2").first, 313)
+        XCTAssertEqual(ids(m, "eigth course"), [325])
+    }
+
+    func testQueriesWithoutNumbersAreUnchanged() {
+        let m = model()
+        XCTAssertEqual(ids(m, "kessik"), [])
+        XCTAssertEqual(ids(m, "quillfeather hosting"), [307])
+        XCTAssertEqual(ids(m, "harbor client"), [302])
+    }
+}
