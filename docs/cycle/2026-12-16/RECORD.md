@@ -64,3 +64,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 ## Next actions
 
 Read each worker result, verify its central claim directly, then assign the next most valuable piece.
+
+## Lessons about coordination
+
+- 2026-12-16, Antigravity headless runs: `agy -p --mode auto` without `--sandbox` auto-denies file reads in print mode, so the worker ends at once with a plausible "SUCCESS" status and no work (first N1 run: 14.5 s, 23.7k tokens wasted). `--mode auto --sandbox` allows edits, shell, and nested `agy -p` and `claude -p` calls. A coordinator must check commits, not the status field.
