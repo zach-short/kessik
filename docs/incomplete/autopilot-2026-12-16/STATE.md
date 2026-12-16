@@ -16,7 +16,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - End: 2026-12-16 10:29 EST.
 - Usage: weekly 8% at 02:29 EST. Stop launches at 33% (25 points). Five-hour window: not reported, so no freeze reading; enforce time.
-- Agents: 6 active, at most 4 builders. Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
+- Agents: 6 active, at most 5 builders (owner raised from 4 at ~04:05 EST: "raise to 5 builders"). Heavy builds: xcode slot (iPhone 17) and xcode-sim2 slot (Kessik Gate 2, derived data DerivedData-kessik-gate2), one each.
 - Fix rounds per row: 2. Builder questions per row: 3.
 - Wake: 1800 s while agents run.
 
@@ -41,6 +41,7 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 | 140 | Significant (reply send gate) | Opus 5.5 medium | Deep (Fable 5.2 high) | claimed 02:45 |
 | 141 | Critical (sandbox escape) | Opus 5.5 medium, scope first | Deep (Fable 5.2 high) | claimed 02:45 |
 | 189 | Standard (Home state) | Opus 5.5 medium | builder evidence, combined check | new row, claimed 03:25 |
+| hs108 | Critical (permission answers) | Opus 5.5 medium, worktree /Users/zachshort/Developer/home-server-row-108-build | Deep (Fable 5.2 high) | claimed ~04:05, local only |
 | 129 | Standard UI | Sonnet 5.5 medium | gates (UI) | waits 128 |
 
 ## Agents
@@ -71,6 +72,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~03:05 EST: the owner ran `make bridge-install` (installed 966f12c, bridge up, breaker on) and `make assistant-install` on the mini. Checked after: bridge status ok, key pin ok; ~/Developer/sandbox/jobs empty; kessik-test has no stale worktrees (N3 clear). Claude Code installed is 2.1.348; item 230's trust answer reads the 2.1.346 dialog, so a start may return needs-trust (safe: no key sent). Remaining P5 step: the owner taps Jobs > Start a test job > Preview > Start in Kessik Home (item 144).
 
 - ~03:25 EST: owner: "gave trust" (folder trust of ~/Developer/sandbox/jobs). P5 still needs the signed start from the phone.
+
+- ~03:50 EST: owner asked whether more can run in parallel; then "you can also use the simulator/xcode compiler on the macbook", "update xcode on the mac if needed", "raise to 5 builders".
+- P5 found already run (job 21, 02:37 EST); my 03:05 check missed it and I wrongly asked the owner to tap again. Recorded in home-server item 173, closed COMMITTED c9b736b (local commit dfdca48, not pushed: home-server's only remote is the deploy repository).
+- MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
 
 ## Owner decisions waiting
 
