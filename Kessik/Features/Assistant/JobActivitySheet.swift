@@ -51,6 +51,17 @@ struct JobActivityTarget: Identifiable, Equatable {
         self.activity = activity
     }
 
+    /// The state word the page shows over the activity line, or nil for the activity's own word.
+    /// The rule is `TaskLook.finishedWord`, the same one the task list and the Home digest use
+    /// (item 192): "Ready for review" only after a readable check passed.
+    var stateWord: String? {
+        TaskLook.finishedWord(status: activity.status, verified: verified, reviewed: reviewed)
+            ?? (verified && reviewed ? "Test passed" : nil)
+    }
+
+    /// The word the page draws for the state: the override above, else the activity's own word.
+    var shownWord: String { stateWord ?? activity.look.word }
+
     /// True while the job runs or waits: only then does its tmux session exist.
     static func canHaveSession(status: String) -> Bool {
         let stage = JobLook(status: status).stage
@@ -880,9 +891,7 @@ struct JobActivitySheet: View {
                 }
                 if question?.setup != true {
                     AgentActivityView(activity: activity, form: .full,
-                                  stateWord: target.verified && target.reviewed ? "Test passed" :
-                                      embedded && activity.status == "finished" && !target.reviewed
-                                      ? "Ready for review" : nil, onOpenTerminal: onOpenTerminal)
+                                  stateWord: target.stateWord, onOpenTerminal: onOpenTerminal)
                 }
                 if question == nil { answerSection }
                 if activity.status == "started", embedded {

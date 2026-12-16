@@ -526,4 +526,105 @@ final class TaskLineTests: XCTestCase {
         let waiting = [TaskItem(job: Self.a)!, TaskItem(job: Self.b)!]
         XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: [notice(1, "needs_input", job: 41)]).map(\.jobID), [42])
     }
+
+    // MARK: Item 192: one word for one state
+
+    struct WordCase: CustomStringConvertible {
+        var status: String, event: String?, verified: Bool, reviewed: Bool, embedded: Bool
+        var description: String {
+            "\(status)/\(event ?? "-") verified=\(verified) reviewed=\(reviewed) embedded=\(embedded)"
+        }
+    }
+
+    /// Every job state the owner can meet: running, waiting, finished with and without a readable
+    /// check, verified, reviewed, embedded or not. Verified applies to a finished job only.
+    static var wordCases: [WordCase] {
+        var cases: [WordCase] = []
+        for (status, event) in [("approved", nil), ("started", nil), ("waiting", "needs"), ("waiting", "stop"),
+                                ("finished", nil), ("failed", nil)] as [(String, String?)] {
+            for verified in [false, true] where status == "finished" || !verified {
+                for reviewed in [false, true] {
+                    for embedded in [false, true] {
+                        cases.append(WordCase(status: status, event: event, verified: verified,
+                                              reviewed: reviewed, embedded: embedded))
+                    }
+                }
+            }
+        }
+        return cases
+    }
+
+    /// The item as the list draws it: a verified result the way `JobStart.reporting` shapes it,
+    /// and a reviewed one as the owner's seen record shapes it.
+    static func wordItem(_ c: WordCase) -> TaskItem {
+        var item = TaskItem(job: job(7, "Fix the sort order", status: c.status, event: c.event))!
+        if c.verified {
+            item.verified = true
+            if !c.reviewed { item.look = TaskLook(state: .ready) }
+        }
+        return c.reviewed ? item.seen(item.updatedAt) : item
+    }
+
+    /// The word of the Home digest for the item, or nil when the digest does not list it.
+    static func digestWord(_ item: TaskItem) -> String? {
+        let digest = TaskDigest.make([item], account: AssistantListAccount(nil, "agent"), since: nil)
+        if let entry = (digest.needs + digest.progress).first { return entry.kind.word }
+        return digest.working > 0 ? "Working" : nil
+    }
+
+    /// Where the three surfaces differ for one case: the list word against the page word, and the
+    /// digest word against the list word when the digest lists the job.
+    static func disagreements(_ c: WordCase) -> [String] {
+        let item = wordItem(c)
+        let list = item.stateWord ?? ""
+        let target = JobActivityTarget(item: item)!
+        let page = target.shownWord
+        var found: [String] = []
+        if list != page { found.append("list \"\(list)\" page \"\(page)\"") }
+        if let digest = digestWord(item), digest != list { found.append("list \"\(list)\" digest \"\(digest)\"") }
+        return found
+    }
+
+    /// The table: for every finished state the list, the Home digest and the page say one word, and
+    /// "Ready for review" appears only when a readable check passed and the owner has not reviewed.
+    func testTheListTheDigestAndThePageSayOneWordForAFinishedJob() {
+        let finished = Self.wordCases.filter { $0.status == "finished" }
+        XCTAssertEqual(finished.count, 8)
+        for c in finished {
+            XCTAssertEqual(Self.disagreements(c), [], c.description)
+            let item = Self.wordItem(c)
+            let words = [item.stateWord, JobActivityTarget(item: item)!.shownWord, Self.digestWord(item)].compactMap { $0 }
+            XCTAssertEqual(words.contains("Ready for review"), c.verified && !c.reviewed, "\(c) \(words)")
+            let expected = c.reviewed ? (c.verified ? "Test passed" : "Done") : (c.verified ? "Ready for review" : "Finished")
+            XCTAssertEqual(item.stateWord, expected, c.description)
+        }
+    }
+
+    /// The hardest case: a finished job with no readable check, as the list reads it from the jobs
+    /// list and as the digest counts it. A mutant that maps `finished` to `.ready` fails here.
+    func testAFinishedJobWithNoReadableCheckIsNotReadyForReview() throws {
+        let item = try XCTUnwrap(TaskItem(job: Self.job(7, "Fix it", status: "finished", event: nil)))
+        XCTAssertEqual(item.look.state, .finished)
+        XCTAssertEqual(item.stateWord, "Finished")
+        XCTAssertEqual(Self.digestWord(item), "Finished")
+        let digest = TaskDigest.make([item], account: AssistantListAccount(nil, "agent"), since: nil)
+        XCTAssertEqual(digest.summary, "1 finished")
+        XCTAssertTrue(TaskScope.today.includes(item, now: .now))
+        // The word of a verified result that waits for review is unchanged.
+        var checked = item
+        checked.verified = true
+        checked.look = TaskLook(state: .ready)
+        XCTAssertEqual(checked.stateWord, "Ready for review")
+        XCTAssertEqual(TaskDigest.make([checked], account: AssistantListAccount(nil, "agent"), since: nil).summary, "1 ready for review")
+    }
+
+    /// Words of the other states still differ between the page and the list (the page keeps the
+    /// card's words). Frozen so a change shows; item 192 owns only the finished states.
+    func testTheOtherStatesKeepTheirKnownPageWords() {
+        let rest = Self.wordCases.filter { $0.status != "finished" && !Self.disagreements($0).isEmpty }
+        XCTAssertEqual(rest.count, 12)
+        XCTAssertEqual(Set(rest.map(\.status)), ["approved", "waiting", "failed"])
+        XCTAssertEqual(Set(Self.wordCases.filter { $0.status == "started" || $0.event == "stop" }
+            .flatMap { Self.disagreements($0) }), [])
+    }
 }
