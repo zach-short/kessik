@@ -3,7 +3,7 @@ import SwiftUI
 #if !PREVIEW_CHECK
 @main
 struct KessikMac: App {
-    @StateObject private var workspace = Workspace()
+    @StateObject private var workspace = Workspace.configured()
     var body: some Scene {
         Window("Kessik", id: "workspace") {
             WorkflowDesk(store: workspace).frame(minWidth: 850, minHeight: 590)
@@ -46,6 +46,7 @@ struct WorkflowDesk: View {
     @ObservedObject var store: Workspace
     @State private var query = ""
     @State private var deleting = false
+    @State private var activity = false
     @State private var editingBrief = false
     @FocusState private var focus: Field?
     @Environment(\.colorScheme) private var scheme
@@ -56,10 +57,23 @@ struct WorkflowDesk: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.tooLarge {
+                Label(PairError.tooLarge.localizedDescription, systemImage: "exclamationmark.triangle").padding()
+            }
+            if store.connecting {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Reading workflows from mini...")
+                }.padding()
+            }
             if let message = store.storageError {
                 HStack {
                     Label(message, systemImage: "exclamationmark.triangle")
-                    Button("Retry") { store.retryStorage() }
+                    if store.conflict {
+                        Button("Keep a copy and reload") { store.keepCopyAndReload() }
+                    } else {
+                        Button("Retry") { store.retryStorage() }
+                    }
                 }.padding()
             }
             HStack(spacing: 0) {
@@ -79,12 +93,14 @@ struct WorkflowDesk: View {
                 } else {
                     welcome
                 }
-            }.disabled(store.locked)
+            }.disabled(store.locked || store.openingTerminal)
         }
         .background(scheme == .dark ? Color(red: 0.079, green: 0.095, blue: 0.122) : Color(nsColor: .windowBackgroundColor))
         .tint(accent)
         .onChange(of: store.current?.id) { editingBrief = false }
         .onChange(of: store.current?.prompt) { editingBrief = false }
+        .task { if store.paired && !store.connected { await store.connect() } }
+        .sheet(isPresented: $activity) { MiniActivity(store: store) }
         .sheet(item: $store.review) { ticket in review(ticket) }
         .confirmationDialog("Remove this workflow and its saved text?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Remove workflow", role: .destructive) { store.removeCurrent() }
@@ -97,14 +113,26 @@ struct WorkflowDesk: View {
                 .frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 18))
                 .accessibilityHidden(true)
             Text("What would you like to change?").font(.system(size: 29, weight: .medium, design: .serif))
-            Text("Choose a project and write a request. Draft a brief on this Mac or review it for a coding agent.")
+            Text(store.paired
+                ? "Choose a project on this Mac. The mini saves your workflows and drafts a brief with its local model."
+                : "Choose a project and write a request. Draft a brief on this Mac or review it for a coding agent.")
                 .font(.system(size: 16)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Choose project...") { choose() }.controlSize(.large).buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.73, green: 0.24, blue: 0.18))
-            Label("Kessik saves drafts on this Mac. You choose which text to share.", systemImage: "lock")
+            Label(store.paired
+                ? "The mini receives the project path, checkout details, request, instructions and any file you attach over SSH."
+                : "Kessik saves drafts on this Mac. You choose which text to share.", systemImage: "lock")
                 .foregroundStyle(.secondary)
             if let notice = store.notice { Text(notice) }
         }.frame(maxWidth: 500).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var pairStatus: String {
+        if store.connecting { return "Connecting to mini" }
+        if !store.connected { return store.saving ? "Edits on this Mac" : "Mini unavailable" }
+        if store.tooLarge { return "Edits on this Mac" }
+        if store.saving { return "Saving to mini..." }
+        return store.workflows.isEmpty ? "Mini connected" : "Saved on mini"
     }
 
     private var sidebar: some View {
@@ -116,6 +144,19 @@ struct WorkflowDesk: View {
                     .help("Choose a project (Command-O)").accessibilityLabel("Choose a project")
                     .keyboardShortcut("o")
             }.padding(.horizontal, 6)
+            if store.paired {
+                HStack {
+                    Label(pairStatus,
+                          systemImage: "macmini").fontWeight(.medium)
+                    Spacer()
+                    Button { Task { await store.connect() } } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).disabled(store.saving || store.busy)
+                        .accessibilityLabel("Reload workflows from mini").help("Reload workflows from mini")
+                }.padding(.horizontal, 6)
+                Button { activity = true } label: {
+                    Label("Task activity", systemImage: "list.bullet.rectangle").frame(maxWidth: .infinity, minHeight: 25)
+                }.keyboardShortcut("t", modifiers: [.command, .shift])
+            }
             Button { reuse() } label: {
                 Label("New workflow", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 27)
             }.keyboardShortcut("n").help("Reuse this project, its instructions and destination with a blank request")
@@ -206,23 +247,25 @@ struct WorkflowDesk: View {
                 HStack {
                     if store.busy {
                         ProgressView().controlSize(.small)
-                        Text("Drafting on this Mac...")
+                        Text(store.paired ? "Drafting on mini..." : "Drafting on this Mac...")
                         Button("Stop") { store.cancel() }.keyboardShortcut(.cancelAction)
                     } else {
-                        Button(work.suggestion.isEmpty ? "Draft locally" : "Draft again") { store.draft() }
+                        Button(store.paired ? "Draft on mini" : (work.suggestion.isEmpty ? "Draft locally" : "Draft again")) { store.draft() }
                             .keyboardShortcut(.return, modifiers: .command)
-                            .buttonStyle(.borderedProminent).controlSize(.large).disabled(!work.ready)
+                            .buttonStyle(.borderedProminent).controlSize(.large).disabled(!work.ready || store.tooLarge)
                             .tint(Color(red: 0.73, green: 0.24, blue: 0.18))
                         Text("Command-Return").font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                Text("Draft locally sends your request, instructions and any attached text to 127.0.0.1:8080. The server may log them.")
+                Text(store.paired
+                    ? "The mini saves edits and attachments over SSH. Draft on mini sends this text to its local model, which may log it."
+                    : "Draft locally sends your request, instructions and any attached text to 127.0.0.1:8080. The server may log them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !work.suggestion.isEmpty || editingBrief {
                 Divider()
                 HStack {
-                    Label("Local draft", systemImage: "text.alignleft").font(.headline).foregroundStyle(accent)
+                    Label(store.paired ? "Draft from mini" : "Local draft", systemImage: "text.alignleft").font(.headline).foregroundStyle(accent)
                     Spacer()
                     if work.destination != .local && work.terminalReview == nil {
                         Toggle("Include in handoff", isOn: binding(work, \.includeSuggestion)).disabled(store.busy)
@@ -255,25 +298,25 @@ struct WorkflowDesk: View {
             if let date = work.terminalReview {
                 Label("Check Terminal for the \(work.destination.rawValue) review requested at \(date.formatted()). Kessik cannot confirm a send or a result.",
                       systemImage: "terminal").padding(.horizontal, 24)
-                Button("Copy to a new local draft") {
+                Button(store.paired ? "Copy to a new paired draft" : "Copy to a new local draft") {
                     store.add(work.localCopy())
                     query = ""
                 }.padding(.horizontal, 24)
             } else {
                 HStack {
                     Picker("Destination", selection: binding(work, \.destination)) {
-                        ForEach(Destination.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(Destination.allCases, id: \.self) { Text(store.paired && $0 == .local ? "Mini only" : $0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).fixedSize().disabled(store.busy || work.localOverride)
                     Spacer()
                     if work.destination != .local {
                         Button("Review handoff...") { store.beginReview() }
                             .keyboardShortcut("k")
-                            .disabled(!work.ready || store.busy)
+                            .disabled(!work.ready || store.busy || store.tooLarge)
                     }
                 }.padding(.horizontal, 24)
                 Label(work.localOverride ? "Remove the initial @agent to choose a coding agent." :
-                        work.destination == .local ? "Saved on this Mac. No coding agent receives this draft." :
-                        "Saved on this Mac. \(work.destination.rawValue) receives nothing until you confirm in Terminal.",
+                        work.destination == .local ? "No coding agent receives this draft." :
+                        "\(work.destination.rawValue) runs on this Mac only after you confirm in Terminal.",
                       systemImage: "lock").foregroundStyle(.secondary).padding(.horizontal, 24)
             }
         }.padding(.bottom, 18)
@@ -319,7 +362,9 @@ struct WorkflowDesk: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = "Choose project"
-        panel.message = "Start a blank workflow. Existing requests stay with their projects."
+        panel.message = store.paired
+            ? "The mini saves this folder path, checkout details, text and attachments over SSH. Project files stay here unless attached."
+            : "Start a blank workflow. Existing requests stay with their projects."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             store.add(Workflow(project: try Project(url)))
@@ -331,7 +376,9 @@ struct WorkflowDesk: View {
     private func attach(_ work: Workflow) {
         let panel = NSOpenPanel()
         panel.directoryURL = work.project.url
-        panel.message = "Choose a project file to include in the request. Check its contents before sharing."
+        panel.message = store.paired
+            ? "Selecting a file saves its name and text on the mini immediately. Choose only text you want to share."
+            : "Choose a project file to include in the request. Check its contents before sharing."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let excerpt = try Excerpt(url, project: work.project)

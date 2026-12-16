@@ -109,6 +109,22 @@ import AppKit
         let dir = root.appending(path: "Notebook")
         let bin = dir.appending(path: "TestBin")
         try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let paired = Workspace(file: root.appending(path: "paired/pending.json"), mini: { message in
+            switch message {
+            case .read: return .library(WorkflowLibrary())
+            case .save(let library, _): return .saved(library.revision!)
+            case .draft: return .answer("Keep the search filter after reopening. Check the Reset button.")
+            case .events: return .events([])
+            }
+        })
+        await paired.connect()
+        let pairedWork = Workflow(project: try Project(dir), request: goal)
+        paired.add(pairedWork)
+        paired.draft()
+        try await settle(paired)
+        for _ in 0..<100 where paired.saving { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(paired.connected && !paired.saving && paired.current?.suggestion.isEmpty == false)
+        try render(paired, "paired", small: true)
         let file = root.appending(path: "State/workflows.json")
         let receipt = dir.appending(path: "received")
         let marker = dir.appending(path: "wrong")
