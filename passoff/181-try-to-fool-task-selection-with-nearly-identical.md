@@ -1,5 +1,7 @@
 # 181. Try to fool task selection with nearly identical requests
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik independent checks.
 
 **Model: Mechanical (Sonnet 5.5). Lane DF. Waits on 161.**

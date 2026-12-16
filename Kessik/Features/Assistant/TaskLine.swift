@@ -1081,3 +1081,283 @@ enum ChatTaskLookup: Equatable {
         }.reversed()
     }
 }
+
+/// Item 161: a question about a task in the owner's own words, such as "did the auth fix pass?".
+/// Read only. Text that carries an instruction, a condition or a second request is never a lookup,
+/// so a lookup cannot send anything to a worker. Only current, unarchived jobs can match. When
+/// the evidence does not single out one task, the owner chooses between the tasks that fit.
+struct LooseTaskQuestion: Equatable {
+    enum Match: Equatable {
+        case one(Assistant.Job)
+        case choice([Assistant.Job])
+        case none
+    }
+
+    /// Words that name the task. Each one must appear in the task's evidence.
+    let terms: [String]
+    /// Words such as "fix" or "change" that fit many tasks. They only break ties.
+    let generic: [String]
+    /// An explicit task number, as in "did task 57 pass".
+    let number: Int?
+    /// Words one letter away from a progress word, such as "stack" (stuck) or "finsh" (finish).
+    let near: [String]
+    /// The plain progress words in the question.
+    let cueWords: [String]
+    /// The question says "it", "this" or "that", so it may mean the task discussed last.
+    let pointsBack: Bool
+
+    static let maxChoices = 3
+
+    private static let questionWords: Set<String> = [
+        "did", "does", "do", "is", "was", "has", "have", "had", "how", "hows", "what", "whats", "any",
+        "are", "were", "why", "where", "wheres", "didnt", "isnt", "hasnt", "doesnt",
+    ]
+    /// The question must ask about progress or a result.
+    private static let cues: Set<String> = [
+        "pass", "passed", "passing", "fail", "failed", "failing", "done", "finish", "finished", "land",
+        "landed", "work", "worked", "working", "going", "go", "gone", "went", "status", "ready", "need",
+        "needs", "blocked", "blocking", "stuck", "merged", "shipped", "running", "happen", "happened",
+        "changed", "updated", "verify", "verified", "wrong", "broke", "broken", "through", "waiting",
+        "left", "progress", "news", "complete", "completed", "succeed", "succeeded", "ok", "okay",
+    ]
+    /// Words that ask for an action, a condition or a second request. The text stays in Chat.
+    private static let actions: Set<String> = [
+        "rerun", "retry", "restart", "stop", "cancel", "close", "archive", "delete", "start", "push",
+        "merge", "deploy", "revert", "kill", "approve", "reply", "answer", "send", "run", "redo",
+        "if", "then", "unless", "otherwise", "instead", "make", "tell", "ask", "remind", "schedule",
+        "should", "must", "let", "lets", "please",
+    ]
+    private static let stop: Set<String> = [
+        "the", "a", "an", "my", "our", "your", "that", "this", "it", "its", "one", "ones", "on", "in",
+        "of", "for", "to", "with", "me", "i", "we", "you", "yet", "still", "already", "now", "today",
+        "tonight", "yesterday", "last", "night", "and", "so", "or", "hey", "about", "just", "also",
+        "all", "from", "by", "at", "be", "been", "being", "get", "got", "teh", "hte", "there", "here",
+        "up", "out", "anything", "something", "checks", "check", "tests", "test", "ci", "same", "again",
+        "earlier", "before", "with", "did", "same", "well", "really", "actually", "ever", "other",
+        "them", "they", "those", "these", "which", "who", "when", "can", "could", "would", "will",
+        "not", "no", "yes",
+    ]
+    private static let pointers: Set<String> = ["it", "its", "this", "that", "thats"]
+    private static let genericWords: Set<String> = [
+        "fix", "fixes", "change", "changes", "update", "updates", "bug", "issue", "patch", "pr",
+        "request", "task", "job", "worker", "thing", "things", "stuff", "work", "number",
+    ]
+    /// Each group names the same subject in different words.
+    private static let synonyms: [Set<String>] = [
+        ["auth", "authentication", "authenticate", "login", "signin", "sign", "signing", "logon"],
+        ["color", "colors", "colour", "colours", "theme"],
+        ["copy", "text", "wording"],
+        ["price", "prices", "pricing"],
+        ["image", "images", "photo", "photos", "picture", "pictures"],
+        ["settings", "preferences", "prefs"],
+        ["speed", "speedup", "faster", "performance"],
+    ]
+
+    static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "")
+            .replacingOccurrences(of: "'", with: "")
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+    }
+
+    init?(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.count <= 200 else { return nil }
+        // One question only. A second sentence can carry an instruction.
+        let sentences = clean.split { ".!?;\n".contains($0) }
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard sentences.count == 1 else { return nil }
+        let words = Self.words(clean)
+        guard !words.isEmpty, words.allSatisfy({ !Self.actions.contains($0) }),
+              clean.hasSuffix("?") || words.contains(where: Self.questionWords.contains),
+              words.contains(where: { Self.cues.contains($0) || Self.nearCue($0) }) else { return nil }
+        var number: Int?
+        for (index, word) in words.enumerated() where word.allSatisfy(\.isNumber) {
+            let before = index > 0 ? words[index - 1] : ""
+            guard number == nil, ["task", "job", "worker", "number"].contains(before) || clean.contains("#\(word)"),
+                  let value = Int(word), value > 0, word.count <= 9 else { return nil }
+            number = value
+        }
+        self.number = number
+        let rest = words.filter {
+            !Self.stop.contains($0) && !Self.questionWords.contains($0) && !Self.cues.contains($0)
+                && !$0.allSatisfy(\.isNumber)
+        }
+        // A word one letter away from a progress word ("stack" and "stuck") may name the work.
+        // It is never dropped here; `match` decides with the jobs in view.
+        near = rest.filter(Self.nearCue)
+        terms = rest.filter { !Self.genericWords.contains($0) && !Self.nearCue($0) }
+        generic = rest.filter { Self.genericWords.contains($0) }
+        cueWords = words.filter(Self.cues.contains)
+        pointsBack = words.contains(where: Self.pointers.contains)
+    }
+
+    /// One letter away from a progress word, as in "finsh". "Change" names a task, not "changed".
+    private static func nearCue(_ word: String) -> Bool {
+        guard word.count >= 5, !cues.contains(word), !genericWords.contains(word) else { return false }
+        return cues.contains { $0.count >= 5 && distance($0, word) <= 1 }
+    }
+
+    /// True when the owner's word names the evidence word: the same word, a stem, a synonym,
+    /// a clear abbreviation or a one-letter typing error.
+    static func same(_ said: String, _ known: String) -> Bool {
+        if plain(said, known) { return true }
+        guard said.count >= 4, known.count >= 4, said.first == known.first else { return false }
+        return distance(said, known) <= (said.count >= 8 ? 2 : 1)
+    }
+
+    /// The same word, a stem, a synonym or a clear abbreviation: no typing error.
+    static func plain(_ said: String, _ known: String) -> Bool {
+        if said == known || stem(said) == stem(known) { return true }
+        if synonyms.contains(where: { $0.contains(said) && $0.contains(known) }) { return true }
+        return said.count >= 4 && known.count > said.count && known.hasPrefix(said)
+    }
+
+    private static func stem(_ word: String) -> String {
+        for suffix in ["ing", "ed", "es", "s"] where word.count > suffix.count + 3 && word.hasSuffix(suffix) {
+            return String(word.dropLast(suffix.count))
+        }
+        return word
+    }
+
+    /// Optimal string alignment distance: insertions, deletions, changes and swaps of neighbors.
+    static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
+        var d = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] {
+                    d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+                }
+            }
+        }
+        return d[a.count][b.count]
+    }
+
+    /// A job the owner can ask about: current, unarchived and a task.
+    private static func askable(_ job: Assistant.Job) -> Bool {
+        job.archivedAt == nil && TaskItem(job: job) != nil
+    }
+
+    /// The owner's words for a job: its task, its project and each request that produced a card
+    /// for exactly this job. A card for another number, path or task adds nothing.
+    static func evidence(_ job: Assistant.Job, messages: [Assistant.Message]) -> Set<String> {
+        var result = Set(words(job.task) + words(job.repo) + [job.repo.lowercased()])
+        for (index, message) in messages.enumerated() {
+            guard let card = message.card, card.id == job.id, card.repo == job.repo, card.path == job.path,
+                  card.task == job.task else { continue }
+            if let request = messages[..<index].last(where: \.isUser) {
+                result.formUnion(words(request.text))
+            }
+        }
+        return result
+    }
+
+    /// `active` is the project of the task this chat discussed last, `last` its number.
+    func match(jobs: [Assistant.Job], messages: [Assistant.Message], active: String?, last: Int?) -> Match {
+        let open = jobs.filter(Self.askable)
+        if let number {
+            let found = open.filter { $0.id == number }
+            return found.count == 1 ? .one(found[0]) : .none
+        }
+        let known = open.map { (job: $0, words: Self.evidence($0, messages: messages)) }
+        // A near word names the work when a plain progress word stands beside it ("did the stack
+        // fix land?") or when a current task uses it. Only otherwise is it a mistyped progress word.
+        let named = near.filter { word in
+            !cueWords.isEmpty || known.contains { $0.words.contains { Self.same(word, $0) } }
+        }
+        let misspelled = near.count - named.count
+        let terms = self.terms + named
+        if terms.isEmpty {
+            // A progress word that is also in a task's name ("the stuck fix") may name that task.
+            let naming = Set(cueWords.filter { word in
+                known.contains { $0.words.contains { Self.stem($0) == Self.stem(word) } }
+            })
+            let another = cueWords.filter { !naming.contains($0) }.count + misspelled > 0
+            guard pointsBack else {
+                // "Did the stack fix land?" names a task. It never means the task discussed last.
+                guard another, !naming.isEmpty else { return .none }
+                return Self.best(terms: cueWords.filter(naming.contains), generic: generic, known: known, active: active)
+            }
+            // "Did it pass?" names the task this chat discussed last, and nothing else. A word left
+            // unexplained, or a progress word that names another task, makes that uncertain.
+            guard misspelled == 0, let last else { return .none }
+            if another, known.contains(where: { item in
+                item.job.id != last && naming.contains { word in item.words.contains { Self.stem($0) == Self.stem(word) } }
+            }) { return .none }
+            let found = open.filter { $0.id == last }
+            return found.count == 1 ? .one(found[0]) : .none
+        }
+        return Self.best(terms: terms, generic: generic, known: known, active: active)
+    }
+
+    private static func best(terms: [String], generic: [String], known: [(job: Assistant.Job, words: Set<String>)],
+                             active: String?) -> Match {
+        let scored: [(job: Assistant.Job, hits: Int, plain: Int, extra: Int)] = known.compactMap { job, words in
+            let hits = terms.filter { term in words.contains { Self.same(term, $0) } }.count
+            let fits = hits == terms.count || (terms.count >= 3 && hits >= terms.count - 1)
+            guard fits else { return nil }
+            // A word as written beats a word one letter away: "stack" is #90's word, not "stuck".
+            let plain = terms.filter { term in words.contains { Self.plain(term, $0) } }.count
+            let extra = generic.filter { word in words.contains { Self.same(word, $0) } }.count
+            return (job, hits, plain, extra)
+        }
+        guard let best = scored.map(\.hits).max() else { return .none }
+        var fitting = scored.filter { $0.hits == best }
+        if let top = fitting.map(\.plain).max() { fitting = fitting.filter { $0.plain == top } }
+        if let top = fitting.map(\.extra).max() { fitting = fitting.filter { $0.extra == top } }
+        if fitting.count > 1, let active {
+            let here = fitting.filter { $0.job.repo == active }
+            if here.count == 1 { fitting = here }
+        }
+        switch fitting.count {
+        case 1: return .one(fitting[0].job)
+        case 2...maxChoices: return .choice(fitting.map(\.job).sorted { $0.id < $1.id })
+        default: return .none
+        }
+    }
+}
+
+/// Item 161: where Chat sends a question in loose words. ChatView performs exactly this result,
+/// so the tests check the real destination. No case reaches the worker.
+enum LooseTaskRoute: Equatable {
+    /// The read-only discussion (`task-ask`) for this job. Never the worker's own thread.
+    case taskAsk(Assistant.Job)
+    /// Two or three tasks fit. The owner chooses; each line shows its project and number.
+    case choose([Assistant.Job])
+    /// Not a question about a task, or no current task fits. The text goes to Chat.
+    case chat
+
+    static func of(_ text: String, root: Bool, fromComposer: Bool, jobs: [Assistant.Job],
+                   messages: [Assistant.Message], lastAsked: Int?, boardRead: String?) -> Self {
+        guard root, fromComposer, let loose = LooseTaskQuestion(text) else { return .chat }
+        let active = activeProject(lastAsked: lastAsked, jobs: jobs, boardRead: boardRead)
+        switch loose.match(jobs: jobs, messages: messages, active: active, last: lastAsked) {
+        case .one(let job): return .taskAsk(job)
+        case .choice(let fitting): return .choose(fitting)
+        case .none: return .chat
+        }
+    }
+
+    /// The project that breaks a tie: the task this chat discussed last, else the board read last.
+    static func activeProject(lastAsked: Int?, jobs: [Assistant.Job], boardRead: String?) -> String? {
+        lastAsked.flatMap { id in jobs.first { $0.id == id }?.repo } ?? boardRead
+    }
+
+    /// The owner tapped one of the offered tasks. It opens only if a fresh read still shows that
+    /// same task, current and unarchived.
+    static func confirm(_ id: Int, offered: [Assistant.Job], fresh: [Assistant.Job]) -> Assistant.Job? {
+        guard let before = offered.first(where: { $0.id == id }) else { return nil }
+        let now = fresh.filter { $0.id == id }
+        guard now.count == 1, let job = now.first, job.archivedAt == nil, TaskItem(job: job) != nil,
+              job.repo == before.repo, job.path == before.path, job.task == before.task,
+              job.session == before.session else { return nil }
+        return job
+    }
+}
