@@ -1,5 +1,7 @@
 # Kessik Mac preview
 
+This page describes the preview at this revision. See the [product direction](../docs/product/VISION.md), [source assessment](../docs/product/ARCHITECTURE.md) and [first usable workflow](../docs/product/ROADMAP.md).
+
 The task workspace uses temporary sample data. Find in a window reads one snapshot on this Mac. Ask mini and the two automated click tests use a paired Mac mini. None of these features calls a cloud model or uses a chat subscription.
 
 Run `bash Mac/build.sh` from the repository root to build `build/Kessik Mac Preview.app` for macOS 26 or later. The ad hoc signature is for local testing.

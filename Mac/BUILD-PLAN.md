@@ -1,10 +1,12 @@
 # Kessik Mac build plan
 
+The [product roadmap](../docs/product/ROADMAP.md) sets the order as of 2026-12-16. The first Mac result is a real task completed inside the conversation. The provider study below is separate and requires its own authority.
+
 ## The first useful run
 
 I start a group of changes on the Mac and close the window. On my phone I can see what finished, what evidence supports it and what needs my decision. I answer one question. When I return to the Mac, I can try one version, ask about a result and request changes without repeating the original brief.
 
-This is planned work. Keep the [shared task test](README.md#next-integration) first for live coordination. The mini owns the task record and enforces project policy. The Mac and phone show the same work. Closing a model session must never lose a decision.
+This is planned work. Keep the [shared task test](README.md#next-integration) first for live coordination. The selected host owns the task record and enforces project policy. The paired trial uses the mini. A single Mac must also work. The Mac and phone show the same work. Closing a model session must never lose a decision.
 
 ## Start the three-provider comparison during the overlap
 
@@ -23,7 +25,7 @@ Preserve a Claude baseline first if access ends soon. Confirm actual access, rem
 
 These are hypotheses. Start with direct workers. Later compare a manager with direct execution using the same worker. Count the manager's context and every downstream attempt. Keep xKiro outside the initial trial. A future opt-in comparison must distinguish its [separate allowance](https://docs.xkiro.com/guides/pricing/) and [data handling](https://xkiro.com/privacy) from direct Google access. Never treat an intermediary as an equivalent fallback.
 
-### The first decision the Mac must support
+### The first decision the comparison must support
 
 Open a disposable project and compare the same bounded task across all three cloud providers. See the destination, exact scope, effort, data to be shared and applicable limits before any send. Compare independently verified outcomes side by side. Explain which route Kessik would choose for the next similar task and why it might abstain. A user can choose a different eligible route once, pin a project preference or pause recommendations.
 

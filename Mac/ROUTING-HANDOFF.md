@@ -1,5 +1,7 @@
 # Make Kessik Mac compare Neon, Astra and Claude on real work
 
+This is a study brief. Follow the [agent instructions](../AGENTS.md) and [roadmap](../docs/product/ROADMAP.md). Only a request for the study activates this assignment. Preserve its isolation and check for existing evidence before a new trial.
+
 December 16, 2026. Codex implementation handoff for the Mac workflow. This is an isolated comparison, separate from the active board queue. Keep all existing row assignments and holds.
 
 ## Mission

@@ -1,5 +1,7 @@
 # Kessik
 
+The following description covers the existing iPhone client. For the approved Mac, Reach and phone experience, see the [product vision](docs/product/VISION.md) and [development roadmap](docs/product/ROADMAP.md). New agents start with [AGENTS.md](AGENTS.md).
+
 Kessik is an iPhone app that opens Claude Code on a Mac over SSH. It starts each Claude Code session inside tmux, so the session keeps running on the Mac when the phone locks, loses signal or closes the terminal. The phone attaches to the same session later.
 
 The app is written in SwiftUI. It uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view and [Citadel](https://github.com/orlandos-nl/Citadel) for the SSH client. The terminal has no server part: the Mac needs only Remote Login, tmux and Claude Code. The optional Remote tab needs one small menu bar app on the Mac, Kessik Remote, which is in this repository.

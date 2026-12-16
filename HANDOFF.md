@@ -5,14 +5,15 @@ one line per event and is folded after 90 days. Started 2026-12-10.
 
 ## Orientation
 
-Kessik is an iOS app that runs Claude Code and a terminal on Zach's own Mac over SSH, with a
-Remote tab for the Mac and, in Zach's own edition, an Assistant tab that talks to the home server.
-Zach decides product questions and owns every step that needs his password, his Apple account or
-his signature; sessions are interactive, so ask him when a decision is his. The current plan is
-the calm workflow design, `docs/design/calm-workflow-2026-12-10.md`, which is approved.
-
-Read in this order: this file, then `PASSOFF.md` (what is next), then your item's own file in
-`passoff/`, then the design sections your item names.
+Kessik is one assistant across Mac, Reach and iPhone. Development comes first.
+The person asks once, can correct work from another device and gets a verified
+result without operating a terminal. The SSH client and Home edition are part
+of the current implementation. Read [AGENTS.md](AGENTS.md), the approved
+[vision](docs/product/VISION.md) and the relevant [roadmap](docs/product/ROADMAP.md)
+section before the board and the assigned item. Check [the assessment](docs/product/ARCHITECTURE.md)
+for branch-specific evidence. Keep the original safety and experiment rules.
+The older design below remains historical guidance where compatible. The owner
+retains decisions that need a password, an Apple account or a signature.
 
 ## Environment
 
@@ -29,6 +30,13 @@ Apple developer portal. A session that needs one ends with exactly what Zach sho
 should appear, then waits.
 
 ## Settled
+
+### 2026-12-16 Product decisions
+
+The [requirements](docs/product/REQUIREMENTS.md) and [experience standards](docs/product/EXPERIENCE.md)
+govern new product work. K001 to K142 are product decisions. The board tracks
+implementation separately. Reuse recommendations need proof before adoption.
+The planning assignment grants no permission to resume building.
 
 ### 2026-12-10: the calm workflow design
 
@@ -224,3 +232,4 @@ Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/refere
 - 2026-12-16 · closed item 194
 - 2026-12-16 · closed item 195
 - 2026-12-16 · autopilot run closed; rundown docs/incomplete/autopilot-2026-12-16/RUNDOWN.md
+- 2026-12-16 · owner approved the product direction across ten rounds. See docs/product/VISION.md and docs/product/ARCHITECTURE.md.

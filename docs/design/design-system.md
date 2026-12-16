@@ -1,5 +1,7 @@
 # Kessik design system
 
+The [experience standards](../product/EXPERIENCE.md) set the direction as of 2026-12-16. The target uses fixed bottom destinations on iPhone. Keep the current controls until an authorized change proves the transition.
+
 Quiet is the default for the main conversation in Kessik Home. Home, Chat and Tasks
 share their navigation. The conversation components cover task links, task messages
 and the composer. Migrate other pages when their interaction changes. Keep the public terminal app

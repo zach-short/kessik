@@ -1,5 +1,7 @@
 # PASSOFF: Kessik (the board)
 
+Before taking a row, read [the shared agent instructions](AGENTS.md) and [roadmap](docs/product/ROADMAP.md). The 2026-12-16 product decisions govern the intended experience. Board numbers track work separately. Preserve existing ownership, holds and required reviews.
+
 Numbering. Both boards come from section 10 of `/Users/zachshort/Developer/zach-short/kessik/docs/design/calm-workflow-2026-12-10.md`. Rows for kessik, claude-home, library and personal-config keep their design number on the Kessik board (`/Users/zachshort/Developer/zach-short/kessik/PASSOFF.md`): 3, 4, 11 to 20, 22 to 27, 28 (the Kessik part), 29, 34, 35 (the Kessik part), 36, 40, 42, 44, 46, 47, 48, 50 (the Kessik part) and 55. Each home-server row takes its design number plus 100 on the home-server board (`/Users/zachshort/Developer/home-server/passoff/README.md`): 101, 102, 105 to 110, 121, 128 (the server part), 130 (the canary, which owns its claude-home file too), 131, 132, 133, 135 (the server part), 137, 138, 139, 141, 143, 145, 149, 150 (the admission part of design row 50), 151 to 154 and 156. Design row 0 is not a board row: the Phase 2 board writer did it on 2026-12-10. A wait on an item of the other board names that board's path and the item number.
 
 **What is next.** One row per item; each item's standalone prompt is its own file in
