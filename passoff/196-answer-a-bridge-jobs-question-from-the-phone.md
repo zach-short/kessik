@@ -53,3 +53,11 @@ Decisions for the owner (each a one-line reversal):
 Not verified: the card on screen (no simulator screenshots at either text size); the plain reply mode is reachable only when the job list marks a bridge job waiting, which needs the job-event hook in bridge job settings (item 195's note), and the bridge's checked send needs a `stop` event too.
 
 Owed: a live answer through the installed bridge (a choice, a free text, a release, a signed Allow and Deny, and a cut input) in ~/Developer/sandbox/kessik-test, by the owner; the Deep review.
+
+## Fix round 1, 2026-12-16
+
+Deep (Fable 5.2) review: one blocking finding (B1) and N3; everything else held. Fixed in 1b13794.
+- B1: Allow was offered for an input with direction marks that Core Text draws in another order than the bridge runs it. `Bridge.allowRefusal` now refuses an Allow when the input holds any scalar in Cc (every one, newline and tab included: the input is JSON from `json.dumps`, which escapes them, so a raw one is never expected), Cf, Zl, Zp, Cs, Co or Cn. The card says why and to answer on the Mac; Deny still works. The card also draws each such scalar as a visible `<U+XXXX>` (`Bridge.visibleInput`). `freeText` uses the same set (`Bridge.hiddenScalar`). Test: the bridge's own pending line from the review (not cut, length and hash match) gives no Allow, no signature and no reply, and a signed Deny goes through; each hidden kind refuses alone; a plain input still allows and draws unchanged. Mutant (the check removed): the test fails (Allowed, signed).
+- N3: `JobGitCheck.noteStart` with no clone (a tmux start, its only such call) now clears a clone that an earlier bridge attempt noted, so the job is an old-path job again. Test: testATmuxStartClearsAnEarlierBridgeClone.
+- `LinkQuestionCalls.pending` no longer connects; it reads only on a link that is already up.
+- Gates: Kessik Home 701 tests, 2 skipped, 0 failures, exit 0; Kessik build succeeded; check-public clean; git diff --check clean.
