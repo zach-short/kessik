@@ -1,5 +1,7 @@
 # 194. Show the git check's held words on the chat's task line
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator, from item 193's close-out.*
 
 **Model: Mechanical (Sonnet 5.5). Lane DP. Waits on 193.**
