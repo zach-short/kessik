@@ -29,3 +29,41 @@ Kessik/Features/Assistant/TideHome.swift, Kessik/App/Shell.swift, KessikTests/Ta
 ## Done when
 
 The Kessik gates are green. A state test drives the read sequence (known waiting task, read starts, read ends with the same task; first launch; read fails) and records what Home shows at each step: on main it shows the empty state at least once with a waiting task; after the change, zero times. Mutants that restore the clear-at-start or the stale age fail tests. Not in scope: the More fold of the drawer (an uncommitted edit in the primary checkout, the owner's call).
+
+## Close-out, 2026-12-16
+
+**What changed and why.**
+- `TideHome.swift`: new `HomeFeed`, the state Shell has read for Home, kept across reads. A read keeps
+  the last known task and suggestions; only another account (or the assistant turned off) starts
+  again. A failed read or a dropped link keeps the task, which Home labels old with the time of the
+  last good read. `HomeRead.judge` takes `reading`, `readAt` and `now` (defaults keep item 178's
+  answers): the empty state needs a finished read; a task read more than 60 s ago, while a new read
+  runs, reads "Last read X ago · checking now" with its Open task button kept; ages count from the
+  last good read; a kept task older than a read that found nothing is not shown. `HomeKept.update`
+  takes `readAt`, so the kept time follows the last read, and a read that found nothing drops it.
+  `HomeFeed.suggest` requires the Mac's id (item 163's "already opened" filter now applies).
+  `HomeFeed.observe` builds item 168's `TaskDigest` from the same jobs read, unchanged rules; Home
+  shows one line under the task ("Since your last visit, N hours ago" and the digest summary) only
+  with a recorded last visit and something new besides the task on screen. It opens Tasks (the full
+  digest) and stays away for the rest of the visit; the next visit (app back from background) has
+  its own.
+- `Shell.swift`: the three Home `@State` values became one `feed`; `loadTaskBadge` calls
+  begin/found/ranked/fail/stop instead of clearing; the TideHome call passes the feed and
+  `openDigest`; leaving the foreground ends the digest visit. `ShellPlace` and the drawer untouched.
+- `TaskUITests.swift`: `HomeStateTests` (7 tests).
+
+**Measured** (frozen set: 10 sequences, 66 steps, rules computed from the events only). Main's
+Shell steps, transcribed into `MainShell` and first run against main's code at 658cbf8: 27 wrong
+steps, 10 steps showing "What is on your mind?" with a task waiting, 37 rule breaks. After: 0, 0,
+0. Unseen: seeds 1-300, 10,280 steps, 0 broken. Item 178's StaleReadTests unchanged: 0 of 58.
+Mutants in the real source: clear at start (13 wrong steps, 2 flashes, 1,430 unseen breaks; also the
+hardest-case test), age from the first sighting (1 wrong step, 771 unseen breaks), Mac id dropped
+(testSuggestionsKnowTheMac fails). In-test mutants score worse too.
+
+**Hardest case** (task waits, app away, slow read fails, next read finds it finished): never empty;
+during the read "Last read 10 hours ago · checking now"; on failure old with that same age; then the
+finished task, live.
+
+**Left owed.** On-device look of the digest line and the "checking now" label: checked by reading
+only, no UI test. The digest's last visit is shared by two logins on one Mac (item 168's note).
+Suggestions from before stay in view during a read (by design: never emptier); they carry no age.
