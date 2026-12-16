@@ -36,3 +36,25 @@ xcodebuild test -scheme 'Kessik Home' -destination 'platform=iOS Simulator,name=
 scripts/check-public.sh
 ```
 Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; exit 0; clean. Take simulator screenshots of each new card and name them in the close-out. Append a `## Close-out, <date>` section to this file.
+
+## Close-out, 2026-12-16
+
+**Built.** `Kessik/App/AgentIntents.swift`: `AgentIntentCatalog` (pure mapping, `exposed = [.open, .change]` is the only class filter), `PlaceEntity` and `OpenPlaceIntent` (one Open action over every parameterless `open` entry, resolved again through `AgentRouter.resolve`), `SettingChoiceEntity` and `ChangeSettingIntent` (Home only, iOS 26, `UndoableIntent`; one choice per allowed value of each `change` entry), `KessikShortcuts` (Siri phrase "Open <place> in Kessik"). All values come from `AgentSurface.entries`, so a new entry appears with no second list. Entity synonyms carry the registry summary, so "archived chats" finds Recently deleted.
+
+**Change path.** The intent asks the owner to confirm (`requestConfirmation`, "Theme: System > Light"), then runs `SettingCardView.makeActions` primary (same `AppSetting.write`), and registers the card's Undo with the system undo manager. A value already set returns "already" with no write.
+
+**Reuse found.** AgentSurface, AgentRouter, AppSetting and SettingCardView.makeActions were all present (items 105 and 106) and are reused unchanged.
+
+**Gap (needs a file this row does not own).** An Open intent leaves its target in `AgentIntentInbox.shared.pending`. Nothing consumes it until Shell.swift applies `.agentIntentRouting { go($0) }` (next to `.environment(\.openAgentTarget) { go($0) }`, Shell.swift:753). One line, owner of Shell.swift. Until then Open launches the app without navigating; Change works fully.
+
+**Tests.** `KessikTests/AgentIntentsTests.swift` (12 tests; project.yml excludes in KessikTests, includes in KessikHomeTests). A first run caught a real bug: an `open` setting entry leaked into choices; choices now require `change`. Mutant (`exposed` plus `.act`) fails 3 assertions (3 failures, exit 65); restored.
+
+**Gates, lane 2.** xcodegen ok; check-public clean; Kessik Home full suite exit 0, 627 tests, 1 skipped, 0 failures; `build -scheme Kessik` exit 0; git diff --check clean. Built KessikHome.app metadata lists ChangeSettingIntent, OpenPlaceIntent, PlaceEntity, SettingChoiceEntity and the auto shortcut.
+
+**Not verified.** Context7 was not available to me; I checked the API against the iOS 27.3 SDK swiftinterface (AppIntent, AppEntity, EnumerableEntityQuery, UndoableIntent, requestConfirmation). Siri phrase matching, the confirm dialog and system Undo were not run on a device. The Shortcuts app opens in the simulator but only to its first-run page; I could not tap through to the action list (no UI automation), so there is no screenshot of Kessik's actions.
+
+**Routing line (coordinator course correction).** Shell.swift now applies `.agentIntentRouting { go($0) }` (one line). The modifier applies a pending target on appear (`initial: true`), takes it once and clears it (`AgentIntentInbox.take()`, tested). The gap above is closed in code; not run on a device.
+
+## Sign-off, 2026-12-16
+
+Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-108-build, a2ba8a0 plus the routing line fd2bb4a. Risk: standard (open and change only; a change uses the card's own action with the system confirmation and Undo). Review: builder evidence plus the coordinator's check; no independent auditor. test-weakening.py: none (coordinator). Not verified on a device: Siri phrase matching, the confirmation dialog, system Undo, the Shortcuts action list.

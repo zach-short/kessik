@@ -95,6 +95,11 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - ~05:15 EST: claimed 129 and Kessik 108 (9983829). Launched builder 129 (Sonnet 5.5 medium, lane 1, owns ChatView.swift, AssistantModels.swift) and builder 108 (Sonnet 5.5 medium, lane 2, owns AgentIntents.swift, project.yml, one new test file). Prerequisites verified: HS 220 code (compact.py, 5a6dd32), Kessik 106 code (39e8811). 191 waits on 129 (shared files).
 
+- ~05:35 EST, Deep review hs108 (Fable 5.2 high) at 091ef6d: blocking B1 (pending cuts a permission input at 4000 chars with no flag; signature covers only job:rid, so an Allow can approve an unseen tail) and B2 (repeat hash includes labels). Non-blocking N1-N8. Fix round 1 of 2 sent to the same builder. Coordinator decision for B1 (reversible): pending returns input_chars, input_cut, input_sha256; an Allow on a cut input is refused (Deny still accepted).
+
+- ~05:50 EST, builder Kessik 108 (Sonnet 5.5 medium, lane 2): a2ba8a0 (AgentIntents.swift: open and change intents from AgentSurface; change via the card's action, system confirmation, UndoableIntent on iOS 26), routing line fd2bb4a (Shell.swift, ownership added 31f51f7), sign-off 21f127c. 627 tests 0 failures; build ok; mutant .act exposed fails 3 assertions. test-weakening: none. Accepted (standard). Landed 21f127c, pushed. Not verified on a device: Siri phrases, confirmation, Undo, the Shortcuts list.
+- ~05:50 EST, builder 129 (Sonnet 5.5 medium, lane 1): 3054752 (marker, sheet, verbs; reply shapes match home-server agent/assistant/cli.py:454,458). 17 tests passed only in a standalone harness, because a new test file needed project.yml (held by 108); auto mode refused its temporary project.yml edit (not retried). After 108 landed, 129 got KessikTests/CompactionMarkerTests.swift and the two project.yml lines; resumed to add and run them.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.

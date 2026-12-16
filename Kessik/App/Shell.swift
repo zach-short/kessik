@@ -751,6 +751,7 @@ struct Shell: View {
             #endif
             .environment(\.showTab) { open(ShellDestination.of($0, remoteOn: remoteEnabled)) }
             .environment(\.openAgentTarget) { go($0) }
+            .agentIntentRouting { go($0) }
             #if KESSIK_HOME
             .environment(outbox)
             .onChange(of: typingFocus) { outbox.focused = typingFocus && tab == .chat }
