@@ -50,3 +50,9 @@ Run `xcodegen generate` and `xcodebuild test -scheme "Kessik Home UI" -destinati
 **Not covered (needed fixture data that does not exist, and this row may not add it):** two tasks with the same title in different projects (the hard case), and a recently archived task. The existing fixtures have no duplicate titles and no archived job; a new fixture in `Kessik/Features/Assistant/Testing/UITestFixtures.swift` is owed to cover them. Without it the hard case is UNPROVEN here. Other limits: one fixture, 14 cases, the fake mini, no real Mac; the Chat fallback is observed only as "no task screen", not as the reply.
 
 **Owed.** Add a fixture with same-title/different-project and archived jobs (outside this row's files); decide on the number-versus-title conflict.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Sonnet 5.5, medium (row-181-build). Auditor: Opus 5.5, medium (row-181-audit, non-blocking; audited because numbers were claimed). Relay passes: 0. Fix rounds: 0.
+- Verdict: non-blocking. 14 cases, 13 pass; testFindingNumberAgainstTitleMustNotOpenTheNumber fails by design as a product finding (TaskLine.swift:1262-1265 returns the numbered task without reading the title). Coordinator decisions: the failing assertion lands as is (reversal: XCTExpectFailure or removal once a product row settles digit versus title); same-title and archived cases unproven, blocked by row 147's UITestFixtures.swift.
+- Open (non-blocking): the swapped-project cases (:161, :169) assert only "not this one wrong task"; the "Send the reply to the task" check (:256) can never fire (product label is "Send the reply to task N"); a `.chat` result means nothing opened within 9 s, so a very slow simulator could false-pass; the sensitivity mutant is caught by 3 tests, not 4.
+- Not verified: the hard same-title case; a real Mac.
