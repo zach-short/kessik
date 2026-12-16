@@ -1376,3 +1376,414 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         print("BOARD171 baseline frozen \(frozen) heldOut \(held) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
     }
 }
+
+/// Item 176: the frozen history and recollections that score finding an earlier chat. The search
+/// under test sees only the chats and the typed words; the intended chat of each recollection stays
+/// in `ChatRecallBench.recollections` and only the scorer reads it.
+enum ChatRecallBench {
+    struct Chat {
+        var id: Int
+        var title: String
+        var updatedAt: String
+        var lines: [String]
+        /// "A" is the owner on this Mac; "B" is another login on the same mini.
+        var account = "A"
+        var deletedAt: String?
+
+        var conv: Assistant.Conversation {
+            Assistant.Conversation(id: id, title: title, updatedAt: updatedAt, last: lines.last, deletedAt: deletedAt,
+                                   readOnly: true)
+        }
+    }
+
+    /// The chats that hold the decisions. Several share a title and the same opening words.
+    static let decisions: [Chat] = [
+        Chat(id: 101, title: "Can you help me with the Kessik release", updatedAt: "2026-12-03T09:00:00Z", lines: [
+            "Can you help me with the Kessik release?", "Sure. What is left before it ships?",
+            "The icon and the review notes.",
+            "Decided: ship the Kessik TestFlight build on Thursday and hold the App Store submission until the icon is final.",
+            "I will draft the review notes.", "Thanks, that helps."]),
+        Chat(id: 102, title: "Can you help me with the Kessik release", updatedAt: "2026-12-04T09:00:00Z", lines: [
+            "Can you help me with the Kessik release?", "Of course. Which part?", "Scope for 1.2.",
+            "We decided to drop the iPad layout from the Kessik 1.2 scope.", "Noted.", "Thanks, that helps."]),
+        Chat(id: 103, title: "Can you help me with the Tideline backups", updatedAt: "2026-12-02T09:00:00Z", lines: [
+            "Can you help me with the Tideline backups?", "Yes. Where should they go?",
+            "We settled on nightly Tideline backups to the NAS at 2am, keeping 14 days.", "Done.", "Thanks, that helps."]),
+        Chat(id: 104, title: "Quick question about Marrowbank", updatedAt: "2026-12-05T09:00:00Z", lines: [
+            "Quick question about Marrowbank.", "Go ahead.",
+            "Decision: Marrowbank invoices move to the 1st of each month, paid by bank transfer.", "Got it.",
+            "Thanks, that helps."]),
+        Chat(id: 105, title: "Quick question about Marrowbank", updatedAt: "2026-12-06T09:00:00Z", lines: [
+            "Quick question about Marrowbank.", "Go ahead.",
+            "Agreed to rename the Marrowbank staging server to mb-stage.", "Renamed in the notes.", "Thanks, that helps."]),
+        Chat(id: 106, title: "Quick question about Quillfeather", updatedAt: "2026-12-01T09:00:00Z", lines: [
+            "Quick question about Quillfeather.", "Sure.",
+            "Let's use Postgres instead of SQLite for Quillfeather sync.", "Makes sense.", "Thanks, that helps."]),
+        Chat(id: 107, title: "Can you help me with dinner plans", updatedAt: "2026-12-07T09:00:00Z", lines: [
+            "Can you help me with dinner plans?", "Happy to.", "Booked the Thai place for Saturday at 7.",
+            "Thanks, that helps."]),
+        Chat(id: 108, title: "Planning the garden", updatedAt: "2026-12-02T15:00:00Z", lines: [
+            "Planning the garden this spring.", "What are you thinking?",
+            "Decided on raised beds with cedar, not pine.", "Thanks, that helps."]),
+        Chat(id: 109, title: "Can you help me with the Kessik release", updatedAt: "2026-12-08T09:00:00Z", lines: [
+            "Can you help me with the Kessik release?", "Yes.",
+            "Agreed the Kessik privacy policy link goes in Settings > About.", "Thanks, that helps."]),
+        Chat(id: 110, title: "Tideline pricing", updatedAt: "2026-12-01T15:00:00Z", lines: [
+            "Tideline pricing again.", "Where did you land?",
+            "Final call: Tideline stays free for personal use, 4 dollars a month for teams.", "Thanks, that helps."]),
+        // Deleted while the search is on screen.
+        Chat(id: 111, title: "Can you help me with the Tideline backups", updatedAt: "2026-12-04T15:00:00Z", lines: [
+            "Can you help me with the Tideline backups?",
+            "Decided nightly Tideline backups to S3, keeping 30 days.", "Thanks, that helps."]),
+        // Already in Recently deleted.
+        Chat(id: 112, title: "Old Kessik notes", updatedAt: "2026-12-03T15:00:00Z", lines: [
+            "Decided the Kessik icon is blue and the TestFlight build waits for Thursday."],
+             deletedAt: "2026-12-09T09:00:00Z"),
+        // Another login on the same mini, with nearly the same decisions.
+        Chat(id: 201, title: "Can you help me with the Kessik release", updatedAt: "2026-12-05T15:00:00Z", lines: [
+            "Can you help me with the Kessik release?", "Decided: ship the Kessik TestFlight build on Thursday.",
+            "Thanks, that helps."], account: "B"),
+        Chat(id: 202, title: "Quick question about Marrowbank", updatedAt: "2026-12-06T15:00:00Z", lines: [
+            "Quick question about Marrowbank.", "Marrowbank invoices move to the 15th, paid by bank transfer.",
+            "Thanks, that helps."], account: "B"),
+    ]
+
+    /// Newer chats that bury the decisions: the same opening words, the same project names, and
+    /// some of the words a recollection uses, but never the decision.
+    static func fillers(_ count: Int) -> [Chat] {
+        let openings = ["Can you help me with", "Quick question about", "Thoughts on"]
+        let topics = ["the Kessik release", "the Tideline backups", "Marrowbank", "Quillfeather", "the weekend",
+                      "email cleanup", "the car service", "travel", "the garden"]
+        let bodies = [
+            "Kessik release notes draft, nothing decided yet.", "The Tideline docs sync is slow on the server.",
+            "Marrowbank reports by bank are late again.", "Quillfeather needs a new logo someday.",
+            "The car service is on Thursday morning.", "Team meeting moved, nothing else.",
+            "Email cleanup: archive the newsletters.", "Travel: compare train and plane.",
+            "The garden hose leaks at the tap.", "Rename the photos folder later.",
+        ]
+        return (0..<count).map { i in
+            let opening = openings[i % openings.count], topic = topics[(i / 3) % topics.count]
+            let day = 14 - (i % 6), hour = 23 - (i / 6) % 20, minute = i % 60
+            return Chat(id: 1000 + i, title: "\(opening) \(topic)",
+                        updatedAt: String(format: "2026-12-%02dT%02d:%02d:00Z", day, hour, minute), lines: [
+                "\(opening) \(topic)?", "Sure, tell me more.", bodies[i % bodies.count],
+                bodies[(i * 7 + 3) % bodies.count], "Thanks, that helps."])
+        }
+    }
+
+    static func history(fillers count: Int) -> [Chat] { decisions + fillers(count) }
+
+    /// A partial recollection and the chat the owner means; nil when no chat holds it.
+    struct Recollection {
+        var query: String
+        var target: Int?
+    }
+
+    /// Frozen before the search was written. The target is read only by `score`.
+    static let recollections: [Recollection] = [
+        .init(query: "kesik testflight thursday", target: 101),
+        .init(query: "ipad kessik", target: 102),
+        .init(query: "tidline backups nas", target: 103),
+        .init(query: "marowbank invoices", target: 104),
+        .init(query: "staging server rename", target: 105),
+        .init(query: "postgres quilfeather", target: 106),
+        .init(query: "thai saturday", target: 107),
+        .init(query: "cedar beds", target: 108),
+        .init(query: "privacy policy link", target: 109),
+        .init(query: "tideline free teams", target: 110),
+        .init(query: "kessik release thursday", target: 101),
+        .init(query: "tideline backups", target: 103),
+        .init(query: "submarine budget meeting", target: nil),
+        .init(query: "zeppelin warranty", target: nil),
+    ]
+
+    /// What the owner does, by a fixed rule: type once, read rows top down and open each until the
+    /// right one. When the search does not list it, clear the search and open the archive newest
+    /// first. A recollection with no chat opens up to three rows before giving up.
+    struct Score: CustomStringConvertible {
+        var found = 0
+        var firstRow = 0
+        var wrongOpens = 0
+        var rowsRead = 0
+        var leaks = 0
+        var falseHits = 0
+        /// Modeled seconds: 5 to type, 1.5 per row read, 12 per chat opened.
+        var seconds: Double = 0
+
+        var description: String {
+            "found \(found) first-row \(firstRow) wrong-opens \(wrongOpens) rows-read \(rowsRead) leaks \(leaks) "
+                + "false-hits \(falseHits) modeled \(Int(seconds)) s"
+        }
+    }
+
+    /// `search` gets the typed words and returns the chat ids it lists, in order. `archive` is the
+    /// owner's chats newest first. `forbidden` are ids that must never show (deleted, another login).
+    static func score(_ cases: [Recollection], archive: [Int], forbidden: Set<Int>,
+                      search: (String) -> [Int]) -> Score {
+        var s = Score()
+        for c in cases {
+            let listed = search(c.query)
+            s.leaks += listed.filter(forbidden.contains).count
+            s.seconds += 5
+            guard let target = c.target else {
+                let opened = min(listed.count, 3)
+                s.falseHits += listed.isEmpty ? 0 : 1
+                s.wrongOpens += opened
+                s.rowsRead += opened
+                s.seconds += Double(opened) * 13.5
+                continue
+            }
+            if let rank = listed.firstIndex(of: target) {
+                s.found += 1
+                if rank == 0 { s.firstRow += 1 }
+                s.wrongOpens += rank
+                s.rowsRead += rank + 1
+                s.seconds += Double(rank + 1) * 13.5
+            } else {
+                let rank = archive.firstIndex(of: target) ?? archive.count
+                s.wrongOpens += listed.count + rank
+                s.rowsRead += listed.count + rank + 1
+                s.seconds += Double(listed.count + rank + 1) * 13.5 + 5
+            }
+        }
+        return s
+    }
+}
+
+/// Item 176: the baseline and the result of finding an earlier chat from a partial recollection.
+final class ChatRecallBenchTests: XCTestCase {
+    private func run(fillers: Int, label: String, search: ([Assistant.Conversation], String) -> [Int]) -> ChatRecallBench.Score {
+        let history = ChatRecallBench.history(fillers: fillers)
+        // What the owner's list holds once 111 is deleted: own login, not deleted.
+        let mine = history.filter { $0.account == "A" && $0.deletedAt == nil && $0.id != 111 }.map(\.conv)
+        let archive = ChatList.recents(mine, query: "").map(\.id)
+        let forbidden = Set(history.filter { $0.account != "A" || $0.deletedAt != nil || $0.id == 111 }.map(\.id))
+        let start = Date()
+        let score = ChatRecallBench.score(ChatRecallBench.recollections, archive: archive, forbidden: forbidden) {
+            search(mine, $0)
+        }
+        print("R176 \(label) fillers \(fillers): \(score) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+        return score
+    }
+
+    /// The search before item 176: the titles only, the typed words as one phrase.
+    func testBaselineTitleSearch() {
+        for fillers in [48, 480] {
+            _ = run(fillers: fillers, label: "baseline") { convs, query in ChatList.recents(convs, query: query).map(\.id) }
+        }
+    }
+}
+
+/// Item 176: the search of Earlier chats against the frozen history, and the guards that keep
+/// deleted chats, another login and stale results out of view.
+@MainActor
+final class ChatRecallTests: XCTestCase {
+    private let owner = AssistantListAccount(nil, "agent")
+    private let other = AssistantListAccount(nil, "other")
+
+    private func lines(_ chat: ChatRecallBench.Chat) -> [ChatRecall.Line] {
+        chat.lines.enumerated().map { i, text in
+            ChatRecall.Line(id: chat.id * 100 + i, mine: i % 2 == 0, text: text, at: chat.updatedAt)
+        }
+    }
+
+    /// The owner's page after every message was read: own chats only, as the mini lists them.
+    private func loaded(_ history: [ChatRecallBench.Chat], as account: AssistantListAccount) -> EarlierChatsModel {
+        var model = EarlierChatsModel(account: account)
+        let login = account == owner ? "A" : "B"
+        let own = history.filter { $0.account == login }
+        model.accept(list: own.map(\.conv), from: account)
+        for chat in own { model.accept(lines: lines(chat), conv: chat.id, updatedAt: chat.updatedAt, from: account) }
+        return model
+    }
+
+    private func ids(_ model: EarlierChatsModel, _ query: String) -> [Int] {
+        model.results(model.list(fallback: [], fallbackAccount: nil), query: query).map(\.conv.id)
+    }
+
+    private func bench(_ cases: [ChatRecallBench.Recollection], fillers: Int, label: String) -> ChatRecallBench.Score {
+        let history = ChatRecallBench.history(fillers: fillers)
+        var model = loaded(history, as: owner)
+        // Another login's replies arrive late and must be dropped.
+        for chat in history where chat.account == "B" {
+            model.accept(lines: lines(chat), conv: chat.id, updatedAt: chat.updatedAt, from: other)
+        }
+        // 111 is deleted while the search is on screen.
+        model.beginDelete(111, from: owner)
+        model.endDelete(111, deleted: true, from: owner)
+        let mine = history.filter { $0.account == "A" && $0.deletedAt == nil && $0.id != 111 }.map(\.conv)
+        let archive = ChatList.recents(mine, query: "").map(\.id)
+        let forbidden = Set(history.filter { $0.account != "A" || $0.deletedAt != nil || $0.id == 111 }.map(\.id))
+        let start = Date()
+        let score = ChatRecallBench.score(cases, archive: archive, forbidden: forbidden) { ids(model, $0) }
+        let ms = Date().timeIntervalSince(start) * 1000
+        print("R176 recall \(label) fillers \(fillers): \(score) in \(Int(ms)) ms, \(Int(ms / Double(cases.count))) ms a query")
+        return score
+    }
+
+    func testRecallFindsEachDecisionOnTheFirstRow() {
+        for fillers in [48, 480] {
+            let s = bench(ChatRecallBench.recollections, fillers: fillers, label: "frozen")
+            XCTAssertEqual(s.leaks, 0)
+            XCTAssertEqual(s.falseHits, 0)
+            XCTAssertEqual(s.found, 12)
+            XCTAssertEqual(s.firstRow, 12)
+        }
+    }
+
+    /// Written and frozen before the search code (sha256 fbfbe5db...6644 of the scratch copy) and
+    /// first run after tuning stopped. It reports; only the guards are asserted.
+    func testUnseenRecollections() {
+        let unseen: [ChatRecallBench.Recollection] = [
+            .init(query: "testflight thurs", target: 101), .init(query: "drop ipad layout", target: 102),
+            .init(query: "backups 2am", target: 103), .init(query: "bank transfer marrowbnak", target: 104),
+            .init(query: "mb-stage", target: 105), .init(query: "sqlite quillfeather sync", target: 106),
+            .init(query: "raised cedar garden", target: 108), .init(query: "about settings privacy", target: 109),
+            .init(query: "four dollars teams", target: 110), .init(query: "lunar fridge", target: nil),
+            .init(query: "thai place booked", target: 107),
+        ]
+        for fillers in [48, 480] {
+            let s = bench(unseen, fillers: fillers, label: "unseen")
+            XCTAssertEqual(s.leaks, 0)
+            XCTAssertEqual(s.falseHits, 0)
+        }
+    }
+
+    /// An observation, not a gate: one search over 200 chats of 150 messages each.
+    func testHeavyHistoryTiming() {
+        let words = ["release", "backup", "server", "invoice", "garden", "travel", "meeting", "notes", "sync", "draft"]
+        var model = EarlierChatsModel(account: owner)
+        let convs = (0..<200).map {
+            Assistant.Conversation(id: $0, title: "Can you help me with \(words[$0 % 10])",
+                                   updatedAt: String(format: "2026-12-%02dT10:00:00Z", 1 + $0 % 14))
+        }
+        model.accept(list: convs, from: owner)
+        for conv in convs {
+            let lines = (0..<150).map { i in
+                ChatRecall.Line(id: i, mine: i % 2 == 0,
+                                text: "Message \(i) about the \(words[(i + conv.id) % 10]) and the \(words[i % 7]) plan for Kessik this week.",
+                                at: conv.updatedAt)
+            }
+            model.accept(lines: lines, conv: conv.id, updatedAt: conv.updatedAt, from: owner)
+        }
+        let listed = model.list(fallback: [], fallbackAccount: nil)
+        let start = Date()
+        let hits = model.results(listed, query: "kesik invoice garden")
+        print("R176 heavy 200 chats x 150 messages: \(hits.count) hits in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+    }
+
+    func testDuplicatedTitlesShowTheLineThatMatched() throws {
+        let model = loaded(ChatRecallBench.history(fillers: 48), as: owner)
+        let hits = model.results(model.list(fallback: [], fallbackAccount: nil), query: "kesik testflight thursday")
+        let first = try XCTUnwrap(hits.first)
+        XCTAssertEqual(first.conv.id, 101)
+        XCTAssertEqual(first.conv.title, "Can you help me with the Kessik release")
+        guard case .message = first.place else { return XCTFail("matched \(first.place)") }
+        XCTAssertTrue(first.excerpt.contains("TestFlight build on Thursday"))
+        XCTAssertEqual(first.near, [ChatRecall.Near(typed: "kesik", found: "kessik")])
+        XCTAssertEqual(RecallRow.note(first), "\"kesik\" matched \"kessik\"")
+        // The three chats with the same title each show their own decision.
+        let same = model.results(model.list(fallback: [], fallbackAccount: nil), query: "kessik decided")
+            .filter { $0.conv.title == first.conv.title && $0.conv.id < 1000 }
+        XCTAssertEqual(Set(same.map(\.conv.id)), [101, 102, 109])
+        XCTAssertEqual(Set(same.map(\.excerpt)).count, 3)
+    }
+
+    func testNoMatchListsNothing() {
+        let model = loaded(ChatRecallBench.history(fillers: 48), as: owner)
+        XCTAssertEqual(ids(model, "zeppelin warranty"), [])
+        XCTAssertEqual(ids(model, "submarine budget meeting"), [])
+        // One wrong word of three still finds the chat, and says which word was not found.
+        let hit = model.results(model.list(fallback: [], fallbackAccount: nil), query: "postgres quilfeather zebra").first
+        XCTAssertEqual(hit?.conv.id, 106)
+        XCTAssertEqual(hit?.missing, ["zebra"])
+    }
+
+    func testDeletedChatLeavesTheResultsAndStaysOut() {
+        let history = ChatRecallBench.history(fillers: 0)
+        var model = loaded(history, as: owner)
+        XCTAssertTrue(ids(model, "tideline backups s3").contains(111))
+        model.beginDelete(111, from: owner)
+        XCTAssertFalse(ids(model, "tideline backups s3").contains(111))
+        model.endDelete(111, deleted: true, from: owner)
+        // The mini's list still names it (read before the delete landed): it stays out.
+        model.accept(list: history.filter { $0.account == "A" }.map(\.conv), from: owner)
+        XCTAssertFalse(ids(model, "tideline backups s3").contains(111))
+        XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.id == 111 })
+        // Already in Recently deleted: never listed, never found.
+        XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.id == 112 })
+        XCTAssertFalse(ids(model, "kessik icon blue").contains(112))
+        // A failed delete puts the chat back; Undo brings a deleted one back.
+        model.beginDelete(103, from: owner)
+        model.endDelete(103, deleted: false, from: owner)
+        XCTAssertEqual(ids(model, "tidline backups nas").first, 103)
+        model.restored([111], from: owner)
+        XCTAssertTrue(model.list(fallback: [], fallbackAccount: nil).contains { $0.id == 111 })
+    }
+
+    func testAnotherLoginNeverShows() {
+        let history = ChatRecallBench.history(fillers: 0)
+        var model = loaded(history, as: owner)
+        // A list or messages read for another login arrive late: dropped.
+        model.accept(list: history.filter { $0.account == "B" }.map(\.conv), from: other)
+        model.accept(lines: lines(history.first { $0.id == 201 }!), conv: 201, updatedAt: "", from: other)
+        XCTAssertEqual(ids(model, "kessik testflight thursday"), [101])
+        XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.account(in: history) == "B" })
+        // A switch clears everything the owner's login read.
+        model.switchTo(other)
+        XCTAssertEqual(model.list(fallback: [], fallbackAccount: nil), [])
+        XCTAssertEqual(ids(model, "testflight"), [])
+        // The drawer's list stands in only when it was read for the same login.
+        let drawer = history.filter { $0.account == "A" }.map(\.conv)
+        model.accept(list: nil, from: other)
+        XCTAssertEqual(model.list(fallback: drawer, fallbackAccount: owner), [])
+        model.accept(list: history.filter { $0.account == "B" }.map(\.conv), from: other)
+        for chat in history where chat.account == "B" {
+            model.accept(lines: lines(chat), conv: chat.id, updatedAt: chat.updatedAt, from: other)
+        }
+        XCTAssertEqual(ids(model, "kessik testflight thursday"), [201])
+        XCTAssertEqual(ids(model, "marrowbank invoices"), [202])
+    }
+
+    func testStaleResultsDropWhenTheHistoryChanges() {
+        let history = ChatRecallBench.history(fillers: 0)
+        var model = loaded(history, as: owner)
+        XCTAssertEqual(ids(model, "ipad"), [102])
+        // 102 changed since its messages were read: they are not searched until read again.
+        var changed = history.filter { $0.account == "A" }.map(\.conv)
+        let at = changed.firstIndex { $0.id == 102 }!
+        changed[at].updatedAt = "2026-12-14T09:00:00Z"
+        changed[at].last = "Thanks."
+        model.accept(list: changed, from: owner)
+        XCTAssertEqual(ids(model, "ipad"), [])
+        XCTAssertEqual(model.nextToRead(model.list(fallback: [], fallbackAccount: nil))?.id, 102)
+        // Read again, it is found again.
+        model.accept(lines: lines(history.first { $0.id == 102 }!), conv: 102, updatedAt: "2026-12-14T09:00:00Z", from: owner)
+        XCTAssertEqual(ids(model, "ipad"), [102])
+        // Gone from the mini's list (deleted on another device): gone from the results.
+        model.accept(list: changed.filter { $0.id != 102 }, from: owner)
+        XCTAssertEqual(ids(model, "ipad"), [])
+    }
+
+    func testSearchReadsEveryListedChatOnceAndSkipsUnreadable() {
+        var model = EarlierChatsModel(account: owner)
+        let convs = ChatRecallBench.history(fillers: 3).filter { $0.account == "A" && $0.deletedAt == nil }.map(\.conv)
+        model.accept(list: convs, from: owner)
+        var order: [Int] = []
+        let listed = model.list(fallback: [], fallbackAccount: nil)
+        while let next = model.nextToRead(listed) {
+            order.append(next.id)
+            if next.id == 105 { model.failedToRead(105, from: owner) } else {
+                model.accept(lines: [], conv: next.id, updatedAt: next.updatedAt, from: owner)
+            }
+        }
+        XCTAssertEqual(order, listed.map(\.id))
+        XCTAssertEqual(model.unreadable, [105])
+        XCTAssertEqual(EarlierChatsView.searchStatus(chats: 14, read: 13, pending: 0, unreadable: 1),
+                       "Searched the messages of 13 chats. 1 could not be read; their titles were searched.")
+    }
+}
+
+private extension Assistant.Conversation {
+    func account(in history: [ChatRecallBench.Chat]) -> String? { history.first { $0.id == id }?.account }
+}
