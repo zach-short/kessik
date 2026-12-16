@@ -46,8 +46,21 @@ Left owed:
 - Detector gap: a folder moved in and then given a new entry directly inside it, with the `.git` two or more levels below, still passes with a start time (the folder no longer looks moved, and the `.git`'s parent is old). Closing it with "any changed folder above" costs the noise measured above. Owner or reviewer call. Config files (not named `.git`) inside a moved-in folder are still skipped by time; a gitfile pointing at them is reported.
 - The chat still draws a held README line as Ready for review (item 191's design; ChatView.swift is item 149's). The page opened from the chat reads the hold from `GitHoldJobs`; before any job list for that Mac was read in this run of the app it reads none, and the chat's own gate covers that open.
 - The SwiftUI rows and buttons are covered by the source test, not by a UI test.
-- Between app launch and the first check run for a Mac, a job that ended in that window is drawn without a hold here (the first run then puts it in the snapshot, as item 191 decided).
+- Before the first-ever check run for a Mac on this phone, a job that has ended is drawn without a hold here (that run then puts it in the snapshot, as item 191 decided). The snapshot is kept for each Mac and saved before any check, so this is not a window that opens again on each launch.
 - The `Kessik` scheme leaves Kessik/Features/Assistant out, so its build does not compile this change; the Kessik Home suite does.
 - Owner question still open from item 191: hold or warn only (`JobGitCheck.holdsReview`). With warn only, `GitHold.of` returns nil and nothing here holds.
 
 Gates, lane 2 (Kessik Gate 2), at b948e53: xcodegen generate ok; scripts/check-public.sh clean (personal words skipped: no Config/personal-words.txt in the worktree); Kessik Home suite 668 tests, 1 skipped, 0 failures, TEST SUCCEEDED (171 s); Kessik scheme BUILD SUCCEEDED; git diff --check clean.
+
+## Polish after the independent review, 2026-12-16
+
+- N1: the Archived tasks list opened a job's activity with no hold check, and the Tasks Archive swipe was not gated, so a held job could be archived and then opened showing Finished with no warning. Now `GitHold.archives` gates the Tasks swipe (`scheduleRemoval`), the Tasks menu and delayed archive (`archiveJob`) and the Jobs list's archive (`setArchived`, a selection with a held job archives nothing). The Jobs and Archived list's open (`tapped`, JobsView.swift) asks `GitHold.opens`; a refused open or archive shows the chat's words verbatim with "I have looked" at the top of the list. The 7-day auto-archive (JobsView.swift, `job-archive` of `due`) takes only jobs marked Done, which a held job cannot be.
+- N4: `GitHoldJobs` is keyed by the account (`TaskRules.scope`: Mac, address, jump host and login), so another login's newer job with the same number on the same Mac never stands in on Home or the task page.
+- Tests: 1 new (`testHeldJobListIsKeptForEachLogin`, two logins on one Mac), `archives` added to the behaviour test, and the source test pins the Tasks archive, the Jobs open and the Jobs archive. TaskLineTests 21 tests.
+- Mutants (TaskLineTests and AssistantTests, lane 2, at 18a1dc6), 4 of 4 caught: Jobs list open ungated (1 failure), Tasks archive ungated (1), Jobs archive ungated (1), job list keyed by the Mac id (1).
+
+Gaps for the owner (detector, not fixed here):
+- N2: a folder moved in and then touched (an entry added directly inside it) hides a `.git` two or more levels below it when a start time is given. A check that keeps no state between runs cannot tell that folder from one the job only added files to; the stronger rule floods busy folders (measured above).
+- N3: the job folder's own `.git` swapped for one moved in from elsewhere: `own_repo` checks each file's own times (JobGitGuard.swift:211-218), so an old config, hooks or `commondir` inside a moved-in root `.git` are not reported with a start time.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 (Default, board tier), effort medium, branch row-193-build: f18284a, b948e53, polish 18a1dc6. Independent review (significant risk): Opus 5.5 medium: non-blocking at 140c92e; N1 (archived open and swipe) and N4 (account key) fixed in 18a1dc6. Paths where a held job could be marked done, auto-closed, opened or shown ready outside the chat: 11 -> 0. Open for the owner: N2, N3 (moved-in .git gaps); hold or warn only. test-weakening.py: <coordinator fills>.
