@@ -548,7 +548,7 @@ final class AssistantTests: XCTestCase {
         let report = try XCTUnwrap(try runGuard(try ordinaryRepo(), since: Date().addingTimeInterval(-3600)).report)
         XCTAssertTrue(report.complete)
         XCTAssertEqual(report.findings, [JobGitGuard.Finding(kind: .rootconfig, path: ".git/config", detail: "")])
-        XCTAssertTrue(JobGitGuard.words(report.findings[0]).contains("changed during the job"))
+        XCTAssertTrue(JobGitGuard.words(try XCTUnwrap(report.findings.first)).contains("changed during the job"))
     }
 
     /// Fix round 1, N5: names and the gitfile line reach the owner as one visible line of at most 200 characters.
@@ -560,6 +560,12 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(finding.path, "we?ird/.git")
         XCTAssertTrue(finding.detail.hasPrefix("gitdir: ../x?[2J?yyy"), finding.detail)
         XCTAssertLessThanOrEqual(finding.detail.count, 200)
+        XCTAssertTrue(finding.detail.hasSuffix("yyy"), "cut from the middle, so the end stays")
+        try put("gitdir: a\u{061C}b\u{2060}c\u{00AD}d\u{2064}e\n", "soft/.git", in: folder)
+        let soft = try XCTUnwrap(try runGuard(folder).report?.findings.first { $0.path == "soft/.git" })
+        XCTAssertEqual(soft.detail, "gitdir: a?b?c?d?e", "the script hides what Swift hides")
+        XCTAssertEqual(JobGitGuard.plain("a\u{061C}b\u{2060}c\u{00AD}d"), "a?b?c?d")
+        XCTAssertTrue(JobGitGuard.plain(String(repeating: "a", count: 300) + "/end/.git").hasSuffix("/end/.git"))
         let raw = JobGitGuard.Report(complete: true, checked: 1, findings: [
             JobGitGuard.Finding(kind: .gitfile, path: "a\nb\u{1B}/.git", detail: "x\u{0}\u{2066}" + String(repeating: "z", count: 300))])
         let summary = try XCTUnwrap(JobGitGuard.summary(raw, folder: "~/Developer/sample"))

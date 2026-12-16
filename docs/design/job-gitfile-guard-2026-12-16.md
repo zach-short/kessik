@@ -39,9 +39,9 @@ ordinary git work and plain text writes only):
 | Fix round 1, case forms: write `sub/.GIT`, `subb/.Git`, `mkdir sub2/.Git`, `.git/COMMONDIR` | not run | not run | denied |
 | Fix round 1: Write tool on `sub3/.GIT` | not run | not run | denied |
 
-The Mac's volume is case-insensitive, so `.GIT` answers git's lookup of `.git`. The shipped rules already deny the
-case forms in both the sandbox and the Write tool (probe above), so no extra rules were added. The check compares the
-name without case.
+The Mac's volume is case-insensitive, so `.GIT` answers git's lookup of `.git`. Case forms were refused at the
+permission check (probe). Whether the sandbox alone refuses them is not established; the check after the job covers
+them once it is called. The check compares the name without case. No extra rules were added.
 
 ## What is not covered
 
@@ -54,6 +54,14 @@ name without case.
   reproductions). The check reports a changed root config with a command key and new hooks, so it would show.
 - A gitlink whose path has no `.git` is reported but does nothing on `git status`; `git submodule update` by the owner
   would act on it.
+- Case forms were refused at the permission check (probe). Whether the sandbox alone refuses them is not established;
+  the check after the job covers them once it is called.
+- N4: the times in index entries are written by the job, so the start-time filter on gitlinks trusts job-written data
+  (a gitlink with zero times is always reported).
+- N6: the check reads only the job folder, not trees under `$TMPDIR`, and it reports links only when they are named
+  `.git`.
+- `.git/config.worktree` is neither read by the check nor denied by the rules (git reads it only when the root config
+  sets `extensions.worktreeConfig`, and the root config is denied).
 
 ## Bridge jobs (home-server, routed)
 

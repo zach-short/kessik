@@ -43,3 +43,5 @@ Left owed:
 - N3: an error, more than 200 findings, the time or read limit, and a file or folder that cannot be opened now each report incomplete. A missing index or hooks folder is normal and does not. The limits can be set from tests only.
 - N5: paths and the gitfile line show as one visible line (control and direction characters become `?`), at most 200 characters, in the script and again in Swift.
 - N2: with a start time, any change to the root `.git/config` is reported by name.
+- Mutants: 23 caught in all, with logs for 20 of them (the 12 above from the first round, and 8 rerun in round one after a session restart), plus the reviewer's two runs. B-1 and the two N1 mutants were caught in a run whose logs the restart removed.
+- Polish after the review: the scope note says case forms were refused at the permission check, and that the sandbox alone is not established; the script writes its hidden-character list as `\u` escapes and covers U+00AD, U+061C and U+2060 to U+2064; long names are cut from the middle; one test unwraps instead of indexing.

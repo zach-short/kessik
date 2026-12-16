@@ -94,7 +94,8 @@ enum JobGitGuard {
     }
 
     /// A name or line from the job folder as one visible line: control and direction characters become `?`, and it
-    /// is cut at 200 characters. The script does the same; this holds for any report.
+    /// is cut to 200 characters from the middle, so the end that names the entry stays. The script does the same;
+    /// this holds for any report.
     static func plain(_ text: String) -> String {
         let scalars = text.unicodeScalars.map { scalar -> Character in
             let hidden = scalar.properties.generalCategory == .control || scalar.properties.generalCategory == .format
@@ -102,7 +103,7 @@ enum JobGitGuard {
             return hidden ? "?" : Character(scalar)
         }
         let line = String(scalars)
-        return line.count <= 200 ? line : String(line.prefix(197)) + "..."
+        return line.count <= 200 ? line : String(line.prefix(98)) + "..." + String(line.suffix(99))
     }
 
     static func words(_ finding: Finding) -> String {
@@ -132,10 +133,10 @@ SECTIONS = {"core", "include", "includeif", "filter", "pager", "credential"}
 KEYS = {"fsmonitor", "hookspath", "pager", "sshcommand", "askpass", "textconv", "include"}
 HEAD = re.compile(r'\[\s*([A-Za-z0-9.-]*)(\s+"(?:[^"\\]|\\.)*")?\s*\](.*)$')
 KEY = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\s*(=|$)")
-UNSEEN = re.compile("[\x00-\x1f\x7f-\x9f​-‏ -‮⁦-⁩﻿]")
+UNSEEN = re.compile("[\x00-\x1f\x7f-\x9f\xad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]")
 def clean(text, cap=200):
     text = UNSEEN.sub("?", text)
-    return text if len(text) <= cap else text[:cap - 3] + "..."
+    return text if len(text) <= cap else text[:cap // 2 - 2] + "..." + text[-(cap - cap // 2 - 1):]
 def stop(): state["complete"] = False
 def add(kind, path, detail=""):
     if len(out) < 200: out.append({"kind": kind, "path": clean(path), "detail": clean(detail)})
