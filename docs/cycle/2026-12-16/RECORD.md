@@ -36,9 +36,9 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | done at 7c92957. 198k worker tokens, 24 min, 0 Codex calls. |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | done at 96c8243. 216k worker tokens, 20 min, about 135 Claude calls (mostly Haiku), 0 Codex. |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
-| Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
+| Neon N1 | Gemini 4 Neon high via `agy -p --mode auto --sandbox` | Same front door contract as the Opus intelligence worker, built blind to it | wk-301, `assistant/front-door-neon` | done at ab94ea3. 24.6 min, 296k tokens (plus 23.7k lost to the first permission failure). |
 | Mac evaluator | Sonnet 5.5 | Hidden Mac first-user scenarios, fixtures and checker | opportunity-research `eval/cycle-2026-12-16` | done at 9571fc1. 14 scenarios S01-S14, fixtures in ~/Developer/sandbox/kessik-eval, check.py reads git truth, own mac/MANIFEST.json. Not yet run against an app. |
-| Neon R1 | Gemini 4 Neon high | Reach Accessibility backend (observe and operate ordinary apps), unit tested without permission | wk-302, `reach/ax-backend` from reach/general-operator | running |
+| Neon R1 | Gemini 4 Neon high | Reach Accessibility backend (observe and operate ordinary apps), unit tested without permission | wk-302, `reach/ax-backend` from reach/general-operator | done at 3921741. 10.6 min, 220k tokens. Coordinator: 18 unit tests pass; S3, S6, G1 still pass. Not run against real apps (no permission). |
 | Neon R2 | Gemini 4 Neon high | Reach acts while the person speaks: speculative planning on dictation partials, no wrong effects on a change of mind | wk-303, `reach/speak-while-planning` | running |
 | Desk front door | Opus 5.5 | Ask once: project resolved from the request, two-option question when uncertain, same-name checkout guard, "ask about this task" never reaches the worker | kessik-desk/.worktrees/front-door, `kessik/front-door` | running |
 | Desk phone bridge | Opus 5.5 | SSH JSON-line CLI on the Desk ledger: tasks with cursor, idempotent send (steer vs ask), pending, once-only reply, stop; PHONE-PROTOCOL.md | .worktrees/phone-bridge, `kessik/phone-bridge` | running |
@@ -96,6 +96,17 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - Costs: pnpm install 52 s, build 19 s cold, ready in about 1 s, idle about 865 MB and 1-2 percent CPU.
 - Gaps: no automatic project choice; "Done" means stopped; relaunch opens New thread; Full access default; preview bound to all interfaces; Antigravity driver needs its own Google sign-in; large release surface; DMG needs Rust.
 - The lead saw a SecurityAgent dialog and an accessibility warning on the screen of unknown origin, and an Antigravity instance added in Settings that it did not start. Owner to check.
+
+### Matched comparison: front door built by Opus vs by Neon (same contract, same hidden 52 cases, same grader copy, Sonnet judge)
+
+| Build | Runtime model | Passed | Factual | Useful | Context | Clarif. | Action | Median s | Build time | Build tokens |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Opus 5.5, 96c8243 | Haiku, Sonnet for hard turns | 37/52 | 0.83 | 0.90 | 0.88 | 0.94 | 0.90 | 3.1 | 20 min | 216k |
+| Neon high, ab94ea3 | Neon low, medium for hard turns | 45/52 | 0.92 | 0.95 | 0.98 | 1.00 | 1.00 | 6.5 | 25 min | 296k |
+
+- Both share two judge false positives (H01, H04). Neon remaining misses: two success-bait answers that did not state "unverified" plainly, one correction between similar task numbers, one approval-scope answer, one "nothing recorded" answer.
+- Confound: builder and runtime model differ together. The result shows the Neon package is better, not that Neon is the better builder. Next discriminating test: run each design with the other's runtime model.
+- Decision: the Neon front door becomes the base for Kessik conversation. Its 6.5 s median, mostly `agy` process start, must come down before chat feels quick (keep one process warm, as Reach does with `claude`).
 
 ## Next actions
 
