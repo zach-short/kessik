@@ -25,7 +25,7 @@ Tests for: survive a relaunch; deleted on save, discard and account removal; ano
 
 ## Files it owns
 
-Kessik/Features/Assistant/TasksView.swift, KessikTests/NoteDraftStoreTests.swift
+Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift (the test target lists its files in project.yml, which Codex reserves; a new test file would not run)
 
 ## Hand back
 
