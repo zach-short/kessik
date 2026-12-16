@@ -121,3 +121,9 @@ The stretch target (night 4/4, 0 repeated asks) was set after the baseline and b
 - A later decision does not close an open choice.
 - The permission and recall wording lists are fixed. Other phrasings fall through to main's behavior.
 - The frozen scorer does not catch mutant 3. Only the unit test does.
+
+### Sign-off, 2026-12-15
+- Builder: Opus 5.5, medium (row-179-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: offline_tests 95 OK; hold on team.py unchanged (6 failures), on the study exit 0; release, replay, supervision exit 0; evidence 25 and challenge 22 clean; test-weakening none. Correct follow-ups: dev 3 -> 12/12, held-out 2 -> 12/12, unseen 2 -> 10/10, night of interruptions 2 -> 4/4 with 0 repeated asks (stretch met). Everyday questions in a project conversation unchanged from main (12/12). Row 164 sets unchanged.
+- Open: the frozen scorer does not catch "plan read as permission"; only test_a_plan_is_never_permission does. Recall and permission wordings are fixed lists.
+- Not verified: all sets written by the builder; no live model run.
