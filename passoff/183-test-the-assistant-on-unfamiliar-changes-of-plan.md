@@ -1,5 +1,7 @@
 # 183. Test the assistant on unfamiliar changes of plan
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik independent checks.
 
 **Model: Mechanical (Sonnet 5.5). Lane DH. Waits on 179.**
