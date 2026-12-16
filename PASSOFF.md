@@ -162,12 +162,12 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 165 | Make a saved Mac workflow ready for a second project | `OPEN` | Default (Opus 5.5) | DE | - | Mac/ |
 | 166 | Turn useful suggestions into actions I can trust | `IN FLIGHT` | Default (Opus 5.5) | DA | 161 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatCardView.swift, KessikTests/ChatCardTests.swift, KessikTests/ChatTabTests.swift |
 | 167 | Let me answer a worker without losing the question | `COMMITTED, 2026-12-15, d2b71cf` | Default (Opus 5.5) | DB | 162 | Kessik/Features/Assistant/TaskDiscussionView.swift, Kessik/Features/Assistant/JobActivitySheet.swift, Kessik/Features/Assistant/TaskThreadView.swift, KessikTests/JobActivitySheetTests.swift |
-| 168 | Show what I missed since my last visit | `IN FLIGHT` | Default (Opus 5.5) | DC | 163 | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
+| 168 | Show what I missed since my last visit | `COMMITTED, 2026-12-15, 8f58ae7` | Default (Opus 5.5) | DC | 163 | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 | 169 | Tell verified progress from polished guesses | `HELD, 2026-12-15: final audit blocking after two fix rounds; see passoff/169 held note` | Default (Opus 5.5) | DD | 164 | Tools/team/team.py, Tools/team/evidence.py, Tools/team/test_progress_claims.py |
 | 170 | Help me finish useful work on the allowance I have left | `OPEN` | Default (Opus 5.5) | DE | 165 | Mac/ |
 | 171 | Handle conversational corrections without a restart | `OPEN` | Default (Opus 5.5) | DA | 166 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/BoardAdvice.swift, Kessik/Features/Assistant/ProjectReadIntent.swift, KessikTests/ChatTabTests.swift, KessikTests/ProjectReadIntentTests.swift |
 | 172 | Make task conversations survive a bad connection | `IN FLIGHT` | Default (Opus 5.5) | DB | 167 | Kessik/Features/Assistant/TaskDiscussion.swift, Kessik/Features/Assistant/TaskDiscussionView.swift, KessikTests/JobActivitySheetTests.swift |
-| 173 | Keep a personal note distinct from delegated work | `OPEN` | Default (Opus 5.5) | DC | 168 | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
+| 173 | Keep a personal note distinct from delegated work | `IN FLIGHT` | Default (Opus 5.5) | DC | 168 | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 | 174 | Make specialist failure cost me no extra explanation | `OPEN` | Default (Opus 5.5) | DD | 169 | Tools/team/team.py, Tools/team/test_specialist_recovery.py |
 | 175 | Let me compare who should handle the next step | `OPEN` | Default (Opus 5.5) | DE | 170 | Mac/ |
 | 176 | Let me resume the right conversation in seconds | `OPEN` | Default (Opus 5.5) | DA | 171 | Kessik/Features/Assistant/EarlierChatsView.swift, Kessik/Features/Assistant/ChatDrawer.swift, Kessik/Features/Assistant/ChatView.swift, KessikTests/ChatTabTests.swift |
@@ -175,7 +175,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 178 | Make stale task information impossible to mistake for live work | `OPEN` | Default (Opus 5.5) | DC | 173 | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.swift, Kessik/Features/Assistant/ListReadStatus.swift, KessikTests/TaskUITests.swift |
 | 179 | Preserve the real goal when a long conversation drifts | `OPEN` | Default (Opus 5.5) | DD | 174 | Tools/team/conversation_study.py, Tools/team/test_resume_context.py |
 | 180 | Resume a Mac work queue after a forced interruption | `OPEN` | Default (Opus 5.5) | DE | 175 | Mac/ |
-| 181 | Try to fool task selection with nearly identical requests | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
+| 181 | Try to fool task selection with nearly identical requests | `COMMITTED, 2026-12-15, ed89db0` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
 | 182 | Catch a convincing but false overnight success | `OPEN` | Mechanical (Sonnet 5.5) | DG | 177 | UITests/Home/OvernightResultChallengeTests.swift |
 | 183 | Test the assistant on unfamiliar changes of plan | `OPEN` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
 | 184 | Verify that one tap always reaches the promised place | `OPEN` | Mechanical (Sonnet 5.5) | DI | 166 | UITests/Home/SuggestedActionChallengeTests.swift |
