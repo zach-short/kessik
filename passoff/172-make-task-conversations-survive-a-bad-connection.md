@@ -60,3 +60,10 @@ Scenario runs take 0.03 to 13 ms of wall clock each. Build and run times: baseli
 **Stretch (missed, owner call).** Counter 2 of 6. Candidate 2 sent the held question (same ID) on reopen without reading first: frozen steps 9 to 8, held out 6 to 4, all safety scores 0. Not shipped: it breaks the existing rule "a later appearance only reads", and it behaves differently when the activity sheet kept the object. Back-to-back stays at 3 steps: without a reconnect signal (outside this row's files), each dropped call after return needs one owner tap, so 1 open plus 2 Retries is the floor. That floor is unproven by independent review. Next test: whether the owner wants an automatic same-ID send on reopen.
 
 **Owed.** A phone test across a real tunnel. The ledger is in memory only, so it does not survive the app being quit.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-172-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 492 tests, 1 skipped, 0 failures; Kessik build succeeded). TaskOutageTests: frozen lost questions 2 -> 0, owner steps 12 -> 9, owner time 58.5 -> 27.0 s; held-out lost 2 -> 0, steps 8 -> 6, time 46.5 -> 18.0 s; duplicates and leaks 0 before and after; three mutants each fail.
+- Coordinator decision: reopening keeps "read first, then Retry", with no automatic resend, because the item says to preserve the current transport and receipt rules (reversal: candidate 2, resend under the same request ID on reopen).
+- Open: stretch missed (back-to-back outages take 3 steps; the floor is unproven; needs a reconnect signal outside this row); the held question lives in memory only and is lost on quit; only the recovered question is marked as changed.
+- Not verified: no real network or phone test; no independent review.
