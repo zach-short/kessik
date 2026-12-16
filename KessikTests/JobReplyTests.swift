@@ -553,6 +553,16 @@ final class JobReplyTests: XCTestCase {
         XCTAssertNil(JobReply.paneRead(Tmux.paneVersionMarker + " 2.1.346-beta\n" + screen()).version)
     }
 
+    func testThePaneReadDoesNotTrimTheVersionPath() {
+        // Item 140 review, F1: the script reads the path as lsof prints it, so a version file whose
+        // name ends in a space or a zero-width space is no version, on the phone as in the script.
+        for name in ["2.1.346 ", "2.1.346\u{200B}", " 2.1.346", "2.1.346\t"] {
+            XCTAssertNil(JobReply.paneRead(Tmux.paneVersionMarker + " " + name + "\n" + screen()).version,
+                         name.debugDescription)
+        }
+        XCTAssertEqual(JobReply.paneRead(Tmux.paneVersionMarker + " 2.1.346\n" + screen()).version, "2.1.346")
+    }
+
     func testThePaneReadCarriesTheVersionFirst() {
         let capture = screen()
         let read = JobReply.paneRead(Tmux.paneVersionMarker + " 2.1.346\n" + capture)

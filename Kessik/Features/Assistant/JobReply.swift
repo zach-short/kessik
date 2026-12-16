@@ -89,8 +89,9 @@ enum JobReply {
         let head = Tmux.paneVersionMarker + " "
         guard output.hasPrefix(head) else { return (nil, output) }
         let end = output.firstIndex(of: "\n") ?? output.endIndex
+        // Not trimmed: the script reads the path as lsof prints it, so "2.1.346 " is no version here
+        // either (item 140 review, F1).
         let version = output[output.index(output.startIndex, offsetBy: head.count)..<end]
-            .trimmingCharacters(in: .whitespaces)
         let capture = end < output.endIndex ? String(output[output.index(after: end)...]) : ""
         return (JobReply.version(fromPath: String(version)), capture)
     }
