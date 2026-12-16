@@ -16,7 +16,13 @@ private struct JobsPage: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
+    @Environment(DeskStore.self) private var sharedDesk: DeskStore?
+    @State private var localDesk = DeskStore()
+    @State private var openedDesk: DeskTaskSession?
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+
+    private var desk: DeskStore { sharedDesk ?? localDesk }
+    private var isDeskHost: Bool { !archivedList && readHost?.isDesk == true }
     @State private var notes: [Assistant.Task] = []
     @State private var jobs: [Assistant.Job] = []
     @State private var loaded = false
@@ -52,28 +58,81 @@ private struct JobsPage: View {
 
     private var selecting: Bool { editMode.isEditing }
 
+    @ViewBuilder
     private var taskOptions: some View {
-        Menu {
-            NavigationLink(value: ArchivedJobsRoute()) {
-                Label("Archived tasks", systemImage: "archivebox")
+        if isDeskHost {
+            Menu {
+                Button("Full reload", systemImage: "arrow.clockwise") {
+                    Task { await desk.refresh(host: readHost, link: link, full: true) }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            #if DEBUG
-            Button("Preview job recovery", systemImage: "arrow.clockwise.icloud") { showingRecovery = true }
-            #endif
-            Button("Start a test job", systemImage: "play.circle") { startingTest = true }
-        } label: {
-            Image(systemName: "ellipsis")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            .accessibilityLabel("Task options")
+            .buttonStyle(.plain)
+        } else {
+            Menu {
+                NavigationLink(value: ArchivedJobsRoute()) {
+                    Label("Archived tasks", systemImage: "archivebox")
+                }
+                #if DEBUG
+                Button("Preview job recovery", systemImage: "arrow.clockwise.icloud") { showingRecovery = true }
+                #endif
+                Button("Start a test job", systemImage: "play.circle") { startingTest = true }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Task options")
+            .buttonStyle(.plain)
         }
-        .accessibilityLabel("Task options")
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private var list: some View {
         if archivedList || selecting {
             archiveList
+        } else if isDeskHost {
+            TasksView(
+                jobs: [],
+                notes: .constant([]),
+                deskTasks: desk.tasks,
+                deskProjects: desk.projects,
+                deskReadAt: desk.tasksReadAt,
+                deskPendingNewTasks: desk.pendingNewTasks,
+                loaded: desk.loaded,
+                reading: desk.reading,
+                failure: desk.failure,
+                reload: { await load(.retry) },
+                select: { _ in },
+                archive: { _ in },
+                onOpenDesk: { task in
+                    guard let host = readHost else { return }
+                    openedDesk = desk.session(for: task, on: host, link: link)
+                },
+                onCreateDeskTask: { project, text, title in
+                    guard let host = readHost else { return }
+                    let write = await desk.createTask(on: host, link: link, project: project, text: text, title: title)
+                    if case .accepted = write?.state {
+                        await desk.refresh(host: host, link: link, full: false)
+                    }
+                },
+                onRetryDeskWrite: { requestID in
+                    guard let host = readHost else { return }
+                    let write = await desk.retryNewTask(id: requestID, on: host, link: link)
+                    if case .accepted = write?.state {
+                        await desk.refresh(host: host, link: link, full: false)
+                    }
+                },
+                onCancelDeskWrite: { requestID in
+                    desk.cancelSavedNewTask(id: requestID)
+                },
+                options: taskOptions
+            )
+            .toolbar(.hidden, for: .navigationBar)
         } else {
             TasksView(jobs: jobs, notes: $notes, loaded: loaded, reading: reading, failure: failure,
                       reload: { await load(.retry) }, select: startSelecting, archive: { id in
@@ -165,6 +224,9 @@ private struct JobsPage: View {
         }
         .fullScreenCover(item: $launch, onDismiss: { Task { await load(.afterAction) } }) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
+        }
+        .fullScreenCover(item: $openedDesk, onDismiss: { Task { await load(.afterAction) } }) { session in
+            DeskTaskView(session: session)
         }
         .overlay(alignment: .top) {
             if !archivedList, !selecting, let error {
@@ -422,6 +484,10 @@ private struct JobsPage: View {
     }
 
     private func load(_ cause: JobsReadCause) async {
+        if isDeskHost {
+            await desk.refresh(host: readHost, link: link, full: cause == .appear && !desk.loaded)
+            return
+        }
         #if DEBUG
         // Simulator screenshots, where no Mac answers (`-KessikSampleTasks`).
         if TaskSamples.any, !archivedList {

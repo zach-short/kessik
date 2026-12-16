@@ -12,13 +12,25 @@ struct TasksView<Options: View>: View {
 
     let jobs: [Assistant.Job]
     @Binding var notes: [Assistant.Task]
+    var deskTasks: [DeskPhone.TaskSummary] = []
+    var deskProjects: [DeskPhone.Project] = []
+    var deskReadAt: Date? = nil
+    var deskPendingNewTasks: [DeskPendingWrite] = []
     let loaded: Bool
     let reading: Bool
     let failure: String?
     let reload: () async -> Void
     let select: (Int) -> Void
     let archive: (Int) -> Void
+    var onOpenDesk: ((DeskPhone.TaskSummary) -> Void)? = nil
+    var onCreateDeskTask: ((String, String, String?) async -> Void)? = nil
+    var onRetryDeskWrite: ((String) async -> Void)? = nil
+    var onCancelDeskWrite: ((String) -> Void)? = nil
     let options: Options
+    @State private var newDeskTaskShown = false
+    @State private var newDeskProject = ""
+    @State private var newDeskTitle = ""
+    @State private var newDeskPrompt = ""
     @State private var error: String?
     @AppStorage("tasks.compact") private var compact = false
     @State private var scope = TaskScope.today
@@ -71,7 +83,18 @@ struct TasksView<Options: View>: View {
     @State private var history = ListReadHistory()
     private var readSignal: ListReadHistory.Signal { .init(loaded: loaded, reading: reading, failure: failure) }
 
+    private var isDeskHost: Bool { store.activeMac?.isDesk == true }
+
+    private func deskProjectTitle(for id: String) -> String? {
+        deskProjects.first(where: { $0.id == id })?.title
+    }
+
     private var items: [TaskItem] {
+        if isDeskHost {
+            return deskTasks.map { task in
+                TaskItem(desk: task, projectTitle: deskProjectTitle(for: task.projectId), readAt: deskReadAt)
+            }
+        }
         _ = seenTick
         _ = chats.reviewRevision
         let mac = store.activeMac?.id
@@ -113,6 +136,12 @@ struct TasksView<Options: View>: View {
 
     /// Item 193: opens the task page unless the job is held; a held job opens nothing and says why.
     private func open(_ item: TaskItem) {
+        if let deskID = item.deskID {
+            if let task = deskTasks.first(where: { $0.id == deskID }) {
+                onOpenDesk?(task)
+            }
+            return
+        }
         guard GitHold.opens(item, hold: hold(item)) else {
             error = item.jobID.map(GitHold.refused)
             return
@@ -167,6 +196,7 @@ struct TasksView<Options: View>: View {
         .onChange(of: phase) { if phase == .active { refreshID += 1 } }
         .onChange(of: link.state) { refreshID += 1 }
         .task(id: readKey) {
+            guard !isDeskHost else { return }
             let result = await WaitingQuestions.read(readKey, link: link)
             if !Task.isCancelled { waiting = result }
         }
@@ -174,6 +204,7 @@ struct TasksView<Options: View>: View {
         .onChange(of: readSignal, initial: true) { old, new in history.observe(old, new, account: account, now: .now) }
         .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
         .sheet(isPresented: editorShown) { noteEditor }
+        .sheet(isPresented: $newDeskTaskShown) { deskTaskSheet }
         // Item 188: a Mac removed from this phone takes its unfinished notes with it.
         .onChange(of: store.hosts.map(\.id), initial: true) { _, macs in
             NoteDrafts.shared.removeAccounts(keepingMacs: Set(macs))
@@ -198,7 +229,7 @@ struct TasksView<Options: View>: View {
         .onChange(of: thread) { seenTick += 1; if thread == nil { refreshID += 1 } }
         .onChange(of: jobs, initial: true) { _, list in GitHoldJobs.note(list, rules: store.activeMac.map { TaskRules(mac: $0, user: user) }) }
         .onChange(of: DigestInput(loaded: loaded, items: items, removed: removedJobs), initial: true) { _, input in
-            guard input.loaded else { return }
+            guard input.loaded, !isDeskHost else { return }
             digest = TaskDigest.make(input.items, account: account,
                                      since: TaskDigest.since(input.items, mac: store.activeMac?.id),
                                      previous: digest, removed: input.removed)
@@ -260,33 +291,112 @@ struct TasksView<Options: View>: View {
         .accessibilityHint("Filter by date or project")
     }
 
+    @ViewBuilder
     private var actions: some View {
-        // At accessibility sizes the two titles get the full width, so neither word is cut.
-        let layout = NoteEntry.stacked(typeSize) ? AnyLayout(VStackLayout(spacing: Theme.Space.s))
-            : AnyLayout(HStackLayout(spacing: Theme.Space.m))
-        return layout {
-            Button {
-                searchFocused = false
-                if entry.tap(.askAgent) == .chat { openTarget(.composeChat) }
-            } label: {
-                Label(NoteEntry.Control.askAgent.title, systemImage: NoteEntry.Control.askAgent.symbol)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .foregroundStyle(Theme.textPrimary)
-                    .background(profiles.profile(groupFilter).accent.opacity(0.17), in: Capsule())
+        if isDeskHost {
+            HStack(spacing: Theme.Space.m) {
+                Button {
+                    searchFocused = false
+                    if newDeskProject.isEmpty, let first = deskProjects.first?.id {
+                        newDeskProject = first
+                    }
+                    newDeskTaskShown = true
+                } label: {
+                    Label("New task", systemImage: "plus.circle")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(Theme.textPrimary)
+                        .background(profiles.profile(groupFilter).accent.opacity(0.17), in: Capsule())
+                }
+                .disabled(deskProjects.isEmpty)
+                .accessibilityHint("Start a new task in Kessik Desk")
+
+                Button {
+                    Task { await reload() }
+                } label: {
+                    Label(reading ? "Checking..." : "Refresh", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(Theme.textPrimary)
+                        .background(Theme.surfaceRaised, in: Capsule())
+                }
+                .disabled(reading)
+                .accessibilityHint("Reads the latest Kessik Desk tasks without making changes")
             }
-            .accessibilityHint(NoteEntry.Control.askAgent.hint)
-            Button { _ = entry.tap(.newNote) } label: {
-                Label(entry.hasDraft ? "Finish note" : NoteEntry.Control.newNote.title,
-                      systemImage: NoteEntry.Control.newNote.symbol)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(Theme.surfaceRaised, in: Capsule())
+            .font(.appSubheadline.weight(.semibold))
+            .buttonStyle(.plain)
+        } else {
+            // At accessibility sizes the two titles get the full width, so neither word is cut.
+            let layout = NoteEntry.stacked(typeSize) ? AnyLayout(VStackLayout(spacing: Theme.Space.s))
+                : AnyLayout(HStackLayout(spacing: Theme.Space.m))
+            layout {
+                Button {
+                    searchFocused = false
+                    if entry.tap(.askAgent) == .chat { openTarget(.composeChat) }
+                } label: {
+                    Label(NoteEntry.Control.askAgent.title, systemImage: NoteEntry.Control.askAgent.symbol)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(Theme.textPrimary)
+                        .background(profiles.profile(groupFilter).accent.opacity(0.17), in: Capsule())
+                }
+                .accessibilityHint(NoteEntry.Control.askAgent.hint)
+                Button { _ = entry.tap(.newNote) } label: {
+                    Label(entry.hasDraft ? "Finish note" : NoteEntry.Control.newNote.title,
+                          systemImage: NoteEntry.Control.newNote.symbol)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(Theme.surfaceRaised, in: Capsule())
+                }
+                .accessibilityLabel(NoteEntry.Control.newNote.title)
+                .accessibilityValue(entry.hasDraft ? "Draft kept" : "")
+                .accessibilityHint(NoteEntry.Control.newNote.hint)
             }
-            .accessibilityLabel(NoteEntry.Control.newNote.title)
-            .accessibilityValue(entry.hasDraft ? "Draft kept" : "")
-            .accessibilityHint(NoteEntry.Control.newNote.hint)
+            .font(.appSubheadline.weight(.semibold))
+            .buttonStyle(.plain)
         }
-        .font(.appSubheadline.weight(.semibold))
-        .buttonStyle(.plain)
+    }
+
+    private var deskTaskSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    if !deskProjects.isEmpty {
+                        CalmCard {
+                            CalmPickerRow("Project", selection: $newDeskProject) {
+                                ForEach(deskProjects) { project in
+                                    Text(project.title).tag(project.id)
+                                }
+                            }
+                            CalmFieldRow(label: "Title", prompt: "Optional", text: $newDeskTitle)
+                        }
+                    }
+                    TextField("What should the worker do?", text: $newDeskPrompt, axis: .vertical)
+                        .lineLimit(3...8)
+                        .font(.appBody)
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(Theme.Space.l)
+                        .floatingSurface(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                }
+                .padding()
+            }
+            .navigationTitle("New Kessik Desk task")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { newDeskTaskShown = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") {
+                        let project = newDeskProject.isEmpty ? (deskProjects.first?.id ?? "") : newDeskProject
+                        let prompt = newDeskPrompt
+                        let title = newDeskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        newDeskTaskShown = false
+                        newDeskTitle = ""
+                        newDeskPrompt = ""
+                        Task { await onCreateDeskTask?(project, prompt, title.isEmpty ? nil : title) }
+                    }
+                    .disabled(newDeskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || deskProjects.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var noteEditor: some View {
@@ -358,36 +468,77 @@ struct TasksView<Options: View>: View {
     @ViewBuilder
     private var content: some View {
         let visible = loaded ? shown : []
-        let hasRows = !visible.isEmpty || (loaded && !entry.pending.isEmpty)
+        let hasRows = !visible.isEmpty || (loaded && !entry.pending.isEmpty) || !deskPendingNewTasks.isEmpty
         // Item 178: old, partial and failed reads say so, with their age and a retry that only reads.
         let state = history.state(readSignal, rows: hasRows ? 1 : 0)
         if [.old, .partial, .failed].contains(state) || (reading && hasRows) {
             ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure, state: state,
-                           since: history.since(state), failures: history.failures, mac: store.activeMac != nil) {
+                           since: deskReadAt ?? history.since(state), failures: history.failures, mac: store.activeMac != nil) {
                 Task { await reload() }
             }.plainRow()
         } else if !hasRows {
             ListPlaceholder(loading: !loaded || reading, name: "tasks", accent: profiles.profile().accent,
                             empty: emptyState).plainRow()
         }
-        if loaded, !entry.pending.isEmpty {
+        if isDeskHost, !deskPendingNewTasks.isEmpty {
+            ForEach(deskPendingNewTasks) { write in
+                deskPendingWriteRow(write).plainRow()
+            }
+        }
+        if !isDeskHost, loaded, !entry.pending.isEmpty {
             // Item 173: a note on its way, or one that did not reach the Mac, is the first thing
             // under the button that made it, named as a personal note.
             ForEach(entry.pending) { pending in pendingRow(pending).rowStyle() }
         }
-        if loaded, groupFilter == "", waitingCount > 0 {
+        if !isDeskHost, loaded, groupFilter == "", waitingCount > 0 {
             backToAll(waitingCount).plainRow()
         }
-        if loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        if !isDeskHost, loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let digest, !digest.isEmpty, digest.since != nil || digest.needs.contains(where: { $0.kind == .missing }) {
             // With no record of a visit there is no "since", and the list below already says it all.
             digestSection(digest)
         }
-        if hasRows {
+        if !visible.isEmpty {
             ForEach(TaskGroup.make(visible)) { group in
                 section(group)
             }
         }
+    }
+
+    private func deskPendingWriteRow(_ write: DeskPendingWrite) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(verbatim: write.state.headline)
+                .font(.appSubheadline.weight(.semibold))
+                .foregroundStyle(write.state.canRetry ? Theme.warning : Theme.textPrimary)
+            Text(verbatim: write.action.preview)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(2)
+            Text(verbatim: write.state.detail)
+                .font(.appFootnote)
+                .foregroundStyle(Theme.textSecondary)
+            if write.state.canRetry || write.state.canCancel {
+                HStack(spacing: Theme.Space.m) {
+                    if write.state.canRetry {
+                        Button(write.state == .savedOnPhone ? "Send now" : "Check & retry") {
+                            Task { await onRetryDeskWrite?(write.id) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    if write.state.canCancel {
+                        Button("Cancel", role: .destructive) {
+                            onCancelDeskWrite?(write.id)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Space.m)
+        .card()
     }
 
     private var emptyState: ListPlaceholder.Message {
@@ -525,17 +676,19 @@ struct TasksView<Options: View>: View {
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                // The native destructive role removes the row before the Undo view can appear.
-                Button { scheduleRemoval(item) } label: {
-                    Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
-                }
-                .tint(item.isNote ? Theme.danger : Theme.textSecondary)
-                if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {
-                    // Item 137: a result the owner does not need to open is marked Done here.
-                    Button { markDone(item) } label: {
-                        Label("Done", systemImage: "checkmark")
+                if !item.isDesk {
+                    // The native destructive role removes the row before the Undo view can appear.
+                    Button { scheduleRemoval(item) } label: {
+                        Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
                     }
-                    .tint(Theme.online)
+                    .tint(item.isNote ? Theme.danger : Theme.textSecondary)
+                    if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {
+                        // Item 137: a result the owner does not need to open is marked Done here.
+                        Button { markDone(item) } label: {
+                            Label("Done", systemImage: "checkmark")
+                        }
+                        .tint(Theme.online)
+                    }
                 }
             }
         }
@@ -571,7 +724,22 @@ struct TasksView<Options: View>: View {
                     .lineLimit(typeSize.isAccessibilitySize ? 5 : (compact ? 1 : 2))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let date = item.date {
+                if item.isDesk {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        if let age = DeskPhone.effectiveAgeSeconds(readAt: item.deskReadAt, ageS: item.deskAgeS, now: context.date) {
+                            Text(verbatim: DeskPhone.shortAge(age))
+                                .font(.appFootnote)
+                                .foregroundStyle(Theme.textTertiary)
+                                .monospacedDigit()
+                        } else if let date = item.date {
+                            Text(verbatim: TaskLook.age(date, now: context.date))
+                                .font(.appFootnote)
+                                .foregroundStyle(Theme.textTertiary)
+                                .monospacedDigit()
+                        }
+                    }
+                    .fixedSize()
+                } else if let date = item.date {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         Text(verbatim: TaskLook.age(date, now: context.date))
                             .font(.appFootnote)
