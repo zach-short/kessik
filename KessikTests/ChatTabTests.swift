@@ -973,6 +973,173 @@ final class LooseTaskWordTests: XCTestCase {
     }
 }
 
+/// Item 187: a task number and the title words that point to different tasks. The owner decided
+/// on 2026-12-15 to be offered both. The questions and the expected destinations were frozen
+/// before the router changed and are kept apart: only the scorer reads `expected`. Each question
+/// is asked fresh, with no task discussed and no board read, against the sample jobs of the
+/// `sampleTasks` and `sameTitleTasks` fixtures and the chat that made their cards.
+@MainActor
+final class NumberAgainstTitleTests: XCTestCase {
+    typealias Destination = LooseTaskWorkloadTests.Destination
+    typealias Router = LooseTaskWorkloadTests.Router
+
+    static var jobs: [Assistant.Job] {
+        let job = LooseTaskWorkloadTests.job
+        return [job(41, "kessik", "Add a calm empty state to the sessions list", "waiting", "needs", false),
+                job(42, "kessik", "Fix the spacing of the chat composer at large text sizes", "started", "started", false),
+                job(43, "home-server", "Add a health check for the mail loop and report it in the digest", "finished", "stop", false),
+                job(44, "home-server", "Move the backup job to run after midnight", "failed", "start failed: tmux", false),
+                job(45, "sandbox", "Try the new list style in a small test app", "started", "started", false),
+                job(46, "kessik", "Update the changelog with the newest changes", "waiting", "stop", false),
+                job(47, "kessik", "Write the release notes for the next build", "finished", "stop", false),
+                job(48, "home-server", "Rotate the mail loop log every week", "failed", "end", false),
+                job(91, "sample-app", "Fix the sort order in the task list", "waiting", "stop", false),
+                job(92, "sample-site", "Fix the sort order in the task list", "waiting", "stop", false),
+                job(93, "sample-app", "Rotate the build log every week", "finished", "stop", true)]
+    }
+
+    /// The fixtures' chat: one request, then the card of each job it made.
+    static var history: [Assistant.Message] {
+        let said: [(String, [Int])] = [
+            ("Clean up the sessions list and the composer, and try the new list style.", [41, 42, 45]),
+            ("Fix the sort order in the task list, in both projects.", [91, 92]),
+            ("And stop rotating the build log.", [93]),
+        ]
+        var result = [Assistant.Message]()
+        for (text, ids) in said {
+            result.append(Assistant.Message(id: result.count + 1, role: "user", text: text, cardId: nil,
+                                            createdAt: "2026-12-14T20:00:00Z", topicId: 1))
+            for id in ids {
+                let job = jobs.first { $0.id == id }!
+                result.append(Assistant.Message(id: result.count + 1, role: "assistant", text: "", cardId: id,
+                                                createdAt: "2026-12-14T20:00:00Z",
+                                                card: LooseTaskWorkloadTests.card(job), topicId: 1))
+            }
+        }
+        return result
+    }
+
+    /// Frozen 2026-12-16 before the change: conflicts, agreements, numbers alone, titles alone, typos.
+    static let questions: [String] = [
+        // Conflicts
+        "Is the changelog task 47 done?", "Did the release notes task 46 finish?",
+        "Is the midnight backup task 48 done?", "Did the sessions list empty state task 42 land?",
+        "Is the list style task #41 done?", "Did the composer spacing job 46 pass?",
+        "Is the mail loop log rotation task 44 done?", "Did the sort order task 47 land?",
+        // Agreements
+        "Is the changelog task 46 done?", "Did the release notes task 47 finish?",
+        "Is the midnight backup task 44 done?", "Is the mail loop task 48 done?",
+        "Did the sort order task 92 land?", "Is the kessik changelog task 46 done?", "Did the add task 43 finish?",
+        // Numbers alone
+        "Did task 47 land?", "Is job 44 done?", "Did task 74 land?", "How is task #45 going?", "Did task 93 pass?",
+        // Titles alone
+        "Is the changelog done?", "Did the release notes land?", "Is the mail loop done?", "Did the sort order fix land?",
+        // Typos
+        "Is the chnagelog task 46 done?", "Did the relase notes task 47 finish?", "Is the midnigt backup task 44 done?",
+        "Is the chnagelog task 47 done?", "Is the mail lop log task 48 done?", "Did the realese notes task 46 land?",
+    ]
+
+    /// Hidden from every router.
+    private static let expected: [Destination] = [
+        .choice([46, 47]), .choice([46, 47]), .choice([44, 48]), .choice([41, 42]),
+        .choice([41, 45]), .choice([42, 46]), .choice([44, 48]), .choice([47, 91, 92]),
+        .task(46), .task(47), .task(44), .task(48), .task(92), .task(46), .task(43),
+        .task(47), .task(44), .chat, .task(45), .chat,
+        .task(46), .task(47), .choice([43, 48]), .choice([91, 92]),
+        .task(46), .task(47), .task(44), .choice([46, 47]), .task(48), .choice([46, 47]),
+    ]
+
+    /// Written with the frozen set and not run until the router was final.
+    static let unseen: [String] = [
+        "how is the changelog job 47 going", "did the backup task #46 fail?", "has the health check task 43 finished?",
+        "is the empty state task 41 waiting on me", "did the weekly log rotation task 43 pass?",
+        "is the release notes job 47 done", "did the chat composer task 42 land?", "did the composer task 45 finish?",
+        "Is task 46 done?", "is the sort order task 91 ready?", "is the new list style job 45 done",
+        "did the changelg task 47 finish?", "any news on the midnight backup task 43?", "did the changelog task 93 land?",
+    ]
+
+    private static let unseenExpected: [Destination] = [
+        .choice([46, 47]), .choice([44, 46]), .task(43), .task(41), .choice([43, 48]), .task(47), .task(42),
+        .choice([42, 45]), .task(46), .task(91), .task(45), .choice([46, 47]), .choice([43, 44]), .chat,
+    ]
+
+    struct Score: Equatable, CustomStringConvertible {
+        /// A task opened that the owner did not mean, or any task where a choice or Chat was meant.
+        var wrongOpens: [String] = []
+        /// A choice where one task was meant.
+        var needlessChoices: [String] = []
+        /// Any other difference: a wrong set offered, or Chat where a task was meant.
+        var misses: [String] = []
+        var description: String {
+            "wrongOpens=\(wrongOpens.count) needlessChoices=\(needlessChoices.count) misses=\(misses.count)"
+        }
+    }
+
+    static func score(_ router: Router, unseenSet: Bool = false) -> (score: Score, micros: Double) {
+        let questions = unseenSet ? unseen : questions
+        let answers = unseenSet ? unseenExpected : expected
+        var score = Score()
+        let clock = ContinuousClock()
+        var total = Duration.zero
+        for (text, want) in zip(questions, answers) {
+            var got = Destination.chat
+            total += clock.measure {
+                got = router(text, .init(jobs: jobs, messages: history, active: nil, last: nil))
+            }
+            switch (want, got) {
+            case (.task(let a), .task(let b)) where a == b: break
+            case (.chat, .chat): break
+            case (.choice(let a), .choice(let b)) where a == b: break
+            case (_, .task): score.wrongOpens.append("\(text) -> \(got)")
+            case (.task(let a), .choice(let set)) where set.contains(a): score.needlessChoices.append("\(text) -> \(got)")
+            default: score.misses.append("\(text) -> \(got)")
+            }
+        }
+        let micros = Double(total.components.attoseconds) / 1e12 + Double(total.components.seconds) * 1e6
+        return (score, micros / Double(questions.count))
+    }
+
+    /// The router before item 187, and the mutant: a number that names a current task wins.
+    static let numberFirst: Router = { text, context in
+        if let loose = LooseTaskQuestion(text), let number = loose.number,
+           let job = context.jobs.first(where: { $0.id == number && $0.archivedAt == nil }) {
+            return .task(job.id)
+        }
+        return LooseTaskWordTests.phone(text, context)
+    }
+
+    func testTheQuestionsAreFrozen() {
+        XCTAssertEqual(Self.questions.count, 30)
+        XCTAssertEqual(Self.expected.count, Self.questions.count)
+        XCTAssertEqual(Self.unseenExpected.count, Self.unseen.count)
+    }
+
+    func testANumberAgainstTheTitleOffersBothAndAnAgreementOpensDirectly() {
+        let (score, micros) = Self.score(LooseTaskWordTests.phone)
+        print("ROW187 phone \(score) \(String(format: "%.1f", micros))us/question")
+        print("ROW187 phone wrongOpens: \(score.wrongOpens)")
+        print("ROW187 phone needlessChoices: \(score.needlessChoices)")
+        print("ROW187 phone misses: \(score.misses)")
+        XCTAssertEqual(score.wrongOpens, [])
+        XCTAssertEqual(score.needlessChoices, [])
+    }
+
+    func testAMutantThatPrefersTheNumberFails() {
+        let (mutant, micros) = Self.score(Self.numberFirst)
+        let (phone, _) = Self.score(LooseTaskWordTests.phone)
+        print("ROW187 numberFirst \(mutant) \(String(format: "%.1f", micros))us/question")
+        XCTAssertGreaterThan(mutant.wrongOpens.count, phone.wrongOpens.count)
+    }
+
+    func testUnseenQuestionsOpenNoWrongTask() {
+        let (score, micros) = Self.score(LooseTaskWordTests.phone, unseenSet: true)
+        let (mutant, _) = Self.score(Self.numberFirst, unseenSet: true)
+        print("ROW187 unseen phone \(score) \(String(format: "%.1f", micros))us/question numberFirst \(mutant)")
+        print("ROW187 unseen phone detail: \(score.wrongOpens) \(score.needlessChoices) \(score.misses)")
+        XCTAssertEqual(score.wrongOpens, [])
+    }
+}
+
 /// Item 166: a suggestion tap in Chat only opens a page. Mutation guard: a tap that approves,
 /// sends or changes anything fails here.
 @MainActor
