@@ -108,6 +108,74 @@ enum HomeLead: Equatable {
     }
 }
 
+/// Item 178: the last live task Home showed, for one account, kept so a failed read can show it as old.
+struct HomeKept: Equatable {
+    var item: TaskItem
+    var account: AssistantListAccount
+    var at: Date
+
+    /// Keeps the newest live task with the time it was read. A successful read that leads with
+    /// no task (suggestions only) drops it, since the kept task is no longer the latest.
+    static func update(_ kept: Self?, given: TaskItem?, live: Bool, suggestions: Int,
+                       account: AssistantListAccount, now: Date) -> Self? {
+        guard live else { return kept }
+        if let given { return kept?.item == given && kept?.account == account ? kept : Self(item: given, account: account, at: now) }
+        return suggestions > 0 ? nil : kept
+    }
+}
+
+/// Item 178: what Home may conclude about the owner's tasks, which task stays in view and the one
+/// safe next step. Shell owns the reads; Home judges what it receives and the assistant link's state.
+struct HomeRead: Equatable {
+    var state: ListReadState
+    var recovery: ListReadRecovery
+    /// The task Home shows: the live one, or the kept one labelled old.
+    var shown: TaskItem?
+    /// When the shown task was last read live. Only for an old task.
+    var since: Date?
+
+    static func judge(item: TaskItem?, suggestions: Int, connected: Bool, link: AssistantLink.State,
+                      taskReadFailed: Bool, macError: Bool, kept: HomeKept?,
+                      account: AssistantListAccount) -> Self {
+        guard connected else { return Self(state: .failed, recovery: .chooseMac) }
+        let linkUp = link == .connected
+        let linkFailed: Bool = if case .failed = link { true } else { false }
+        let recovery: ListReadRecovery = link == .connecting ? .wait : .readAgain
+        // Another account's task is never shown, not even as old.
+        let kept = kept?.account == account ? kept : nil
+        if let item {
+            if linkUp { return Self(state: .live, recovery: .none, shown: item) }
+            // The link dropped after this task was read: it is the last known state, not live work.
+            return Self(state: .old, recovery: recovery, shown: item, since: kept?.at)
+        }
+        let failed = taskReadFailed || linkFailed
+        if let kept, failed || !linkUp {
+            return Self(state: .old, recovery: recovery, shown: kept.item, since: kept.at)
+        }
+        if macError && !failed { return Self(state: .failed, recovery: .chooseMac) }
+        if failed { return Self(state: .failed, recovery: recovery) }
+        // Connecting: a read is under way. Idle: nothing is reading, so the owner can start one.
+        if !linkUp { return Self(state: .checking, recovery: recovery) }
+        return Self(state: suggestions > 0 ? .live : .empty, recovery: .none)
+    }
+
+    /// What Home says with no task to show, by state. Live and empty keep the item 163 words.
+    func missing(connected: Bool, macError: Bool, taskReadFailed: Bool) -> (title: String, body: String) {
+        switch state {
+        case .checking where recovery == .wait:
+            return ("Checking your tasks", "Home shows what needs you once your Mac answers. Nothing is missing yet.")
+        case .checking:
+            return ("Your tasks are not read yet",
+                    "Your Mac is not connected right now, so Home cannot say what is waiting. Open Tasks to read them.")
+        case .failed where recovery != .chooseMac:
+            return ("Your tasks did not load",
+                    "Home cannot see your tasks right now, so it cannot say nothing is waiting. Nothing was changed. Open Tasks to read them again.")
+        default:
+            return HomeLead.missing(connected: connected, macError: macError, taskReadFailed: taskReadFailed)
+        }
+    }
+}
+
 /// The phone already reads these tasks for the tab badge. No second login or home feed.
 enum TideFocus {
     static func pick(_ jobs: [Assistant.Job], mac: UUID?, rules: TaskRules? = nil, now: Date = .now) -> TaskItem? {
@@ -152,13 +220,18 @@ struct TideHome<Header: View, Footer: View>: View {
     @Environment(ChatList.self) private var chats
     @Environment(ChatOutbox.self) private var outbox
     @Environment(AppStore.self) private var store
+    @Environment(AssistantLink.self) private var link
+    @AppStorage(SettingsKey.assistantUser) private var user = "agent"
+    /// Item 178: the last live task, kept for this account so a failed read shows it as old.
+    @State private var kept: HomeKept?
     @AppStorage(SceneWeather.key) private var weather = SceneWeather.clear
     @AppStorage("home.animateScene") private var animateScene = true
     @State private var expanded = false
     @State private var controlsHidden = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
-    let item: TaskItem?
+    /// What Shell read. The body draws `item`: the live task, or the kept one labelled old.
+    private let given: TaskItem?
     let taskReadFailed: Bool
     let suggestions: [HomeSuggestion]
     @ViewBuilder let header: () -> Header
@@ -167,7 +240,37 @@ struct TideHome<Header: View, Footer: View>: View {
     let tasks: (String?) -> Void
     let settings: () -> Void
 
+    init(item: TaskItem?, taskReadFailed: Bool, suggestions: [HomeSuggestion],
+         @ViewBuilder header: @escaping () -> Header, @ViewBuilder footer: @escaping () -> Footer,
+         openChat: @escaping (Bool) -> Void, tasks: @escaping (String?) -> Void, settings: @escaping () -> Void) {
+        given = item
+        self.taskReadFailed = taskReadFailed
+        self.suggestions = suggestions
+        self.header = header
+        self.footer = footer
+        self.openChat = openChat
+        self.tasks = tasks
+        self.settings = settings
+    }
+
     private var paper: Color { Theme.background }
+
+    private var account: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
+
+    private var linkState: AssistantLink.State {
+        #if DEBUG
+        if TaskSamples.any { return .connected }
+        #endif
+        return link.state
+    }
+
+    private var read: HomeRead {
+        HomeRead.judge(item: given, suggestions: suggestions.count, connected: connectedAccount, link: linkState,
+                       taskReadFailed: taskReadFailed, macError: chats.error != nil, kept: kept, account: account)
+    }
+
+    private var item: TaskItem? { read.shown }
+    private var old: Bool { read.state == .old }
 
     private var connectedAccount: Bool {
         #if DEBUG
@@ -181,15 +284,20 @@ struct TideHome<Header: View, Footer: View>: View {
             if item.verified { return "README test passed" }
             return item.title
         }
-        if !connectedAccount || suggestions.isEmpty { return missing.title }
+        if !connectedAccount || suggestions.isEmpty || read.state != .live { return missing.title }
         return "Up next"
     }
 
     private var missing: (title: String, body: String) {
-        HomeLead.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
+        read.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
     }
 
     private var summary: String {
+        if old {
+            return read.recovery == .wait
+                ? "Your Mac is not answering yet, so this may have changed. Nothing was sent. Checking again now."
+                : "Your Mac is not answering, so this may have changed. Nothing was sent. Open Tasks to read it again."
+        }
         if let item {
             if item.verified {
                 return item.look.state == .done ? "Verified one new line in README.md. No review needed." :
@@ -310,6 +418,10 @@ struct TideHome<Header: View, Footer: View>: View {
             if choice == .plain && expanded { toggleLandscape() }
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
+        .onChange(of: HomeKeep(item: given, live: read.state == .live, suggestions: suggestions.count), initial: true) { _, now in
+            kept = HomeKept.update(kept, given: now.item, live: now.live, suggestions: now.suggestions,
+                                   account: account, now: .now)
+        }
         .statusBarHidden(expanded)
         .persistentSystemOverlays(expanded ? .hidden : .automatic)
     }
@@ -410,7 +522,7 @@ struct TideHome<Header: View, Footer: View>: View {
             .font(.appTitle)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-        if item?.workerUpdate != nil {
+        if item?.workerUpdate != nil, !old {
             Label("Latest from the worker", systemImage: "text.bubble")
                 .font(.appFootnote.weight(.medium))
                 .foregroundStyle(Theme.textSecondary)
@@ -432,6 +544,10 @@ struct TideHome<Header: View, Footer: View>: View {
     }
 
     private func focusReason(_ item: TaskItem) -> String? {
+        if old {
+            return read.since.map { "Last read " + ListReadHistory.ago($0, now: .now) + " · may have changed" }
+                ?? "From an earlier read · may have changed"
+        }
         let label: String
         switch item.look.state {
         case .needsInput: label = "Waiting for an answer"
@@ -498,9 +614,39 @@ struct TideHome<Header: View, Footer: View>: View {
         .modifier(ChannelMenu(repo: suggestion.repo) { tasks(suggestion.repo) })
     }
 
-    private var needsSettings: Bool { item == nil && suggestions.isEmpty && (!connectedAccount || chats.error != nil) }
+    private var needsSettings: Bool {
+        item == nil && suggestions.isEmpty && (!connectedAccount || chats.error != nil) && read.recovery != .readAgain
+    }
 
     @ViewBuilder private var actions: some View {
+        if read.recovery == .readAgain {
+            // Item 178: the safe recovery reads the tasks again. It sends nothing to a worker.
+            Button { tasks(nil) } label: {
+                HStack(spacing: 9) {
+                    Text("Open Tasks")
+                    Image(systemName: "arrow.right")
+                }
+                .font(.appSubheadline.weight(.medium))
+                .padding(.horizontal, 20)
+                .frame(minHeight: 48)
+                .foregroundStyle(paper)
+                .background(Color.primary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Reads your tasks again. Nothing is sent.")
+        } else if read.recovery == .wait {
+            Label("Checking your Mac", systemImage: "arrow.clockwise")
+                .font(.appSubheadline.weight(.medium))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: 48)
+            allTasks
+        } else {
+            primary
+            allTasks
+        }
+    }
+
+    private var primary: some View {
         Button {
             if let item {
                 activity = TaskThreadTarget.open(item, mac: store.activeMac?.id)
@@ -520,7 +666,6 @@ struct TideHome<Header: View, Footer: View>: View {
             .background(Color.primary, in: Capsule())
         }
         .buttonStyle(.plain)
-        allTasks
     }
 
     private var allTasks: some View {
@@ -668,4 +813,11 @@ struct SceneChooser: View {
             }
         }
     }
+}
+
+/// Item 178: what the kept task follows.
+private struct HomeKeep: Equatable {
+    var item: TaskItem?
+    var live: Bool
+    var suggestions: Int
 }

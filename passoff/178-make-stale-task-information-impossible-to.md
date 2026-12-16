@@ -37,3 +37,46 @@ Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.sw
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh` and `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`. Also run the Kessik scheme for shared code. Use the shared Xcode slot. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Close-out, 2026-12-15
+
+**Gap verified before editing.** Read the real paths. Home: when the assistant link drops, Shell
+sets `focusTask = nil` without setting `taskReadFailed`, so the task on screen vanished and Home
+said "What is on your mind?", a true-empty claim for a read that never happened. After a thrown
+read, Home said "Your tasks did not load" but its primary button was "Open chat", which reads
+nothing. A task still passed in while the link was down was drawn as live. Tasks: a retry clears
+`failure` while it reads, so old rows were relabelled "Updating tasks..." as if live; the old banner
+named no age and no count of failed reads; a first read that got the jobs but not the notes said
+the tasks were out of date (the tasks were current); with no Mac the banner offered "Try again".
+
+**What changed.** `ListReadStatus.swift`: `ListReadState` (checking, live, old, partial, failed,
+empty), `ListReadRecovery` (none, wait, readAgain, chooseMac; declared commands are reads only)
+and `ListReadHistory`, which watches the values JobsView passes and keeps, per account, the time of
+the last good read and the failures in a row. The banner draws from it only when a list passes a
+state, so Drafts and the archive keep their drawing. `TasksView.swift`: keeps the history (reset on
+account change) and passes state, age, count and Mac. `TideHome.swift`: `HomeRead.judge` adds the
+link state to what Shell passes; `HomeKept` keeps the last live task per account with its time, and
+shows it labelled "Last read N minutes ago, may have changed" when a read fails or the link is down.
+The primary button becomes "Open Tasks" (reads only) or "Checking your Mac" while connecting. A
+connected, good read of nothing keeps the item 163 words.
+
+**Measured (frozen set of 17 sequences, 58 steps; expected answers only in `StaleReadTests`).**
+Baseline, a branch-by-branch transcription of ddaa334: 27 of 58 steps wrong, 61 wrong fields
+(state 20, recovery 18, task kept 7, age 16), scored in about 1 ms. After: 0 of 58, 0 fields, about
+3 ms. Unseen: seeded random sequences of JobsView and Shell behaviour, seeds 1-300, 13,668 steps,
+0 rule breaks. Nine mutations each score worse than the code (failed read as empty, Tasks and Home;
+old as live, Tasks and Home; no age; another account's task on Home; another account's history in
+Tasks; retry during a read; Home forgetting the task). One reviewed change to the frozen set before
+the final run: an idle link with nothing reading expects "read again", not "wait" (2 steps); the
+baseline scores 61 either way. Targeted runs took 24 to 42 s; the full suite 236 s.
+
+**Left owed.** (1) Shell, not owned: at the start of each Home read Shell passes `nil` with the link
+connected and no failure, which Home cannot tell from a true empty, so "What is on your mind?" can
+flash before a read finishes. Fix needs a reading flag from Shell. (2) JobsView, not owned: every
+successful list read, including Try again, runs `archiveDone`, which sends `job-archive` for jobs
+already seen done and past due. That is a write on a retry path; owner's call whether it stays.
+(3) The kept task's age starts when Home first saw that exact item, so an unchanged task polled for
+a while shows an older age than its last read (errs toward "older"). (4) Stretch (no lost context,
+no duplicate request, no false empty across Home and Tasks): not attempted beyond the required
+result, since items (1) and (2) sit in Shell and JobsView. Unproven; next test: a Shell reading flag
+scored on the same frozen set plus a recovery sequence across a Home to Tasks switch.

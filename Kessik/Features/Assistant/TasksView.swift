@@ -65,6 +65,9 @@ struct TasksView<Options: View>: View {
     @State private var digest: TaskDigest?
     /// Jobs the owner archived or hid here. Only these may leave the digest without a trace.
     @State private var removedJobs: Set<TaskItem.Kind> = []
+    /// Item 178: when this account's list was last read in full and how many reads in a row failed.
+    @State private var history = ListReadHistory()
+    private var readSignal: ListReadHistory.Signal { .init(loaded: loaded, reading: reading, failure: failure) }
 
     private var items: [TaskItem] {
         _ = seenTick
@@ -123,6 +126,7 @@ struct TasksView<Options: View>: View {
             if !Task.isCancelled { waiting = result }
         }
         .onChange(of: loaded, initial: true) { _, ready in if ready { applySampleState() } }
+        .onChange(of: readSignal, initial: true) { old, new in history.observe(old, new, account: account, now: .now) }
         .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
         .sheet(isPresented: editorShown) { noteEditor }
         .onChange(of: AssistantListAccount(store.activeMac, user)) { old, _ in
@@ -131,6 +135,7 @@ struct TasksView<Options: View>: View {
             removing = [:]
             digest = nil
             removedJobs = []
+            history = ListReadHistory()
         }
         // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
@@ -304,8 +309,11 @@ struct TasksView<Options: View>: View {
     private var content: some View {
         let visible = loaded ? shown : []
         let hasRows = !visible.isEmpty || (loaded && !entry.pending.isEmpty)
-        if failure != nil || (reading && hasRows) {
-            ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure) {
+        // Item 178: old, partial and failed reads say so, with their age and a retry that only reads.
+        let state = history.state(readSignal, rows: hasRows ? 1 : 0)
+        if [.old, .partial, .failed].contains(state) || (reading && hasRows) {
+            ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure, state: state,
+                           since: history.since(state), failures: history.failures, mac: store.activeMac != nil) {
                 Task { await reload() }
             }.plainRow()
         } else if !hasRows {

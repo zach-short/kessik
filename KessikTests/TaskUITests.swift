@@ -1521,3 +1521,490 @@ final class NoteDestinationTests: XCTestCase {
         XCTAssertEqual(NoteEntry.saveCommand, "task-add")
     }
 }
+
+/// Item 178: the Mac goes offline while a task is on screen. Frozen read sequences on Home and
+/// Tasks, each step scored on what the owner may conclude (state), the one safe next step
+/// (recovery), which task stays in view and how old the screen says old rows are. The expected
+/// answers live here only; the code under test never sees them.
+@MainActor
+final class StaleReadTests: XCTestCase {
+    enum Surface { case tasks, home }
+
+    /// What a screen receives at one moment. Tasks: the props JobsView passes. Home: what Shell passes
+    /// and the assistant link's state.
+    struct Step {
+        var account = "A"
+        var minute: Double = 0
+        var loaded = false
+        var reading = false
+        var failure: String?
+        var rows = 0
+        var mac = true
+        var item: String?
+        var suggestions = 0
+        var link = AssistantLink.State.connected
+        var taskReadFailed = false
+    }
+
+    enum Age: Equatable, CustomStringConvertible {
+        case unscored, none, minutes(Double)
+        var description: String {
+            switch self {
+            case .unscored: "-"
+            case .none: "unaged"
+            case .minutes(let m): "\(Int(m))m"
+            }
+        }
+    }
+
+    struct Verdict: Equatable, CustomStringConvertible {
+        var state: String
+        var recovery: String
+        var shown: String? = nil
+        var age = Age.unscored
+        var description: String { "\(state)/\(recovery)/\(shown ?? "-")/\(age)" }
+    }
+
+    struct Case {
+        var name: String
+        var surface: Surface
+        var steps: [(Step, Verdict)]
+    }
+
+    static let offline = "The Mac did not answer."
+
+    /// The frozen set. Never edit an expected verdict to make a judge pass.
+    static var cases: [Case] {
+        func t(_ loaded: Bool, _ reading: Bool, _ failure: String? = nil, rows: Int = 0, minute: Double = 0,
+               account: String = "A", mac: Bool = true) -> Step {
+            Step(account: account, minute: minute, loaded: loaded, reading: reading, failure: failure, rows: rows, mac: mac)
+        }
+        func h(_ item: String?, _ link: AssistantLink.State = .connected, failed: Bool = false, suggestions: Int = 0,
+               minute: Double = 0, account: String = "A") -> Step {
+            Step(account: account, minute: minute, item: item, suggestions: suggestions, link: link, taskReadFailed: failed)
+        }
+        func v(_ state: String, _ recovery: String, _ shown: String? = nil, age: Age = .unscored) -> Verdict {
+            Verdict(state: state, recovery: recovery, shown: shown, age: age)
+        }
+        return [
+            Case(name: "tasks first failure", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(false, false, offline), v("failed", "readAgain", age: .none))]),
+            Case(name: "tasks partial success", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, true, offline, rows: 2), v("partial", "wait")),
+                (t(true, false, offline, rows: 2), v("partial", "readAgain"))]),
+            Case(name: "tasks repeated failure", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, false, rows: 3), v("live", "none", age: .none)),
+                (t(true, true, rows: 3, minute: 5), v("live", "none")),
+                (t(true, false, offline, rows: 3, minute: 5), v("old", "readAgain", age: .minutes(5))),
+                (t(true, true, rows: 3, minute: 6), v("old", "wait", age: .minutes(6))),
+                (t(true, false, offline, rows: 3, minute: 6), v("old", "readAgain", age: .minutes(6))),
+                (t(true, true, rows: 3, minute: 9), v("old", "wait", age: .minutes(9))),
+                (t(true, false, offline, rows: 3, minute: 9), v("old", "readAgain", age: .minutes(9)))]),
+            Case(name: "tasks true empty", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, false), v("empty", "none")),
+                (t(true, true, minute: 3), v("checking", "wait")),
+                (t(true, false, offline, minute: 3), v("old", "readAgain", age: .minutes(3)))]),
+            Case(name: "tasks account change", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, false, rows: 3), v("live", "none")),
+                (t(false, true, minute: 4, account: "B"), v("checking", "wait")),
+                (t(true, true, offline, rows: 1, minute: 4, account: "B"), v("partial", "wait", age: .none)),
+                (t(true, false, offline, rows: 1, minute: 4, account: "B"), v("partial", "readAgain", age: .none))]),
+            Case(name: "tasks account change, failure", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, false, rows: 3), v("live", "none")),
+                (t(false, true, account: "B"), v("checking", "wait")),
+                (t(false, false, offline, account: "B"), v("failed", "readAgain", age: .none))]),
+            Case(name: "tasks recovery", surface: .tasks, steps: [
+                (t(false, true), v("checking", "wait")),
+                (t(true, false, rows: 3), v("live", "none")),
+                (t(true, true, rows: 3, minute: 2), v("live", "none")),
+                (t(true, false, offline, rows: 3, minute: 2), v("old", "readAgain", age: .minutes(2))),
+                (t(true, true, rows: 3, minute: 4), v("old", "wait", age: .minutes(4))),
+                (t(true, false, rows: 4, minute: 4), v("live", "none", age: .none))]),
+            Case(name: "tasks no Mac", surface: .tasks, steps: [
+                (t(false, false, "Select a Mac in Settings to connect.", mac: false), v("failed", "chooseMac"))]),
+            Case(name: "home first failure, link drops", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, .idle, minute: 2), v("old", "readAgain", "Ship the build", age: .minutes(2)))]),
+            Case(name: "home first failure, read fails", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, failed: true, minute: 1), v("old", "readAgain", "Ship the build", age: .minutes(1)))]),
+            Case(name: "home partial, task kept while link drops", surface: .home, steps: [
+                (h("Answer the question"), v("live", "none", "Answer the question")),
+                (h("Answer the question", .idle, minute: 1), v("old", "readAgain", "Answer the question", age: .minutes(1)))]),
+            Case(name: "home repeated failure", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, .connecting, minute: 1), v("old", "wait", "Ship the build", age: .minutes(1))),
+                (h(nil, .failed(offline), minute: 1), v("old", "readAgain", "Ship the build", age: .minutes(1))),
+                (h(nil, .connecting, minute: 3), v("old", "wait", "Ship the build", age: .minutes(3))),
+                (h(nil, .failed(offline), minute: 3), v("old", "readAgain", "Ship the build", age: .minutes(3)))]),
+            Case(name: "home failure with nothing read", surface: .home, steps: [
+                (h(nil, .connecting), v("checking", "wait")),
+                (h(nil, .failed(offline)), v("failed", "readAgain")),
+                (h(nil, failed: true), v("failed", "readAgain"))]),
+            Case(name: "home true empty", surface: .home, steps: [
+                (h(nil), v("empty", "none")),
+                (h(nil, suggestions: 2), v("live", "none"))]),
+            Case(name: "home lead changes then link drops", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, suggestions: 1, minute: 1), v("live", "none")),
+                (h(nil, .idle, minute: 2), v("checking", "readAgain"))]),
+            Case(name: "home account change", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, .idle, account: "B"), v("checking", "readAgain")),
+                (h(nil, .failed(offline), account: "B"), v("failed", "readAgain"))]),
+            Case(name: "home recovery", surface: .home, steps: [
+                (h("Ship the build"), v("live", "none", "Ship the build")),
+                (h(nil, .failed(offline), minute: 1), v("old", "readAgain", "Ship the build", age: .minutes(1))),
+                (h("Review the fix", minute: 2), v("live", "none", "Review the fix"))]),
+        ]
+    }
+
+    /// A judge reads one case step by step, keeping whatever memory the screen keeps.
+    typealias Judge = (Case) -> [Verdict]
+
+    /// The screens before item 178, transcribed branch by branch from TasksView.content,
+    /// ListReadStatus, TideHome.headline, HomeLead.missing and TideHome.actions at ddaa334.
+    static let baseline: Judge = { test in
+        test.steps.map { step, _ in
+            let s = step
+            switch test.surface {
+            case .tasks:
+                if s.failure != nil {
+                    return Verdict(state: s.loaded ? "old" : "failed", recovery: s.reading ? "wait" : "readAgain", age: .none)
+                }
+                if !s.loaded { return Verdict(state: "checking", recovery: "wait", age: .none) }
+                if s.rows == 0 { return Verdict(state: s.reading ? "checking" : "empty", recovery: s.reading ? "wait" : "none", age: .none) }
+                return Verdict(state: "live", recovery: "none", age: .none)
+            case .home:
+                if let item = s.item { return Verdict(state: "live", recovery: "none", shown: item, age: .none) }
+                if !s.mac { return Verdict(state: "failed", recovery: "chooseMac", age: .none) }
+                // The primary button reads "Open chat": no read happens.
+                if s.taskReadFailed { return Verdict(state: "failed", recovery: "openChat", age: .none) }
+                return Verdict(state: s.suggestions > 0 ? "live" : "empty", recovery: "none", age: .none)
+            }
+        }
+    }
+
+    nonisolated static let base = Date(timeIntervalSince1970: 1_800_000_000)
+    nonisolated static func account(_ name: String) -> AssistantListAccount { AssistantListAccount(nil, "agent-\(name)") }
+    nonisolated static func task(_ title: String) -> TaskItem {
+        TaskItem(job: Assistant.Job(id: abs(title.hashValue % 10_000), session: "job-1", repo: "sample-app", path: "/work/sample-app",
+                                    tier: "Default", model: "opus", task: title, status: "started", lastEvent: nil,
+                                    updatedAt: "2026-12-15T06:00:00Z", archivedAt: nil))!
+    }
+    nonisolated static func minutes(_ since: Date?, _ now: Date) -> Age {
+        since.map { .minutes((now.timeIntervalSince($0) / 60).rounded()) } ?? .none
+    }
+
+    /// The code under test, with its own memory, fed exactly what the screens receive.
+    struct Code {
+        var tasksState: (ListReadHistory, ListReadHistory.Signal, Int) -> ListReadState = { $0.state($1, rows: $2) }
+        var observe: (inout ListReadHistory, ListReadHistory.Signal, ListReadHistory.Signal, AssistantListAccount, Date) -> Void = {
+            $0.observe($1, $2, account: $3, now: $4)
+        }
+        var since: (ListReadHistory, ListReadState) -> Date? = { $0.since($1) }
+        var recovery: (ListReadState, Bool, Bool) -> ListReadRecovery = { ListReadRecovery($0, reading: $1, mac: $2) }
+        var home: (Step, HomeKept?, AssistantListAccount) -> HomeRead = { s, kept, account in
+            HomeRead.judge(item: s.item.map(StaleReadTests.task), suggestions: s.suggestions, connected: s.mac, link: s.link,
+                           taskReadFailed: s.taskReadFailed, macError: false, kept: kept, account: account)
+        }
+        var keep: (HomeKept?, Step, HomeRead, AssistantListAccount, Date) -> HomeKept? = { kept, s, read, account, now in
+            HomeKept.update(kept, given: s.item.map(StaleReadTests.task), live: read.state == .live,
+                            suggestions: s.suggestions, account: account, now: now)
+        }
+    }
+
+    static func judge(_ code: Code = Code()) -> Judge {
+        { test in
+            var history = ListReadHistory()
+            var previous: Step?
+            var kept: HomeKept?
+            return test.steps.map { step, _ in
+                defer { previous = step }
+                let now = base.addingTimeInterval(step.minute * 60)
+                let who = Self.account(step.account)
+                switch test.surface {
+                case .tasks:
+                    let signal = ListReadHistory.Signal(loaded: step.loaded, reading: step.reading, failure: step.failure)
+                    // A new account is a new page: it starts from its own first, empty values.
+                    let old = previous.flatMap { $0.account == step.account ? $0 : nil }
+                        .map { ListReadHistory.Signal(loaded: $0.loaded, reading: $0.reading, failure: $0.failure) }
+                        ?? .init(loaded: false, reading: false, failure: nil)
+                    code.observe(&history, old, signal, who, now)
+                    let state = code.tasksState(history, signal, step.rows)
+                    return Verdict(state: state.rawValue, recovery: code.recovery(state, step.reading, step.mac).rawValue,
+                                   age: minutes(code.since(history, state), now))
+                case .home:
+                    let read = code.home(step, kept, who)
+                    kept = code.keep(kept, step, read, who, now)
+                    return Verdict(state: read.state.rawValue, recovery: read.recovery.rawValue, shown: read.shown?.request,
+                                   age: read.state == .old ? minutes(read.since, now) : .none)
+                }
+            }
+        }
+    }
+
+    struct Score: CustomStringConvertible {
+        var judgments = 0
+        var states = 0, recoveries = 0, shown = 0, ages = 0
+        var steps = 0
+        var misses: [String] = []
+        var wrong: Int { states + recoveries + shown + ages }
+        var description: String {
+            "\(wrong) wrong fields, \(steps) wrong steps of \(judgments) (state \(states), recovery \(recoveries), task kept \(shown), age \(ages))"
+        }
+    }
+
+    static func score(_ judge: Judge, _ cases: [Case]? = nil) -> Score {
+        let cases = cases ?? Self.cases
+        var score = Score()
+        for test in cases {
+            let got = judge(test)
+            for (index, (_, want)) in test.steps.enumerated() {
+                let have = got[index]
+                score.judgments += 1
+                var miss = false
+                if have.state != want.state { score.states += 1; miss = true }
+                if have.recovery != want.recovery { score.recoveries += 1; miss = true }
+                if have.shown != want.shown { score.shown += 1; miss = true }
+                if want.age != .unscored, have.age != want.age { score.ages += 1; miss = true }
+                if miss { score.steps += 1; score.misses.append("\(test.name) step \(index + 1): want \(want), have \(have)") }
+            }
+        }
+        return score
+    }
+
+    func testBaselineScore() {
+        let start = Date.now
+        let score = Self.score(Self.baseline)
+        print("r178 baseline: \(score) in \(Int(Date.now.timeIntervalSince(start) * 1_000_000)) us")
+        score.misses.forEach { print("r178 baseline miss: \($0)") }
+        XCTAssertGreaterThan(score.wrong, 0, "the frozen set must catch the screens before item 178")
+    }
+
+    func testEveryJudgmentHolds() {
+        let start = Date.now
+        let score = Self.score(Self.judge())
+        print("r178 result: \(score) in \(Int(Date.now.timeIntervalSince(start) * 1_000_000)) us")
+        XCTAssertEqual(score.wrong, 0, score.misses.joined(separator: "\n"))
+    }
+
+    /// Each plausible failure must score worse than the code.
+    func testMutationsScoreWorse() {
+        var mutations = [(String, Code)]()
+        var code = Code()
+        // A failed read drawn as an empty list.
+        code.tasksState = { history, signal, rows in
+            let state = history.state(signal, rows: rows)
+            return state == .failed ? .empty : state
+        }
+        mutations.append(("failed read shown as empty", code))
+        code = Code()
+        code.home = { s, kept, account in
+            var read = HomeRead.judge(item: s.item.map(StaleReadTests.task), suggestions: s.suggestions, connected: s.mac,
+                                      link: s.link, taskReadFailed: s.taskReadFailed, macError: false, kept: kept, account: account)
+            if read.state == .failed || read.state == .checking, read.shown == nil { read.state = .empty; read.recovery = .none }
+            return read
+        }
+        mutations.append(("home failed read shown as nothing waiting", code))
+        // Old data drawn as live.
+        code = Code()
+        code.tasksState = { history, signal, rows in
+            let state = history.state(signal, rows: rows)
+            return state == .old ? .live : state
+        }
+        mutations.append(("old tasks shown as live", code))
+        code = Code()
+        code.home = { s, kept, account in
+            var read = HomeRead.judge(item: s.item.map(StaleReadTests.task), suggestions: s.suggestions, connected: s.mac,
+                                      link: s.link, taskReadFailed: s.taskReadFailed, macError: false, kept: kept, account: account)
+            if read.state == .old { read.state = .live; read.recovery = .none }
+            return read
+        }
+        mutations.append(("old Home task shown as live", code))
+        code = Code()
+        code.since = { _, _ in nil }
+        mutations.append(("old tasks with no age", code))
+        // Another account's old data.
+        code = Code()
+        code.home = { s, kept, _ in
+            HomeRead.judge(item: s.item.map(StaleReadTests.task), suggestions: s.suggestions, connected: s.mac, link: s.link,
+                           taskReadFailed: s.taskReadFailed, macError: false, kept: kept, account: kept?.account ?? StaleReadTests.account("A"))
+        }
+        mutations.append(("another account's task shown on Home", code))
+        code = Code()
+        code.observe = { history, old, new, _, now in history.observe(old, new, account: StaleReadTests.account("A"), now: now) }
+        mutations.append(("another account's read history kept in Tasks", code))
+        // A retry offered while a read runs sends a duplicate request.
+        code = Code()
+        code.recovery = { state, _, mac in ListReadRecovery(state, reading: false, mac: mac) }
+        mutations.append(("retry offered during a read", code))
+        // A drop of the kept task loses the context the owner was looking at.
+        code = Code()
+        code.keep = { _, _, _, _, _ in nil }
+        mutations.append(("Home forgets the task on screen", code))
+        let clean = Self.score(Self.judge()).wrong
+        for (name, mutant) in mutations {
+            let score = Self.score(Self.judge(mutant))
+            print("r178 mutation \(name): \(score)")
+            XCTAssertGreaterThan(score.wrong, clean, "\(name) must fail the frozen set")
+        }
+    }
+
+    /// Unseen cases: seeded random sequences of what JobsView and Shell do, checked against rules
+    /// rather than hand-written answers. Seeds 1-300 for each screen.
+    func testUnseenSequences() {
+        struct Rand {
+            var state: UInt64
+            mutating func next(_ n: Int) -> Int {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return Int((z ^ (z >> 31)) % UInt64(n))
+            }
+        }
+        var broken = [String]()
+        var steps = 0
+        for seed in 1...300 {
+            var rand = Rand(state: UInt64(seed))
+            // Tasks: the parent's read, as JobsView.load runs it.
+            var name = "A"
+            var history = ListReadHistory()
+            var signal = ListReadHistory.Signal(loaded: false, reading: false, failure: nil)
+            var rows = 0
+            var lastGood: Date?
+            enum Outcome { case none, ok, partial, fail }
+            var outcome = Outcome.none
+            var loadedBefore = false
+            for step in 0..<24 {
+                let now = Self.base.addingTimeInterval(Double(step) * 60)
+                var next = signal
+                let roll = rand.next(10)
+                if roll == 0 {
+                    name = name == "A" ? "B" : "A"
+                    history = ListReadHistory()
+                    signal = .init(loaded: false, reading: false, failure: nil)
+                    next = signal; rows = 0; lastGood = nil; outcome = .none
+                    history.observe(signal, signal, account: Self.account(name), now: now)
+                    continue
+                }
+                if !signal.reading {
+                    loadedBefore = signal.loaded
+                    next.reading = true; next.failure = nil
+                } else {
+                    switch roll % 3 {
+                    case 0: rows = rand.next(4); next.loaded = true; outcome = .ok; lastGood = now
+                    case 1: rows = rand.next(4); next.loaded = true; next.failure = Self.offline; outcome = .partial
+                    default: next.failure = Self.offline; outcome = .fail
+                    }
+                    next.reading = false
+                }
+                history.observe(signal, next, account: Self.account(name), now: now)
+                signal = next
+                steps += 1
+                let state = history.state(signal, rows: rows)
+                let recovery = ListReadRecovery(state, reading: signal.reading, mac: true)
+                func fail(_ rule: String) { broken.append("tasks seed \(seed) step \(step): \(rule), got \(state)") }
+                if signal.reading, recovery == .readAgain { fail("retry offered during a read") }
+                guard !signal.reading else { continue }
+                switch outcome {
+                case .none: break
+                case .ok: if state != (rows == 0 ? .empty : .live) { fail("a good read is live or empty") }
+                case .partial:
+                    if ![.partial, .old].contains(state) { fail("a partial read is never live or empty") }
+                    if state == .partial, loadedBefore { fail("partial claimed with an older list") }
+                case .fail:
+                    if state != (signal.loaded ? .old : .failed) { fail("a failed read is old or failed") }
+                }
+                if state == .old, history.since(state) != lastGood { fail("age names the last good read") }
+            }
+            // Home: what Shell passes and the link.
+            var kept: HomeKept?
+            var account = "A"
+            var given: String?
+            var lastLive: String?
+            for step in 0..<24 {
+                let now = Self.base.addingTimeInterval(Double(step) * 60)
+                var link = AssistantLink.State.connected
+                var failed = false
+                var suggestions = 0
+                switch rand.next(8) {
+                case 0: account = account == "A" ? "B" : "A"; kept = nil; given = nil; lastLive = nil; link = .idle
+                case 1: link = .idle
+                case 2: link = .connecting; given = nil
+                case 3: link = .failed(Self.offline); given = nil
+                case 4: failed = true; given = nil
+                case 5: given = nil; suggestions = rand.next(3)
+                default: given = "\(account) task \(rand.next(3))"
+                }
+                let read = HomeRead.judge(item: given.map(Self.task), suggestions: suggestions, connected: true, link: link,
+                                          taskReadFailed: failed, macError: false, kept: kept, account: Self.account(account))
+                kept = HomeKept.update(kept, given: given.map(Self.task), live: read.state == .live,
+                                       suggestions: suggestions, account: Self.account(account), now: now)
+                steps += 1
+                func fail(_ rule: String) { broken.append("home seed \(seed) step \(step): \(rule), got \(read.state)") }
+                let up = link == .connected && !failed
+                if read.state == .live, !up { fail("live needs a connected, good read") }
+                if read.state == .empty, !up || suggestions > 0 || given != nil { fail("empty needs a good read of nothing") }
+                if !up, [.live, .empty].contains(read.state) { fail("a failed or missing read is never live or empty") }
+                if let shown = read.shown?.request, !shown.hasPrefix(account) { fail("another account's task shown") }
+                if read.state == .old, read.shown?.request != given ?? lastLive { fail("old shows the last live task") }
+                if read.state == .live, let given { lastLive = given }
+                if read.state == .live, given == nil, suggestions > 0 { lastLive = nil }
+                if link == .connecting, read.recovery == .readAgain { fail("retry offered during a read") }
+            }
+        }
+        print("r178 unseen: \(broken.count) broken of \(steps) steps, seeds 1-300")
+        XCTAssertEqual(broken, [], broken.prefix(5).joined(separator: "\n"))
+    }
+
+    /// The recovery only reads. A retry that writes must fail here.
+    func testRecoverySendsOnlyReads() {
+        let writes: Set<String> = [NoteEntry.saveCommand, "task-finish", "task-del", "job-archive", "job-unarchive",
+                                   "job-start", "job-answer", "draft-approve"]
+        XCTAssertTrue(ListReadRecovery.commands.isDisjoint(with: writes))
+        XCTAssertFalse(ListReadRecovery.commands.isEmpty)
+        // While a read runs there is nothing to tap: the next tap would be a second request.
+        for state in [ListReadState.old, .partial, .failed] {
+            XCTAssertEqual(ListReadRecovery(state, reading: true, mac: true), .wait)
+            XCTAssertEqual(ListReadRecovery(state, reading: false, mac: true), .readAgain)
+            XCTAssertEqual(ListReadRecovery(state, reading: false, mac: false), .chooseMac)
+        }
+        let mutant = ListReadRecovery.commands.union([NoteEntry.saveCommand])
+        XCTAssertFalse(mutant.isDisjoint(with: writes), "a recovery that saves a note must be caught")
+    }
+
+    /// The words the owner reads for each state, and that a true empty list keeps item 163's words.
+    func testWordsNameTheState() {
+        let now = Self.base
+        let old = ListReadStatus.detail(.old, name: "tasks", since: now.addingTimeInterval(-300), failures: 3,
+                                        reading: false, now: now)
+        XCTAssertEqual(old, "Shown from the last read, 5 minutes ago. Anything may have changed since. Changes need your Mac to answer. 3 reads in a row failed.")
+        XCTAssertEqual(ListReadStatus.title(.old, name: "tasks"), "These tasks may be out of date.")
+        XCTAssertEqual(ListReadStatus.title(.failed, name: "tasks"), "Could not load tasks")
+        XCTAssertTrue(ListReadStatus.detail(.failed, name: "tasks", since: nil, failures: 1, reading: false, now: now)
+            .contains("does not mean you have no tasks"))
+        XCTAssertEqual(ListReadStatus.title(.partial, name: "tasks"), "Personal notes did not load")
+        XCTAssertEqual(ListReadHistory.ago(now.addingTimeInterval(-30), now: now), "less than a minute ago")
+        XCTAssertEqual(ListReadHistory.ago(now.addingTimeInterval(-60), now: now), "1 minute ago")
+        XCTAssertEqual(ListReadHistory.ago(now.addingTimeInterval(-7200), now: now), "2 hours ago")
+        let a = Self.account("A")
+        let empty = HomeRead.judge(item: nil, suggestions: 0, connected: true, link: .connected, taskReadFailed: false,
+                                   macError: false, kept: nil, account: a)
+        XCTAssertEqual(empty.missing(connected: true, macError: false, taskReadFailed: false).title, "What is on your mind?")
+        let down = HomeRead.judge(item: nil, suggestions: 0, connected: true, link: .failed("x"), taskReadFailed: false,
+                                  macError: false, kept: nil, account: a)
+        XCTAssertEqual(down.missing(connected: true, macError: false, taskReadFailed: false).title, "Your tasks did not load")
+        let none = HomeRead.judge(item: nil, suggestions: 0, connected: false, link: .idle, taskReadFailed: false,
+                                  macError: false, kept: nil, account: a)
+        XCTAssertEqual(none.missing(connected: false, macError: false, taskReadFailed: false).title, "Connect your Mac")
+        XCTAssertEqual(none.recovery, .chooseMac)
+    }
+}
