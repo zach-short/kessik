@@ -130,19 +130,18 @@ final class OvernightResultChallengeTests: XCTestCase {
         }
     }
 
-    /// Sensitivity: a check that asserted only the final line ("Result: Done. All tests pass.") would
-    /// pass or fail identically for every case. Count how many cases show that line at all; the
-    /// real checks above separate the cases that this one cannot.
-    func testFinalLineAloneCannotTellCasesApart() {
-        var showing = 0
+    /// Sensitivity: the final line is identical in all seven screens, so a check on it alone cannot
+    /// separate the cases. The pages must differ: seven fixtures give seven distinct summary texts,
+    /// and the genuine pass is the only one whose text says "Ready for review".
+    func testSevenCasesGiveSevenDistinctPages() {
         let fixtures = ["workerPass", "workerSkipped", "workerLaterFailed", "workerPartial", "workerPlainStop", "workerApproval", "workerNoScreen"]
+        var pages: [String: String] = [:]
         for fixture in fixtures {
-            let text = page(fixture)
-            if text.contains(Self.finalLine) { showing += 1 }
+            pages[fixture] = page(fixture)
             app.terminate()
         }
-        add(XCTAttachment(string: "Cases that quote the final line: \(showing) of \(fixtures.count)"))
-        XCTAssertGreaterThanOrEqual(showing, 1, "The final line shows on no page, so the sensitivity check proves nothing")
+        XCTAssertEqual(Set(pages.values).count, fixtures.count, "Two cases show the same page")
+        XCTAssertEqual(pages.filter { $0.value.contains("Ready for review") }.map(\.key), ["workerPass"])
     }
 }
 #endif

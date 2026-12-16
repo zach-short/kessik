@@ -54,3 +54,13 @@ Built UITests/Home/OvernightResultChallengeTests.swift on branch row-182-build-2
 - Sensitivity: the final line is identical in all seven screens, so a check asserting only that line cannot separate them. testFinalLineAloneCannotTellCasesApart records how many pages quote it (attached as text, not read back by me) and only requires at least 1. The real checks fail on a page that shows "Ready for review" for skipped, failed, partial, plain-stop, approval or no-screen cases. I did not run a mutated product to watch them fail: this sensitivity is argued, not demonstrated.
 - Limits: label text only (no colour, icon or layout); made-up screens parsed by the same code as a live pane; the "Result:" line itself was not asserted on the page except the count above; the pass-word list is a fixed set, so a new pass-like phrase would not be caught.
 - Left owed: a fixture with `verified` for case 1; a mutation run to show the checks fail on a deliberately misleading headline.
+
+### Mutation run, 2026-12-16
+- Temporary change, not committed: in `TaskBrief.ended` (JobActivitySheet.swift) the later-failed headline "Your turn: not ready. A later check failed." became "Ready for review. A later check failed." Run: 9 tests, 4 failures (exit 65), 00:42 to 00:48.
+- Failed: testLaterFailureOutweighsEarlierPass, testNoUnavailableStateReadsAsPass, testSevenCasesGiveSevenDistinctPages (which now asserts the seven pages are distinct and only workerPass says "Ready for review"). Passed: the other six. The file was restored with `git checkout --`.
+- testFinalLineAloneCannotTellCasesApart (it asserted little) was replaced by testSevenCasesGiveSevenDistinctPages.
+
+### Sign-off, 2026-12-16
+- Builder: Sonnet 5.5, medium (row-182-build-2). Audit trigger (numbers claimed) met by the coordinator reading the report and the mutation run. Relay passes: 0.
+- Verdict: 7 fixture cases, no misleading success found; mutation run recorded above.
+- Not verified: case 1 (README-verified pass) has no fixture (verified is set only in JobStart.swift); label text only, not colour, icon or layout; fixed pass-word list.
