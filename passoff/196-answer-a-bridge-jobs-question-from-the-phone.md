@@ -61,3 +61,14 @@ Deep (Fable 5.2) review: one blocking finding (B1) and N3; everything else held.
 - N3: `JobGitCheck.noteStart` with no clone (a tmux start, its only such call) now clears a clone that an earlier bridge attempt noted, so the job is an old-path job again. Test: testATmuxStartClearsAnEarlierBridgeClone.
 - `LinkQuestionCalls.pending` no longer connects; it reads only on a link that is already up.
 - Gates: Kessik Home 701 tests, 2 skipped, 0 failures, exit 0; Kessik build succeeded; check-public clean; git diff --check clean.
+
+## Fix round 2, 2026-12-16
+
+The Fable verifier confirmed B1 closed and found B1b: a plain right-to-left letter (Bash `echo א ; . ./2 # 1`, drawn as `echo 1 # 2/. . ; א`) and invisible marks outside the round 1 set (U+034F, U+FE0F, U+180B, U+3164, U+00A0) still got an Allow. Fixed in 19c826b, per the coordinator's decision (reversible):
+- `Bridge.allowRefusal` offers Allow only when every scalar of the input is printable ASCII (U+0020 to U+007E). Anything else: "The input has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
+- The card draws every scalar outside printable ASCII as a visible `<U+XXXX>` (`Bridge.visibleInput`), on every permission card; an input that can be allowed holds none, so it draws unchanged.
+- The label says "Input, in full" whenever the input is not cut, refused or not; "Start of the input" only for a cut input.
+- The recorded small permission input is now ASCII ("List files", 82 characters, hash recomputed by the bridge's `decide.permission_input`); the old one with "é" is now among the refused cases.
+- Tests: testOnlyAPrintableASCIIInputOffersAllow (the bridge's rtl line and each of the five marks: no Allow, no signature, no reply, a signed Deny works; an ASCII input allows). Mutant (back to the round 1 set): 51 failures in two tests.
+
+Sign-off, 2026-12-16. Builder: Opus 5.5 medium (3ec5ea2, fix round 1 1b13794, fix round 2 19c826b). Deep review: Fable 5.2 high: blocking B1 at 109491f (bidi format characters reordered a permission input on the card); blocking B1b at e5ec87f (a right-to-left letter did the same); <coordinator fills>. Coordinator decision (reversible): Allow only for a printable ASCII input; anything else is answered on the Mac or denied. Owner to decide: a fresh Face ID per Allow (now the app unlock, per item 132). Owed: the card on screen at the largest text size with a 4000-character input; live answers through the installed bridge.
