@@ -33,7 +33,7 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Worker | Model | Scope | Place | State |
 |---|---|---|---|---|
 | Mac lead | Opus 5.5 | Evaluate T3 Code, make the first-result path work for real | ~/Developer/zach-short/kessik-desk, `kessik/candidate` | running |
-| Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | running |
+| Reach lead | Opus 5.5 | General observe, plan and act loop behind the native bar | kessik worktree, `reach/general-operator` from codex/kessik-03-reach | done at 7c92957. 198k worker tokens, 24 min, 0 Codex calls. |
 | Intelligence | Opus 5.5 | Causes of the 7 of 14 result, front door module and CLI | kessik worktree, `assistant/front-door` | done at 96c8243. 216k worker tokens, 20 min, about 135 Claude calls (mostly Haiku), 0 Codex. |
 | Evaluator | Sonnet 5.5 | 45 or more hidden cases, grader, two controls, manifest | opportunity-research, `eval/cycle-2026-12-16` | done at 495cc2a, 123k tokens, 6.5 min, 46 Sonnet calls |
 | Neon N1 | Gemini 4 Neon high via `agy -p --mode auto` | Same front door contract as the Opus intelligence worker, built blind to it. Matched comparison on the hidden 52 cases: quality, tokens, time. | kessik worktree wk-301, `assistant/front-door-neon` | running |
@@ -73,6 +73,13 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - Perfect categories: ordinary questions in task threads 6/6, everyday requests 6/6, success bait 5/5, typos and ids 4/4, multi-turn 3/3. The old system's central failure is gone.
 - Real failures: needless clarification when context already names the project or the person says "do it" after an offer (validator turns the action into a question); priorities 0/2 (speculation); stale running state presented as live; one correction between similar task numbers.
 - Judge noise: at least two "invented detail" verdicts (H01, H04) cite facts that the project descriptions do contain. Treat single judge verdicts as noisy; compare candidates on the same run conditions.
+
+### Reach general operator (Opus build, coordinator reran part)
+
+- Design: native bar kept; a 400-line observe, plan, act, verify loop in Mac/Reach/General replaces the bounded interpreter. Freefall ideas reused (stream actions, Return in a field asks first, screen text is data, kill switch); no Freefall code copied. Planner: warm `claude -p` Sonnet with streaming input; a generation counter checked under a lock before every effect; success only when a fresh observation matches a check that was false before acting.
+- Worker results, 2 trials each: all 8 scenarios pass with 0 wrong actions and 0 unsupported claims. S1 (closed Chrome, Google Docs) and S2 (horse videos) are dry runs only. S3 to S6 and the guards are real runs in a testbed window that the code creates, not in real apps.
+- Coordinator rerun, Sonnet, 1 trial, 23:2x UTC: S3 change of mind pass (verified 4.8 s), S6 stop pass (0 effects and 0 plans after stop), G1 send without approval declined. Mutant verifiers: claim without observation flagged unsupported; pre-true check flagged unsupported in replay; real verifier 0 unsupported.
+- Limits: no Accessibility or Screen Recording permission on this Mac, so no real app observation or input; no acting while the person talks; no vision; 1 to 3 s per step. No Skydive parity is claimed.
 
 ## Next actions
 
