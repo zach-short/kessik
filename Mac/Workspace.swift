@@ -25,6 +25,10 @@ final class Workspace: ObservableObject {
     @Published var notice: String?
     @Published var review: Handoff?
     private let file: URL
+    @Published var questions: [UUID: String] = [:]
+    @Published private(set) var checks: [UUID: CheckNote] = [:]
+    @Published private(set) var checkError: String?
+    private var notesURL: URL { file.appendingPathExtension("checks") }
     private var pending: Task<Void, Never>?
     private var generation = UUID()
     private var unreadable = false
@@ -46,6 +50,26 @@ final class Workspace: ObservableObject {
         self.file = file
         self.mini = mini
         if mini == nil { load() }
+        do {
+            checks = try JSONDecoder().decode([UUID: CheckNote].self, from: Data(contentsOf: notesURL))
+        } catch CocoaError.fileReadNoSuchFile {
+        } catch {
+            checkError = "Cannot read local checks. Restore " + notesURL.path
+        }
+    }
+
+    // Local observations never enter a model prompt, the paired library or a review ticket.
+    func record(_ note: CheckNote?, for work: Workflow) {
+        guard !locked, current == work, checkError == nil,
+              note == nil || (work.terminalReview != nil && note?.review == work.terminalReview) else { return }
+        var next = checks
+        next[work.id] = note
+        do {
+            try JSONEncoder().encode(next).write(to: notesURL, options: .atomic)
+            checks = next
+        } catch {
+            notice = "Could not save the check on this Mac. Check disk space."
+        }
     }
 
     private func load() {
@@ -190,7 +214,7 @@ final class Workspace: ObservableObject {
     }
 
     func select(_ id: UUID) {
-        guard library.selected != id, !locked, review == nil, workflows.contains(where: { $0.id == id }) else { return }
+        guard library.selected != id, !openingTerminal, !locked, review == nil, workflows.contains(where: { $0.id == id }) else { return }
         cancel()
         notice = nil
         library.selected = id
@@ -198,22 +222,27 @@ final class Workspace: ObservableObject {
     }
 
     func add(_ work: Workflow) {
-        guard !locked, review == nil else { return }
+        guard !openingTerminal, !locked, review == nil else { return }
         library.workflows.insert(work, at: 0)
         select(work.id)
     }
 
     func removeCurrent() {
-        guard !locked, review == nil, let id = current?.id else { return }
+        guard !openingTerminal, !locked, review == nil, let id = current?.id else { return }
         cancel()
         notice = nil
+        if checks[id] != nil, let work = current {
+            record(nil, for: work)
+            guard checks[id] == nil else { return }
+        }
+        questions[id] = nil
         library.workflows.removeAll { $0.id == id }
         library.selected = workflows.first?.id
         save()
     }
 
     func edit(_ id: UUID, _ change: (inout Workflow) -> Void) {
-        guard !locked, review == nil, var work = current, work.id == id, work.terminalReview == nil,
+        guard !openingTerminal, !locked, review == nil, var work = current, work.id == id, work.terminalReview == nil,
               let index = workflows.firstIndex(where: { $0.id == id }) else { return }
         let before = work
         change(&work)
@@ -225,7 +254,7 @@ final class Workspace: ObservableObject {
             work.suggestion = ""
             work.includeSuggestion = false
         }
-        if work.suggestion.isEmpty || before.destination != work.destination {
+        if work.suggestion.isEmpty || before.destination != work.destination || (before.includeSuggestion && before.suggestion != work.suggestion) {
             work.includeSuggestion = false
         }
         library.workflows[index] = work
@@ -269,7 +298,8 @@ final class Workspace: ObservableObject {
             } catch {
                 guard generation == run else { return }
                 busy = false
-                notice = error.localizedDescription
+                if paired && (error as? PairError) == .connection { failSync(error) }
+                else { notice = error.localizedDescription }
             }
             pending = nil
         }
@@ -296,10 +326,17 @@ final class Workspace: ObservableObject {
                     try? FileManager.default.removeItem(at: dir)
                 }
             }
+            edit(ticket.workflow.id) { $0.terminalReview = Date() }
             openingTerminal = true
             defer { openingTerminal = false }
-            edit(ticket.workflow.id) { $0.terminalReview = Date() }
-            guard !locked else { try? FileManager.default.removeItem(at: dir); return }
+            // A stale paired draft cannot open a Terminal review. Wait for the
+            // conditional save of this exact attempt before crossing the boundary.
+            if paired { await writer?.value }
+            guard !locked, !saving, !tooLarge else {
+                try? FileManager.default.removeItem(at: dir)
+                notice = "Terminal did not open. Check the saved version before making another review."
+                return
+            }
             do { try await open(executable) } catch {
                 try? FileManager.default.removeItem(at: dir)
                 if let i = workflows.firstIndex(where: { $0.id == ticket.workflow.id }) {

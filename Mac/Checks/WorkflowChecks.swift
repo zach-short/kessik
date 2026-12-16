@@ -23,9 +23,9 @@ import AppKit
         app.run()
     }
 
-    static func render(_ store: Workspace, _ name: String, small: Bool = false) throws {
+    static func render(_ store: Workspace, _ name: String, small: Bool = false, overview: Bool = false, asking: UUID? = nil) throws {
         let size = small ? NSSize(width: 850, height: 590) : NSSize(width: 1060, height: 728)
-        let view = NSHostingView(rootView: WorkflowDesk(store: store).frame(width: size.width, height: size.height)
+        let view = NSHostingView(rootView: WorkflowDesk(store: store, asking: asking, overview: overview).frame(width: size.width, height: size.height)
             .environment(\.colorScheme, small ? .light : .dark))
         view.frame = NSRect(origin: .zero, size: size)
         view.appearance = NSAppearance(named: small ? .aqua : .darkAqua)
@@ -56,11 +56,13 @@ import AppKit
     }
 
     static func checkWindow(_ store: Workspace) async throws {
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1060, height: 728),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSPanel(contentRect: NSRect(x: -30000, y: -30000, width: 1060, height: 728),
+                              styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: WorkflowDesk(store: store))
-        window.makeKeyAndOrderFront(nil)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(300))
         let original = store.current!
@@ -72,6 +74,8 @@ import AppKit
             return window.performKeyEquivalent(with: event)
         }
         let content = window.contentView!
+        print("Native content size", content.bounds.size)
+        guard content.bounds.size == NSSize(width: 1060, height: 728) else { throw WorkflowError.invalid }
         let screen = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
         content.cacheDisplay(in: content.bounds, to: screen)
         try screen.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "build/workflow-window.png"))
@@ -99,7 +103,44 @@ import AppKit
         }
         guard store.current?.id != original.id, store.current?.request == "",
               store.current?.destination == original.destination else { throw WorkflowError.invalid }
+        guard let request = window.firstResponder as? NSTextView else {
+            print("New request did not focus the editor")
+            throw WorkflowError.invalid
+        }
+        request.insertText("Keep this unfinished", replacementRange: request.selectedRange())
+        try await Task.sleep(for: .milliseconds(120))
+        guard store.current?.request == "Keep this unfinished", key("i", code: 34) else {
+            print("Request or workflow shortcut failed")
+            throw WorkflowError.invalid
+        }
+        try await Task.sleep(for: .milliseconds(140))
+        guard key("i", code: 34) else { throw WorkflowError.invalid }
+        let fresh = store.current!
+        guard key("/", code: 44) else { throw WorkflowError.invalid }
+        try await Task.sleep(for: .milliseconds(160))
+        guard let editor = window.firstResponder as? NSTextView else {
+            print("No question editor", window.firstResponder as Any)
+            throw WorkflowError.invalid
+        }
+        editor.insertText("What leaves my ", replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(100))
+        guard store.questions[fresh.id] == "What leaves my ", store.current == fresh else {
+            print("Unexpected focus", store.questions, store.current == fresh, editor.string.debugDescription, fresh.reference, original.reference)
+            throw WorkflowError.invalid
+        }
         store.select(original.id)
+        try await Task.sleep(for: .milliseconds(150))
+        guard key("/", code: 44) else { throw WorkflowError.invalid }
+        try await Task.sleep(for: .milliseconds(150))
+        guard let other = window.firstResponder as? NSTextView, other.string.isEmpty else { print("Wrong second editor", store.questions); throw WorkflowError.invalid }
+        other.insertText("What can wait?", replacementRange: other.selectedRange())
+        try await Task.sleep(for: .milliseconds(100))
+        store.select(fresh.id)
+        try await Task.sleep(for: .milliseconds(150))
+        guard let back = window.firstResponder as? NSTextView, back.string == "What leaves my ",
+              store.current == fresh, store.questions[original.id] == "What can wait?" else { print("Wrong restored question",store.questions,window.firstResponder as Any); throw WorkflowError.invalid }
+        store.select(original.id)
+        print("Native question editing, focus and return passed.")
         print("Native review and new workflow shortcuts passed.")
     }
 
@@ -194,6 +235,7 @@ import AppKit
         if live { return }
 
         try await checkWindow(store)
+        try await challenge(root: root)
         store.draft { _ in throw WorkflowLocal.Failure.unavailable }
         try await settle(store)
         precondition(store.notice != nil && store.current?.suggestion == suggestion)
@@ -260,5 +302,62 @@ import AppKit
         let bytes = try Data(contentsOf: file)
         precondition(corrupt.locked && bytes == Data("broken".utf8))
         print("Unavailable model, cancellation, attachment, replacement, reuse, isolation and storage checks passed.")
+    }
+}
+
+extension WorkflowChecks {
+    static func challenge(root: URL) async throws {
+        let file = root.appending(path: "challenge/library.json")
+        let desk = Workspace(file: file)
+        let checkout = root.appending(path: "Work/Notebook")
+        try fm.createDirectory(at: checkout, withIntermediateDirectories: true)
+        let project = try Project(checkout)
+        let second = root.appending(path: "Archive/Notebook")
+        try fm.createDirectory(at: second, withIntermediateDirectories: true)
+        let other = try Project(second)
+        let active = Workflow(project: project, request: "Keep the filter after reopening", instructions: "Preserve tags.",
+                              destination: .codex, terminalReview: Date())
+        let duplicate = Workflow(project: other, request: active.request)
+        let titles = ["Restore the sidebar", "Export selected pages", "Filter by author", "Improve contrast"]
+        for i in 0..<36 {
+            desk.add(Workflow(project: i.isMultiple(of: 2) ? project : other, request: titles[i % 4] + " \(i)"))
+        }
+        desk.add(duplicate)
+        desk.add(active)
+        let failure = CheckNote(review: active.terminalReview!, expected: "Pinned filter after relaunch",
+                                observed: "All notes appear after reopening", report: "All checks passed.")
+        desk.record(failure, for: active)
+        let resumed = Workspace(file: file)
+        let groups = resumed.groups(matching: "Keep the filter")
+        precondition(groups.count == 2 && groups[0].label != groups[1].label)
+        precondition(resumed.stage(active) == .failed && resumed.stage(duplicate) == .request)
+        precondition(resumed.groups(matching: "Failed check").flatMap(\.requests) == [active])
+        let before = try Data(contentsOf: file)
+        let response = resumed.answer("Did it pass the checks?", about: active)
+        precondition(response.contains(failure.observed) && !response.contains(failure.report))
+        precondition(resumed.answer("What leaves this Mac?", about: duplicate).contains("No coding agent"))
+        precondition(resumed.answer("What about \(duplicate.reference)?", about: active).contains("different request"))
+        precondition(resumed.answer("Approve this", about: active).contains("cannot"))
+        let after = try Data(contentsOf: file)
+        precondition(before == after && resumed.current == active && resumed.review == nil)
+        try render(resumed, "return", small: true)
+        try render(resumed, "all", small: true, overview: true)
+        resumed.select(duplicate.id)
+        resumed.questions[duplicate.id] = "What leaves my Mac?"
+        try render(resumed, "question", small: true, asking: duplicate.id)
+        let offline = Workspace(file: root.appending(path: "disconnected.json"), mini: { request in
+            if case .read = request { return .library(WorkflowLibrary(workflows: [duplicate], selected: duplicate.id)) }
+            throw PairError.connection
+        })
+        await offline.connect()
+        offline.draft()
+        try await settle(offline)
+        precondition(offline.locked && !offline.connected && offline.current == duplicate)
+        try render(offline, "disconnected", small: true)
+        resumed.edit(duplicate.id) { $0.destination = .claude; $0.suggestion = "Earlier plan"; $0.includeSuggestion = true }
+        resumed.edit(duplicate.id) { $0.request = "Change only the keyboard shortcut" }
+        precondition(resumed.current?.suggestion == "" && resumed.current?.includeSuggestion == false)
+        precondition(resumed.current?.instructions == "" && resumed.failure(resumed.current!) == nil)
+        print("38 requests, checkout labels, failed check over success claim, read-only questions and changed request passed.")
     }
 }

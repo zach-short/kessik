@@ -2,13 +2,25 @@
 
 Run `bash Mac/build.sh` at the repository root. Open `build/Kessik Mac.app` on macOS 26 or later. The app has an ad hoc signature for local use.
 
+## Start and return to a request
+
+Choose a folder with Command-O. Type the request. Open Workflow with Command-I to change the instructions or destination. Shift-Command-S shows what each device receives. For another request in this checkout, press Command-N. The selected request supplies the instructions and destination. Choose a different folder with Command-O to start blank. Use Tools > Dark workspace for a dark page.
+
+Press Command-1 for All work. Failed checks come first, followed by Terminal reviews, suggestions and drafts. Check the path and six-character reference when titles match. Command-F searches paths, request text, references and status. Return selects a single match. Switching requests stops an unfinished model call.
+
+Press Command-/ to ask about sharing, checks or waiting. Pick another target in the question menu without leaving the open request. The answers use a local lookup with a limited vocabulary. No question goes to a model, worker or phone. Each request keeps its own question in memory until you remove the request or quit. The paired client still saves edits to the main request on the mini.
+
+After a Terminal review, choose Record a failed check to keep the expected result, observation and optional worker report together. A success claim cannot clear the failure. Update check lets you correct or remove the record. This Mac keeps these observations in plain JSON beside the workflow file, in `workflows.json.checks` or `pending.json.checks`. They stay out of handoffs and paired saves. Kessik cannot read Terminal results or verify the worker's report.
+
 ## Use the paired MacBook app
 
-The paired build runs on the MacBook. Choose a MacBook folder with Command-O. The mini stores paired workflows and runs its model when you press Command-Return. A Terminal handoff still runs on the MacBook, in the folder you selected. Mini only keeps the coding agents out of the workflow. It still saves on the mini.
+The paired build runs on the MacBook. Choose a MacBook folder with Command-O. The mini stores paired workflows and runs its model when you press Command-Return. A Terminal handoff still runs on the MacBook, in the folder you selected. The Mini only option excludes coding agents. The mini still saves your edits.
 
 Kessik sends edits over SSH as you work. The mini receives the project path and checkout identity, instructions, request, attached text, suggestion, destination and review state. Selecting a file saves its text immediately. The model receives the request, instructions and any attachment only when you ask for a draft. There is no fallback to another model.
 
 The mini keeps the paired library in `~/Library/Application Support/Kessik Mac/paired-workflows.json`. It is separate from standalone drafts and the private phone database. The MacBook keeps a plain JSON recovery file named `pending.json` in its own application support folder until the mini confirms the save. A save requires the version that the MacBook last read. A conflict lets you keep a copy and reload. Retry or relaunch can complete pending saves. Neither starts an agent or repeats a model request. The paired library has an 8 MB transfer limit.
+
+The paired client waits for the mini to confirm a review save before opening Terminal. If the library changed elsewhere, keep a copy and reload before you try again. Check the version on screen. Recovery never reopens Terminal.
 
 Press Shift-Command-T to read the latest event per job on the mini. Refresh updates the snapshot. The mini reads only shared event filenames. The list can include old or archived jobs and omit jobs with no retained events. A session end cannot establish success. Use the iPhone for private task text, notes and approvals.
 
@@ -22,11 +34,11 @@ Press Command-O and choose the project folder. Describe the result and how to ch
 
 Press Command-Return to draft locally. Kessik sends the request, instructions and any attachment to the model on this Mac. Use a trusted server with one model at `http://127.0.0.1:8080/v1` that supports `models` and `chat/completions`. The server can log the text. Kessik does not send the project path or search the repository for context. It has no cloud fallback. Stop cancels the request and discards late replies. Check the draft before you use it. Editing an input clears the previous suggestion.
 
-Command-F finds a workflow by request or path. Command-N reuses the selected project, instructions and destination. It starts with a blank request and no attachment or suggestion. Choosing a different folder starts a separate local workflow. Kessik saves text, including attachments, in plain JSON under `~/Library/Application Support/Kessik Mac/`. Remove a workflow from its project menu to remove its entry. The mini remains the authority for live tasks. These drafts do not sync to the phone.
+Command-F finds a workflow by request or path. Command-N reuses the selected project, instructions and destination. It starts with a blank request and no attachment or suggestion. Choosing a different folder starts a separate local workflow. Kessik saves text, including attachments, in plain JSON under `~/Library/Application Support/Kessik Mac/`. Use Remove request in the header menu to remove its entry. The mini remains the authority for live tasks. These drafts do not sync to the phone.
 
 ## Review a handoff
 
-Leave This Mac selected for local work. A leading `@agent` also keeps a request local. For a direct handoff, skip the local draft. Choose Codex or Claude Code. A local suggestion goes into the brief only if you select Include in handoff. The request and the final brief must each fit in 32 KB.
+Leave This Mac selected for local work. A leading `@agent` excludes coding agents. In the paired build it still sends edits to the mini. For a direct handoff, skip the local draft. Choose Codex or Claude Code. A local suggestion goes into the brief only if you select Include in handoff. The request and the final brief must each fit in 32 KB.
 
 Press Command-K to inspect the folder, executable and complete prompt. Kessik looks for the selected command in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `~/.npm-global/bin`. Open Terminal review creates a single-use local review. Press Return alone to cancel. Type `send` and press Return within five minutes only if you want the agent to start. It receives the displayed prompt as one process argument in that folder. Other local processes may see the argument. The agent can read files and use its own account, network and permissions.
 
@@ -34,7 +46,7 @@ Kessik checks the folder identity, ordinary Git HEAD and loose branch references
 
 ## Check the workflow
 
-Run `bash Mac/check.sh` to test with network access disabled. The checks use a disposable project and substitute executables. The receiving process checks the argument count and writes the prompt in its working directory. The test compares the full text and rejects a missing suggestion. It also exercises the native review sheet, Command-N and paired recovery with a temporary store. Run `build/workflow-check --live` after the checks to send only the synthetic search-filter example to the local model. This still uses the test recipient. Inspect the result for invented constraints. Keyword checks alone cannot prove the brief is useful.
+Run `bash Mac/check.sh` to test with network access disabled. The checks use a disposable project and substitute executables. The receiving process checks the argument count and writes the prompt in its working directory. The test compares the full text and rejects a missing suggestion. The workflow checks use an invisible, nonactivating panel. They exercise the native review sheet, request and question focus, switching and recovery. The paired checks use a temporary mini store, a substitute model reply and a test recipient. Inspect the native renders in `build/workflow-*.png`. The data in these images is synthetic. Run `build/workflow-check --live` after the checks to send only the synthetic search-filter example to the local model. This still uses the test recipient. Inspect the result for invented constraints. Keyword checks alone cannot prove the brief is useful.
 
 The following window tools run separately. Their sample image uses the original preview and has no access to saved workflows.
 
@@ -73,6 +85,8 @@ python3 -B Mac/Checks/click_report.py build/model.json build/rule.json
 The timed executable uses a 384-point test window. The preview uses three 320-point boards. Scores can differ with window size, display, network and model load. The report rejects incomplete runs and misses.
 
 ## Kessik Reach
+
+The monitor menu at the foot of the sidebar in `WorkflowDesk.swift` marks the entry point. It has no connection or desktop permission. When the Reach client is available, replace the two informational lines with its reviewed entry action. Keep permission and target selection inside Reach. Opening the menu must leave the current request, attachments and Terminal review private.
 
 The [local desktop study](Desktop/README.md) measures how well three models can edit a document and annotate an image on the mini. It also tests a small adapter for planning actions. The study runs separately from the preview and uses only synthetic files.
 

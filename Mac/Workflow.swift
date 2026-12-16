@@ -15,13 +15,19 @@ enum WorkflowError: LocalizedError {
     }
 }
 
-struct Project: Codable, Equatable {
+struct Project: Codable, Hashable {
     let path: String
     private let volume: UInt64
     private let folder: UInt64
     private let head: String?
     var url: URL { URL(fileURLWithPath: path, isDirectory: true) }
     var name: String { url.lastPathComponent }
+
+    var branch: String? {
+        let prefix = "ref: refs/heads/"
+        guard let head, head.hasPrefix(prefix) else { return nil }
+        return head.dropFirst(prefix.count).split(separator: "\n").first.map(String.init)
+    }
 
     init(_ directory: URL) throws {
         let root = directory.standardizedFileURL.resolvingSymlinksInPath()
@@ -104,7 +110,14 @@ struct Workflow: Identifiable, Codable, Equatable {
     var includeSuggestion = false
     var terminalReview: Date?
 
-    var title: String { ready ? String(request.prefix(90)) : "New request" }
+    var title: String {
+        let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "New request" : String(trimmed.prefix(90).prefix { !$0.isNewline })
+    }
+    var reference: String { String(id.uuidString.prefix(6)) }
+    func recipient(paired: Bool) -> String {
+        destination == .local && paired ? "Mini only" : destination.rawValue
+    }
     var localOverride: Bool {
         request.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }).first?.lowercased() == "@agent"
     }

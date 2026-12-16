@@ -84,6 +84,64 @@ struct PairedChecks {
         try await settle(recovered)
         guard case .library(let final) = try await call(.read) else { throw TestError.failed("final read") }
         try require(final.workflows.isEmpty && final.selected == nil, "removal persisted")
+        #if !PAIRED_PROBE
+        try await handoff(root, call)
+        #endif
         print("Paired save, draft, restore, stale write, disconnect, lost reply and removal passed.")
+    }
+}
+
+extension PairedChecks {
+    static func handoff(_ root: URL, _ call: @escaping MiniCall) async throws {
+        let fm = FileManager.default
+        let bin = root.appending(path: "TestBin")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let script = "#!/bin/sh\ntest \"$#\" -eq 1 && printf '%s' \"$1\" > paired-receipt"
+        try require(fm.createFile(atPath: bin.appending(path: "codex").path, contents: Data(script.utf8),
+                                  attributes: [.posixPermissions: 0o700]), "recipient")
+        let helper = URL(fileURLWithPath: "build/test-review")
+        let a = Workspace(file: root.appending(path: "first-review.json"), mini: call)
+        await a.connect()
+        let work = Workflow(project: try Project(root), request: "Restore my filter", destination: .codex)
+        a.add(work)
+        try await settle(a)
+        let b = Workspace(file: root.appending(path: "second-review.json"), mini: call)
+        await b.connect()
+        a.beginReview()
+        guard let stale = a.review else { throw TestError.failed("review") }
+        b.edit(work.id) { $0.request = "Restore only the saved filter" }
+        try await settle(b)
+        var opened = false
+        await a.openReview(stale, helper: helper) { _ in opened = true }
+        try require(a.conflict && !opened, "a conflicting review must not open Terminal")
+        a.keepCopyAndReload()
+        for _ in 0..<100 where !a.connected { try await Task.sleep(for: .milliseconds(25)) }
+        let files = try fm.contentsOfDirectory(atPath: root.path)
+        try require(a.connected && a.current == b.current && files.contains { $0.hasPrefix("Recovery-") }, "copy and reload")
+        let question = "What leaves this Mac?"
+        a.questions[work.id] = question
+        try require(a.answer(question, about: a.current!).contains("over SSH") && !a.saving, "private lookup")
+        a.beginReview()
+        guard let ticket = a.review else { throw TestError.failed("new review") }
+        await a.openReview(ticket, helper: helper) { url in
+            guard case .library(let saved) = try await call(.read), saved.workflows.first?.terminalReview != nil else {
+                throw TestError.failed("unconfirmed save")
+            }
+            let process = Process()
+            process.executableURL = url
+            let pipe = Pipe()
+            process.standardInput = pipe
+            try process.run()
+            try pipe.fileHandleForWriting.write(contentsOf: Data("send\n".utf8))
+            try pipe.fileHandleForWriting.close()
+            process.waitUntilExit()
+            opened = process.terminationStatus == 0
+        }
+        let text = try String(contentsOf: root.appending(path: "paired-receipt"), encoding: .utf8)
+        try require(opened && text == ticket.workflow.brief && !text.contains(question), "paired brief")
+        let restored = Workspace(file: root.appending(path: "third-review.json"), mini: call)
+        await restored.connect()
+        try require(restored.current == a.current && restored.review == nil && restored.questions.isEmpty, "no replay or question sync")
+        print("Paired handoff, stale review refusal, recovery copy and private question passed.")
     }
 }
