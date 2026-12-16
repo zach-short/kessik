@@ -57,4 +57,4 @@ Green: exit 65 with only `ImageUploadTests.testOtherImagesBecomeJPEG` failing; e
 
 ## Sign-off, 2026-12-16
 
-Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-108-build, a2ba8a0 plus the routing line fd2bb4a. Risk: standard (open and change only; a change uses the card's own action with the system confirmation and Undo). Review: builder evidence plus the coordinator's check; no independent auditor. test-weakening.py: <coordinator fills>. Not verified on a device: Siri phrase matching, the confirmation dialog, system Undo, the Shortcuts action list.
+Builder: Sonnet 5.5 (Mechanical, board tier), effort medium, branch row-108-build, a2ba8a0 plus the routing line fd2bb4a. Risk: standard (open and change only; a change uses the card's own action with the system confirmation and Undo). Review: builder evidence plus the coordinator's check; no independent auditor. test-weakening.py: none (coordinator). Not verified on a device: Siri phrase matching, the confirmation dialog, system Undo, the Shortcuts action list.
