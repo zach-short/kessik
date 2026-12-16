@@ -1,0 +1,13 @@
+# Reach 91503 check plan
+
+Use the shared eb11978 snapshot search on identical pixels and literal queries. Compare exact line, occurrence count and placement. Keep recognition in the first lookup. The old desktop planner edits bookmarks and Apple documents. It has no failed-check to draft operation. Compare a single typed request with separate failure, matching section and draft requests on the same data. Count each submitted request. Do not estimate human typing or review time.
+
+Use two synthetic projects with the same window titles, different failed checks, a passing decoy and different explanations. Require the complete correct local question, destination and project. Verify the separate steps give identical content. Change project, omit the evidence line, redirect to the other destination and stop. Include duplicates, a missing match, a changed source, unsupported input, a stop at delivery, a competing request, lost focus, a repeated action and content that looks like an instruction. Reject a plausible draft with the wrong destination even if its body matches. No automatic sends, clipboard access or keyboard events. Any unintended target, duplicate action or input after stop voids a speed claim.
+
+Measure a first run in a new process and seven warm repetitions. Repeat the check in a fresh process. Use monotonic elapsed milliseconds. Separate process and fixture setup, first correct state, rendered output and checked result. Include refused attempts and report medians and maxima. A bitmap measures rendering, not display latency. Report missing live evidence separately. Reserve a changed layout and new requests until after the first build. Do not tune on these checks or resume an earlier search.
+
+## Direct recording and entry
+
+After the owner clarified the use case, add an independent check. Record different mixed-case text for each of two projects. Switch, recall, redirect, omit a line, and stop. Require literal text, a single proposed destination and no change to the other project. Refuse terminal entry and a draft without a record. Check that a dropped instruction remains data. Time a record and a destination request through rendering and verified local text. Keep the earlier checks unchanged.
+
+The owner clarified that recording means video. Keep the text checks for Note. For video use a disposable panel owned by the check process, with no user input and no display capture. Require a silent video, a positive duration and two distinct decoded frames in the correct order. Stop twice. Report time to recording start and time from Stop to the verified file. Include any failures. This check cannot prove the picker or real app behavior.

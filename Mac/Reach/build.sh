@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+out="$PWD/build/91503"
+app="$out/Reach.app"
+mkdir -p "$app/Contents/MacOS" "$out/cache" "$out/tmp"
+export TMPDIR="$out/tmp" CLANG_MODULE_CACHE_PATH="$out/cache"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Reach</string>
+<key>CFBundleExecutable</key><string>Reach</string>
+<key>CFBundleIdentifier</key><string>local.kessik.reach.agent91503</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSQuitAlwaysKeepsWindows</key><false/>
+</dict></plist>
+PLIST
+swiftc -target "$(uname -m)-apple-macosx26.0" -module-cache-path "$out/cache" -parse-as-library \
+    -O ../WindowSearch.swift ./*.swift UI/*.swift -o "$app/Contents/MacOS/Reach"
+codesign --force --sign - "$app"
+codesign --verify "$app"
+echo "$app"
