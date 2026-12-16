@@ -128,6 +128,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 07:18 EST, builder 193 (Opus 5.5 medium, lane 2): f18284a, b948e53, close-out 140c92e. GitHold gate on 11 paths outside the chat (baseline 11 -> 0); moved-in .git detector rule (8.0 s on 508,584 files); 668 tests 0 failures; 10 mutants caught. Build decision: no hold before the check's first run for a Mac (an existing UI test). Independent review (Opus 5.5 medium) launched as a fresh agent: the 191 reviewer could not be resumed because wk gc removed its clean worktree.
 - Lesson: wk gc removes a finished agent's clean worktree, so a later SendMessage resume fails. For fix rounds, resume promptly or relay with a full brief; the branch survives.
 
+- 07:39 EST: 193 independent review (Opus 5.5 medium): non-blocking at 140c92e (11 paths gated; no-snapshot window releases nothing; item 141 mutants caught). Polish 18a1dc6 (N1 archived open and archive paths gated; N4 GitHoldJobs keyed by TaskRules.scope; 4 mutants caught), sign-off 22bcc30, merge f256076 (669 tests 0 failures). test-weakening: none. Landed f256076, pushed. Owner: N2, N3 detector gaps; hold or warn only.
+- 07:39 EST: hs107 fix round 1 relay (Opus 5.5 medium): f82bca8. B1-B5 fixed; N1 allow list; N2 watcher; N3, N4 fixed; 13 mutants killed; bridge 1326 PASS. Six earlier checks changed for the B3 decision. test-weakening: none. Sent to the original Fable reviewer for verification.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
