@@ -1,5 +1,7 @@
 # 184. Verify that one tap always reaches the promised place
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik independent checks.
 
 **Model: Mechanical (Sonnet 5.5). Lane DI. Waits on 166.**

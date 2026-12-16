@@ -160,12 +160,12 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 163 | Make Home earn its first recommendation | `COMMITTED, 2026-12-15, 9985a85` | Default (Opus 5.5) | DC | - | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/ProjectInspection.swift, KessikTests/AssistantTests.swift |
 | 164 | Keep the right project when I change my mind | `COMMITTED, 2026-12-15, d7d5509` | Default (Opus 5.5) | DD | - | Tools/team/conversation_study.py, Tools/team/test_project_scope.py |
 | 165 | Make a saved Mac workflow ready for a second project | `OPEN` | Default (Opus 5.5) | DE | - | Mac/ |
-| 166 | Turn useful suggestions into actions I can trust | `IN FLIGHT` | Default (Opus 5.5) | DA | 161 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatCardView.swift, KessikTests/ChatCardTests.swift, KessikTests/ChatTabTests.swift |
+| 166 | Turn useful suggestions into actions I can trust | `COMMITTED, 2026-12-15, 3d77043` | Default (Opus 5.5) | DA | 161 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/AppCardView.swift, Kessik/Features/Assistant/ChatCardView.swift, KessikTests/ChatCardTests.swift, KessikTests/ChatTabTests.swift |
 | 167 | Let me answer a worker without losing the question | `COMMITTED, 2026-12-15, d2b71cf` | Default (Opus 5.5) | DB | 162 | Kessik/Features/Assistant/TaskDiscussionView.swift, Kessik/Features/Assistant/JobActivitySheet.swift, Kessik/Features/Assistant/TaskThreadView.swift, KessikTests/JobActivitySheetTests.swift |
 | 168 | Show what I missed since my last visit | `COMMITTED, 2026-12-15, 8f58ae7` | Default (Opus 5.5) | DC | 163 | Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 | 169 | Tell verified progress from polished guesses | `HELD, 2026-12-15: final audit blocking after two fix rounds; see passoff/169 held note` | Default (Opus 5.5) | DD | 164 | Tools/team/team.py, Tools/team/evidence.py, Tools/team/test_progress_claims.py |
 | 170 | Help me finish useful work on the allowance I have left | `OPEN` | Default (Opus 5.5) | DE | 165 | Mac/ |
-| 171 | Handle conversational corrections without a restart | `OPEN` | Default (Opus 5.5) | DA | 166 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/BoardAdvice.swift, Kessik/Features/Assistant/ProjectReadIntent.swift, KessikTests/ChatTabTests.swift, KessikTests/ProjectReadIntentTests.swift |
+| 171 | Handle conversational corrections without a restart | `IN FLIGHT` | Default (Opus 5.5) | DA | 166 | Kessik/Features/Assistant/ChatView.swift, Kessik/Features/Assistant/BoardAdvice.swift, Kessik/Features/Assistant/ProjectReadIntent.swift, KessikTests/ChatTabTests.swift, KessikTests/ProjectReadIntentTests.swift |
 | 172 | Make task conversations survive a bad connection | `IN FLIGHT` | Default (Opus 5.5) | DB | 167 | Kessik/Features/Assistant/TaskDiscussion.swift, Kessik/Features/Assistant/TaskDiscussionView.swift, KessikTests/JobActivitySheetTests.swift |
 | 173 | Keep a personal note distinct from delegated work | `IN FLIGHT` | Default (Opus 5.5) | DC | 168 | Kessik/Features/Assistant/TasksView.swift, KessikTests/TaskUITests.swift |
 | 174 | Make specialist failure cost me no extra explanation | `OPEN` | Default (Opus 5.5) | DD | 169 | Tools/team/team.py, Tools/team/test_specialist_recovery.py |
@@ -178,7 +178,7 @@ Lanes run in parallel, each in its own worktree; items inside a lane run in orde
 | 181 | Try to fool task selection with nearly identical requests | `COMMITTED, 2026-12-15, ed89db0` | Mechanical (Sonnet 5.5) | DF | 161 | UITests/Home/TaskSelectionChallengeTests.swift |
 | 182 | Catch a convincing but false overnight success | `OPEN` | Mechanical (Sonnet 5.5) | DG | 177 | UITests/Home/OvernightResultChallengeTests.swift |
 | 183 | Test the assistant on unfamiliar changes of plan | `OPEN` | Mechanical (Sonnet 5.5) | DH | 179 | Tools/team/test_plan_transfer.py |
-| 184 | Verify that one tap always reaches the promised place | `OPEN` | Mechanical (Sonnet 5.5) | DI | 166 | UITests/Home/SuggestedActionChallengeTests.swift |
+| 184 | Verify that one tap always reaches the promised place | `IN FLIGHT` | Mechanical (Sonnet 5.5) | DI | 166 | UITests/Home/SuggestedActionChallengeTests.swift |
 
 Each item's prompt is `passoff/<n>-<slug>.md`, named once when the row is added. A
 `COMMITTED` item's file moves to the archive at the next fold, and its row leaves this table with
