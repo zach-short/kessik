@@ -95,13 +95,24 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - ~05:15 EST: claimed 129 and Kessik 108 (9983829). Launched builder 129 (Sonnet 5.5 medium, lane 1, owns ChatView.swift, AssistantModels.swift) and builder 108 (Sonnet 5.5 medium, lane 2, owns AgentIntents.swift, project.yml, one new test file). Prerequisites verified: HS 220 code (compact.py, 5a6dd32), Kessik 106 code (39e8811). 191 waits on 129 (shared files).
 
-- ~05:35 EST, Deep review hs108 (Fable 5.2 high) at 091ef6d: blocking B1 (pending cuts a permission input at 4000 chars with no flag; signature covers only job:rid, so an Allow can approve an unseen tail) and B2 (repeat hash includes labels). Non-blocking N1-N8. Fix round 1 of 2 sent to the same builder. Coordinator decision for B1 (reversible): pending returns input_chars, input_cut, input_sha256; an Allow on a cut input is refused (Deny still accepted).
+- ~05:15 EST, Deep review hs108 (Fable 5.2 high) at 091ef6d: blocking B1 (pending cuts a permission input at 4000 chars with no flag; signature covers only job:rid, so an Allow can approve an unseen tail) and B2 (repeat hash includes labels). Non-blocking N1-N8. Fix round 1 of 2 sent to the same builder. Coordinator decision for B1 (reversible): pending returns input_chars, input_cut, input_sha256; an Allow on a cut input is refused (Deny still accepted).
 
-- ~05:50 EST, builder Kessik 108 (Sonnet 5.5 medium, lane 2): a2ba8a0 (AgentIntents.swift: open and change intents from AgentSurface; change via the card's action, system confirmation, UndoableIntent on iOS 26), routing line fd2bb4a (Shell.swift, ownership added 31f51f7), sign-off 21f127c. 627 tests 0 failures; build ok; mutant .act exposed fails 3 assertions. test-weakening: none. Accepted (standard). Landed 21f127c, pushed. Not verified on a device: Siri phrases, confirmation, Undo, the Shortcuts list.
-- ~05:50 EST, builder 129 (Sonnet 5.5 medium, lane 1): 3054752 (marker, sheet, verbs; reply shapes match home-server agent/assistant/cli.py:454,458). 17 tests passed only in a standalone harness, because a new test file needed project.yml (held by 108); auto mode refused its temporary project.yml edit (not retried). After 108 landed, 129 got KessikTests/CompactionMarkerTests.swift and the two project.yml lines; resumed to add and run them.
+- ~05:22 EST, builder Kessik 108 (Sonnet 5.5 medium, lane 2): a2ba8a0 (AgentIntents.swift: open and change intents from AgentSurface; change via the card's action, system confirmation, UndoableIntent on iOS 26), routing line fd2bb4a (Shell.swift, ownership added 31f51f7), sign-off 21f127c. 627 tests 0 failures; build ok; mutant .act exposed fails 3 assertions. test-weakening: none. Accepted (standard). Landed 21f127c, pushed. Not verified on a device: Siri phrases, confirmation, Undo, the Shortcuts list.
+- ~05:22 EST, builder 129 (Sonnet 5.5 medium, lane 1): 3054752 (marker, sheet, verbs; reply shapes match home-server agent/assistant/cli.py:454,458). 17 tests passed only in a standalone harness, because a new test file needed project.yml (held by 108); auto mode refused its temporary project.yml edit (not retried). After 108 landed, 129 got KessikTests/CompactionMarkerTests.swift and the two project.yml lines; resumed to add and run them.
 
-- ~06:15 EST, builder 129 tests: 199f567 (CompactionMarkerTests.swift, 20 tests; markedRows pure function), sign-off ea04c47, merge 68864e1 (docs only). 647 tests 0 failures; build ok; mutants taint, first-record, chars-0, draw-all each fail. test-weakening: none. Accepted (standard). Landed 68864e1, pushed.
-- ~06:00 EST: added and claimed row 192 (list and page agree on "Ready for review", from the 12-15 defect); builder Sonnet 5.5 medium, lane 2.
+- ~05:33 EST, builder 129 tests: 199f567 (CompactionMarkerTests.swift, 20 tests; markedRows pure function), sign-off ea04c47, merge 68864e1 (docs only). 647 tests 0 failures; build ok; mutants taint, first-record, chars-0, draw-all each fail. test-weakening: none. Accepted (standard). Landed 68864e1, pushed.
+- ~05:28 EST: added and claimed row 192 (list and page agree on "Ready for review", from the 12-15 defect); builder Sonnet 5.5 medium, lane 2.
+
+- ~05:55 EST, builder 192 (Sonnet 5.5 medium, lane 2): d8f6466, 4782e76 (13 old-rule assertions updated one-to-one; ChatCardView .finished; swipe Done), sign-off 6e32d5b, canMarkDone 9a7c9b5 (TaskThreadView ownership added d52b694). Finished states 4 disagreements -> 0; 651 tests 0 failures; build ok; check-public clean (coordinator, at 9a7c9b5). test-weakening: none. Accepted (standard). Landed 9a7c9b5, pushed. Owner questions answered by coordinator (reversible): other page words unchanged; Today keeps Finished until opened.
+- ~05:50 EST, builder 191 (Opus 5.5 medium, lane 1): 0f7f861. JobGitCheck once per job end, Mac clock minus 120 s, holdsReview = true, hold in the chat only; 653 tests 0 failures; 6 mutants caught. Independent review (Opus 5.5 medium, significant risk) launched. Hold owed in TaskThreadView, TasksView, TideHome, TaskDiscussionView, TaskRules.reporting.
+- ~05:50 EST: hs108 fix round 1 (5f91d89, close-out 4a840b4): B1, B2, N1-N8 fixed; bridge-test 1211 PASS; 16 new mutants killed. Sent to the Fable reviewer for verification.
+
+- ~05:52 EST, scout (Sonnet 5.5 medium, read-only): no OPEN non-Mac Kessik row is eligible now. Row 149 waits only on ChatView.swift (held by 191). Home-server 107, 194 and 202 are eligible but all share eval/bridge_selftest.py (and 194/202 bridge/cli.py) with hs108, so they run one at a time after hs108 lands locally. Order: hs107 first (unblocks Kessik 12, 55, 44 chain), then 202 (unblocks Kessik 107 job model cards), then 194 (Kessik 79). hs107's live check needs gateCommand in ~/Developer/sandbox/kessik-test/.personal-config.json (absent): owner question; the build itself can proceed.
+
+- ~05:58 EST, Deep verification hs108 round 1 (Fable 5.2 high): non-blocking at 4a840b4 (B1, B2, N1-N8 closed with its own probes; bridge-test 1211 PASS). New F1 (wrapper without exec loses SIGTERM) and F2 (lone surrogate escapes the refusal log) sent as polish with the local land step.
+- ~06:02 EST, independent review 191 (Opus 5.5 medium): blocking B1 (openDiscussion bypasses the hold) and B2 (call sites and hold untested: both reviewer mutants passed 653 tests). Non-blocking N1-N7. Fix round 1 of 2 sent. Coordinator decisions (reversible): archived unchecked ends still checked; "cannot check from this login" wording; no reconnect after Disconnect; ends older than the build's first run recorded "not checked", no hold; one retry after backgrounding; Mac date read after the tmux start. N3 (moved-in .git keeps old ctime) is a follow-up for item 141's detector.
+
+- 06:09 EST: hs108 landed locally on home-server main: polish f08f56d (F1 exec behind a guard, F2 surrogate refusal; bridge-test 1213 PASS), sign-off 46b48c5, merge 2430b9b; board fc8921a. test-weakening: none. Not pushed (deploy remote). Claimed hs107 (9b5ef8b), worktree /Users/zachshort/Developer/home-server-row-107-build; builder Opus 5.5 medium launched. hs109 and hs210 share eval/assistant_selftest.py with hs107, so they wait.
 
 ## Judgment calls
 
@@ -127,6 +138,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Owner decisions waiting
 
+- hs107 live check: set `gateCommand` in ~/Developer/sandbox/kessik-test/.personal-config.json (the item forbids the builder writing it). Recommendation: the test repo's own test command.
+
 - Row 141/191: should a planted-git finding after a job hold its review until the owner looks, or only warn? Recommendation: hold.
 - Home-server 232: push the three deny rules to claude-home main (acts on live bridge jobs at their next start)? Recommendation: yes; it only narrows what a job may write.
 
@@ -139,6 +152,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 06:07 EST: usage 14% weekly. Three entry times after 05:50 were again estimated late; corrected. From now on each entry takes its time from `date`. Landed: 189, 140, 190, 141, 128, Kessik 108, 129, 192 (8). Agents: hs108 builder polish f08f56d and local land step; builder 191 fix round 1. Next: land hs108 locally, then hs107 (Opus, Deep review); after 191, row 149 and a follow-up row for the hold outside the chat.
+
+- 05:36 EST: usage 13% weekly. Times between 05:10 and 05:36 were first written too late (estimates); corrected to about 05:15-05:33. Landed so far: 189, 140, 190, 141, 128, Kessik 108, 129. Agents: builder 191 (Opus, lane 1), builder 192 (Sonnet, lane 2, fixing 13 old-rule assertions after its files were extended in 3009203), hs108 builder fix round 1 (5f91d89 committed, still reporting). Next: 191 review; hs108 re-verification; then 13/114 question-card parts (wait on hs108 landing for the verbs).
 
 - 04:34 EST: usage 12% weekly; disk 315 GiB free. Agents: hs108 relay builder (4 commits so far: wiring 9c27ce4, ae50e62), Fable verifier of 128 (b60210a). Landed: 189, 140, 190, 141. No launch: every eligible Kessik row shares files with 128 (ChatView, TaskLine, AssistantModels, Shell, project.yml), and home-server 107 shares eval/bridge_selftest.py with 108. Next: land 128, then 129, 191, Kessik 108 and the Answer/question-card parts of 13/114.
 

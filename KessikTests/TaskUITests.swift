@@ -466,7 +466,7 @@ final class TaskUITests: XCTestCase {
         let cases: [(String, String?, String)] = [
             ("approved", nil, "Working"), ("started", nil, "Working"), ("waiting", "needs", "Needs input"),
             ("waiting", nil, "Needs input"), ("waiting", "stop", "Your turn"),
-            ("finished", nil, "Ready for review"), ("failed", nil, "Could not finish")]
+            ("finished", nil, "Finished"), ("failed", nil, "Could not finish")]
         for (status, event, word) in cases {
             let state = CardState(status: status, lastEvent: event, opened: false)
             XCTAssertEqual(state.word, word, status)
@@ -491,10 +491,10 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(TaskLook(jobStatus: "approved")?.state, .working)
         XCTAssertEqual(TaskLook(jobStatus: "started")?.state, .working)
         XCTAssertEqual(TaskLook(jobStatus: "waiting")?.state, .needsInput)
-        XCTAssertEqual(TaskLook(jobStatus: "finished")?.state, .ready)
+        XCTAssertEqual(TaskLook(jobStatus: "finished")?.state, .finished)
         XCTAssertEqual(TaskLook(jobStatus: "failed")?.state, .failed)
         XCTAssertEqual(TaskLook(jobStatus: "waiting")?.word, "Needs input")
-        XCTAssertEqual(TaskLook(jobStatus: "finished")?.word, "Ready for review")
+        XCTAssertEqual(TaskLook(jobStatus: "finished")?.word, "Finished")
         XCTAssertEqual(TaskLook(jobStatus: "failed")?.word, "Could not finish")
         XCTAssertEqual(TaskLook(jobStatus: "started")?.word, "Working")
     }
@@ -742,10 +742,10 @@ final class TaskUITests: XCTestCase {
     /// Rule 1: an ended job the owner has not opened since it ended is Ready for review.
     func testAFinishedJobIsReadyForReviewUntilSeen() throws {
         let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
-        XCTAssertEqual(item.seen(nil).look.state, .ready)
-        XCTAssertEqual(item.seen(nil).look.word, "Ready for review")
+        XCTAssertEqual(item.seen(nil).look.state, .finished)
+        XCTAssertEqual(item.seen(nil).look.word, "Finished")
         // Opened while it still ran: the open was before it ended.
-        XCTAssertEqual(item.seen("2026-12-10T09:00:00Z").look.state, .ready)
+        XCTAssertEqual(item.seen("2026-12-10T09:00:00Z").look.state, .finished)
     }
 
     /// Rule 2: seen at or after it ended, or marked, is Done. A failed job is Done once opened.
@@ -768,7 +768,7 @@ final class TaskUITests: XCTestCase {
     func testOpeningAResultLeavesItForReviewUntilMarked() throws {
         let defaults = try freshDefaults()
         let mac = UUID()
-        for (status, state) in [("finished", TaskLook.State.ready), ("failed", .failed)] {
+        for (status, state) in [("finished", TaskLook.State.finished), ("failed", .failed)] {
             let item = try XCTUnwrap(TaskItem(job: job(status)))
             let target = TaskThreadTarget.open(item, mac: mac, defaults: defaults)
             XCTAssertEqual(target.item.look.state, state)
@@ -779,7 +779,7 @@ final class TaskUITests: XCTestCase {
         TaskSeenStore.markSeen(mac: mac, job: 7, updatedAt: item.updatedAt, defaults: defaults)
         XCTAssertEqual(TaskThreadTarget.open(item, mac: mac, defaults: defaults).item.look.state, .done)
         let newer = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T12:00:00Z")))
-        XCTAssertEqual(newer.seen(mac: mac, defaults: defaults).look.state, .ready)
+        XCTAssertEqual(newer.seen(mac: mac, defaults: defaults).look.state, .finished)
         defaults.removePersistentDomain(forName: "TaskUITests137")
     }
 
@@ -873,7 +873,7 @@ final class TaskUITests: XCTestCase {
             TaskItem(job: job)?.seen(TaskSamples.seenJobs.contains(job.id) ? job.updatedAt : nil)
         }
         let states = Set(items.map(\.look.state))
-        XCTAssertTrue(states.isSuperset(of: [.ready, .failed, .done, .working, .needsInput, .yourTurn]))
+        XCTAssertTrue(states.isSuperset(of: [.finished, .failed, .done, .working, .needsInput, .yourTurn]))
         XCTAssertEqual(items.filter { TaskScope.today.includes($0, now: .now) }.count, items.count - 2)
         XCTAssertEqual(TaskGroup.make(items).last?.items.compactMap(\.jobID), [47, 48])
     }
@@ -1065,7 +1065,7 @@ final class OvernightDigestTests: XCTestCase {
         // New and old stay apart: the question opened before the visit is Earlier, the rest New.
         XCTAssertEqual(digest.needs.filter { !$0.new }.map(\.id), [.job(7)])
         XCTAssertEqual(digest.since, TaskItem.parse(Self.lastVisit))
-        XCTAssertEqual(digest.summary, "3 questions · 2 problems · 1 ready for review · 1 retried · 5 working")
+        XCTAssertEqual(digest.summary, "3 questions · 2 problems · 1 finished · 1 retried · 5 working")
     }
 
     /// Mutation guard: a job that leaves the list is neither read nor passed.
@@ -2491,7 +2491,7 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(screens[6].since, Self.base.addingTimeInterval(6))
         // The next read found it finished.
         XCTAssertEqual(screens[8].state, .live)
-        XCTAssertEqual(screens[8].shown, "W [ready]")
+        XCTAssertEqual(screens[8].shown, "W [finished]")
     }
 
     /// Restoring the clear at the start of a read, or the age from the first sighting, must fail.

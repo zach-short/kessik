@@ -15,8 +15,11 @@ struct TaskLook: Equatable {
         /// `waiting` with the last event `stop`: the job finished its turn and waits for the owner's
         /// next message, with nothing to answer.
         case yourTurn
-        /// `finished`, waiting for an explicit review.
+        /// `finished` with a readable check that passed, waiting for an explicit review.
         case ready
+        /// `finished` with no readable check (item 192): the job ended, and there is nothing to
+        /// review. The owner still opens it once, but it never says "Ready for review".
+        case finished
         /// `failed`, with no acknowledgement from a previous version.
         case failed
         /// An acknowledged result, including acknowledgements from older versions.
@@ -37,13 +40,27 @@ struct TaskLook: Equatable {
         switch jobStatus {
         case "approved", "started": state = .working
         case "waiting": state = JobLook.finishedTurn(lastEvent) ? .yourTurn : .needsInput
-        case "finished": state = .ready
+        case "finished": state = .finished
         case "failed": state = .failed
         default: return nil
         }
     }
 
     init(noteDone done: Bool) { state = done ? .noteDone : .note }
+
+    /// The one word for a job that finished (item 192), used by the task list, the Home digest and
+    /// the task page. A word that says "Ready for review" needs a readable check: the phone's own
+    /// verified check. A finished job with none says "Finished". The owner's review turns it into
+    /// "Done", or "Test passed" when the check passed. Nil for a job that has not finished.
+    static func finishedWord(status: String, verified: Bool, reviewed: Bool) -> String? {
+        guard status == "finished" else { return nil }
+        if reviewed { return verified ? "Test passed" : "Done" }
+        return verified ? "Ready for review" : "Finished"
+    }
+
+    /// True when the owner can mark the result Done without more work: a result waiting for review
+    /// or a finished job with no readable check (item 192). One rule for the swipe and the thread bar.
+    var canMarkDone: Bool { state == .ready || state == .finished }
 
     /// The state word. A note that is open has none.
     var word: String? {
@@ -52,6 +69,7 @@ struct TaskLook: Equatable {
         case .needsInput: "Needs input"
         case .yourTurn: "Your turn"
         case .ready: "Ready for review"
+        case .finished: "Finished"
         case .failed: "Could not finish"
         case .done: "Done"
         case .note: nil
@@ -61,7 +79,7 @@ struct TaskLook: Equatable {
 
     var color: Color {
         switch state {
-        case .working, .yourTurn: Theme.textSecondary
+        case .working, .yourTurn, .finished: Theme.textSecondary
         case .needsInput: Theme.warning
         case .ready: Theme.online
         case .failed: Theme.danger
@@ -82,8 +100,9 @@ struct TaskLook: Equatable {
         case .yourTurn: 3
         case .note: 4
         case .ready: 5
-        case .noteDone: 6
-        case .done: 7
+        case .finished: 6
+        case .noteDone: 7
+        case .done: 8
         }
     }
 
@@ -137,6 +156,14 @@ struct TaskItem: Identifiable, Equatable {
 
     var kind: Kind
     var model: String?
+    /// The word the list draws for the task. Item 192 makes it the one word of the page and the digest.
+    var stateWord: String? {
+        if let word = TaskLook.finishedWord(status: status, verified: verified, reviewed: look.state == .done) {
+            return word
+        }
+        return verified && look.state == .done ? "Test passed" : look.word
+    }
+
     /// The first line of the task text, cut.
     var title: String
     /// The whole task text: the owner's request for a job, the title for a note.
@@ -299,7 +326,7 @@ enum TaskScope: String, CaseIterable, Identifiable {
         guard self == .today else { return true }
         let today = calendar.isDate(item.date ?? .distantPast, inSameDayAs: now)
         switch item.look.state {
-        case .working, .needsInput, .yourTurn, .ready, .failed: return true
+        case .working, .needsInput, .yourTurn, .ready, .finished, .failed: return true
         case .done: return false
         case .noteDone: return today
         case .note:
@@ -609,7 +636,7 @@ struct TaskRing: View {
                     .stroke(look.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-        case .ready, .yourTurn:
+        case .ready, .yourTurn, .finished:
             Circle().stroke(look.color, lineWidth: lineWidth)
         case .failed:
             Image(systemName: "exclamationmark.circle")
@@ -657,6 +684,7 @@ struct TaskLine: View {
         case .yourTurn: return "bubble.left.and.bubble.right"
         case .failed: return "exclamationmark.circle"
         case .ready: return "eye"
+        case .finished: return "checkmark.circle"
         case .done, .noteDone: return "checkmark.circle"
         case .note: return "circle"
         }
@@ -679,7 +707,7 @@ struct TaskLine: View {
             if item.workerUpdate?.hasPrefix("Blocked:") == true { return "Blocked" }
             return item.workerUpdate == nil ? "Turn ended. Open Reader for details." : "Worker replied"
         }
-        return look.word ?? "Task"
+        return item.stateWord ?? "Task"
     }
 
     private var heading: String {

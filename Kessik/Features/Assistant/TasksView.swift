@@ -481,7 +481,7 @@ struct TasksView<Options: View>: View {
                     Label(item.isNote ? "Delete" : "Archive", systemImage: item.isNote ? "trash" : "archivebox")
                 }
                 .tint(item.isNote ? Theme.danger : Theme.textSecondary)
-                if item.look.state == .ready, let job = item.jobID {
+                if item.look.canMarkDone, let job = item.jobID {
                     // Item 137: a result the owner does not need to open is marked Done here.
                     Button { markDone(job, updatedAt: item.updatedAt) } label: {
                         Label("Done", systemImage: "checkmark")
@@ -560,9 +560,9 @@ struct TasksView<Options: View>: View {
         if item.look.state == .failed, let retry = digest?.retry(of: item) {
             // The failure stays listed. A later run of the same request answers it.
             return Text(verbatim: "Retried as #\(retry.jobID ?? 0)").fontWeight(.medium).foregroundStyle(Theme.textSecondary)
-                + Text(verbatim: " \u{00B7} " + (retry.look.word ?? "")).foregroundStyle(Theme.textSecondary)
+                + Text(verbatim: " \u{00B7} " + (retry.stateWord ?? "")).foregroundStyle(Theme.textSecondary)
         }
-        let label = item.question?.setup == true ? "Setup pending" : item.look.word
+        let label = item.question?.setup == true ? "Setup pending" : item.stateWord
         let word = label.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
         // The standard start, wait and stop events repeat the state word.
         let repeatsState = ["needs", "started", "stop"].contains(item.lastEvent ?? "")
@@ -875,7 +875,7 @@ struct TasksView<Options: View>: View {
 /// older copy of a job never replaces a newer one, and nothing carries over to another account.
 struct TaskDigest: Equatable {
     enum Kind: Int, Equatable {
-        case question, failed, missing, review, retried, idle
+        case question, failed, missing, review, finished, retried, idle
 
         var word: String {
             switch self {
@@ -883,6 +883,7 @@ struct TaskDigest: Equatable {
             case .failed: "Could not finish"
             case .missing: "No longer listed"
             case .review: "Ready for review"
+            case .finished: "Finished"
             case .retried: "Retried"
             case .idle: "Your turn"
             }
@@ -988,6 +989,7 @@ struct TaskDigest: Equatable {
                     digest.needs.append(Entry(kind: .failed, item: item, new: isNew(item)))
                 }
             case .ready: digest.progress.append(Entry(kind: .review, item: item, new: isNew(item)))
+            case .finished: digest.progress.append(Entry(kind: .finished, item: item, new: isNew(item)))
             case .yourTurn: digest.progress.append(Entry(kind: .idle, item: item, new: isNew(item)))
             case .working: digest.working += 1
             case .done, .note, .noteDone: break
@@ -1014,6 +1016,7 @@ struct TaskDigest: Equatable {
             count(questions, "question", "questions"),
             count(problems, "problem", "problems"),
             count(progress.filter { $0.kind == .review }.count, "ready for review", "ready for review"),
+            count(progress.filter { $0.kind == .finished }.count, "finished", "finished"),
             count(progress.filter { $0.kind == .retried }.count, "retried", "retried"),
             count(progress.filter { $0.kind == .idle }.count, "turn ended", "turns ended"),
             count(working, "working", "working"),
