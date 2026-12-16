@@ -92,3 +92,9 @@ there is no screenshot at the largest size. The keyboard-up case is modelled: th
 counts while the keyboard is up. Drafts do not survive quitting the app, by design (memory only).
 The stretch has no first-time-user check yet. The way back to the waiting worker is counted from
 the code: 2 taps in a menu before, 1 labelled tap now.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-173-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 519 tests, 1 skipped, 0 failures; Kessik build succeeded). Frozen 48 attempts: wrong destination 0 -> 0 (already separate), retyped characters 183 -> 0, recovery steps 199 -> 12 (one tap per interrupted attempt), modelled recovery time 89.2 -> 12.0 s, cut title words at the largest text size 1 -> 0; 36 unseen attempts 0 wrong, 0 retyped. Five mutants each fail.
+- Coordinator decisions: drafts stay in memory only (reversal: persist on the phone, the owner's privacy call); "Finish note" kept (reversal: other wording).
+- Not verified: UI tests and walk.sh not run; no screenshot at the largest size; keyboard-up modelled; drafts lost on quit; no first-time-user check; no independent review.
