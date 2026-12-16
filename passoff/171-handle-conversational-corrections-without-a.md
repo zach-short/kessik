@@ -91,3 +91,9 @@ nothing it should not. Tuning stopped at the first verified target.
 project" prefers the earlier project in the subject over a similar name; the owner may want the
 reverse. After the correction, the owner sees the other project's list and picks again. The earlier
 ordinal is not carried to a list the owner has not seen.
+
+### Sign-off, 2026-12-15 (autopilot run docs/incomplete/autopilot-2026-12-15)
+- Builder: Opus 5.5, medium (row-171-build). Auditor: none, by the owner's order of 2026-12-15 20:26 EST (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: gates green (Kessik Home 530 tests, 1 skipped, 0 failures; Kessik build succeeded). BoardCorrectionWorkloadTests: frozen 8 conversations wrong 2 -> 0, repeated facts 14 -> 0, corrections sent 13 -> 0, missed cancels 2 -> 0; held-out 4 conversations repeated 12 -> 0, sent 8 -> 0, missed cancels 2 -> 0. Three mutants applied to the real code each fail their test.
+- Coordinator decisions: "the other project" prefers the project asked about earlier (reversal: prefer the similarly named one); an ordinal is not carried to a list the owner has not seen (reversal: carry it).
+- Not verified: no phone test or screen walk; the held-out phrasings were written by the builder; no independent review.
