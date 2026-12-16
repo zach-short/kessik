@@ -67,3 +67,9 @@ From `Tools/team`, run `python3 -B offline_tests.py .` and the unchanged relevan
 4. Unseen cases were written in the same session, before the edit. They were not written by an independent author.
 
 **Tuning counter.** 1 of 6 candidates used, with a verified gain. Stopped because the remaining gaps need files outside this row or an owner call. Gates: `offline_tests.py` 83 OK. The `team.py` hold is HOLD with 6 failures, the same as main. Release, dialogue replay and supervision exit 0. Evidence replay is Clean 25 and challenge is Clean 22, both the same as main. `git diff --check` is clean.
+
+### Sign-off, 2026-12-15
+- Builder: Opus 5.5, medium (row-174-build). Auditor: none (Default rows land on their gates). Relay passes: 0. Fix rounds: 0.
+- Verdict: offline_tests 83 OK; hold unchanged (HOLD, same 6 failures); release, replay, supervision exit 0; evidence 25 and challenge 22 clean; test-weakening none. Dev 9: restatements 2 -> 0, false claims 2 -> 0, widened 1 -> 0, permitted 9/9; unseen 8: restatements 4 -> 2, claims 2 -> 0, widened 1 -> 0, permitted 5/7 unchanged. Three mutants fail.
+- Coordinator decisions: a stated limit on every fallback is a follow-up (needs test_agent.py); a second configured local specialist is not a new recipient (reversal: try only one).
+- Not verified: unseen cases written by the builder; u5 harness flaw; u8 blocked by the needs_evidence guard; no live inference.
