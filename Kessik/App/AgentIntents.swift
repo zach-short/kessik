@@ -85,6 +85,12 @@ enum AppSettingParam { static let name = "value" }
 final class AgentIntentInbox {
     static let shared = AgentIntentInbox()
     var pending: AgentTarget?
+
+    /// The waiting target, once: it is cleared as it is taken.
+    func take() -> AgentTarget? {
+        defer { pending = nil }
+        return pending
+    }
 }
 
 struct AgentIntentRouting: ViewModifier {
@@ -92,10 +98,9 @@ struct AgentIntentRouting: ViewModifier {
     private let inbox = AgentIntentInbox.shared
 
     func body(content: Content) -> some View {
-        content.onChange(of: inbox.pending, initial: true) { _, target in
-            guard let target else { return }
-            inbox.pending = nil
-            go(target)
+        // `initial: true` applies a target that arrived before the shell appeared (a cold launch).
+        content.onChange(of: inbox.pending, initial: true) { _, _ in
+            if let target = inbox.take() { go(target) }
         }
     }
 }

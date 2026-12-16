@@ -144,7 +144,8 @@ final class AgentIntentsTests: XCTestCase {
     func testTheInboxHandsOverOnce() {
         let inbox = AgentIntentInbox.shared
         inbox.pending = .newChat
-        XCTAssertEqual(inbox.pending, .newChat)
-        inbox.pending = nil
+        XCTAssertEqual(inbox.take(), .newChat)
+        XCTAssertNil(inbox.pending, "cleared after use")
+        XCTAssertNil(inbox.take(), "a second take finds nothing")
     }
 }
