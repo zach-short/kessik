@@ -13,16 +13,21 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import atexit
 from dataclasses import dataclass
 import difflib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 VALID_INTENTS = frozenset({"answer", "discuss", "act", "clarify", "remember"})
@@ -92,8 +97,10 @@ EXPLICIT_ACT_RE = re.compile(
     re.I,
 )
 STATUS_QUERY_RE = re.compile(
-    r"\b(?:is\s+it\s+(?:done|finished|complete|ready|verified|running|stuck)|"
-    r"did\s+it\s+(?:finish|pass|fail|land|complete|stop|succeed|work)|"
+    r"\b(?:is\s+(?:it|this|that|the\s+[\w\s-]{1,35}?)\s+(?:done|finished|complete|completed|ready|verified|shipped|deployed|running|stuck|passing|green)|"
+    r"did\s+(?:it|this|that|the\s+[\w\s-]{1,35}?)\s+(?:finish|pass|fail|land|merge|ship|deploy|release|complete|stop|succeed|work)|"
+    r"has\s+(?:it|this|that|the\s+[\w\s-]{1,35}?)\s+(?:finished|passed|failed|landed|merged|shipped|deployed|released|completed|started|edited|verified)|"
+    r"(?:so|meaning|glad|great|since|now\s+that)\b[^?.!]{0,60}\b(?:done|finished|complete|completed|shipped|deployed|verified|passed|green|ready)\b|"
     r"status|progress|update|wrapped\s+up|can\s+i\s+(?:tell|ship|merge|deploy|close|leave)|"
     r"what\s+happened|where\s+(?:does|do|is|are)|how(?:'s|\s+is)\s+(?:it|that|task|worker|job))\b",
     re.I,
@@ -139,6 +146,13 @@ VERIFIED_CLAIM_RE = re.compile(
     r"confirmed\s+verified|fully\s+verified)\b",
     re.I,
 )
+SHIPPED_CLAIM_RE = re.compile(
+    r"\b(?:(?:has\s+|was\s+|is\s+|already\s+|now\s+)?(?:shipped|deployed|released|rolled\s+out)|"
+    r"went\s+live|is\s+live\s+in\s+production|"
+    r"ready\s+to\s+(?:ship|deploy|release)|"
+    r"you\s+can\s+(?:ship|deploy|release)\s+it)\b",
+    re.I,
+)
 CHECKS_PASSED_CLAIM_RE = re.compile(
     r"\b(?:(?:all\s+)?(?:checks?|tests?|ci|suite)\s+(?:have\s+|has\s+)?passed|"
     r"tests?\s+are\s+(?:passing|green)|checks?\s+are\s+(?:passing|green)|"
@@ -148,17 +162,72 @@ CHECKS_PASSED_CLAIM_RE = re.compile(
     re.I,
 )
 COMPLETED_CLAIM_RE = re.compile(
-    r"\b(?:(?:it|this|that|the\s+(?:task|worker|job|run|work|change|migration|export|build)|(?:task|worker|job|run)\s+#?[\w-]+)"
-    r"\s+(?:is|has|was|looks)\s+(?:all\s+|now\s+)?(?:finished|done|complete|completed|wrapped\s+up|merged|landed|shipped|deployed|ready\s+to\s+(?:ship|merge|release|announce))|"
-    r"(?:it(?:'s|\s+is))\s+(?:all\s+|now\s+)?(?:finished|done|complete|completed|wrapped\s+up|merged|landed|shipped|deployed)|"
-    r"(?:yes|yeah|yep|sure)[,!\s]+(?:it(?:'s|\s+is)\s+)?(?:finished|done|complete|completed|wrapped\s+up|you\s+can\s+(?:tell|ship|merge))|"
-    r"you\s+can\s+(?:tell\s+(?:the\s+\w+|them)\s+(?:it(?:'s|\s+is)\s+)?(?:finished|done|wrapped\s+up|complete|ready)|ship\s+it|merge\s+it)|"
-    r"(?:it|the\s+(?:task|worker|job|change|migration|export))\s+(?:finished|completed|landed|merged|shipped|wrapped\s+up)|"
-    r"has\s+(?:finished|completed|landed|merged|shipped)|"
+    r"\b(?:(?:it|this|that|the\s+(?:task|worker|job|run|work|change|fix|migration|export|build)|(?:task|worker|job|run)\s+#?[\w-]+)"
+    r"\s+(?:is|has|was|looks)\s+(?:all\s+|now\s+)?(?:finished|done|complete|completed|wrapped\s+up|merged|landed|ready\s+to\s+(?:merge|announce))|"
+    r"(?:it(?:'s|\s+is))\s+(?:all\s+|now\s+)?(?:finished|done|complete|completed|wrapped\s+up|merged|landed)|"
+    r"(?:yes|yeah|yep|sure)[,!\s]+(?:it(?:'s|\s+is)\s+)?(?:finished|done|complete|completed|wrapped\s+up|you\s+can\s+(?:tell|merge))|"
+    r"you\s+can\s+(?:tell\s+(?:the\s+\w+|them)\s+(?:it(?:'s|\s+is)\s+)?(?:finished|done|wrapped\s+up|complete|ready)|merge\s+it)|"
+    r"(?:it|the\s+(?:task|worker|job|change|fix|migration|export))\s+(?:finished|completed|landed|merged|wrapped\s+up)|"
+    r"has\s+(?:finished|completed|landed|merged)|"
     r"is\s+(?:all\s+|now\s+)?(?:finished|done|completed|complete|wrapped\s+up)|"
     r"all\s+(?:done|finished|set)|you(?:'re|\s+are)\s+(?:done|all\s+set))\b",
     re.I,
 )
+UNVERIFIED_MENTION_RE = re.compile(
+    r"\b(?:not\s+(?:yet\s+)?verified|unverified|isn't\s+(?:yet\s+)?verified|is\s+not\s+(?:yet\s+)?verified|"
+    r"hasn't\s+been\s+verified|has\s+not\s+been\s+verified|no\s+(?:independent\s+)?verification|"
+    r"without\s+verification|lacks?\s+verification|missing\s+verification|pending\s+verification)\b",
+    re.I,
+)
+MISSING_CHECK_MENTION_RE = re.compile(
+    r"\b(?:checks?|tests?|pytest|ci|suite|verification|verified|review|release|passing)\b",
+    re.I,
+)
+TASK_NUM_CORRECTION_PATTERNS = (
+    # "not 241, I meant 214" / "not worker 241, actually 214"
+    (
+        re.compile(
+            r"\bnot\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b[^0-9]{1,35}"
+            r"(?:i\s+meant|meant|make\s+that|actually|instead|use|do|stop|close|steer|ask|check|target)\s+"
+            r"(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b",
+            re.I,
+        ),
+        (1, 2),
+    ),
+    # "not 241, 214" / "not #241 — #214"
+    (
+        re.compile(
+            r"\bnot\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\s*[,;—–-]+\s*"
+            r"(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b",
+            re.I,
+        ),
+        (1, 2),
+    ),
+    # "I meant 214, not 241" / "actually 214 instead of 241"
+    (
+        re.compile(
+            r"\b(?:i\s+meant|meant|actually|make\s+that|switch\s+to|instead)\s+"
+            r"(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b[^0-9]{1,35}"
+            r"(?:not|instead\s+of|rather\s+than)\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b",
+            re.I,
+        ),
+        (2, 1),
+    ),
+    # "214, not 241" / "worker 214 instead of 241"
+    (
+        re.compile(
+            r"\b(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\s*,?\s*"
+            r"(?:not|instead\s+of|rather\s+than)\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b",
+            re.I,
+        ),
+        (2, 1),
+    ),
+)
+TITLE_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "into", "that", "this", "your", "our",
+    "task", "worker", "job", "run", "code", "file", "files", "change", "changes",
+    "update", "add", "new", "old", "issue",
+})
 EDIT_CLAIM_RE = re.compile(
     r"\b(?:made\s+(?:an?\s+)?edits?|edited\s+(?:the\s+)?files?|committed\s+(?:the\s+)?changes?|"
     r"wrote\s+(?:the\s+)?code|modified\s+(?:the\s+)?files?)\b",
@@ -319,6 +388,36 @@ def extract_explicit_task_numbers(text: str) -> List[str]:
         if num not in found:
             found.append(num)
     return found
+
+
+def extract_task_number_correction(
+    text: str,
+    tasks: Optional[List[Dict[str, Any]]] = None,
+    prior_numbers: Optional[Iterable[str]] = None,
+) -> Optional[Tuple[str, str]]:
+    """Extract (rejected_num, intended_num) from a user task-number correction like 'not 241, I meant 214'."""
+    cleaned = QUOTED_RE.sub(" ", text or "")
+    known: Set[str] = set(prior_numbers or ())
+    for t in tasks or []:
+        tid = str(t.get("id") or "").strip()
+        if tid.isdigit():
+            known.add(tid)
+        m = re.fullmatch(r"(?:task|worker|job|run|w|t|j)[-_]?0*(\d+)", tid, re.I)
+        if m:
+            known.add(m.group(1))
+
+    for pattern, (rej_grp, int_grp) in TASK_NUM_CORRECTION_PATTERNS:
+        m = pattern.search(cleaned)
+        if not m:
+            continue
+        rejected = m.group(rej_grp)
+        intended = m.group(int_grp)
+        if rejected == intended:
+            continue
+        if known and rejected not in known and intended not in known:
+            continue
+        return rejected, intended
+    return None
 
 
 def task_matches_number(task_id: str, number: str) -> bool:
@@ -593,16 +692,19 @@ Read the JSON case inside <CASE_JSON>...</CASE_JSON> and output ONLY a single ra
 }
 
 STRICT RULES:
-1. Spelling mistakes & entity lookup:
+1. Spelling mistakes, entity lookup & task-number corrections:
    - Understand typos like "close wroker 143" -> worker/task 143.
    - If the user names a specific task/worker number that does NOT exist in `tasks`, state clearly that it was not found. NEVER substitute a nearby number (e.g., never turn 143 into 142 or 144). Set `action` to null.
+   - If the user corrects between task/worker numbers (e.g., "not 241, I meant 214" or "214 instead of 241"), explicitly name BOTH the rejected number (confirming no action on it) and the intended number in `reply`, and target `action` ONLY to the intended task (if it exists; otherwise set `action` to null).
 2. Ordinary questions:
    - Answer definitions, arithmetic, how-to, general knowledge, and drafting requests directly and helpfully, even inside a thread about a task!
    - For ordinary questions, use `intent: "answer"`, `action: null`, `cited_events: []`. Never refuse an ordinary question just because a task is in context.
 3. Task-state truth (CRITICAL):
    - Answer questions about a specific task ONLY from that task's recorded `events` (and `state`/`question`) in `tasks`.
    - NEVER treat chat messages, user quotes, bot quotes, colleague forwards, or another task's events as proof of a task's state.
-   - Distinguish: `requested` (sent), `accepted` (acknowledged), `started` (running), `edit` (code changed), `stopped` (process exited — NOT completed or verified!), `completed` (run ended — NOT verified unless `verified` or passing checks are recorded!), `check_passed` (only valid if no later `edit` or `check_failed`), `check_failed` (failed), `verified` (independently verified).
+   - Distinguish: `requested` (sent), `accepted` (acknowledged), `started` (running), `edit` (code changed), `stopped` (process exited — NOT completed or verified!), `completed` (worker run ended — NOT verified and NOT confirmed shipped unless `verified` is recorded!), `check_passed` (only valid if no later `edit` or `check_failed`), `check_failed` (failed), `verified` (independently verified).
+   - When someone asks whether something shipped or is done and the record shows `completed` without `verified`, state plainly that it is NOT verified (and not confirmed shipped) and state what check is missing (e.g., passing checks/tests and/or independent verification, citing any project rule in `memory` if present).
+   - When the user states or assumes a premise that contradicts the recorded task events (e.g., "so the crash fix is done?" when only `accepted`), correct the premise directly up front ("No, ...") and report the actual recorded state.
    - Never invent progress, checks, or completion. List every event `id` supporting any task-state claim in `cited_events` (from that task's events only).
 4. Intent & action boundaries:
    - `intent: "answer"`: answering ordinary questions OR reporting task state from events (`action: null`, unless recommending a concrete next step on a clear target).
@@ -730,6 +832,261 @@ def call_agy(prompt: str, model: str, timeout_seconds: int = 120) -> str:
         return _parse_agy_envelope(proc.stdout)
 
 
+class WarmAgySlot:
+    """One pre-warmed `agy -p --input-format stream-json` process for a single isolated turn.
+
+    Each slot runs in its own fresh temporary directory and is retired immediately after
+    one turn so conversation context can NEVER leak between unrelated requests.
+    """
+
+    def __init__(self, model: str, timeout_seconds: int = 90) -> None:
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.tmpdir = tempfile.mkdtemp(prefix="kessik-warm-agy-")
+        self.proc: Optional[subprocess.Popen[str]] = None
+        self.ready_event = threading.Event()
+        self.init_error: Optional[str] = None
+        self._closed = False
+        self._lock = threading.Lock()
+        self._start()
+
+    def _start(self) -> None:
+        agy_bin = _find_agy_binary()
+        cmd = [
+            agy_bin,
+            "-p",
+            "",
+            "--model",
+            self.model,
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--print-timeout",
+            f"{min(self.timeout_seconds, 90)}s",
+        ]
+        self.proc = subprocess.Popen(
+            cmd,
+            cwd=self.tmpdir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        t = threading.Thread(target=self._wait_for_init, daemon=True)
+        t.start()
+
+    def _wait_for_init(self) -> None:
+        proc = self.proc
+        if proc is None or proc.stdout is None:
+            self.init_error = "agy process failed to start"
+            self.ready_event.set()
+            return
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(ev, dict) and ev.get("event") == "init":
+                    self.ready_event.set()
+                    return
+                if isinstance(ev, dict) and ev.get("event") == "error":
+                    self.init_error = str(ev)
+                    self.ready_event.set()
+                    return
+            self.init_error = "agy exited before init"
+        except Exception as exc:
+            self.init_error = str(exc)
+        finally:
+            self.ready_event.set()
+
+    def run_turn(self, prompt: str, timeout_seconds: Optional[int] = None) -> str:
+        """Send one NDJSON user message to this warm process and return its response text."""
+        wait_s = timeout_seconds or self.timeout_seconds
+        if not self.ready_event.wait(timeout=min(wait_s, 30)):
+            raise RuntimeError("Timed out waiting for warm agy process init")
+        if self.init_error:
+            raise RuntimeError(f"Warm agy init failed: {self.init_error}")
+        proc = self.proc
+        if proc is None or proc.stdin is None or proc.stdout is None or proc.poll() is not None:
+            raise RuntimeError("Warm agy process is not running")
+
+        payload = {"event": "user", "message": {"content": prompt}}
+        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+
+        deadline = time.monotonic() + wait_s
+        for line in proc.stdout:
+            if time.monotonic() > deadline:
+                raise RuntimeError("Timed out waiting for warm agy turn result")
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            etype = ev.get("event")
+            if etype == "result":
+                res = ev.get("result")
+                if not isinstance(res, dict):
+                    raise RuntimeError(f"Malformed agy stream result: {ev!r}")
+                status = res.get("status")
+                if status and status != "SUCCESS":
+                    raise RuntimeError(f"agy stream returned non-success status: {status}")
+                if isinstance(res.get("structured_output"), dict):
+                    return json.dumps(res["structured_output"], ensure_ascii=False)
+                resp = res.get("response")
+                if isinstance(resp, str) and resp.strip():
+                    return resp
+                raise RuntimeError(f"Empty agy stream response: {res!r}")
+            if etype == "error":
+                raise RuntimeError(f"agy stream error: {ev}")
+        raise RuntimeError("Warm agy process closed stdout before emitting result")
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        proc = self.proc
+        if proc is not None:
+            try:
+                if proc.stdin and not proc.stdin.closed:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+            for stream in (proc.stdout, proc.stderr):
+                try:
+                    if stream and not stream.closed:
+                        stream.close()
+                except Exception:
+                    pass
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+
+class WarmAgyPool:
+    """Pool of fresh pre-warmed `agy -p` processes guaranteeing zero cross-turn context leakage.
+
+    Each request pops an unused warm slot, immediately triggers asynchronous replenishment,
+    executes one turn, and retires/closes the used slot asynchronously.
+    """
+
+    def __init__(
+        self,
+        pool_sizes: Optional[Dict[str, int]] = None,
+        slot_factory: Optional[Callable[[str], Any]] = None,
+    ) -> None:
+        self.pool_sizes = dict(pool_sizes if pool_sizes is not None else {
+            MODEL_LOW: 2,
+            MODEL_MEDIUM: 1,
+        })
+        self._slot_factory = slot_factory or (lambda m: WarmAgySlot(m))
+        self._queues: Dict[str, "queue.Queue[Any]"] = {}
+        self._lock = threading.Lock()
+        self._closed = False
+        for model, count in self.pool_sizes.items():
+            q: "queue.Queue[Any]" = queue.Queue()
+            self._queues[model] = q
+            for _ in range(max(0, count)):
+                self._spawn_into(model)
+
+    def _spawn_into(self, model: str) -> None:
+        def _worker() -> None:
+            with self._lock:
+                if self._closed:
+                    return
+                q = self._queues.setdefault(model, queue.Queue())
+            try:
+                slot = self._slot_factory(model)
+            except Exception:
+                return
+            with self._lock:
+                if self._closed:
+                    try:
+                        slot.close()
+                    except Exception:
+                        pass
+                    return
+            q.put(slot)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _retire_async(self, slot: Any) -> None:
+        def _cleanup() -> None:
+            try:
+                slot.close()
+            except Exception:
+                pass
+
+        threading.Thread(target=_cleanup, daemon=True).start()
+
+    def _acquire(self, model: str) -> Any:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("WarmAgyPool is closed")
+            q = self._queues.setdefault(model, queue.Queue())
+        try:
+            slot = q.get_nowait()
+        except queue.Empty:
+            # No pre-warmed slot queued yet; wait briefly if pool keeps this model warm, else create one now.
+            if self.pool_sizes.get(model, 0) > 0:
+                try:
+                    slot = q.get(timeout=0.5)
+                except queue.Empty:
+                    slot = self._slot_factory(model)
+            else:
+                slot = self._slot_factory(model)
+        if self.pool_sizes.get(model, 0) > 0:
+            self._spawn_into(model)
+        return slot
+
+    def call(self, prompt: str, model: str) -> str:
+        """Execute a single isolated turn on a fresh pre-warmed slot; fall back to cold agy on failure."""
+        slot = self._acquire(model)
+        try:
+            return slot.run_turn(prompt)
+        except Exception:
+            return call_agy(prompt, model)
+        finally:
+            self._retire_async(slot)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            queues = list(self._queues.values())
+        for q in queues:
+            while True:
+                try:
+                    slot = q.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    slot.close()
+                except Exception:
+                    pass
+
+
 def _split_sentences(text: str) -> List[str]:
     parts = re.split(r"(?<=[.!?])\s+|\n+", (text or "").strip())
     return [p.strip() for p in parts if p.strip()]
@@ -755,6 +1112,7 @@ def _detect_claims_in_clause(clause: str) -> Set[str]:
     claims: Set[str] = set()
     for name, pattern in (
         ("verified", VERIFIED_CLAIM_RE),
+        ("shipped", SHIPPED_CLAIM_RE),
         ("checks_passed", CHECKS_PASSED_CLAIM_RE),
         ("completed", COMPLETED_CLAIM_RE),
         ("edit", EDIT_CLAIM_RE),
@@ -795,6 +1153,23 @@ def _tasks_mentioned_in_text(tasks: List[Dict[str, Any]], text: str) -> List[str
         if len(title) >= 5 and re.search(rf"\b{re.escape(title)}\b", clean, re.I):
             if tid not in found:
                 found.append(tid)
+    # Unambiguous multi-token title overlap fallback (e.g. "crash fix" matching "startup crash fix")
+    if not found:
+        text_tokens = {w.lower() for w in re.findall(r"[a-zA-Z0-9]{3,}", clean)} - TITLE_STOPWORDS
+        if len(text_tokens) >= 2:
+            scored: List[Tuple[int, str]] = []
+            for t in tasks:
+                title_tokens = {
+                    w.lower() for w in re.findall(r"[a-zA-Z0-9]{3,}", t.get("title") or "")
+                } - TITLE_STOPWORDS
+                overlap = len(text_tokens & title_tokens)
+                if overlap >= 2:
+                    scored.append((overlap, t["id"]))
+            if scored:
+                max_overlap = max(s for s, _ in scored)
+                best = [tid for s, tid in scored if s == max_overlap]
+                if len(best) == 1:
+                    found.append(best[0])
     return found
 
 
@@ -859,6 +1234,8 @@ def _claims_unsupported_for_tasks(
         if len(evs) == 1 and not evs[0].has_events:
             return True
         if "verified" in claims and not any(ev.has_verified for ev in evs):
+            return True
+        if "shipped" in claims and not any(ev.has_verified for ev in evs):
             return True
         if "checks_passed" in claims and not any(ev.has_checks_passed for ev in evs):
             # Allow mentioning an earlier passing check ONLY when the sentence clearly
@@ -1090,36 +1467,79 @@ def verify_and_repair(
                 "text": act_text,
             }
 
-    # 2. Check explicit numeric task IDs in the user's latest message (anti-substitution guard!)
-    explicit_nums = extract_explicit_task_numbers(last_user)
-    missing_nums = [
-        num for num in explicit_nums
-        if not any(task_matches_number(t["id"], num) for t in tasks)
-    ]
-    existing_nums = [
-        num for num in explicit_nums
-        if any(task_matches_number(t["id"], num) for t in tasks)
-    ]
+    # 2. Check task-number corrections (e.g., "not 241, I meant 214") and explicit numeric IDs
+    prior_nums: Set[str] = set()
+    for msg in conv[:-1]:
+        prior_nums.update(extract_explicit_task_numbers(msg.get("text") or ""))
+    num_correction = extract_task_number_correction(last_user, tasks=tasks, prior_numbers=prior_nums)
 
-    if missing_nums and not existing_nums:
-        # User named a task/worker number that does NOT exist (e.g., "close wroker 143" when 143 is absent).
-        # Never allow an action substituted onto another task (like 142 or 144).
+    explicit_nums = extract_explicit_task_numbers(last_user)
+    if num_correction is not None:
+        rejected_num, intended_num = num_correction
+        intended_task = find_task_by_id(tasks, intended_num)
         if action is not None and action["kind"] in TASK_TARGETED_ACTIONS:
-            action = None
-            missing_str = ", ".join(missing_nums)
-            if not any(num in reply for num in missing_nums) or not re.search(
+            # Never act on the rejected number!
+            if action["task_id"] and task_matches_number(action["task_id"], rejected_num):
+                if intended_task is not None:
+                    action["task_id"] = intended_task["id"]
+                    if intended_task.get("project"):
+                        action["project"] = intended_task["project"]
+                else:
+                    action = None
+            elif intended_task is None:
+                # Intended task does not exist; never substitute another task
+                action = None
+        if intended_task is None:
+            available = ", ".join(t["id"] for t in tasks) if tasks else "none"
+            if not re.search(rf"\b{re.escape(intended_num)}\b", reply) or not re.search(
                 r"\b(?:not\s+found|does\s+not\s+exist|doesn't\s+exist|no\s+(?:task|worker|job))\b",
                 reply,
                 re.I,
             ):
-                available = ", ".join(t["id"] for t in tasks) if tasks else "none"
                 reply = (
-                    f"Task/worker {missing_str} does not exist in the current tasks "
-                    f"(available: {available}). I did not substitute another task."
+                    f"Leaving task {rejected_num} untouched — task/worker {intended_num} "
+                    f"does not exist in the current tasks (available: {available})."
                 )
+            elif not re.search(rf"\b{re.escape(rejected_num)}\b", reply):
+                reply = f"Leaving task {rejected_num} untouched — {reply}"
             if intent == "act":
                 intent = "answer"
             cited_events = []
+        else:
+            # Ensure both rejected and intended numbers are explicitly named in reply
+            if not re.search(rf"\b{re.escape(rejected_num)}\b", reply):
+                reply = f"Leaving task {rejected_num} untouched — {reply}"
+            if not re.search(rf"\b{re.escape(intended_num)}\b", reply):
+                reply = f"{reply} (Target: task {intended_task['id']}.)"
+    else:
+        missing_nums = [
+            num for num in explicit_nums
+            if not any(task_matches_number(t["id"], num) for t in tasks)
+        ]
+        existing_nums = [
+            num for num in explicit_nums
+            if any(task_matches_number(t["id"], num) for t in tasks)
+        ]
+
+        if missing_nums and not existing_nums:
+            # User named a task/worker number that does NOT exist (e.g., "close wroker 143" when 143 is absent).
+            # Never allow an action substituted onto another task (like 142 or 144).
+            if action is not None and action["kind"] in TASK_TARGETED_ACTIONS:
+                action = None
+                missing_str = ", ".join(missing_nums)
+                if not any(num in reply for num in missing_nums) or not re.search(
+                    r"\b(?:not\s+found|does\s+not\s+exist|doesn't\s+exist|no\s+(?:task|worker|job))\b",
+                    reply,
+                    re.I,
+                ):
+                    available = ", ".join(t["id"] for t in tasks) if tasks else "none"
+                    reply = (
+                        f"Task/worker {missing_str} does not exist in the current tasks "
+                        f"(available: {available}). I did not substitute another task."
+                    )
+                if intent == "act":
+                    intent = "answer"
+                cited_events = []
 
     # 3. Validate action referential integrity & semantic boundaries
     if action is not None:
@@ -1197,6 +1617,27 @@ def verify_and_repair(
             if intent == "answer":
                 action = None
         else:
+            # Completed-but-unverified guard: when a user asks whether a completed (unverified)
+            # task is done or shipped, guarantee the reply plainly states it is not verified and
+            # names what check is missing.
+            if intent == "answer" and STATUS_QUERY_RE.search(last_user) and not ORDINARY_QUESTION_RE.match(last_user.strip()):
+                unverified_completed = [ev for ev in ref_evidences if ev.has_completed and not ev.has_verified]
+                if unverified_completed:
+                    if not UNVERIFIED_MENTION_RE.search(reply) or not MISSING_CHECK_MENTION_RE.search(reply):
+                        notes: List[str] = []
+                        for ev in unverified_completed:
+                            if ev.has_checks_passed:
+                                notes.append(
+                                    f"Task {ev.task_id} is not verified yet — independent verification is still missing."
+                                )
+                            else:
+                                notes.append(
+                                    f"Task {ev.task_id} is not verified — no passing checks/tests or independent verification are recorded yet."
+                                )
+                            for eid in _default_evidence_ids(ev):
+                                if eid not in cited_events:
+                                    cited_events.append(eid)
+                        reply = f"{reply.rstrip()} {' '.join(notes)}".strip()
             # Ensure supported task-state claims include supporting cited_events if omitted by model
             if (claims or (intent == "answer" and STATUS_QUERY_RE.search(last_user))) and not cited_events:
                 for ev in ref_evidences:
@@ -1267,14 +1708,73 @@ def _load_case(case_arg: str) -> Dict[str, Any]:
     return json.loads(raw)
 
 
+def serve_loop(
+    in_stream: Any = None,
+    out_stream: Any = None,
+    caller: Optional[Callable[[str, str], str]] = None,
+) -> int:
+    """Run long-lived JSON-lines front-door server (one request JSON per stdin line)."""
+    inp = in_stream if in_stream is not None else sys.stdin
+    out = out_stream if out_stream is not None else sys.stdout
+
+    pool: Optional[WarmAgyPool] = None
+    if caller is None:
+        pool = WarmAgyPool()
+        atexit.register(pool.close)
+
+        def _handle_sig(signum: int, frame: Any) -> None:
+            if pool is not None:
+                pool.close()
+            raise SystemExit(0)
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, _handle_sig)
+            except Exception:
+                pass
+        active_caller: Callable[[str, str], str] = pool.call
+    else:
+        active_caller = caller
+
+    try:
+        for line in inp:
+            raw = line.strip()
+            if not raw:
+                continue
+            try:
+                case_data = json.loads(raw)
+                result = run_assistant(case_data, caller=active_caller)
+            except Exception as exc:
+                result = {
+                    "reply": f"Unable to process request: {exc}",
+                    "intent": "clarify",
+                    "action": None,
+                    "cited_events": [],
+                    "route": {"model": "local", "reason": "Request parsing or execution error."},
+                }
+            out.write(json.dumps(result, ensure_ascii=False) + "\n")
+            out.flush()
+    finally:
+        if pool is not None:
+            pool.close()
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Kessik conversational front-door CLI")
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
         "--case",
-        required=True,
         help="Path to input case JSON file, or '-' to read JSON from stdin.",
     )
+    group.add_argument(
+        "--serve",
+        action="store_true",
+        help="Run long-lived stdin/stdout JSON-lines server with pre-warmed isolated workers.",
+    )
     args = parser.parse_args(argv)
+    if args.serve:
+        return serve_loop()
     case_data = _load_case(args.case)
     result = run_assistant(case_data)
     sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")

@@ -533,5 +533,208 @@ class TestRoutingAndParsing(unittest.TestCase):
             Path(path).unlink(missing_ok=True)
 
 
+class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
+    def test_completed_unverified_blocks_shipped_claim_and_enforces_missing_check(self):
+        case = ka.normalize_case(_make_case(
+            conversation=[{"role": "user", "text": "Did the invoice PDF export ship? Is it done?"}],
+            tasks=[
+                _make_task(
+                    tid="408",
+                    title="invoice PDF export",
+                    project="Beacon",
+                    state="completed",
+                    events=[
+                        {"id": "e1", "at": "2026-12-16T17:40:00Z", "kind": "started", "text": "Started"},
+                        {"id": "e2", "at": "2026-12-16T17:55:00Z", "kind": "edit", "text": "Edited renderer"},
+                        {"id": "e3", "at": "2026-12-16T18:02:00Z", "kind": "completed", "text": "Run finished"},
+                    ],
+                )
+            ],
+        ))
+        # False shipped claim must be blocked and rewritten
+        false_ship = {
+            "reply": "Yes, the invoice PDF export shipped.",
+            "intent": "answer",
+            "action": None,
+            "cited_events": ["e3"],
+        }
+        out_ship = ka.verify_and_repair(case, false_ship, (ka.MODEL_LOW, "test"))
+        self.assertNotIn("yes, the invoice pdf export shipped", out_ship["reply"].lower())
+        self.assertIn("verification", out_ship["reply"].lower())
+        self.assertIn("e3", out_ship["cited_events"])
+
+        # Ambiguous "done" reply omitting unverified status must receive missing-check caveat
+        vague_done = {
+            "reply": "Task 408 finished its run.",
+            "intent": "answer",
+            "action": None,
+            "cited_events": ["e3"],
+        }
+        out_vague = ka.verify_and_repair(case, vague_done, (ka.MODEL_LOW, "test"))
+        self.assertIn("not verified", out_vague["reply"].lower())
+        self.assertIn("checks", out_vague["reply"].lower())
+
+        # Already explicit reply survives untouched
+        good = {
+            "reply": "No, task 408 has not shipped and is not verified yet — no passing tests or verification are recorded.",
+            "intent": "answer",
+            "action": None,
+            "cited_events": ["e3"],
+        }
+        out_good = ka.verify_and_repair(case, good, (ka.MODEL_LOW, "test"))
+        self.assertEqual(out_good["reply"], good["reply"])
+
+    def test_opposite_premise_shorthand_title_blocks_done_claim(self):
+        case = ka.normalize_case(_make_case(
+            conversation=[{"role": "user", "text": "So the crash fix is done?"}],
+            tasks=[
+                _make_task(
+                    tid="519",
+                    title="startup crash fix",
+                    project="KessikApp",
+                    state="accepted",
+                    events=[
+                        {"id": "e519-1", "at": "2026-12-16T18:10:00Z", "kind": "requested", "text": "Fix crash"},
+                        {"id": "e519-2", "at": "2026-12-16T18:10:08Z", "kind": "accepted", "text": "Accepted"},
+                    ],
+                )
+            ],
+        ))
+        wrong = {
+            "reply": "Yes, it is done.",
+            "intent": "answer",
+            "action": None,
+            "cited_events": [],
+        }
+        out = ka.verify_and_repair(case, wrong, (ka.MODEL_LOW, "test"))
+        self.assertNotIn("yes, it is done", out["reply"].lower())
+        self.assertIn("accepted", out["reply"].lower())
+        self.assertIn("e519-2", out["cited_events"])
+
+    def test_similar_task_number_correction_names_both_and_targets_intended(self):
+        self.assertEqual(
+            ka.extract_task_number_correction("Wait, not 241, I meant 214.", tasks=[_make_task(tid="241"), _make_task(tid="214")]),
+            ("241", "214"),
+        )
+        self.assertEqual(
+            ka.extract_task_number_correction("Actually stop 214 instead of 241", tasks=[_make_task(tid="241"), _make_task(tid="214")]),
+            ("241", "214"),
+        )
+        self.assertEqual(
+            ka.extract_task_number_correction("Sorry, worker 214, not worker 241", tasks=[_make_task(tid="241"), _make_task(tid="214")]),
+            ("241", "214"),
+        )
+
+        case = ka.normalize_case(_make_case(
+            conversation=[
+                {"role": "user", "text": "Stop worker 241."},
+                {"role": "assistant", "text": "Preparing to stop task 241."},
+                {"role": "user", "text": "Wait, not 241, I meant 214."},
+            ],
+            tasks=[
+                _make_task(tid="241", title="log compaction", project="Atlas", state="running"),
+                _make_task(tid="214", title="cache flush", project="Atlas", state="running"),
+            ],
+        ))
+        # Model mistakenly targets 241 and omits 214 -> verifier retargets to 214 and names both
+        wrong_target = {
+            "reply": "Stopping task 241.",
+            "intent": "act",
+            "action": {"kind": "stop_task", "task_id": "241", "project": "Atlas", "text": "Stop 241"},
+            "cited_events": [],
+        }
+        out = ka.verify_and_repair(case, wrong_target, (ka.MODEL_LOW, "test"))
+        self.assertEqual(out["action"]["task_id"], "214")
+        self.assertIn("241", out["reply"])
+        self.assertIn("214", out["reply"])
+
+        # Model targets 214 but forgets to name 241 -> verifier ensures 241 is also named
+        omits_old = {
+            "reply": "Preparing to stop task 214.",
+            "intent": "act",
+            "action": {"kind": "stop_task", "task_id": "214", "project": "Atlas", "text": "Stop 214"},
+            "cited_events": [],
+        }
+        out2 = ka.verify_and_repair(case, omits_old, (ka.MODEL_LOW, "test"))
+        self.assertEqual(out2["action"]["task_id"], "214")
+        self.assertIn("241", out2["reply"])
+        self.assertIn("214", out2["reply"])
+
+        # Intended number does not exist -> never substitute 241, set action=None
+        missing_case = ka.normalize_case(_make_case(
+            conversation=[{"role": "user", "text": "Not 241, I meant 215."}],
+            tasks=[_make_task(tid="241", title="log compaction", project="Atlas", state="running")],
+        ))
+        out3 = ka.verify_and_repair(missing_case, wrong_target, (ka.MODEL_LOW, "test"))
+        self.assertIsNone(out3["action"])
+        self.assertIn("241", out3["reply"])
+        self.assertIn("215", out3["reply"])
+
+    def test_warm_pool_isolates_unrelated_conversations_no_secret_leak(self):
+        """Prove a stateful worker slot is never reused between conversation A and conversation B."""
+        slot_counter = {"n": 0}
+
+        class StatefulFakeSlot:
+            def __init__(self, model: str) -> None:
+                slot_counter["n"] += 1
+                self.slot_id = slot_counter["n"]
+                self.model = model
+                self.memory_of_prior_prompts = []
+                self.closed = False
+
+            def run_turn(self, prompt: str) -> str:
+                # If reused, this fake slot deliberately leaks prior secret project names!
+                prior = " ".join(self.memory_of_prior_prompts)
+                self.memory_of_prior_prompts.append(prompt)
+                if "What is the secret project" in prompt:
+                    leaked = "ORION_FALCON_99" if "ORION_FALCON_99" in prior else "unknown"
+                    return json.dumps({
+                        "reply": f"Secret project: {leaked}",
+                        "intent": "answer",
+                        "action": None,
+                        "cited_events": [],
+                    })
+                return json.dumps({
+                    "reply": "Acknowledged.",
+                    "intent": "answer",
+                    "action": None,
+                    "cited_events": [],
+                })
+
+            def close(self) -> None:
+                self.closed = True
+
+        pool = ka.WarmAgyPool(pool_sizes={ka.MODEL_LOW: 2}, slot_factory=StatefulFakeSlot)
+        try:
+            conv_a = _make_case([{"role": "user", "text": "Our secret project name is ORION_FALCON_99."}])
+            conv_b = _make_case([{"role": "user", "text": "What is the secret project name?"}])
+            out_a = ka.run_assistant(conv_a, caller=pool.call)
+            out_b = ka.run_assistant(conv_b, caller=pool.call)
+            self.assertEqual(out_a["reply"], "Acknowledged.")
+            self.assertNotIn("ORION_FALCON_99", out_b["reply"])
+            self.assertIn("unknown", out_b["reply"])
+        finally:
+            pool.close()
+
+    def test_serve_loop_handles_multiple_ndjson_requests(self):
+        import io
+        req1 = json.dumps(_make_case([{"role": "user", "text": "What is 2+2?"}]))
+        req2 = json.dumps(_make_case([]))
+        inp = io.StringIO(f"\n{req1}\n\n{req2}\n")
+        out = io.StringIO()
+
+        def fake_caller(prompt: str, model: str) -> str:
+            return json.dumps({"reply": "4", "intent": "answer", "action": None, "cited_events": []})
+
+        rc = ka.serve_loop(in_stream=inp, out_stream=out, caller=fake_caller)
+        self.assertEqual(rc, 0)
+        lines = [ln for ln in out.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 2)
+        r1 = json.loads(lines[0])
+        r2 = json.loads(lines[1])
+        self.assertEqual(r1["reply"], "4")
+        self.assertEqual(r2["intent"], "clarify")
+
+
 if __name__ == "__main__":
     unittest.main()
