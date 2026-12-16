@@ -44,11 +44,25 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Agents
 
+| Agent | Role | Model, effort | Launched | Lane |
+|---|---|---|---|---|
+| builder 128 | build row-128-build | Opus 5.5, medium | 02:52 | sim 1 |
+| builder 140 | build row-140-build | Opus 5.5, medium | 02:52 | sim 1 |
+| builder 141 | scope and build row-141-build | Opus 5.5, medium | 02:52 | sim 2 |
+| scout | read-only reconciliation of 23 old rows and 5 defects (Explore) | Sonnet 5.5, medium | 02:52 | none |
+
 ## Returns
 
 ## Judgment calls
 
+## Owner messages
+
+- 02:29 EST: the run request.
+- 02:55 EST: "no other agents are running you may claim any in flight rows and finish them". Checked: only 128, 140, 141 (this run) are IN FLIGHT on either board. Nothing else to take over.
+
 ## Owner decisions waiting
+
+- Uncommitted edit in the primary checkout, 2026-12-15 18:37 EST, no row: removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
 
 ## Held
 
