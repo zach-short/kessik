@@ -117,6 +117,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 06:38 EST: 191 verified non-blocking at f519713 (reviewer's mutants A, B, every-refresh caught; mutant C survived the source scan). Polish 37efc89 (snapshot keyed by Mac id instead of the phone clock; heldJob pure gate, mutant C caught), sign-off 3e8c11a, merge 50fcfa0 (664 tests 0 failures; build ok). test-weakening: none. Landed 50fcfa0, pushed. Added row 193 (hold outside the chat; N3 moved-in .git ctime). Owner call pending: hold or warn only.
 - 06:38 EST: hs107 builder: 55879ad, fdbded4, close-out fd7f964 (result, gate under sandbox-exec, close rules; 4 gates PASS, bridge 1291; 8 mutants killed; a scratch live run with real claude -p haiku and stop_hook gave 1 commit, diff stat, gate passed). Wiring files added to the row (home-server 54016f9); builder resumed for cli verbs, daemon call and job-stop install. One denied call (a test that would delete paths under the test HOME); rewritten, not retried.
 
+- 06:38 EST: claimed 149 and 193 (4214e2e). Builders: 193 Opus 5.5 medium lane 2 (significant; independent review to follow); 149 Sonnet 5.5 medium lane 1 (plus the ChatView ~266 expression split for the MacBook's Xcode 26.6).
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
