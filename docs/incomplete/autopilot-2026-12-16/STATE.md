@@ -72,6 +72,11 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~03:30 EST: mini disk 8.4-8.7 GiB free of 926 GiB; ~/Library/Developer/Xcode/DerivedData is 231 GB. Owner asked before any removal.
 - Owner, ~03:20 EST: "yes" to raising maxTurns; builder 100, auditor 50, claude-home 03c4803 (pushed). Running agents keep their launch limits.
 
+- ~03:45 EST, Deep review 128 (Fable 5.2 high, one resume): blocking B1 (a send typed on a pushed page such as Recently deleted routes by a pill the owner cannot see: AssistantView.swift:13-17, ChatDrawer.swift:105-106, ChatView.swift:525/909/921); non-blocking N1 (no frozen case with a live pill and text for the home agent), N2 (auto trigger wider than design 4.4; pill advances after an answer), N3 (only the Mac script guards the read-to-send window; no weaker than item 113), N4 (non-string notice fails the page), N5 (ChatView routing untested). Fix round 1 sent ~03:50.
+- ~03:55 EST: the Claude Code session ended and restarted; builders 128 (fix round), 141 (fix round) and 190 stopped mid-work. Resumed at 04:00 with their worktrees intact (128: 6 dirty files; 141: 3; 190: commit b3aa62c, clean).
+- 04:00 EST, owner: "free up space and continue. recommendation on the first question". Decisions: (1) the answer pill appears only after a tap on Answer (changes design 4.4's automatic pill; reviewer's recommendation); (2) delete DerivedData folders older than one day (list: scratchpad/dd-delete-list.txt). Usage 11%.
+- 04:00 EST, owner asked whether supervision is needed: told no, while this session keeps running; wake timer set again (04:34).
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
