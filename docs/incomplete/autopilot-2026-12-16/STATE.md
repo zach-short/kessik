@@ -84,6 +84,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - ~04:15 EST, builder 141 fix round 1 (resumed after the restart): fbdae50. B-1 probe: shipped rules already deny .GIT/.Git/COMMONDIR forms (sandbox and Write tool); detector made case-insensitive; N1, N3, N5, N2 fixed; 23/23 mutants caught; lane 2 587 tests 0 failures; build ok. Raw probe output lost in the restart (table kept in the scope note). Sent to the original Fable reviewer for verification.
 - ~04:15 EST: the restart wiped most of the scratchpad (rules.md, mbgate.sh, patches, earlier logs). Lasting rules copy now at docs/incomplete/autopilot-2026-12-16/builder-rules.md.
 
+- ~04:25 EST, Deep review 141 verification (Fable 5.2 high): non-blocking at fbdae50 (B-1 closed in the detector; the rule half was refused at the permission check, sandbox-alone unproven; scope note corrected). Polish 6acafb7 (wording, \u escapes, XCTUnwrap, middle cut), sign-off 21d418c, merge cf237f0 (602 tests 0 failures 1 skipped lane 2; build ok). Landed on main cf237f0, pushed. test-weakening: none.
+- ~04:25 EST: follow-ups recorded as rows: Kessik 191 (job-end call, start time, hold on finding; waits 128), home-server 232 (same three rules in claude-home/jobs/settings.job.json for bridge jobs; not pushed in this run because the bridge reads claude-home main at job start, which acts like a deployment).
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -107,6 +110,9 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - MacBook lane: Xcode 26.6 still fails the Kessik Home test build (ChatView.swift:266 type-check), log scratchpad/mb-probe1.log, exit 65 now reported correctly (script scratchpad/mbgate.sh fixed: real exit status, no force push). Xcode 27 needs macOS 27.3 (11.6 GB, restart): asked the owner.
 
 ## Owner decisions waiting
+
+- Row 141/191: should a planted-git finding after a job hold its review until the owner looks, or only warn? Recommendation: hold.
+- Home-server 232: push the three deny rules to claude-home main (acts on live bridge jobs at their next start)? Recommendation: yes; it only narrows what a job may write.
 
 - Drawer edit (was uncommitted, 2026-12-15 18:37 EST; now on branch wip-drawer-no-more-fold 0250d81, not merged): removes the drawer's More fold (Shell.swift `folded`, ChatDrawer.swift place group, EditionTests.swift). Not equal to any committed version. Left in place. Recommendation: commit it as a UI change if you want every place shown, or discard it. If a row needs Shell.swift first, this run saves it to branch wip-drawer-no-more-fold before it touches the file.
 
