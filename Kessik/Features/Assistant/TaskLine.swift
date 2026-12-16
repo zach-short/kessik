@@ -1746,6 +1746,11 @@ struct AnswerVisibility: Equatable {
     /// typed from now on was typed without the pill in view.
     mutating func disappeared() { hiddenWhileComposing = true }
 
+    /// The owner tapped Answer in the primary chat: the pill is in view from now on, so what is
+    /// in the box is sent with the pill on screen (review N1: a trip to the app switcher or Face ID
+    /// mid-draft no longer leaves the tap without effect).
+    mutating func tapped() { hiddenWhileComposing = false }
+
     /// The primary chat is back. Only an empty box starts clean.
     mutating func appeared(composing: Bool) {
         if !composing { hiddenWhileComposing = false }
@@ -1823,7 +1828,7 @@ enum AnswerRoute: Equatable {
     }
 
     static func chatLine(_ pill: AnswerPill) -> String {
-        "This reads as a request for the chat, not an answer to \(pill.title). Nothing was sent. Clear the target to send it to the chat."
+        "This reads like a request for the home agent. Nothing was sent. Clear the target to send it there, or reword it as an answer to \(pill.title)."
     }
 
     static func staleLine(_ pill: AnswerPill) -> String {

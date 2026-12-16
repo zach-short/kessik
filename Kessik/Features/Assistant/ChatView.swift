@@ -527,9 +527,11 @@ struct ChatView: View {
     }
 
     /// True while this primary chat is the page in view with the shell's box under it: no page
-    /// pushed over it, no sheet or cover, the Chat tab showing and the app active.
+    /// pushed over it, no sheet or cover, the Chat tab showing. The scene phase is left out: the
+    /// app switcher, Notification Centre or Face ID mid-draft do not change where the owner types
+    /// (review N1).
     private var answerOnTop: Bool {
-        root && !readOnly && chatVisible && scenePhase == .active && target.instance == chats.state.shown.instance
+        root && !readOnly && chatVisible && target.instance == chats.state.shown.instance
             && chats.state.path.isEmpty && !outbox.boxHidden && thread == nil && taskDiscussion == nil
             && activity == nil && launch == nil && editing == nil && boardRequest == nil && !showHealth
     }
@@ -568,8 +570,9 @@ struct ChatView: View {
     }
 
     private func chooseAnswer(_ id: Int) {
-        guard answerReady, !answering else { return }
+        guard answerReady, !answering, answerOnTop else { return }
         answerState.choose(id, answerable: answerableJobs)
+        if answerState.pill?.job == id { answerVisibility.tapped() }
     }
 
     @ViewBuilder private var answerPillView: some View {

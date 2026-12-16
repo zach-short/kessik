@@ -42,3 +42,14 @@ What changed:
 Measured (tap-to-answer, the only mode): 44 frozen cases (F01 to F27 expectations rewritten for a pill set only by Answer; F28 to F38 and F39 to F44 added before their code ran, including home-agent text with a pill set and the B1 cases). Main: 14 wrong, 0 worker misroutes, 0 of 5 answers. After: 0 wrong, 0 worker or stale routes, 5 of 5 answers. Held-out 7: 0 wrong. 17 mutants, each alone, all killed (M07 chip-takes-pill and M08 no-finished-turn-gate first survived and were killed after adding direct assertions; the frozen set does not cover them because the press and the Answer offer already filter those cases).
 
 Still owed: a run against a live job on the mini; screenshots or a UI test of the pill and notices; the thread record and "Answered" notice of section 4.4 (no record-only verb on the mini). ChatView's `answerOnTop` itself is covered by reading, not by a test.
+
+## Fix round 2, 2026-12-16
+
+Deep review of b60210a: B1 closed, no pill without a tap, the home-agent refusal is not a silent drop. One blocking finding (T1, tests only) and two cheap ones.
+
+- T1: in fix round 1, F24, F25, H02, H04, H06 and H07 lost their tap with the automatic pill, so they never reached `AnswerRoute.decide`, and a mutant dropping the single-match, archived and task-text guards passed. Each case has its `.choose` back and expects `.refused` again, and `testAnswerCarriesTheCheckedTextAndTheFreshJob` checks each guard alone. Mutants R1 (no `found.count == 1`), R2 (no `job.archivedAt == nil` in `decide`) and R3 (no `job.task == task` in `AnswerPill.names`) are each killed alone.
+- N1: `answerOnTop` no longer reads the scene phase, so the app switcher, Notification Centre or Face ID mid-draft do not mark the typing as out of view. A tap on Answer in view (`chooseAnswer`, now only while on top) calls `AnswerVisibility.tapped()`, which puts the pill in view for what is in the box. New frozen case F45 and a unit assertion.
+- N3: the refusal reads "This reads like a request for the home agent. Nothing was sent. Clear the target to send it there, or reword it as an answer to <title>."
+- N2 (shell sheets and the open drawer are not part of `answerOnTop`) is left as a noted gap.
+
+Measured: 45 frozen cases, main 17 wrong (0 worker misroutes, 0 of 6 answers), after 0 wrong, 0 worker or stale routes, 6 of 6 answers. Held-out 7: 0 wrong. 21 mutants (M01 to M17, R1 to R3, M18 tap-does-not-reset), each alone, all killed.

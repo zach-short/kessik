@@ -132,7 +132,10 @@ final class TaskLineTests: XCTestCase {
                 // As the pill's x in ChatView.
                 state.clear()
             case .choose(let id):
+                // As ChatView's `chooseAnswer`: only on top, and the tap puts the pill in view.
+                guard onTop else { break }
                 state.choose(id, answerable: answerable)
+                if state.pill?.job == id { visibility.tapped() }
             case .send(let text, let fresh):
                 _ = send(text, fresh: fresh, fromComposer: true)
             case .leave:
@@ -201,7 +204,8 @@ final class TaskLineTests: XCTestCase {
     // F01 to F27 were written before the pill code ran, for a pill code could set by itself. The
     // owner then chose tap-to-answer only (2026-12-16), so each expectation is now the one for a
     // pill set only by Answer, and `.notice` steps show that a notice alone sets no pill. F28 to
-    // F38 were added in fix round 1 before its code ran (the x rule, home-agent text, B1).
+    // F38 were added in fix round 1 before its code ran (the x rule, home-agent text, B1). Fix
+    // round 2 (review T1) gave F24 and F25 back their tap, so they reach `AnswerRoute.decide`.
 
     static let a2 = with(a, at: "2026-12-16T10:30:00Z")
     static let both = Step.data([a, b], plain: [41, 42])
@@ -265,10 +269,10 @@ final class TaskLineTests: XCTestCase {
         Case(name: "F23 pick of a task with a permission prompt is ignored", steps: [
                 .notice(42), .notice(41), .data([a, b], plain: [41], permission: [42]), .choose(42)],
              text: "Use the brand blue", fresh: [a, b], expect: .chat),
-        Case(name: "F24 fresh list shows the id twice", steps: [.notice(41), .data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [a, a], expect: .chat),
-        Case(name: "F25 same id, other task text", steps: [.notice(41), .data([a], plain: [41])],
-             text: "Use the brand blue", fresh: [with(a, task: "Delete the old builds")], expect: .chat),
+        Case(name: "F24 fresh list shows the id twice", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: [a, a], expect: .refused),
+        Case(name: "F25 same id, other task text", steps: [.notice(41), .data([a], plain: [41]), .choose(41)],
+             text: "Use the brand blue", fresh: [with(a, task: "Delete the old builds")], expect: .refused),
         Case(name: "F26 pane turns into a permission prompt while typing", steps: [
                 .notice(41), .data([a], plain: [41]), .choose(41), .type("Use"), .data([a], plain: [], permission: [41])],
              text: "Use the brand blue", fresh: [a], expect: .refused),
@@ -320,6 +324,10 @@ final class TaskLineTests: XCTestCase {
              text: "Use the brand blue", fresh: [with(a, status: "started", event: "started")], expect: .refused),
         Case(name: "F44 tapped: the fresh read fails", steps: [.data([a], plain: [41]), .choose(41)],
              text: "Use the brand blue", fresh: nil, expect: .refused),
+        // Added in fix round 2 (review N1) before its code ran.
+        Case(name: "F45 typed away, then a tap on Answer in view: the pill routes", steps: [
+                .data([a], plain: [41]), .leave, .type("Use the brand blue"), .back, .choose(41)],
+             text: "Use the brand blue", fresh: [a], expect: .task(41)),
     ]
 
     func score(_ cases: [Case]) -> (wrong: [String], misroutes: Int, answered: Int) {
@@ -369,6 +377,7 @@ final class TaskLineTests: XCTestCase {
         let close = Self.frozen.first { $0.name.hasPrefix("F32") }!
         guard case .refuse(let chatLine) = run(close).1 else { return XCTFail("F32 must refuse") }
         XCTAssertTrue(chatLine.contains("Clear the target"), chatLine)
+        XCTAssertTrue(chatLine.contains(Self.a.task), chatLine)
     }
 
     func testAnswerCarriesTheCheckedTextAndTheFreshJob() {
@@ -378,6 +387,15 @@ final class TaskLineTests: XCTestCase {
                        .answer(Self.a, "Use blue"))
         XCTAssertEqual(AnswerRoute.decide(pill: nil, shownLive: false, fromComposer: true, text: "Hi", fresh: nil), .chat)
         XCTAssertFalse(AnswerRoute.targets(pill, fromComposer: false))
+        // Review T1: each guard of the fresh check refuses alone (mutants R1, R2, R3).
+        XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue", fresh: [Self.a, Self.a]),
+                       .refuse(AnswerRoute.staleLine(pill)))
+        XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue",
+                                          fresh: [Self.with(Self.a, archived: "2026-12-16T11:00:00Z")]),
+                       .refuse(AnswerRoute.staleLine(pill)))
+        XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue",
+                                          fresh: [Self.with(Self.a, task: "Delete the old builds")]),
+                       .refuse(AnswerRoute.staleLine(pill)))
         // A chip or board choice never answers, even if a caller skips `targets` (mutant M07).
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: false, text: "Use blue", fresh: [Self.a]),
                        .chat)
@@ -458,6 +476,10 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(away.hiddenWhileComposing, "text typed away stays unrouted after the page closes")
         away.observe(composing: false, onTop: true)
         XCTAssertFalse(away.hiddenWhileComposing, "an empty box starts clean")
+        var tapped = AnswerVisibility()
+        tapped.observe(composing: true, onTop: false)
+        tapped.tapped()
+        XCTAssertFalse(tapped.hiddenWhileComposing, "a tap on Answer in view puts the pill in view (N1)")
         var left = AnswerVisibility()
         left.disappeared()
         left.appeared(composing: false)
