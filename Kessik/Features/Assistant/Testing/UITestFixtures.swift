@@ -127,16 +127,30 @@ enum UITestFixtures {
         }
     }
 
-    /// A chat whose last reply recommends a task, a project and the drafts (row 166's one-tap
-    /// suggestions). Only the phone's own reads turn a named target into a `chat.suggestion` button.
+    /// Chats whose last reply recommends places to open (row 166's one-tap suggestions). Only the
+    /// phone's own reads turn a named target into a `chat.suggestion` button; these fixtures give
+    /// it those reads. One reply holds at most three, and a numbered draft replaces the Drafts
+    /// page, so the four kinds take two chats.
     private static var suggestions: [UITestFixture] {
-        [
+        let reads = TaskSampleData.SuggestionReads(repos: ["sample-app", "sample-site"], drafts: [
+            Assistant.Draft(id: 12, kind: "draft_reply", createdAt: time(12), account: "mail_a",
+                            subject: "Lease renewal", sender: "sender@example.com", classification: nil, reason: "",
+                            urgent: false, body: "", event: nil, review: nil, accountName: "Home"),
+        ])
+        let jobs = [job(91, "sample-app", "Tidy the settings page", "waiting", "stop")]
+        return [
             fixture("chatSuggestions") {
-                TaskSampleData(jobs: [job(91, "sample-app", "Tidy the settings page", "waiting", "stop")], chat: [
+                TaskSampleData(jobs: jobs, chat: [
                     message(1, "user", "What should I look at first this morning?"),
                     message(2, "assistant", "Check task 91 first: the worker stopped and waits for you. "
-                            + "Then open project sample-app, and review your drafts before noon."),
-                ])
+                            + "Then open project sample-app, and read draft 12 before noon."),
+                ], suggestionReads: reads)
+            },
+            fixture("chatSuggestionDrafts") {
+                TaskSampleData(jobs: jobs, chat: [
+                    message(1, "user", "Anything in the mail?"),
+                    message(2, "assistant", "One reply is ready. Review your drafts when you have a minute."),
+                ], suggestionReads: reads)
             },
         ]
     }

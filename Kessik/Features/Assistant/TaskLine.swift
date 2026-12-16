@@ -750,6 +750,14 @@ struct TaskSampleData {
     /// The worker's screen of each job, by job id, as one pane read returns it (row 185). The task
     /// page reads it in place of the live pane read. A job with none has no screen.
     var screens: [Int: String] = [:]
+    /// The reads a chat suggestion is checked against (row 185): the jobs above count as read, with
+    /// these projects and drafts. Nil leaves the chat's suggestions as they were.
+    var suggestionReads: SuggestionReads?
+
+    struct SuggestionReads {
+        var repos: [String]
+        var drafts: [Assistant.Draft]
+    }
 }
 
 /// Synthetic tasks for simulator screenshots, where no Mac answers. Debug builds only:

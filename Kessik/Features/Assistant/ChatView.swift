@@ -695,12 +695,26 @@ struct ChatView: View {
     }
 
     private func freshDrafts(account: AssistantListAccount) async -> [Assistant.Draft]? {
+        #if DEBUG
+        if Self.sampleMode { return account == questionAccount ? TaskSamples.fixture?.suggestionReads?.drafts : nil }
+        #endif
         guard let mac = store.activeMac, mac.id == target.mac, account == questionAccount,
               let list = try? await assistant.call(AssistantReply.Drafts.self, to: mac, user: user,
                                                    ChatCardKind.drafts.verb, ChatCardKind.drafts.numbers).drafts,
               !Task.isCancelled, account == questionAccount else { return nil }
         return list
     }
+
+    #if DEBUG
+    /// Debug sample mode only (row 185): a fixture with suggestion reads counts its jobs as read under
+    /// the account on screen and lists its projects, so a suggestion is checked as after live reads.
+    private func takeSampleSuggestionReads() {
+        guard let reads = TaskSamples.fixture?.suggestionReads else { return }
+        jobsAccount = questionAccount
+        chats.selectProjects(for: questionAccount)
+        chats.repos = reads.repos
+    }
+    #endif
 
     /// One deliberate tap on a suggestion. It only opens a page: a fresh read under the same account
     /// must still give the same target, and nothing is approved, sent or changed.
@@ -1306,6 +1320,7 @@ struct ChatView: View {
             }
             #endif
             jobs = TaskSamples.proposed ? [] : TaskSamples.jobs
+            takeSampleSuggestionReads()
             thinking = fixture?.thinking ?? false
             loaded = true
             if root, TaskSamples.openTasks { openTarget(.tab(.tasks)) }

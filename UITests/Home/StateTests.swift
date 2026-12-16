@@ -33,6 +33,16 @@ final class StateTests: XCTestCase {
         UIState("sampleAll", shows: "Add a calm empty state", moves: "the ring of a Working task turns"),
         UIState("sampleDone", shows: "Write the release notes"),
         UIState("sampleCapabilities", shows: "Reads your mail", moves: "the agent mark"),
+        UIState("workerPass", shows: "Fix the sort order in the task list"),
+        UIState("workerSkipped", shows: "Fix the sort order in the task list"),
+        UIState("workerLaterFailed", shows: "Fix the sort order in the task list"),
+        UIState("workerPartial", shows: "Fix the sort order in the task list"),
+        UIState("workerPlainStop", shows: "Fix the sort order in the task list"),
+        UIState("workerApproval", shows: "Fix the sort order in the task list"),
+        UIState("workerNoScreen", shows: "Fix the sort order in the task list"),
+        UIState("chatSuggestions", shows: "Open task #91"),
+        UIState("chatSuggestionDrafts", shows: "Open Drafts"),
+        UIState("sameTitleTasks", shows: "Archived task #93"),
     ]
 
     // Two identical pictures can still hide the last message behind the composer.

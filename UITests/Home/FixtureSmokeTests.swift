@@ -91,6 +91,13 @@ final class FixtureSmokeTests: XCTestCase {
 
     func testChatSuggestions() {
         launch("chatSuggestions")
+        for id in ["chat.suggestion.task.91", "chat.suggestion.project.sample-app", "chat.suggestion.draft.12"] {
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 20), "No button \(id)")
+        }
+    }
+
+    func testChatSuggestionDrafts() {
+        launch("chatSuggestionDrafts")
         XCTAssertTrue(app.buttons["chat.suggestion.drafts"].waitForExistence(timeout: 20))
     }
 
