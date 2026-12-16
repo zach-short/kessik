@@ -168,129 +168,14 @@ struct ChatView: View {
     private var openingPage: Bool { older != nil && !pageReady }
 
     var body: some View {
+        // The chain is split into typed parts: the compiler of Xcode 26.6 could not type-check it as
+        // one expression ("unable to type-check this expression in reasonable time"). Same modifiers,
+        // same order.
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    let rows = TaskChatRow.rows(messages)
-                    // Keep the measured page outside the lazy history. A single
-                    // lazy child as tall as a page can disappear at the end.
-                    let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
-                    let missingMac = root && store.activeMac == nil && !Self.sampleMode
-                    LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
-                        if missingMac {
-                            Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
-                                   actionTitle: "Open Settings") { showTab(.settings) }
-                        }
-                        // Reserve the loader row immediately. Inserting it later moves the last message.
-                        if older != nil {
-                            ProgressView()
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .id("older")
-                                .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
-                                .accessibilityLabel("Loading older messages")
-                        }
-                        if !readOnly, boardAdvice == nil, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
-                        ForEach(rows.dropLast(recent)) { item in
-                            markedRow(item, rows: rows).id(item.id)
-                        }
-                    }
-                    // When the only lazy row is the loader, reserve its actual height.
-                    // A new estimate on return otherwise displaces the measured page.
-                    .frame(height: !missingMac && older != nil && recent == rows.count ? 44 : nil)
-                    if recent > 0 {
-                        VStack(alignment: .leading, spacing: Theme.Space.m) {
-                            ForEach(rows.suffix(recent)) { item in
-                                markedRow(item, rows: rows).id(item.id)
-                            }
-                        }
-                    }
-                    outstandingTasks
-                    if let boardAdvice {
-                        BoardSuggestions(advice: boardAdvice, show: showBoardRow)
-                    }
-                    if updatesPaused, taskWatch != nil {
-                        Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
-                    }
-                    if !closeChoices.isEmpty { closePicker }
-                    if let answerReceipt { answerReceiptView(answerReceipt) }
-                    if let gitHeld { gitNote(jobs.first { $0.id == gitHeld }) }
-                    if let closeNotice = closeNotice ?? boardNote { Bubble(text: closeNotice, mine: false) }
-                    if let receipt = delivery.receipt, receipt.message > (messages.last?.id ?? 0) {
-                        Bubble(text: receipt.text, mine: true)
-                    }
-                    if thinking { TypingBubble(label: delivery.status).id("typing") }
-                    if let error { Notice.failure(error) }
-                    // A physical end target includes the full composer clearance, even when
-                    // the newest message sits in the measured page or has reply buttons.
-                    Color.clear.frame(height: boxOverlap + Theme.Space.xs + (shownPill == nil ? 0 : 52))
-                        .accessibilityHidden(true).id("chat-end")
-                }
-                .padding(.horizontal, QuietStyle.inset)
-                .padding(.vertical, Theme.Space.m)
-            }
-            .defaultScrollAnchor(openingPage ? .bottom : nil)
-            .scrollDismissesKeyboard(.interactively)
-            // The chat box floats over the page. If the stack did not give the list the room under
-            // the box, the list takes it here, so the newest message ends above the box (item 124).
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
-            .modifier(ChatEndTracker(atEnd: $atEnd))
-            .onChange(of: atEnd || readOnly) { _, hideJump in
-                if root { outbox.showsJump = !hideJump }
-            }
-            .onChange(of: outbox.jumpRevision) {
-                if root && !readOnly { scrollDown(proxy) }
-            }
-            // A move of the box keeps the newest message above it only for an owner at the end.
-            // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
-            // chat jumped to its end from anywhere (owner, 2026-12-11).
-            .onChange(of: boxOverlap) { if chatVisible && atEnd { scrollDown(proxy) } }
-            // An explicit tap returns to the latest reply. The keyboard can shrink both
-            // the scroll view and the composer by the same amount, leaving overlap unchanged.
-            .onChange(of: outbox.focused) { _, focused in
-                if focused && root && !readOnly { scrollDown(proxy) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                if root && !readOnly && outbox.focused && atEnd { scrollDown(proxy) }
-            }
-            .refreshable {
-                await refresh()
-                questionRead += 1
-                if updatesPaused { chats.reviewRevision += 1 }
-            }
-            .onChange(of: thread) { if thread == nil { questionRead += 1 } }
-            .onChange(of: link.state) { questionRead += 1 }
-            .task(id: questionKey) {
-                let result = await WaitingQuestions.read(questionKey, link: link)
-                guard !Task.isCancelled else { return }
-                waiting = result
-                updateActiveCard()
-                if atEnd && !result.questions.isEmpty { scrollDown(proxy) }
-            }
-            // Only a new last message scrolls down; an older page above keeps the place.
-            .onChange(of: messages.last?.id) { old, _ in
-                taskLookup = nil
-                looseChoices = []
-                if old == nil || atEnd || messages.last?.isUser == true { scrollDown(proxy) }
-            }
-            .onChange(of: thinking) { if atEnd { scrollDown(proxy) } }
-            .onChange(of: delivery.receipt?.message) { _, id in
-                if id != nil { scrollDown(proxy) }
-            }
-            .onChange(of: shownMatches) { if !shownMatches.isEmpty { scrollDown(proxy) } }
-            .onChange(of: boardAdvice?.id) { if boardAdvice != nil { scrollDown(proxy) } }
-            .onChange(of: closeChoices) { scrollDown(proxy) }
-            .onChange(of: closeNotice) { scrollDown(proxy) }
-            .onChange(of: chats.reviewRevision) {
-                if !Self.sampleMode { Task { await loadJobs() } }
-            }
-            .onChange(of: questionAccount) {
-                taskDiscussion = nil
-                taskLookup = nil
-                looseChoices = []
-                lastAsked = nil
-                closeChoices = []
-                closeNotice = nil
-            }
+            let list = chatScroll(proxy)
+            let following = followsEnd(list, proxy)
+            let scrolling = scrollsOnChange(following, proxy)
+            scrolling
             .fullScreenCover(item: $taskDiscussion) { discussion in
                 TaskDiscussionView(discussion: discussion, target: discussion.selection,
                                    workerQuestion: discussion.selection.preview,
@@ -419,6 +304,142 @@ struct ChatView: View {
         .fullScreenCover(item: $launch) { launch in
             TerminalScreen(link: link, command: launch.command, title: launch.title, tmuxName: launch.tmuxName)
         }
+    }
+
+    /// The list of messages, its scroll settings and its end tracking.
+    private func chatScroll(_ proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                let rows = TaskChatRow.rows(messages)
+                // Keep the measured page outside the lazy history. A single
+                // lazy child as tall as a page can disappear at the end.
+                let recent = older == nil ? 0 : min(ChatPaging.pageSize, rows.count)
+                let missingMac = root && store.activeMac == nil && !Self.sampleMode
+                LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
+                    if missingMac {
+                        Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
+                               actionTitle: "Open Settings") { showTab(.settings) }
+                    }
+                    // Reserve the loader row immediately. Inserting it later moves the last message.
+                    if older != nil {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .id("older")
+                            .task(id: pageReady) { if pageReady { await loadOlder(proxy) } }
+                            .accessibilityLabel("Loading older messages")
+                    }
+                    if !readOnly, boardAdvice == nil, Self.showsStarter(isEmpty: messages.isEmpty, thinking: thinking, convID: convID, loaded: loaded) { starter }
+                    ForEach(rows.dropLast(recent)) { item in
+                        markedRow(item, rows: rows).id(item.id)
+                    }
+                }
+                // When the only lazy row is the loader, reserve its actual height.
+                // A new estimate on return otherwise displaces the measured page.
+                .frame(height: !missingMac && older != nil && recent == rows.count ? 44 : nil)
+                if recent > 0 {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        ForEach(rows.suffix(recent)) { item in
+                            markedRow(item, rows: rows).id(item.id)
+                        }
+                    }
+                }
+                outstandingTasks
+                if let boardAdvice {
+                    BoardSuggestions(advice: boardAdvice, show: showBoardRow)
+                }
+                if updatesPaused, taskWatch != nil {
+                    Notice("Some task updates are unavailable. Pull to refresh.", icon: "arrow.clockwise", tone: .info)
+                }
+                if !closeChoices.isEmpty { closePicker }
+                if let answerReceipt { answerReceiptView(answerReceipt) }
+                if let gitHeld { gitNote(jobs.first { $0.id == gitHeld }) }
+                if let closeNotice = closeNotice ?? boardNote { Bubble(text: closeNotice, mine: false) }
+                if let receipt = delivery.receipt, receipt.message > (messages.last?.id ?? 0) {
+                    Bubble(text: receipt.text, mine: true)
+                }
+                if thinking { TypingBubble(label: delivery.status).id("typing") }
+                if let error { Notice.failure(error) }
+                // A physical end target includes the full composer clearance, even when
+                // the newest message sits in the measured page or has reply buttons.
+                Color.clear.frame(height: boxOverlap + Theme.Space.xs + (shownPill == nil ? 0 : 52))
+                    .accessibilityHidden(true).id("chat-end")
+            }
+            .padding(.horizontal, QuietStyle.inset)
+            .padding(.vertical, Theme.Space.m)
+        }
+        .defaultScrollAnchor(openingPage ? .bottom : nil)
+        .scrollDismissesKeyboard(.interactively)
+        // The chat box floats over the page. If the stack did not give the list the room under
+        // the box, the list takes it here, so the newest message ends above the box (item 124).
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
+        .modifier(ChatEndTracker(atEnd: $atEnd))
+    }
+
+    /// What follows the chat to its end and refreshes it.
+    private func followsEnd(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
+        content
+            .onChange(of: atEnd || readOnly) { _, hideJump in
+                if root { outbox.showsJump = !hideJump }
+            }
+            .onChange(of: outbox.jumpRevision) {
+                if root && !readOnly { scrollDown(proxy, from: "jumpRevision") }
+            }
+            // A move of the box keeps the newest message above it only for an owner at the end.
+            // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
+            // chat jumped to its end from anywhere (owner, 2026-12-11).
+            .onChange(of: boxOverlap) { if chatVisible && atEnd { scrollDown(proxy, from: "boxOverlap") } }
+            // An explicit tap returns to the latest reply. The keyboard can shrink both
+            // the scroll view and the composer by the same amount, leaving overlap unchanged.
+            .onChange(of: outbox.focused) { _, focused in
+                if focused && root && !readOnly { scrollDown(proxy, from: "focused") }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if root && !readOnly && outbox.focused && atEnd { scrollDown(proxy, from: "keyboardDidShow") }
+            }
+            .refreshable {
+                await refresh()
+                questionRead += 1
+                if updatesPaused { chats.reviewRevision += 1 }
+            }
+            .onChange(of: thread) { if thread == nil { questionRead += 1 } }
+            .onChange(of: link.state) { questionRead += 1 }
+            .task(id: questionKey) {
+                let result = await WaitingQuestions.read(questionKey, link: link)
+                guard !Task.isCancelled else { return }
+                waiting = result
+                updateActiveCard()
+                if atEnd && !result.questions.isEmpty { scrollDown(proxy, from: "waitingQuestions") }
+            }
+    }
+
+    /// What scrolls or resets when the chat changes.
+    private func scrollsOnChange(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
+        content
+            // Only a new last message scrolls down; an older page above keeps the place.
+            .onChange(of: messages.last?.id) { old, _ in
+                taskLookup = nil
+                looseChoices = []
+                if old == nil || atEnd || messages.last?.isUser == true { scrollDown(proxy, from: "lastMessage") }
+            }
+            .onChange(of: thinking) { if atEnd { scrollDown(proxy, from: "thinking") } }
+            .onChange(of: delivery.receipt?.message) { _, id in
+                if id != nil { scrollDown(proxy, from: "receipt") }
+            }
+            .onChange(of: shownMatches) { if !shownMatches.isEmpty { scrollDown(proxy, from: "shownMatches") } }
+            .onChange(of: boardAdvice?.id) { if boardAdvice != nil { scrollDown(proxy, from: "boardAdvice") } }
+            .onChange(of: closeChoices) { scrollDown(proxy, from: "closeChoices") }
+            .onChange(of: closeNotice) { scrollDown(proxy, from: "closeNotice") }
+            .onChange(of: chats.reviewRevision) {
+                if !Self.sampleMode { Task { await loadJobs() } }
+            }
+            .onChange(of: questionAccount) {
+                taskDiscussion = nil
+                taskLookup = nil
+                looseChoices = []
+                lastAsked = nil
+                closeChoices = []
+                closeNotice = nil
+            }
     }
 
     /// The line at the top of the Chat tab while no Mac is chosen.
@@ -1429,11 +1450,12 @@ struct ChatView: View {
         }
     }
 
-    private func scrollDown(_ proxy: ScrollViewProxy) {
+    private func scrollDown(_ proxy: ScrollViewProxy, from caller: String) {
         guard !openingPage else { return }
         atEnd = true
         #if DEBUG && targetEnvironment(simulator)
         DebugState.shared.scrollToCount += 1
+        MotionTrace.scrollTo(caller: caller)
         #endif
         // The measured page can change height while SwiftUI inserts the
         // reply. An animated scroll would target its previous height.
@@ -1884,6 +1906,7 @@ struct ChatView: View {
                 withTransaction(keep) { proxy.scrollTo(top, anchor: .top) }
                 #if targetEnvironment(simulator)
                 DebugState.shared.scrollToCount += 1
+                MotionTrace.scrollTo(caller: "loadOlder")
                 #endif
             }
             return
@@ -1908,6 +1931,7 @@ struct ChatView: View {
                 withTransaction(keep) { proxy.scrollTo(top, anchor: .top) }
                 #if DEBUG && targetEnvironment(simulator)
                 DebugState.shared.scrollToCount += 1
+                MotionTrace.scrollTo(caller: "loadOlder")
                 #endif
             }
         } catch {
