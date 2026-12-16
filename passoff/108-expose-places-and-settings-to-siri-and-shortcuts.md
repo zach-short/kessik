@@ -1,5 +1,7 @@
 # 108. Expose places and settings to Siri and Shortcuts
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-10, from the scope of item 103 and the owner's answers of the same day.*
 
 **Model: Mechanical (Sonnet 5.5). Lane BB. Waits on 106.**
