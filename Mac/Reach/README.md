@@ -26,6 +26,10 @@ Select "Use test files..." and name your projects. Separate additional names wit
 
 ## Find a failed check
 
+Ask "What went wrong in the build?" Then ask "What does the guide recommend?" Reach checks the selected terminal output and looks for the matching Chrome reference. A named lookup such as "What does Chrome say about Packaging?" searches Chrome directly. Check the cited source and quoted text. If several lines fit, choose a number or type the distinct part of the line. Try "Cedar instead" to repeat the lookup on another project. A draft stays in Reach for manual transfer unless you are in the separate offline Test handoff window.
+
+See [Understanding local work](Questions.md) for the Mac and offline operator checks.
+
 Select "Which check failed?" in the sample. Type "find the matching section", then "draft a question for Claude". To do all three at once, select the longer suggestion. Try "the other project", "leave out that line" and "ChatGPT instead". Stop or Escape clears the result. It keeps the sources and saved notes.
 
 For each project, load a UTF-8 text file or PNG under iTerm2 and Chrome. For example, give iTerm2 a line that says "FAIL Export index". Give Chrome a line that says "Export index" and a second line that describes the recovery step. Ask "Find the matching section and draft a question for Claude".
@@ -73,4 +77,4 @@ JSON
 
 ## Mac client integration
 
-The smallest integration is a command that opens this app. For an embedded view, include `Engine.swift` and `UI/` with the existing `Mac/WindowSearch.swift`. Give each window its own main-actor `Desk` and present `Workspace(desk:pinWindow:)`. Keep one system picker active at a time. Use the host panel in `Main.swift` for optional pins. Invalidate the desk and close its panel on dismissal. The Test handoff button requires the standalone bundle, including its Handoff resources and Reach executable. Open that bundle for this flow. Keep the app entry point and the test files out of the client target. No changes to the installed client or shared services are required.
+The smallest integration is a command that opens this app. For an embedded view, include `Engine.swift`, `Question.swift` and `UI/` with the existing `Mac/WindowSearch.swift`. Give each window its own main-actor `Desk` and present `Workspace(desk:pinWindow:)`. Keep one system picker active at a time. Use the host panel in `Main.swift` for optional pins. Invalidate the desk and close its panel on dismissal. The Test handoff button requires the standalone bundle, including its Handoff resources and Reach executable. Open that bundle for this flow. Keep the app entry point and the test files out of the client target. No changes to the installed client or shared services are required.
