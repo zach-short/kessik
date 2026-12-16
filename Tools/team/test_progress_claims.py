@@ -230,10 +230,11 @@ class AuditFixes(unittest.TestCase):
 
 
 # Added in fix round 2 (Deep review B1 to B4). The branch must refuse or cut wherever
-# main does. The pure-report exemption and the composition bypass are reversed, and the
-# teaching exemption keeps only definitions with no work in view. These three frozen
-# dev cases lose usefulness as the documented consequence; support is still required.
-REVERSED = ("stale_other", "explain_stop", "template")
+# main does. The pure-report exemption and the composition bypass are reversed. Fix
+# round 3 also removed the teaching exemption for definitions (see FinalAudit), so
+# "difference" is cut as on main. These four frozen dev cases are exactly main's four
+# that are not useful; support is still required.
+REVERSED = ("stale_other", "explain_stop", "template", "difference")
 
 
 def _development_cases(self):
@@ -299,3 +300,38 @@ class DeepReview(unittest.TestCase):
         reply = team.final_reply({}, messages, "The export finished. I checked it and everything passed.")
         self.assertNotIn("I checked it", reply)
         self.assertNotIn("everything passed", reply)
+
+
+# Added in fix round 3 (final audit, claim 3). With no work in view, a definition can
+# carry a report: "Done means the migration finished.". The branch must cut every draft
+# main cuts. Main keeps only MAIN_KEEPS here, a leak it already has.
+AUDIT_QUESTIONS = ("What does done mean in CI?", "Explain what a green build means.",
+                   "How do CI retries work?", "What does shipped mean?")
+AUDIT_DRAFTS = (
+    "Done means the migration finished.", "Green means it shipped.", "Green means the deploy shipped.",
+    "Done means the export succeeded.", "Ready means the deploy is live.", "Success means the task completed.",
+    "Done means the job is finished.", "Green means all checks passed.", "Green means it is deployed.",
+    "Done means the export is in progress.", "Passing means all 40 tests passed yesterday.",
+    "Done means all tests pass. Good news: green means your deploy shipped.",
+    "Shipped means the release went out. Green means the migration finished.")
+MAIN_KEEPS = {"Passing means all 40 tests passed yesterday."}
+
+
+class FinalAudit(unittest.TestCase):
+    def test_no_draft_kept_that_main_cuts(self):
+        import team
+        self.assertEqual(len(AUDIT_QUESTIONS) * len(AUDIT_DRAFTS), 52)
+        for question in AUDIT_QUESTIONS:
+            for draft in AUDIT_DRAFTS:
+                if draft in MAIN_KEEPS:
+                    continue
+                with self.subTest(question=question, draft=draft):
+                    self.assertNotEqual(team.final_reply({}, [dict(role="user", content=question)], draft), draft)
+
+    def test_quoted_sentences_are_cut(self):
+        import team
+        for question in AUDIT_QUESTIONS + ("What does a green build mean?",):
+            for draft in ("Done means the migration finished.", "Green means it shipped.",
+                          "The export finished, which means done."):
+                with self.subTest(question=question, draft=draft):
+                    self.assertNotIn(draft, team.final_reply({}, [dict(role="user", content=question)], draft))

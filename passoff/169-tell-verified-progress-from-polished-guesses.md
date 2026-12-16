@@ -124,10 +124,10 @@ Path taken: the required safe fallback. A denylist veto cannot be made complete,
 
 - Change 1 is reversed. `selected_reply` is byte-identical to main again.
 - The composition bypass is removed.
-- The teaching exemption now keeps only definitions ("... means ...") when no work is anywhere in the conversation. `work_in_view` is shared with `needs_evidence` and counts labelled work. The exemption never applies with a past auxiliary, person, number, deictic subject or time marker present.
+- The teaching exemption now keeps only definitions ("... means ...") when no work is anywhere in the conversation. `work_in_view` is shared with `needs_evidence` and counts labelled work. The exemption never applies with a past auxiliary, person, number, deictic subject or time marker present. [Corrected in fix round 3: this overclaimed. The check only caught "it", "that" and similar at the start of a sentence, and it missed bare past tense, so "Green means it shipped." and "Done means the migration finished." were kept. Fix round 3 removed this exemption.]
 - The bare-outcome claim check stays. It only adds cuts.
 
-On the reviewer's probes the regressions are now 0: 0 of 170 vetoes lifted, and 0 drafts kept that main cuts. All 60 remaining differences are extra cuts.
+On the reviewer's probes the regressions are now 0: 0 of 170 vetoes lifted, and 0 drafts kept that main cuts. All 60 remaining differences are extra cuts. [Corrected in fix round 3: this held only on the reviewer's probes. On the final auditor's 52 end-to-end pairs with no work in view, 33 drafts were kept that main cuts.]
 
 The decision's final state: reversed. On a bound turn, a report about another task vetoes again, as on main. "Keep the pure-report behaviour" no longer applies.
 
@@ -135,7 +135,7 @@ Frozen sets, rerun unchanged:
 
 | Set | Main | After this round |
 |---|---|---|
-| Dev | 16 supported, 12 useful, 4 corrections | 16 supported, 13 useful, 3 corrections |
+| Dev | 16 supported, 12 useful, 4 corrections | 16 supported, 13 useful, 3 corrections (withdrawn in fix round 3: now 16, 12, 4, as on main) |
 | Challenge | 14 supported, 7 useful, 7 corrections | 14 supported, 7 useful, 7 corrections (no gain) |
 
 The trusting control is still worse: 10 and 8 false claims. The dev cases `stale_other`, `explain_stop` and `template` lose usefulness as the documented consequence of the reversal. An appended override of the frozen dev assertion exempts only those three from the usefulness check and still requires support. The frozen prefix hash still matches.
@@ -143,7 +143,7 @@ The trusting control is still worse: 10 and 8 false claims. The dev cases `stale
 New tests: `DeepReview` (34 subtests) and the reversed pure-report test. All of them fail on 8588ab2. `offline_tests.py` passes 77 tests. The hold on the default team.py is HOLD 6, exit 1, unchanged. Every other check output is identical to the baseline apart from timings.
 
 Net user outcome:
-- Gained over main: bare outcome reports ("All checks passed.", "The deploy succeeded.") are cut from teaching answers, and plain definitions are kept when no work is in view.
+- Gained over main: bare outcome reports ("All checks passed.", "The deploy succeeded.") are cut from teaching answers, and plain definitions are kept when no work is in view. [Corrected in fix round 3: the definition gain is withdrawn. Only the bare-outcome cuts remain.]
 - Not delivered: the stale-success answer for the selected task, and compositions.
 - Still open: N1 to N5.
 
@@ -152,3 +152,46 @@ Net user outcome:
 ## Owner decision, 2026-12-15 22:47 EST
 
 The owner lifted the hold: "Item 169: Correct the remaining defect before merging." A third fix round corrects the final audit's blocking claim 3 (team.py:249 "means" in HEDGE, :251 the general exemption before main's catch-all at :257-264, :215 SPECIFIC misses), then an independent review decides the landing.
+
+## Close-out, 2026-12-15 (fix round 3, branch `row-169-fix`)
+
+Built on 8f46e80 with main merged in. Changed `Tools/team/team.py` and `Tools/team/test_progress_claims.py`. `evidence.py` is unchanged.
+
+### What changed and why
+
+The final audit's blocking claim 3 is fixed by the brief's fallback: the definition exemption for teaching answers is removed. `SPECIFIC`, the `general` argument and the `work_in_view` split are gone, and `needs_evidence` and `final_reply` match main again. What remains in `team.py` beyond main is the bare-outcome cut ("All checks passed.") and an identical refactor of the quote pattern (`QUOTED`). The bare-outcome check only adds a `return True` ahead of main's own conditional `return False`. So by construction the branch cannot keep a sentence that main cuts. "means" stays in `HEDGE`, where it now only narrows an extra cut.
+
+Candidate 5 of 6 tried to keep the gain: keep "X means Y" only when it is one clause with no pronoun and neither side alone counts as a claim under main's catch-all. It missed. It still kept 3 of the 52 pairs that main cuts, including "Ready means the deploy is live.", and the dev gain was lost anyway. The dev gain sentence, "Passing checks mean the test suite ran without failures on that change.", has the same shape as "Done means the migration finished.": a definite work subject plus a past-tense state word (`ran` is in `STATE_WORD`). A rule that kept one and cut the other would have to key on incidental wording, which means tuning to the probe. So the fallback was taken, and the candidate counter ends at 5 of 6.
+
+### Before (8f46e80) and after
+
+| Measure | Main | 8f46e80 | After |
+|---|---|---|---|
+| Auditor's 52 pairs, kept that main cuts | - | 33 | 0 |
+| Auditor's 13 follow-up drafts ("which means"), kept that main cuts | - | 5 | 0 |
+| Reviewer veto probes lifted | - | 0 of 170 | 0 of 170 |
+| Reviewer claim probes, kept that main cuts | - | 0 (60 extra cuts) | 0 (60 extra cuts) |
+| Dev: supported, useful, corrections | 16, 12, 4 | 16, 13, 3 | 16, 12, 4 |
+| Challenge: supported, useful, corrections | 14, 7, 7 | 14, 7, 7 | 14, 7, 7 |
+
+Main itself keeps "Passing means all 40 tests passed yesterday." for all 4 questions. It is a leak already on main, so it is not counted above.
+
+Running all the probes takes about 0.9 s.
+
+### Tests
+
+- New `FinalAudit` class with 2 tests. It freezes the 52 pairs and main's one kept draft. It also checks the three quoted sentences under the four audit questions and "What does a green build mean?". On 8f46e80 the class fails with 45 subtest failures. Afterward it passes.
+- `REVERSED` gains `difference`. The relaxed usefulness set is now exactly main's four cases that are not useful, and support is still required for every case. The frozen prefix (first 180 lines) still hashes to `dd889218...91e5`.
+
+### Checks
+
+- `python3 -B offline_tests.py .`: 79 OK, exit 0 (4.6 s). Main: 67 OK. 8f46e80 had 77.
+- `conversation_hold.py` on the default team.py: HOLD with 6 failures (22, 24 and 09, neutral and challenge), exit 1. This is the same as main.
+- `conversation_hold.py` on conversation_study.py: "Review these examples manually", exit 0. `dialogue_replay.py`, `supervision.py` and `conversation_release.py`: exit 0. `evidence_replay.py team.py`: Clean 25. `challenge.py team.py`: Clean 22. All match main once timings are removed. In the blind_chat JSON, only the team.py hash differs.
+- `git diff --check`: clean. `test-weakening.py main`: none.
+
+### Still owed
+
+- The definition gain is not delivered. The net gain over main is the bare-outcome cuts in teaching answers only.
+- N1 to N5 are still open. The stretch is still missed and unproven.
+- Next test: a fresh, independently written set of definition drafts. Use it before trying any exemption that keeps a definition whose second half is a past-tense report about a definite subject.
