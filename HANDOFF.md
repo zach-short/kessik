@@ -210,3 +210,17 @@ Swift follows the existing code in `Kessik/`. Documents follow `~/.claude/refere
 - 2026-12-16 · closed item 182
 - 2026-12-16 · closed item 184
 - 2026-12-16 · closed item 187
+- 2026-12-16 · closed item 189
+- 2026-12-16 · closed item 140
+- 2026-12-16 · closed item 190
+- 2026-12-16 · closed item 141
+- 2026-12-16 · closed item 128
+- 2026-12-16 · closed item 108
+- 2026-12-16 · closed item 129
+- 2026-12-16 · closed item 192
+- 2026-12-16 · closed item 191
+- 2026-12-16 · closed item 149
+- 2026-12-16 · closed item 193
+- 2026-12-16 · closed item 194
+- 2026-12-16 · closed item 195
+- 2026-12-16 · autopilot run closed; rundown docs/incomplete/autopilot-2026-12-16/RUNDOWN.md

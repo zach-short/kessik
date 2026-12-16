@@ -193,11 +193,15 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 ## Held
 
+- 196 (since 09:34 EST): Fable verification of fix round 2 at 9ab90cd: B1b closed, BLOCKING B2 (a space at a wrap point draws as nothing; `rm -rf ~/ aaaa...` and `rm -rf ~/aaaa...` draw alike). Two fix rounds spent. Reviewed branch row-196-build kept, not landed. Board HELD.
+
 ## Warnings
 
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 09:34 EST: usage 18.0% weekly. Run closed: nothing eligible can finish review before 10:29. RUNDOWN.md written; HANDOFF log updated; wakes cancelled. Worktrees left for wk gc (never removed by hand); home-server-row-107/108/109-build and row-196-build kept (196 is pending).
 
 - 09:14 EST: usage 18.0% weekly. Agents: Fable verifier of 196 fix round 1; hs109 builder on polish and local land. No new builds (about 75 minutes left; any new Deep or critical row could not finish review). Next: land both, then RUNDOWN at about 10:15.
 
