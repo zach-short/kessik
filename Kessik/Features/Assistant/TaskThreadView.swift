@@ -91,12 +91,12 @@ struct TaskThreadView: View {
         _ = chats.reviewRevision
         guard let mac = store.activeMac, item.jobID != nil else { return nil }
         let reach = JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected)
-        return GitHold.of(GitHoldJobs.job(item.jobID, mac: mac.id), checks: TaskRules(mac: mac, user: user).gitChecks,
+        return GitHold.of(GitHoldJobs.job(item.jobID, rules: TaskRules(mac: mac, user: user)), checks: TaskRules(mac: mac, user: user).gitChecks,
                           reach: reach)
     }
 
     private func lookedAtGit() {
-        guard let mac = store.activeMac, let job = GitHoldJobs.job(item.jobID, mac: mac.id) else { return }
+        guard let mac = store.activeMac, let job = GitHoldJobs.job(item.jobID, rules: TaskRules(mac: mac, user: user)) else { return }
         TaskRules(mac: mac, user: user).gitChecks.look(job)
         gitTick += 1
     }

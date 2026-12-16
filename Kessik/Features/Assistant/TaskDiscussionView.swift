@@ -291,7 +291,7 @@ struct TaskDiscussionView: View {
             }
             // Item 193: the git check is read at the tap, from this fresh job list, so a discussion opened before the
             // job ended is held too. A held job opens nothing and shows the chat's words.
-            GitHoldJobs.note(jobs, mac: store.activeMac?.id)
+            GitHoldJobs.note(jobs, rules: rules)
             let job = jobs.first { $0.id == item.jobID && $0.updatedAt == item.updatedAt } ?? jobs.first { $0.id == item.jobID }
             if let mac = store.activeMac, let held = GitHold.of(job, checks: rules?.gitChecks, reach: JobGitCheck.reach(
                 mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected)),

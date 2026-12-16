@@ -294,7 +294,7 @@ struct HomeMissed: Equatable {
 enum TideFocus {
     static func pick(_ jobs: [Assistant.Job], mac: UUID?, rules: TaskRules? = nil, now: Date = .now) -> TaskItem? {
         // Item 193: Home and the task page read the git check's hold from this list.
-        GitHoldJobs.note(jobs, mac: mac)
+        GitHoldJobs.note(jobs, rules: rules)
         return HomeSuggestion.newest(jobs).filter { $0.archivedAt == nil }
             .compactMap { job -> TaskItem? in
                 guard let item = TaskItem(job: job) else { return nil }
@@ -402,12 +402,12 @@ struct TideHome<Header: View, Footer: View>: View {
         guard let mac = store.activeMac, let shown = read.shown else { return nil }
         let reach = JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: macLink.host,
                                       connected: macLink.state == .connected)
-        return GitHold.of(GitHoldJobs.job(shown.jobID, mac: mac.id), checks: TaskRules(mac: mac, user: user).gitChecks,
+        return GitHold.of(GitHoldJobs.job(shown.jobID, rules: TaskRules(mac: mac, user: user)), checks: TaskRules(mac: mac, user: user).gitChecks,
                           reach: reach)
     }
 
     private func lookedAtGit() {
-        guard let mac = store.activeMac, let job = GitHoldJobs.job(read.shown?.jobID, mac: mac.id) else { return }
+        guard let mac = store.activeMac, let job = GitHoldJobs.job(read.shown?.jobID, rules: TaskRules(mac: mac, user: user)) else { return }
         TaskRules(mac: mac, user: user).gitChecks.look(job)
         gitTick += 1
     }

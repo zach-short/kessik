@@ -31,6 +31,9 @@ private struct JobsPage: View {
         return store.activeMac
     }
     @State private var error: String?
+    /// Item 193: the held job whose open was refused here; its words show at the top of the list.
+    @State private var heldShown: Int?
+    @State private var gitTick = 0
     @State private var launch: SessionLaunch?
     /// The job whose activity sheet is open. A job tap opens this, never the terminal (item 104).
     @State private var activity: JobActivityTarget?
@@ -86,6 +89,9 @@ private struct JobsPage: View {
         // page could not go back.
         List(selection: selecting ? $selection : nil) {
             if let error { Notice.failure(error).plainRow() }
+            if let held = shownHold {
+                GitHoldNote(hold: held) { lookedAtGit(held.job) }.padding(.horizontal, Theme.Space.l).plainRow()
+            }
             if failure != nil || (reading && !jobs.isEmpty) {
                 ListReadStatus(name: archivedList ? "archived tasks" : "tasks", loaded: loaded,
                                reading: reading, failure: failure) {
@@ -244,6 +250,12 @@ private struct JobsPage: View {
     /// In select mode a tap anywhere on a job selects it or clears it; it opens no sheet.
     private func tapped(_ job: Assistant.Job) {
         guard selecting else {
+            // Item 193, review N1: an archived or listed job held by its git check opens nothing and says why.
+            if let item = TaskItem(job: job), let held = gitHold(job), !GitHold.opens(item, hold: held) {
+                error = GitHold.refused(held.job)
+                heldShown = held.job
+                return
+            }
             activity = JobActivityTarget(job: job)
             return
         }
@@ -304,8 +316,36 @@ private struct JobsPage: View {
     /// Archives or restores jobs. The job's tmux session goes with it: archiving a job archives its
     /// session on the Mac (as Zach, over the Sessions login), and restoring the job restores that session
     /// when the archive still holds it. A session that is gone or not reachable leaves the job as it is.
+    /// The refused job's hold, read again on each draw, so "I have looked" clears it.
+    private var shownHold: GitHold? {
+        _ = gitTick
+        return jobs.first { $0.id == heldShown }.flatMap(gitHold)
+    }
+
+    private func lookedAtGit(_ id: Int) {
+        guard let mac = store.activeMac, let job = jobs.first(where: { $0.id == id }) else { return }
+        TaskRules(mac: mac, user: user).gitChecks.look(job)
+        if error == GitHold.refused(id) || error == GitHold.refusedArchive(id) { error = nil }
+        heldShown = nil
+        gitTick += 1
+    }
+
+    /// Item 193: the git check's hold on a job in this list.
+    private func gitHold(_ job: Assistant.Job) -> GitHold? {
+        guard let mac = store.activeMac else { return nil }
+        return GitHold.of(job, checks: TaskRules(mac: mac, user: user).gitChecks, reach: JobGitCheck.reach(
+            mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected))
+    }
+
     private func setArchived(_ ids: [Int], _ on: Bool, undo: Bool = false) async {
         guard let mac = store.activeMac, !ids.isEmpty else { return }
+        // Item 193, review N1: a selection with a held job archives nothing, so the held job keeps its warning.
+        if on, let held = jobs.filter({ ids.contains($0.id) }).compactMap(gitHold).first,
+           !GitHold.archives(held.job, hold: held) {
+            error = GitHold.refusedArchive(held.job)
+            heldShown = held.job
+            return
+        }
         error = nil
         let moved = jobs.filter { ids.contains($0.id) }
         withAnimation { jobs.removeAll { ids.contains($0.id) }; toast = nil }

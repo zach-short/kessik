@@ -551,6 +551,10 @@ struct GitHold: Equatable {
         "Look at the git check for task #\(job) first. Nothing was opened or marked done."
     }
 
+    static func refusedArchive(_ job: Int) -> String {
+        "Look at the git check for task #\(job) first. Nothing was archived."
+    }
+
     /// Nil when the job is free: not held, warn only, "I have looked" for this end, or no job or checks. Also nil
     /// before the check's first run on this phone for this Mac (no snapshot yet): that run puts every job already
     /// ended into the snapshot, which is never checked or held, so holding them until then would only flicker.
@@ -593,31 +597,36 @@ struct GitHold: Equatable {
 
     /// Every open of a job's review outside the chat: the task page from a row, Home or a discussion.
     static func opens(_ item: TaskItem, hold: GitHold?) -> Bool { hold.map { $0.job != item.jobID } ?? true }
+
+    /// Every archive outside the chat (the Tasks swipe and menu, the Jobs list): a held job is not archived, so it
+    /// cannot leave the lists that show its warning.
+    static func archives(_ job: Int, hold: GitHold?) -> Bool { hold.map { $0.job != job } ?? true }
 }
 
-/// The newest job list read for each Mac, for the screens that draw a task without its job (Home and the task page).
-/// In memory only; filled from Shell's job poll (`TideFocus.pick`) and the Tasks tab.
+/// The newest job list read for each account (Mac and login, `TaskRules.scope`), for the screens that draw a task
+/// without its job (Home and the task page). Another login's job with the same number never stands in. In memory
+/// only; filled from Shell's job poll (`TideFocus.pick`), the Tasks tab and a discussion's "Open task".
 enum GitHoldJobs {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var lists: [UUID: [Int: Assistant.Job]] = [:]
+    nonisolated(unsafe) private static var lists: [String: [Int: Assistant.Job]] = [:]
 
-    static func note(_ jobs: [Assistant.Job], mac: UUID?) {
-        guard let mac else { return }
+    static func note(_ jobs: [Assistant.Job], rules: TaskRules?) {
+        guard let key = rules?.scope else { return }
         lock.lock()
         defer { lock.unlock() }
-        var list = lists[mac] ?? [:]
+        var list = lists[key] ?? [:]
         for job in jobs {
             if let known = list[job.id], let a = TaskItem.parse(known.updatedAt), let b = TaskItem.parse(job.updatedAt),
                b < a { continue }
             list[job.id] = job
         }
-        lists[mac] = list
+        lists[key] = list
     }
 
-    static func job(_ id: Int?, mac: UUID?) -> Assistant.Job? {
-        guard let id, let mac else { return nil }
+    static func job(_ id: Int?, rules: TaskRules?) -> Assistant.Job? {
+        guard let id, let key = rules?.scope else { return nil }
         lock.lock()
         defer { lock.unlock() }
-        return lists[mac]?[id]
+        return lists[key]?[id]
     }
 }

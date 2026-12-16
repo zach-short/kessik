@@ -688,9 +688,10 @@ final class TaskLineTests: XCTestCase {
             XCTAssertFalse(GitHold.markDone(reported, hold: hold, mac: Self.holdMac.id, defaults: defaults), line: line)
             XCTAssertNil(TaskSeenStore.record(mac: Self.holdMac.id, job: job.id, defaults: defaults), "nothing marked", line: line)
             XCTAssertFalse(GitHold.opens(reported, hold: hold), "no page opens", line: line)
+            XCTAssertFalse(GitHold.archives(job.id, hold: hold), "not archived out of sight", line: line)
             // Home: Shell's poll notes the list; the lead and the digest read the hold from it.
             XCTAssertNotNil(TideFocus.pick([job], mac: Self.holdMac.id, rules: rules), line: line)
-            let noted = GitHoldJobs.job(job.id, mac: Self.holdMac.id)
+            let noted = GitHoldJobs.job(job.id, rules: rules)
             XCTAssertEqual(noted, job, line: line)
             XCTAssertEqual(GitHold.of(noted, checks: checks), hold, line: line)
             var feed = HomeFeed(account: AssistantListAccount(Self.holdMac, "agent"))
@@ -715,6 +716,7 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(GitHold.line(free, hold: nil), free)
         XCTAssertEqual(GitHold.word(free, hold: nil), free.stateWord)
         XCTAssertTrue(GitHold.opens(free, hold: nil))
+        XCTAssertTrue(GitHold.archives(job.id, hold: nil))
         var finished = try XCTUnwrap(TaskItem(job: Self.job(93_002, "Fix it", status: "finished", event: nil)))
         XCTAssertTrue(GitHold.canMarkDone(finished, hold: nil))
         XCTAssertTrue(GitHold.markDone(finished, hold: nil, mac: Self.holdMac.id, defaults: defaults))
@@ -734,7 +736,27 @@ final class TaskLineTests: XCTestCase {
         // A hold on another job changes nothing here.
         let other = GitHold(job: 1, words: "x")
         XCTAssertTrue(GitHold.opens(free, hold: other))
+        XCTAssertTrue(GitHold.archives(job.id, hold: other))
         XCTAssertEqual(GitHold.line(free, hold: other), free)
+    }
+
+    /// Review N4: the job list Home and the task page read is kept for each login. Another login's newer job with the
+    /// same number on the same Mac never stands in and releases a hold.
+    func testHeldJobListIsKeptForEachLogin() throws {
+        let rules = try holdRules()
+        let other = TaskRules(mac: Self.holdMac, user: "second", defaults: rules.defaults)
+        XCTAssertNotEqual(rules.scope, other.scope)
+        let mine = try verifiedJob(93_010, rules: rules)
+        var theirs = mine
+        theirs.path = "/work/other"
+        theirs.repo = "other"
+        theirs.updatedAt = "2026-12-16T11:00:00Z"
+        GitHoldJobs.note([mine], rules: rules)
+        GitHoldJobs.note([theirs], rules: other)
+        XCTAssertEqual(GitHoldJobs.job(93_010, rules: rules), mine)
+        XCTAssertEqual(GitHoldJobs.job(93_010, rules: other), theirs)
+        XCTAssertNotNil(GitHold.of(GitHoldJobs.job(93_010, rules: rules), checks: rules.gitChecks), "still held")
+        XCTAssertNil(GitHoldJobs.job(93_010, rules: nil))
     }
 
     /// A failed or idle held job keeps its own word: only the result states turn into the held one.
@@ -802,7 +824,23 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(primary[..<open.lowerBound].contains("guard GitHold.opens(item, hold: hold) else { return }"))
         XCTAssertEqual(count("TaskThreadTarget.open(", in: home), 1)
         XCTAssertTrue(try member("    mutating func observe(", in: home).contains("GitHold.line("))
-        XCTAssertTrue(try member("    static func pick(", in: home).contains("GitHoldJobs.note(jobs, mac: mac)"))
+        XCTAssertTrue(try member("    static func pick(", in: home).contains("GitHoldJobs.note(jobs, rules: rules)"))
+
+        // Review N1: the Tasks archive (swipe and menu) and the Jobs list's open and archive.
+        XCTAssertTrue(try member("    private func scheduleRemoval(_ item: TaskItem) {", in: tasks)
+            .contains("if let job = item.jobID, !GitHold.archives(job, hold: hold(item)) {"))
+        XCTAssertTrue(try member("    private func archiveJob(_ job: Int) {", in: tasks)
+            .contains("guard GitHold.archives(job, hold: holds[job]) else {"))
+        let jobsList = try appSource("Kessik/Features/Assistant/JobsView.swift")
+        let tapped = try member("    private func tapped(_ job: Assistant.Job) {", in: jobsList)
+        let refuse = try XCTUnwrap(tapped.range(of: "!GitHold.opens(item, hold: held) {"))
+        let opened = try XCTUnwrap(tapped.range(of: "activity = JobActivityTarget(job: job)"))
+        XCTAssertLessThan(refuse.lowerBound, opened.lowerBound)
+        XCTAssertEqual(count("activity = JobActivityTarget(", in: jobsList), 1)
+        let archiving = try member("    private func setArchived(", in: jobsList)
+        let held = try XCTUnwrap(archiving.range(of: "!GitHold.archives(held.job, hold: held) {"))
+        let call = try XCTUnwrap(archiving.range(of: "\"job-archive\""))
+        XCTAssertLessThan(held.lowerBound, call.lowerBound)
 
         // A discussion's "Open task": the gate comes before every open.
         let opening = try member("    private func openTask() async {", in: discussion)

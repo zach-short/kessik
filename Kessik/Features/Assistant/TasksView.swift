@@ -196,7 +196,7 @@ struct TasksView<Options: View>: View {
             chats.tasksGroup = nil
         }
         .onChange(of: thread) { seenTick += 1; if thread == nil { refreshID += 1 } }
-        .onChange(of: jobs, initial: true) { _, list in GitHoldJobs.note(list, mac: store.activeMac?.id) }
+        .onChange(of: jobs, initial: true) { _, list in GitHoldJobs.note(list, rules: store.activeMac.map { TaskRules(mac: $0, user: user) }) }
         .onChange(of: DigestInput(loaded: loaded, items: items, removed: removedJobs), initial: true) { _, input in
             guard input.loaded else { return }
             digest = TaskDigest.make(input.items, account: account,
@@ -783,6 +783,10 @@ struct TasksView<Options: View>: View {
 
     /// An archive the owner asked for here, so the digest does not report the job as missing.
     private func archiveJob(_ job: Int) {
+        guard GitHold.archives(job, hold: holds[job]) else {
+            error = GitHold.refusedArchive(job)
+            return
+        }
         removedJobs.insert(.job(job))
         archive(job)
     }
@@ -883,6 +887,11 @@ struct TasksView<Options: View>: View {
     }
 
     private func scheduleRemoval(_ item: TaskItem) {
+        // Item 193, review N1: a held job is not archived, so it keeps its warning in the list.
+        if let job = item.jobID, !GitHold.archives(job, hold: hold(item)) {
+            error = GitHold.refusedArchive(job)
+            return
+        }
         let token = UUID()
         let source = account
         let seconds = UIAccessibility.isVoiceOverRunning ? 8 : 3
