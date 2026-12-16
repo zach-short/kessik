@@ -1,5 +1,7 @@
 # 168. Show what I missed since my last visit
 
+> **Claimed `IN FLIGHT` 2026-12-15.**
+
 Opened 2026-12-15 for the Kessik Dream Big run.
 
 **Model: Default (Opus 5.5). Lane DC. Waits on 163.**
