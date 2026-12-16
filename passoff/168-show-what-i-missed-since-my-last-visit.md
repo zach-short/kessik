@@ -37,3 +37,62 @@ Kessik/Features/Assistant/TideHome.swift, Kessik/Features/Assistant/TasksView.sw
 ## Hand back
 
 Run `xcodegen generate`, `scripts/check-public.sh` and `xcodebuild test -scheme "Kessik Home" -destination "platform=iOS Simulator,name=iPhone 17" -skipPackagePluginValidation -skipMacroValidation`. Also run the Kessik scheme for shared code. Use the shared Xcode slot. Run `git diff --check`. Report the observed result, limits and what the owner can verify. Keep raw evidence private. Commit only your named work and permitted close-out. Leave landing to the coordinator.
+
+## Close-out, 2026-12-15
+
+**Gap verified before editing.** Tasks drew every job by project and recency with no line between
+old and new. A frozen overnight run (routine noise, a failure, a recovery by a retry, a question
+answered before leaving, a late copy of that question, a repeated job, equal titles, a job that
+left the list, and a second account) was scored on the screen as drawn. Before: four of the five
+open items at reading positions 2, 13, 16 and 19 (50 steps), the job that left the list missed
+entirely, two obsolete flags (the late copy of the answered question and the retried failure),
+and the repeated job drawn three times. Home showed the late copy as a waiting question.
+
+**What changed.**
+- `TasksView.swift`: `TaskDigest`, a pure value built from the jobs list and the existing per-Mac
+  seen records (read only; no new store). The last visit is the newest time the owner opened or
+  marked one of the listed jobs on this Mac. It lists the open items first (questions, failures
+  nobody retried, jobs that left the list), each marked New or Earlier with project and job
+  number, then new progress (results to review, retries, ended turns), under one summary line.
+  A job that leaves the list without the owner archiving it here stays as "No longer listed. Not
+  confirmed as read or passed." until the owner hides it. An older copy of a job never replaces a
+  newer one, within a read or across reads. Nothing carries over to another account. A failure
+  counts as retried only for a later job in the same project with the same full request. The list
+  draws one row per job (the newest) and labels a retried failure with its retry.
+- `TideHome.swift`: Home ranks and picks from the newest copy of each job, so a late copy of an
+  answered question cannot come back as a waiting question. The settled order is unchanged.
+- `KessikTests/TaskUITests.swift`: `OvernightDigestTests`, 7 tests. The expected answers live in
+  the test only.
+
+**Measured.** Same frozen run, same scorer. After: all five open items at positions 2 to 6 (20
+steps, the floor: one heading plus five lines), none missed, no obsolete flag. Summary line for the
+run: "3 questions · 2 problems · 1 ready for review · 1 retried · 5 working". Scorer time:
+baseline 13.3 ms, result 14.8 ms. Wall time per attempt: baseline run 1m50s, candidate 1 run
+1m49s. Unseen cases: 300 seeded nights (repeats, late copies, equal titles, jobs that leave, a
+second account) match an oracle written in the test, in about 1 s. Tuning stopped at candidate 1
+of 6: it met the floor.
+
+**Mutation checks.** Each plausible failure fails its own test: a vanished job counted as read
+(missing goes to `[#12]`), the last copy read winning over a newer one (the answered question
+returns; 2 obsolete flags), carrying state across accounts (#12 and #40 cross over), and Home
+without the newest-copy rule (gamma's answered question listed again).
+
+**Questions answered.** New decisions, material progress and open problems are findable on one
+screen in Tasks, with old and new marked, from available evidence only.
+
+**Still owed.**
+- Home cannot show the digest: Home receives only the live task and three suggestions from
+  `Shell.swift`, which this row does not own. On the frozen run Home still omits the failure #4
+  and the job that left the list. Next step: Shell passes the digest (or the jobs list) to
+  `TideHome`.
+- The seen records are keyed by Mac, not by Mac and login, so two logins on one Mac share a last
+  visit. Fixing that touches `TaskLine.swift`.
+- The last visit is a lower bound: opening Tasks without opening a task does not move it, so the
+  digest can call more items New than the owner saw. It never calls fewer.
+- The "missing" memory lasts while the Tasks page stays loaded for the account. Keeping it across app
+  launches needs a store; per the brief that was not built.
+- Not checked on a screen or with VoiceOver: no screenshot or UI test of the new section.
+
+**Gates.** `xcodegen generate` ok; `scripts/check-public.sh` clean (personal words list absent, so
+only the generic half ran); `xcodebuild test -scheme "Kessik Home"` 487 tests, 0 failures, 1
+skipped (480 before plus 7 new); `Kessik` scheme build succeeded; `git diff --check` clean.

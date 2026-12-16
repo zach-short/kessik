@@ -21,6 +21,7 @@ struct HomeSuggestion: Identifiable, Equatable {
             let priority: Int
             let date: Date
         }
+        let jobs = newest(jobs)
         var options = [Candidate]()
         func offer(_ repo: String, _ title: String, _ reason: String, _ priority: Int, _ date: Date,
                    _ destination: Destination = .tasks) {
@@ -68,6 +69,19 @@ struct HomeSuggestion: Identifiable, Equatable {
         }
         return Array(sorted.compactMap { seen.insert($0.row.repo).inserted ? $0.row : nil }.prefix(3))
     }
+
+    /// Item 168: one version per job. A repeated or late copy, such as a question already
+    /// answered, gives way to the newest update and cannot hide another project's problem.
+    static func newest(_ jobs: [Assistant.Job]) -> [Assistant.Job] {
+        var best = [Int: Assistant.Job]()
+        var order = [Int]()
+        for job in jobs {
+            guard let known = best[job.id] else { best[job.id] = job; order.append(job.id); continue }
+            if let a = TaskItem.parse(job.updatedAt), let b = TaskItem.parse(known.updatedAt), a < b { continue }
+            best[job.id] = job
+        }
+        return order.compactMap { best[$0] }
+    }
 }
 
 /// What Home puts first, as a value a test can score.
@@ -97,7 +111,7 @@ enum HomeLead: Equatable {
 /// The phone already reads these tasks for the tab badge. No second login or home feed.
 enum TideFocus {
     static func pick(_ jobs: [Assistant.Job], mac: UUID?, rules: TaskRules? = nil, now: Date = .now) -> TaskItem? {
-        jobs.filter { $0.archivedAt == nil }
+        HomeSuggestion.newest(jobs).filter { $0.archivedAt == nil }
             .compactMap { job -> TaskItem? in
                 guard let item = TaskItem(job: job) else { return nil }
                 return (rules?.reporting(item, job: job) ?? item).seen(mac: mac)
