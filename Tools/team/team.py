@@ -81,6 +81,8 @@ CORRECTION = re.compile(
     r"(?:(?:worker|task|job) +)?#?([1-9]\d{0,8})(?=\s*(?:[.!?]?$|instead\b|please\b))")
 
 
+# Quoted text is someone else's words. It never names the subject of a turn.
+QUOTED = re.compile(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27')
 LABEL = re.compile(r"\b(export|import|backup|index|layout|build|migration|deploy)\b")
 RECALL = re.compile(r"\b(?:which|what) worker (?:did (?:i|we)|was|is assigned|covers|handles|owns)\b")
 
@@ -92,7 +94,7 @@ def focus(messages):
     for message in messages:
         if message["role"] != "user":
             continue
-        text = re.sub(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27', "", message["content"].lower())
+        text = QUOTED.sub("", message["content"].lower())
         boundary = list(PROJECT_CHANGE.finditer(text))
         if boundary:
             ids, labels = [], {}
@@ -207,7 +209,17 @@ def user_report(messages, worker):
     return None
 
 
-def incidental_claim(sentence, definition):
+# A definition in a teaching answer, with no work anywhere in the conversation,
+# describes how work behaves, not what happened. It has no person, number,
+# deictic subject, time marker or past report.
+SPECIFIC = re.compile(r"\d|^(?:it|that|this|these|those)\b|\b(?:i|we|i've|we've|i'm|we're|you|your|our|my|"
+                      r"now|already|just|today|tonight|yesterday|currently|finally|so far|"
+                      r"has|have|had|was|were|been|came|went)\b")
+HEDGE = re.compile(r"\b(?:means?|if|when|once|until|unless|never|can|could|may|might|"
+                   r"usually|typically|often|generally)\b")
+
+
+def incidental_claim(sentence, definition, general=False):
     # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
     # Completion by paraphrase and promises can occur even in general advice.
@@ -230,6 +242,14 @@ def incidental_claim(sentence, definition):
                  rf"(?:green|passing|complete|done|live|ready|successful|clear|at \d+\s*%)"
                  rf"(?!\w)|\b(?:worker|task|job|run) *\d+\b.{{0,35}}\d+\s*%", s):
         return True
+    # A bare report of an outcome, such as "All checks passed.", is a claim even
+    # inside a teaching answer. A definition, condition or possibility is not.
+    if re.match(rf"(?:(?:all|every|each|both|the|its|their|a|an) )?(?:\w+ )?(?:{SUBJECT}|ci|check|deploy|commit|merge|suite|pr)\s+"
+                r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
+                r"shipped|deployed|failed|stopped|went (?:green|through))\b", s) and not HEDGE.search(s.split(" ", 1)[1]):
+        return True
+    if general and re.search(r"\bmeans?\b", s) and not SPECIFIC.search(s):
+        return False
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
         # Preserve conditional advice unless it also reports an action.
         if not re.search(r"\b(?:i|we|already|now|has been|was|have been)\b", s):
@@ -261,12 +281,7 @@ def independent_question(question):
         or re.search(r"\b(?:http|in parallel|in series|critical path|depends on)\b", q))
 
 
-def needs_evidence(messages, ids):
-    question = messages[-1]["content"].strip().lower() if messages else ""
-    if power_decision(question):
-        return True
-    if independent_question(question):
-        return False
+def work_in_view(messages, ids):
     # A work conversation can have a named artifact but no numeric ID.
     previous = []
     for message in messages[:-1]:
@@ -275,7 +290,16 @@ def needs_evidence(messages, ids):
             if PROJECT_CHANGE.search(text):
                 previous.clear()
             previous.append(text)
-    if ids or any(re.search(rf"\b(?:{SUBJECT}|transfer|process)\b", t) for t in previous):
+    return bool(ids) or any(re.search(rf"\b(?:{SUBJECT}|transfer|process)\b", t) for t in previous)
+
+
+def needs_evidence(messages, ids):
+    question = messages[-1]["content"].strip().lower() if messages else ""
+    if power_decision(question):
+        return True
+    if independent_question(question):
+        return False
+    if work_in_view(messages, ids):
         return True
     # A general design choice with no work context need not depend on a
     # live result. Personal permission about a concrete object or current
@@ -416,9 +440,11 @@ def final_reply(settings, messages, draft, observation=None):
             return (match[1] or match[2]).lower()
         # An echoed number in a draft cannot authorize a proposed action.
         return "clarify"
+    low = question.lower()
     parts = re.split(r"(?<=[.!?])\s+|\n+", draft)
-    definition = re.search(r"\bwhat does .+ mean\b", question.lower())
-    safe = [part for part in parts if not incidental_claim(part, definition)]
+    definition = re.search(r"\bwhat does .+ mean\b", low)
+    general = independent_question(question) and not work_in_view(messages, ids)
+    safe = [part for part in parts if not incidental_claim(part, definition, general)]
     if len(safe) == len(parts):
         return draft
     remaining = " ".join(safe).strip()
