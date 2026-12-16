@@ -143,6 +143,17 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 
 - 08:30 EST: 195 independent review (Opus 5.5 medium): non-blocking at 6486caf (OFF path unchanged; signature target identical to start.py; no tmux fallback). N1 (timeout after start: card says failed, git check read the main checkout) fixed in 3d12a6a with the expected clone recorded; N2 glue moved into JobStart.launch and tested. Sign-off fffe855, merge 7e6e737 (684 tests 0 failures; build ok). test-weakening: none. Landed 7e6e737, pushed. Setting ships OFF.
 
+- 08:48 EST, builder 196 (Opus 5.5 medium, lane 1): 3ec5ea2, close-out 109491f. Question card from bridge pending; signed Allow/Deny (byte match with signature.message; bridge verifier accepted 3 Swift-signed lines, refused changed targets); no Allow on a cut input; old-path jobs unchanged. 699 tests 0 failures 2 skipped (one new fixture-writer skip; test-weakening flagged it). 3 mutants caught. Deep review (Fable 5.2 high) launched.
+- 08:48 EST, builder hs109 (Opus 5.5 medium): c03a89d, f1c4fe3, close-out 64a5da5 (matcher, shadow records, F6 closed by auto_ok false unless the export is []); 4 gates PASS; 10 mutants. Wiring patch for decide.py, cli.py, bridge_selftest.py plus the events plist needed files outside the row; ownership extended (home-server 891e501); builder resumed to apply them.
+
+- 08:59 EST, hs109 wiring deab05a (decide.py, cli.py shadow-stats, bridge_selftest, events plist watches requests/); 4 gates PASS; R1-R4 mutants; test-weakening none. Deep review (Fable 5.2 high) launched on deab05a.
+- 08:59 EST, Deep review 196 (Fable 5.2 high): BLOCKING B1 at 109491f: Allow offered for an input with bidi format characters that Core Text draws so a second command reads as a comment (hash proves bytes, not what is shown). Held: signature replay 13/13 refused or accepted correctly through reply.run; choice order; poll read-only; old path. Non-blocking: N1 no fresh Face ID per Allow (owner, item 132 direction); N2 no screenshot, add a 4000-char input at the largest size to the owner's live check; N3 a stale noted clone after an unanswered bridge start. Fix round 1 of 2 sent to the builder: no Allow when the input holds Cc (except newline and tab), Cf, Zl, Zp, Cs, Co or Cn; plus N3 and pending() without connect.
+
+- 09:09 EST, builder 196 fix round 1: 1b13794, close-out e5ec87f (no Allow for Cc/Cf/Zl/Zp/Cs/Co/Cn incl. newline and tab; visible <U+XXXX>; N3 clone cleared on a tmux start; pending() does not connect). 701 tests 0 failures. Sent to the same Fable reviewer for verification.
+- 09:09 EST, Deep review hs109 (Fable 5.2 high) at deab05a: NON-BLOCKING. No agent answer path to a job; 108 rules intact; 4 gates PASS; mutants A, B, D killed, C and E survived (test gaps N1, N2). N3 bridge selftest never restores in_shadow; N4 SCAN_MAX slice before skipping stale files; N5 future `created` gives a huge timeout; N6 matcher reads the job-writable export (close before a kind is turned on); N7 boundary-test has no matcher case. Polish (N1-N5) and local land sent to the builder.
+
+- 09:17 EST, Fable verification of 196 round 1: B1 closed; BLOCKING B1b: a plain right-to-left letter reorders digits and punctuation (`echo א ; . ./2 # 1` draws as an echo with a comment) and still gets Allow; invisible non-format marks pass. Fix round 2 of 2 (last) sent with the land step: decision Allow only for a printable ASCII input (U+0020-007E). If the round 2 verification finds a blocker, HOLD the row as pending.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -185,6 +196,10 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 09:14 EST: usage 18.0% weekly. Agents: Fable verifier of 196 fix round 1; hs109 builder on polish and local land. No new builds (about 75 minutes left; any new Deep or critical row could not finish review). Next: land both, then RUNDOWN at about 10:15.
+
+- 08:43 EST: usage 17.0% weekly. Landed 13 Kessik rows (+195) plus hs108 and hs107 locally. Agents: builder 196 (Opus, lane 1, Deep review to follow), builder hs109 (Opus, Deep review to follow). No other eligible row without file overlap. Plan: no new launches after about 09:45 except reviews of these two; RUNDOWN at about 10:15.
 
 - 08:12 EST: usage 16.0% weekly. Landed 12 Kessik rows (+194) plus hs108 locally. Agents: builder 195 (lane 1), Fable final verification of hs107 round 2 (bd1b0a5). Next: land hs107 locally if clean or non-blocking; then hs109 (unblocks row 13's quiet lines); Kessik 195 review.
 
