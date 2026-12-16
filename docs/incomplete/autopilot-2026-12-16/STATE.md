@@ -131,6 +131,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - 07:39 EST: 193 independent review (Opus 5.5 medium): non-blocking at 140c92e (11 paths gated; no-snapshot window releases nothing; item 141 mutants caught). Polish 18a1dc6 (N1 archived open and archive paths gated; N4 GitHoldJobs keyed by TaskRules.scope; 4 mutants caught), sign-off 22bcc30, merge f256076 (669 tests 0 failures). test-weakening: none. Landed f256076, pushed. Owner: N2, N3 detector gaps; hold or warn only.
 - 07:39 EST: hs107 fix round 1 relay (Opus 5.5 medium): f82bca8. B1-B5 fixed; N1 allow list; N2 watcher; N3, N4 fixed; 13 mutants killed; bridge 1326 PASS. Six earlier checks changed for the B3 decision. test-weakening: none. Sent to the original Fable reviewer for verification.
 
+- 07:49 EST: Deep verification hs107 round 1 (Fable 5.2 high): B1-B5 confirmed fixed by its own probes; one new blocking F1 (close.py:93 "clean" always true once the head matches, so close closes a job with uncommitted work; an A14 check had been removed). Non-blocking N1-N7 (mach-lookup untested paths; git and cargo credentials files readable). Fix round 2 of 2 (last) sent to the relay builder. Coordinator decision (reversible): close reads the clone's status through gate.git_in_sandbox with safe options; any output or error means not clean.
+
 ## Judgment calls
 
 - ~03:19 EST: saved the owner's uncommitted drawer edit (no row) to branch wip-drawer-no-more-fold 0250d81, pushed to origin, patch at scratchpad/wip-drawer-no-more-fold.patch; then restored the three files in the primary checkout so row 189 can fast-forward. Reversal: `git checkout wip-drawer-no-more-fold -- Kessik/App/Shell.swift Kessik/Features/Assistant/ChatDrawer.swift KessikTests/EditionTests.swift`.
@@ -169,6 +171,8 @@ Up to eight hours, standard usage limits. Make Kessik an intelligent, responsive
 - Clock correction, 03:05 EST: event times written between 02:55 and 03:05 were estimates and some were too late; they are now approximate (~). The `date` reading at the 03:05 wake is 03:05:03 EST.
 
 ## Wakes
+
+- 07:41 EST: usage 15.0% weekly. Landed 11 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149, 193) plus hs108 locally. Agents: builder 194 (lane 1), Fable verification of hs107 round 1. Next after hs107 lands: hs109 (matcher and shadow mode; unblocks Kessik 13), then hs210, hs202, hs194.
 
 - 07:10 EST: usage 15% weekly. Landed 10 Kessik rows (189, 140, 190, 141, 128, 108, 129, 192, 191, 149) plus hs108 locally. Agents: builder 193 (lane 2, first commit b948e53), hs107 relay fix round 1. Owed: MacBook build of the ChatView split (the MacBook gate script was lost in the restart).
 
