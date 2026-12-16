@@ -1,5 +1,7 @@
 # 197. Ask for fresh Face ID for sensitive approvals, and make it a setting
 
+> **Claimed `IN FLIGHT` 2026-12-16.**
+
 *Opened 2026-12-16 by the autopilot coordinator from the owner's decision 4 of 2026-12-16.*
 
 **Model: Default (Opus 5.5); Deep review (who may sign what). Lane C2. Waits on 196 and 199 (shared files).**

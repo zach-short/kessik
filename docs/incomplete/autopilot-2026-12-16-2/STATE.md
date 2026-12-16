@@ -62,6 +62,9 @@ Board: Kessik b9a3bca (items 197-199 added; 196 and 199 claimed; 196 narrowed to
 - 16:58 EST, hs232 fix round 1: 391112d (bound by run/job-N/settings.json mtime; findings named; N1-N3). Earlier reviewer not resumable (worktree gone); fresh Fable 5.2 high verifier launched, asked first whether the guard trusts a job-controlled file time (mtime can be backdated; ctime cannot).
 - 16:58 EST, Fable verification of 196 round 4 (077bc9b): NON-BLOCKING. B3 closed (0/40 full screens en_US and de_DE; 0/1604 rows view; no overflow in 24; replay 13/13; 706 tests). N1 hidden scroll indicator, N2 tool-name rule one layer, N3 empty tool name, N4 untested Read again. Builder not resumable (worktree gone); fresh Opus 5.5 medium builder launched on row-196-final for the polish and sign-off. 196 holds AssistantModels again (b241616).
 
+- 17:10 EST, builder 196 polish (Opus 5.5 medium, row-196-final): 3029ac4 (N1-N4, two-layer tool rule), sign-off 94b670b, merge of main e835882 (STATE only). 722 tests 0 failures; 4 mutants. test-weakening: the reviewed fixture-writer skip only. Landed e835882, pushed. Claimed 197.
+- 17:10 EST, hs232 verifier (Fable 5.2 high) stopped by API safeguards ([cyber]) on a brief that asked for a backdating probe. One relaunch with a defensive read-only brief. If stopped again: HOLD hs232 for the owner.
+
 ## Held
 
 ## Wakes
