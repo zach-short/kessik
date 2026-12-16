@@ -15,7 +15,7 @@ struct HomeSuggestion: Identifiable, Equatable {
 
     static func ranked(jobs: [Assistant.Job], notes: [Assistant.Task], projects: [String],
                        pinned: Set<String>, boards: [ProjectInspection.OpenItem], excluding: String?,
-                       mac: UUID? = nil, now: Date = .now) -> [Self] {
+                       mac: UUID? = nil, now: Date = .now, defaults: UserDefaults = .standard) -> [Self] {
         struct Candidate {
             let row: HomeSuggestion
             let priority: Int
@@ -37,7 +37,7 @@ struct HomeSuggestion: Identifiable, Equatable {
         for job in jobs where job.archivedAt == nil {
             // With the Mac known, a result the owner already opened is not suggested again.
             guard let found = TaskItem(job: job) else { continue }
-            let item = mac.map { found.seen(mac: $0) } ?? found
+            let item = mac.map { found.seen(mac: $0, defaults: defaults) } ?? found
             let date = item.date ?? .distantPast
             switch item.look.state {
             case .needsInput: offer(job.repo, item.title, "Waiting for an answer", 0, date)
@@ -116,11 +116,18 @@ struct HomeKept: Equatable {
 
     /// Keeps the newest live task with the time it was read. A successful read that leads with
     /// no task (suggestions only) drops it, since the kept task is no longer the latest.
+    /// Item 189: with `readAt`, the time is the last successful read, not the first time Home saw
+    /// the task, and a read that found nothing drops the kept task.
     static func update(_ kept: Self?, given: TaskItem?, live: Bool, suggestions: Int,
-                       account: AssistantListAccount, now: Date) -> Self? {
+                       account: AssistantListAccount, now: Date, readAt: Date? = nil) -> Self? {
         guard live else { return kept }
-        if let given { return kept?.item == given && kept?.account == account ? kept : Self(item: given, account: account, at: now) }
-        return suggestions > 0 ? nil : kept
+        if let given {
+            guard let kept, kept.item == given, kept.account == account else {
+                return Self(item: given, account: account, at: readAt ?? now)
+            }
+            return readAt.map { Self(item: given, account: account, at: max(kept.at, $0)) } ?? kept
+        }
+        return suggestions > 0 || readAt != nil ? nil : kept
     }
 }
 
@@ -134,19 +141,35 @@ struct HomeRead: Equatable {
     /// When the shown task was last read live. Only for an old task.
     var since: Date?
 
+    /// Item 189: a task read longer ago than this is labelled with its age while a new read runs.
+    static let fresh: TimeInterval = 60
+
+    /// `reading` (item 189): a read runs, or none has finished for this account, so Home may not
+    /// say that nothing waits. `readAt`: when the last read succeeded; every age counts from it.
     static func judge(item: TaskItem?, suggestions: Int, connected: Bool, link: AssistantLink.State,
                       taskReadFailed: Bool, macError: Bool, kept: HomeKept?,
-                      account: AssistantListAccount) -> Self {
+                      account: AssistantListAccount, reading: Bool = false, readAt: Date? = nil,
+                      now: Date = .now) -> Self {
         guard connected else { return Self(state: .failed, recovery: .chooseMac) }
         let linkUp = link == .connected
         let linkFailed: Bool = if case .failed = link { true } else { false }
         let recovery: ListReadRecovery = link == .connecting ? .wait : .readAgain
-        // Another account's task is never shown, not even as old.
-        let kept = kept?.account == account ? kept : nil
+        // Another account's task is never shown, not even as old, and neither is one that a later
+        // successful read no longer found.
+        let kept = kept.flatMap { kept in
+            kept.account == account && readAt.map { kept.at >= $0 } != false ? kept : nil
+        }
         if let item {
-            if linkUp { return Self(state: .live, recovery: .none, shown: item) }
-            // The link dropped after this task was read: it is the last known state, not live work.
-            return Self(state: .old, recovery: recovery, shown: item, since: kept?.at)
+            if linkUp && !taskReadFailed {
+                // A new read runs: the task stays in view, labelled with the time it was read.
+                if reading, let readAt, now.timeIntervalSince(readAt) >= fresh {
+                    return Self(state: .checking, recovery: .wait, shown: item, since: readAt)
+                }
+                return Self(state: .live, recovery: .none, shown: item)
+            }
+            // The read failed or the link dropped after this task was read: it is the last known
+            // state, not live work.
+            return Self(state: .old, recovery: recovery, shown: item, since: readAt ?? kept?.at)
         }
         let failed = taskReadFailed || linkFailed
         if let kept, failed || !linkUp {
@@ -156,6 +179,8 @@ struct HomeRead: Equatable {
         if failed { return Self(state: .failed, recovery: recovery) }
         // Connecting: a read is under way. Idle: nothing is reading, so the owner can start one.
         if !linkUp { return Self(state: .checking, recovery: recovery) }
+        // Item 189: nothing is empty until a read has finished and found nothing.
+        if reading, suggestions == 0 { return Self(state: .checking, recovery: .wait) }
         return Self(state: suggestions > 0 ? .live : .empty, recovery: .none)
     }
 
@@ -174,6 +199,93 @@ struct HomeRead: Equatable {
             return HomeLead.missing(connected: connected, macError: macError, taskReadFailed: taskReadFailed)
         }
     }
+}
+
+/// Item 189: what Shell has read for Home. A read keeps the last known state, so Home never looks
+/// emptier while a read runs; only another account (or the assistant turned off) starts again.
+struct HomeFeed: Equatable {
+    var account: AssistantListAccount?
+    /// The task of the last successful read. Kept through a failed read, labelled old by Home.
+    var item: TaskItem?
+    var suggestions: [HomeSuggestion] = []
+    var failed = false
+    var reading = false
+    /// When the newest jobs read succeeded. Every age on Home counts from here.
+    var readAt: Date?
+    /// Item 168's digest for this visit of the app, and whether the owner opened it from Home.
+    var digest: TaskDigest?
+    var digestOpened = false
+
+    /// A read runs or none has finished for this account: Home may not say that nothing waits.
+    var pending: Bool { reading || readAt == nil }
+
+    /// A read starts. The last known state stays in view.
+    mutating func begin(_ account: AssistantListAccount, enabled: Bool) {
+        if account != self.account || !enabled { self = Self(account: account) }
+        reading = enabled
+    }
+
+    /// The jobs read succeeded. `settled`: no suggestions follow (Home is not open).
+    mutating func found(_ item: TaskItem?, at: Date, settled: Bool) {
+        // Suggestions from before must not repeat a new lead task's project until they are ranked again.
+        if let repo = item?.repo, item?.kind != self.item?.kind { suggestions.removeAll { $0.repo == repo } }
+        self.item = item
+        failed = false
+        readAt = at
+        if settled { reading = false }
+    }
+
+    mutating func ranked(_ list: [HomeSuggestion]) {
+        suggestions = list
+        reading = false
+    }
+
+    mutating func fail() {
+        failed = true
+        reading = false
+    }
+
+    /// No read can run now: the scene is not active or the link is not connected.
+    mutating func stop() { reading = false }
+
+    /// The app left the foreground: the next visit has its own digest.
+    mutating func leave() {
+        digest = nil
+        digestOpened = false
+    }
+
+    /// Item 168's digest from the same jobs read, with the last visit fixed for this visit.
+    mutating func observe(_ jobs: [Assistant.Job], rules: TaskRules?, mac: UUID, defaults: UserDefaults = .standard) {
+        guard let account else { return }
+        let items = jobs.compactMap { job -> TaskItem? in
+            guard let item = TaskItem(job: job) else { return nil }
+            return (rules?.reporting(item, job: job) ?? item).seen(mac: mac, defaults: defaults)
+        }
+        digest = TaskDigest.make(items, account: account, since: TaskDigest.since(items, mac: mac, defaults: defaults),
+                                 previous: digest)
+    }
+
+    /// The short line Home shows: only with a recorded last visit and something new besides the
+    /// task already on screen.
+    var missed: HomeMissed? {
+        guard !digestOpened, let digest, digest.account == account, let since = digest.since else { return nil }
+        let new = (digest.needs + digest.progress).filter { $0.new && $0.item.kind != item?.kind }
+        return new.isEmpty ? nil : HomeMissed(since: since, summary: digest.summary)
+    }
+
+    /// The ranked suggestions for one Mac, so a result the owner already opened there is not suggested.
+    static func suggest(jobs: [Assistant.Job], notes: [Assistant.Task], projects: [String], pinned: Set<String>,
+                        boards: [ProjectInspection.OpenItem], excluding: String?, mac: UUID, now: Date = .now,
+                        defaults: UserDefaults = .standard) -> [HomeSuggestion] {
+        HomeSuggestion.ranked(jobs: jobs, notes: notes, projects: projects, pinned: pinned, boards: boards,
+                              excluding: excluding, mac: mac, now: now, defaults: defaults)
+    }
+}
+
+/// Item 189: the digest line on Home.
+struct HomeMissed: Equatable {
+    var since: Date
+    var summary: String
 }
 
 /// The phone already reads these tasks for the tab badge. No second login or home feed.
@@ -230,22 +342,25 @@ struct TideHome<Header: View, Footer: View>: View {
     @State private var controlsHidden = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
-    /// What Shell read. The body draws `item`: the live task, or the kept one labelled old.
-    private let given: TaskItem?
-    let taskReadFailed: Bool
-    let suggestions: [HomeSuggestion]
+    /// What Shell read (item 189). The body draws `item`: the live task, or the last one read, labelled.
+    private let feed: HomeFeed
+    private var given: TaskItem? { feed.item }
+    private var taskReadFailed: Bool { feed.failed }
+    private var suggestions: [HomeSuggestion] { feed.suggestions }
     @ViewBuilder let header: () -> Header
     @ViewBuilder let footer: () -> Footer
     let openChat: (Bool) -> Void
     let tasks: (String?) -> Void
     let settings: () -> Void
+    /// Opens the full digest in Tasks.
+    let openDigest: () -> Void
 
-    init(item: TaskItem?, taskReadFailed: Bool, suggestions: [HomeSuggestion],
+    init(feed: HomeFeed,
          @ViewBuilder header: @escaping () -> Header, @ViewBuilder footer: @escaping () -> Footer,
-         openChat: @escaping (Bool) -> Void, tasks: @escaping (String?) -> Void, settings: @escaping () -> Void) {
-        given = item
-        self.taskReadFailed = taskReadFailed
-        self.suggestions = suggestions
+         openChat: @escaping (Bool) -> Void, tasks: @escaping (String?) -> Void, settings: @escaping () -> Void,
+         openDigest: @escaping () -> Void) {
+        self.feed = feed
+        self.openDigest = openDigest
         self.header = header
         self.footer = footer
         self.openChat = openChat
@@ -266,7 +381,8 @@ struct TideHome<Header: View, Footer: View>: View {
 
     private var read: HomeRead {
         HomeRead.judge(item: given, suggestions: suggestions.count, connected: connectedAccount, link: linkState,
-                       taskReadFailed: taskReadFailed, macError: chats.error != nil, kept: kept, account: account)
+                       taskReadFailed: taskReadFailed, macError: chats.error != nil, kept: kept, account: account,
+                       reading: feed.pending, readAt: feed.readAt, now: .now)
     }
 
     private var item: TaskItem? { read.shown }
@@ -361,10 +477,12 @@ struct TideHome<Header: View, Footer: View>: View {
                                 Text("Live task").font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
                                     .padding(.top, 8)
                                 focus
+                                missedLine
                                 let rest = suggestions.filter { $0 != lead }
                                 if !rest.isEmpty { projectIdeas(rest) }
                             } else {
                                 focus
+                                missedLine
                                 if !suggestions.isEmpty { projectIdeas(suggestions) }
                             }
                         }
@@ -418,9 +536,10 @@ struct TideHome<Header: View, Footer: View>: View {
             if choice == .plain && expanded { toggleLandscape() }
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
-        .onChange(of: HomeKeep(item: given, live: read.state == .live, suggestions: suggestions.count), initial: true) { _, now in
+        .onChange(of: HomeKeep(item: given, live: [.live, .empty].contains(read.state), suggestions: suggestions.count,
+                               readAt: feed.readAt), initial: true) { _, now in
             kept = HomeKept.update(kept, given: now.item, live: now.live, suggestions: now.suggestions,
-                                   account: account, now: .now)
+                                   account: account, now: .now, readAt: now.readAt)
         }
         .statusBarHidden(expanded)
         .persistentSystemOverlays(expanded ? .hidden : .automatic)
@@ -544,6 +663,9 @@ struct TideHome<Header: View, Footer: View>: View {
     }
 
     private func focusReason(_ item: TaskItem) -> String? {
+        if read.state == .checking, let since = read.since {
+            return "Last read " + ListReadHistory.ago(since, now: .now) + " · checking now"
+        }
         if old {
             return read.since.map { "Last read " + ListReadHistory.ago($0, now: .now) + " · may have changed" }
                 ?? "From an earlier read · may have changed"
@@ -558,6 +680,34 @@ struct TideHome<Header: View, Footer: View>: View {
         default: return nil
         }
         return item.date.map { label + " · " + TaskLook.age($0, now: .now) } ?? label
+    }
+
+    /// Item 189: what the owner missed since the last visit, one line under the task. It opens the
+    /// full digest in Tasks and stays away for the rest of this visit.
+    @ViewBuilder private var missedLine: some View {
+        if let missed = feed.missed {
+            Button(action: openDigest) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: "Since your last visit, " + ListReadHistory.ago(missed.since, now: .now))
+                            .font(.appFootnote.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text(verbatim: missed.summary)
+                            .font(.appFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.appSubheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows what changed in Tasks")
+        }
     }
 
     private func projectIdeas(_ list: [HomeSuggestion]) -> some View {
@@ -634,7 +784,7 @@ struct TideHome<Header: View, Footer: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Reads your tasks again. Nothing is sent.")
-        } else if read.recovery == .wait {
+        } else if read.recovery == .wait, item == nil || old {
             Label("Checking your Mac", systemImage: "arrow.clockwise")
                 .font(.appSubheadline.weight(.medium))
                 .foregroundStyle(Theme.textSecondary)
@@ -820,4 +970,5 @@ private struct HomeKeep: Equatable {
     var item: TaskItem?
     var live: Bool
     var suggestions: Int
+    var readAt: Date?
 }
