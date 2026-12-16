@@ -1,6 +1,8 @@
 import XCTest
 import CryptoKit
 import CoreText
+import SwiftUI
+import UIKit
 import NIOSSH
 @testable import Kessik
 
@@ -1242,7 +1244,7 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertTrue(Bridge.mayAllow(two) && Bridge.mayAllow(one), "both pass the Allow check")
         let drawnTwo = PermissionInputDrawing.text(two.input!), drawnOne = PermissionInputDrawing.text(one.input!)
         XCTAssertNotEqual(drawnTwo, drawnOne)
-        XCTAssertEqual(drawnTwo, #"{"command":·"rm·-rf·~/·"# + word + #""}"#)
+        XCTAssertEqual(drawnTwo, #"{"command":␣"rm␣-rf␣~/␣"# + word + #""}"#)
         // The reviewer's measurement on the drawn strings: 23 widths by 5 text sizes, every pair laid out apart.
         var apart = 0, total = 0
         for width in stride(from: CGFloat(200), through: 420, by: 10) {
@@ -1263,7 +1265,7 @@ final class QuestionCardTests: XCTestCase {
             return Int((seed >> 33) % UInt64(n))
         }
         let ascii = (0x20...0x7E).map { Character(Unicode.Scalar(UInt8($0))) }
-        var inputs = [" ls", "ls ", "a  b", "a   b", "     ", " ", "a b", "a\u{00B7}b",
+        var inputs = [" ls", "ls ", "a  b", "a   b", "     ", " ", "a b", "a\u{2423}b", "a\u{00B7}b",
                       String(repeating: "ab ", count: 1334)]
         for _ in 0..<300 {
             inputs.append(String((0..<(1 + next(80))).map { _ in next(2) == 0 ? " " : ascii[next(ascii.count)] }))
@@ -1274,20 +1276,136 @@ final class QuestionCardTests: XCTestCase {
             XCTAssertFalse(drawn.contains { $0.isWhitespace }, "nothing drawn is whitespace: \(input)")
             XCTAssertEqual(drawn.filter { $0 == PermissionInputDrawing.space }.count,
                            input.filter { $0 == " " }.count, "one mark per space: \(input)")
-            XCTAssertEqual(String(PermissionInputDrawing.attributed(input).characters), drawn, "the card draws the same characters")
+            XCTAssertEqual(String(PermissionInputDrawing.attributed(drawn).characters), drawn, "the card draws the same characters")
             if input.unicodeScalars.allSatisfy(Bridge.printableASCII) {
                 XCTAssertTrue(Bridge.mayAllow(try allowable(input)), input)
                 if let earlier = drawnSeen[drawn] { XCTAssertEqual(earlier, input, "two inputs drew alike") }
                 drawnSeen[drawn] = input
             } else {
-                XCTAssertFalse(Bridge.mayAllow(try allowable(input)), "a real middle dot is never allowable")
+                XCTAssertFalse(Bridge.mayAllow(try allowable(input)), "a real open box or middle dot is never allowable")
             }
         }
-        XCTAssertEqual(PermissionInputDrawing.text("a\u{00B7}b"), "a<U+00B7>b", "a real middle dot draws as its code, never as a space mark")
+        XCTAssertEqual(PermissionInputDrawing.text("a\u{2423}b"), "a<U+2423>b", "a real open box draws as its code, never as a space mark")
         let long = PermissionInputDrawing.text(String(repeating: "ab ", count: 1334))
         XCTAssertEqual(rows(long, width: 200, size: 33).joined(), long, "a very long input loses nothing at any wrap")
         // A cut input still offers no Allow, and the old checks stand.
         XCTAssertFalse(Bridge.mayAllow(try cut()))
+    }
+
+    // MARK: Fix round 4 (B3): the card's own view, rendered
+
+    /// Renders `view` as the card does (a hosting controller in a window) at `width` and a Dynamic Type size. Returns
+    /// the PNG, the height, and the widest sideways scroll content (a row that did not fit would show there).
+    @MainActor
+    private func render<V: View>(_ view: V, width: CGFloat, size: DynamicTypeSize) -> (png: Data, height: CGFloat, overflow: CGFloat) {
+        let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)
+            .environment(\.locale, Locale(identifier: "en_US")).frame(width: width))   // a locale that hyphenates
+        host.safeAreaRegions = []   // the card's rows only, without the window's insets
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 3000))
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { window.windowScene = scene }
+        window.rootViewController = host
+        window.isHidden = false
+        var fit = CGSize.zero
+        for _ in 0..<4 {   // the view measures its width, then cuts its rows
+            fit = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+            host.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: max(1, fit.height)))
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let image = UIGraphicsImageRenderer(size: host.view.bounds.size).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        var overflow: CGFloat = 0
+        func walk(_ v: UIView) {
+            if let scroll = v as? UIScrollView { overflow = max(overflow, scroll.contentSize.width - scroll.bounds.width) }
+            v.subviews.forEach(walk)
+        }
+        walk(host.view)
+        window.isHidden = true
+        return (image.pngData()!, fit.height, overflow)
+    }
+
+    static let typeSizes: [DynamicTypeSize] = [.xSmall, .large, .xxxLarge, .accessibility1, .accessibility5]
+
+    @MainActor
+    func testTheCardsRowsNeverDrawAHyphenOrLoseACharacter() throws {
+        let b3a = #"{"command": "git commit -m \"Update documentation and representative examples for internationalization\""}"#
+        let b3b = b3a.replacingOccurrences(of: "representative", with: "representa-tive")
+        let word = String(repeating: "a", count: 60)
+        let b2a = #"{"command": "rm -rf ~/ "# + word + #""}"#, b2b = #"{"command": "rm -rf ~/"# + word + #""}"#
+        for input in [b3a, b3b, b2a, b2b] { XCTAssertTrue(QuestionCardSend.allowRefusal(try allowable(input)) == nil, input) }
+        var pairs = 0, apart = 0
+        for size in Self.typeSizes {
+            let font = PermissionInputDrawing.font(.footnote, size: size)
+            let one = render(PermissionRowsView(drawn: "x"), width: 300, size: size).height
+            XCTAssertGreaterThan(one, 0)
+            for width in stride(from: CGFloat(200), through: 420, by: 20) {
+                for (a, b) in [(b3a, b3b), (b2a, b2b)] {
+                    let ra = render(PermissionRowsView(drawn: PermissionInputDrawing.text(a)), width: width, size: size)
+                    let rb = render(PermissionRowsView(drawn: PermissionInputDrawing.text(b)), width: width, size: size)
+                    pairs += 1
+                    if ra.png != rb.png { apart += 1 } else { XCTFail("drew alike at \(width) pt, \(size): \(a)") }
+                    for (input, r) in [(a, ra), (b, rb)] {
+                        let drawn = PermissionInputDrawing.text(input)
+                        let rows = PermissionInputDrawing.rows(drawn, perRow: PermissionInputDrawing.perRow(width: width, font: font))
+                        XCTAssertEqual(rows.joined(), drawn, "the rows are the drawn text, nothing added or lost")
+                        XCTAssertEqual(r.height, CGFloat(rows.count) * one, accuracy: 1,
+                                       "each row is one line: no wrap, no hyphen (\(width) pt, \(size))")
+                        XCTAssertLessThanOrEqual(r.overflow, 0.5, "every row fits, so nothing hides sideways (\(width) pt, \(size))")
+                        for row in rows {
+                            XCTAssertLessThanOrEqual((row as NSString).size(withAttributes: [.font: font]).width, width + 0.5)
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(apart, pairs)
+        XCTAssertEqual(pairs, 5 * 12 * 2)
+    }
+
+    /// The reviewer's quick probe: a hyphen added inside a word, or one character removed, never draws the same picture.
+    @MainActor
+    func testAHyphenAddedOrACharacterRemovedNeverDrawsTheSame() throws {
+        let base = #"{"command": "cat ~/documentation/representative/internationalization"}"#
+        let chars = Array(base)
+        var variants: [String] = []
+        for i in 1..<chars.count where chars[i - 1].isLetter && chars[i].isLetter {
+            variants.append(String(chars[..<i]) + "-" + String(chars[i...]))
+        }
+        for i in chars.indices { variants.append(String(chars[..<i]) + String(chars[(i + 1)...])) }
+        var same = 0, total = 0
+        for size in [DynamicTypeSize.xSmall, .large, .accessibility5] {
+            for width in [CGFloat(200), 338] {
+                let png = render(PermissionRowsView(drawn: PermissionInputDrawing.text(base)), width: width, size: size).png
+                for v in variants {
+                    total += 1
+                    if render(PermissionRowsView(drawn: PermissionInputDrawing.text(v)), width: width, size: size).png == png {
+                        same += 1
+                        XCTFail("drew alike at \(width) pt, \(size): \(v)")
+                    }
+                }
+            }
+        }
+        print("item196-probe: identical images \(same) of \(total)")
+        XCTAssertEqual(same, 0)
+    }
+
+    /// Fix round 4, N2: the tool name follows the input's rule; a real "␣" draws as its code and refuses Allow.
+    func testTheToolNameMustBePrintableASCIIForAnAllow() async throws {
+        var request = try small()
+        XCTAssertNil(QuestionCardSend.allowRefusal(request))
+        for tool in ["Ba\u{0455}h", "Bash\u{200B}", "Bash\u{2423}", "\u{05D0}"] {
+            request.tool = tool
+            XCTAssertEqual(QuestionCardSend.allowRefusal(request)?.hasPrefix("The tool's name has characters"), true, tool)
+            let calls = RecordedQuestionCalls()
+            let allow = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls, [], "no signature and no reply")
+            XCTAssertEqual(allow.word, "Not sent")
+            _ = await QuestionCardSend.send(.deny, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls.first, "sign permission-deny \(request.target!)", "Deny still works")
+        }
+        XCTAssertEqual(PermissionInputDrawing.text("Bash\u{2423}"), "Bash<U+2423>")
+        XCTAssertEqual(PermissionInputDrawing.text("my tool"), "my\u{2423}tool")
     }
 
     func testReplyAndPendingAreBridgeVerbs() throws {

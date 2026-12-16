@@ -56,6 +56,16 @@ enum QuestionCardSend {
 
     static func notSent(_ line: String) -> Outcome { Outcome(word: "Not sent", line: line, done: false) }
 
+    /// `Bridge.allowRefusal`, and fix round 4 (N2): the tool name too must be printable ASCII, since the card draws it
+    /// and the owner signs for it.
+    static func allowRefusal(_ r: Bridge.PendingRequest) -> String? {
+        if let why = Bridge.allowRefusal(r) { return why }
+        if let tool = r.tool, !tool.unicodeScalars.allSatisfy(Bridge.printableASCII) {
+            return "The tool's name has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
+        }
+        return nil
+    }
+
     /// Builds the payload for exactly the request on the card, signs a permission decision for that request only,
     /// sends it once, and reads the bridge's reply.
     @MainActor
@@ -88,7 +98,7 @@ enum QuestionCardSend {
         case .allow, .deny:
             let allow = answer == .allow
             guard let request, request.job == job, request.isPermission else { return notSent("Nothing was sent.") }
-            if allow, let why = Bridge.allowRefusal(request) { return notSent(why) }
+            if allow, let why = allowRefusal(request) { return notSent(why) }
             let kind = allow ? Bridge.permissionAllowKind : Bridge.permissionDenyKind
             let target = Bridge.permissionTarget(job: request.job, requestID: request.requestId)
             let approval: [String: Any]
@@ -148,10 +158,10 @@ enum QuestionCardSend {
             good = Outcome(word: "Released", line: "Answer it on the Mac: the dialog shows there now.", done: true)
         case .allow:
             expected = "allow"
-            good = Outcome(word: "Allowed", line: "Allowed \(request.tool ?? "the tool") for task #\(request.job).", done: true)
+            good = Outcome(word: "Allowed", line: "Allowed \(PermissionInputDrawing.text(request.tool ?? "the tool")) for task #\(request.job).", done: true)
         case .deny:
             expected = "deny"
-            good = Outcome(word: "Denied", line: "Denied \(request.tool ?? "the tool") for task #\(request.job).", done: true)
+            good = Outcome(word: "Denied", line: "Denied \(PermissionInputDrawing.text(request.tool ?? "the tool")) for task #\(request.job).", done: true)
         case .plain:
             return unsure
         }
@@ -159,15 +169,20 @@ enum QuestionCardSend {
     }
 }
 
-/// Fix round 3 (B2): how the card draws a permission input. A space at a wrap point draws as nothing, so
-/// `rm -rf ~/ aaaa...` (two arguments) and `rm -rf ~/aaaa...` (one) laid out row for row the same. Every space is
-/// drawn as a dimmed middle dot, which is not printable ASCII, so it can never be read as a character of an input
-/// that can be allowed (Allow is offered only for printable ASCII). Every other scalar outside printable ASCII is
-/// drawn as `<U+XXXX>` (`Bridge.visibleInput`), so a real middle dot in an input draws as `<U+00B7>`, never as `·`.
-/// Two printable ASCII inputs that differ in any character therefore draw differently, and nothing in a drawn
-/// input is whitespace that a wrap could hide.
+/// How the card draws a permission input and its tool name.
+///
+/// Fix round 3 (B2): a space at a wrap point draws as nothing, so `rm -rf ~/ aaaa...` (two arguments) and
+/// `rm -rf ~/aaaa...` (one) drew alike. Every space is drawn as a dimmed open box "␣" (U+2423), which is not printable
+/// ASCII, so it can never be read as a character of an input that can be allowed (Allow is offered only for printable
+/// ASCII). Every other scalar outside printable ASCII is drawn as `<U+XXXX>` (`Bridge.visibleInput`), so a real "␣" in
+/// an input draws as `<U+2423>`.
+///
+/// Fix round 4 (B3): a wrapping Text hyphenates inside a word, and the added "-" is the same glyph as a real one. The
+/// card now cuts the drawn text into rows itself, by character count (the font is monospaced), and draws each row as
+/// one Text that cannot wrap, hyphenate or truncate. A row that would not fit scrolls sideways instead of changing.
+/// So every drawn row is a run of the drawn text, the rows joined are the drawn text, and nothing else is drawn.
 enum PermissionInputDrawing {
-    static let space: Character = "\u{00B7}"
+    static let space: Character = "\u{2423}"
 
     /// The characters the card draws.
     static func text(_ input: String) -> String {
@@ -175,15 +190,78 @@ enum PermissionInputDrawing {
     }
 
     /// `text`, with each space mark dimmed so it reads as a mark and not as part of a word.
-    static func attributed(_ input: String) -> AttributedString {
+    static func attributed(_ drawn: String) -> AttributedString {
         var out = AttributedString()
-        var mark = AttributedString(String(space))
-        mark.foregroundColor = Theme.textTertiary
-        for (i, part) in Bridge.visibleInput(input).split(separator: " ", omittingEmptySubsequences: false).enumerated() {
-            if i > 0 { out += mark }
+        for (i, part) in drawn.split(separator: space, omittingEmptySubsequences: false).enumerated() {
+            if i > 0 {
+                var mark = AttributedString(String(space))
+                mark.foregroundColor = Theme.textTertiary
+                out += mark
+            }
             out += AttributedString(String(part))
         }
         return out
+    }
+
+    /// The card's monospaced font for a text style at a Dynamic Type size.
+    static func font(_ style: UIFont.TextStyle, weight: UIFont.Weight = .regular, size: DynamicTypeSize) -> UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        return UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize,
+                                           weight: weight)
+    }
+
+    /// The widest advance of any character the card can draw: printable ASCII (one width, monospaced) and the space
+    /// mark (which may come from a fallback font).
+    static func advance(_ font: UIFont) -> CGFloat {
+        ["M", "W", "_", String(space)].map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? font.pointSize
+    }
+
+    /// Characters per row for a width: at least 1.
+    static func perRow(width: CGFloat, font: UIFont) -> Int {
+        max(1, Int((width / advance(font)).rounded(.down)))
+    }
+
+    /// The drawn text cut into rows of `perRow` characters; joined, they are the drawn text.
+    static func rows(_ drawn: String, perRow: Int) -> [String] {
+        let chars = Array(drawn), n = max(1, perRow)
+        guard !chars.isEmpty else { return [""] }
+        return stride(from: 0, to: chars.count, by: n).map { String(chars[$0..<min($0 + n, chars.count)]) }
+    }
+}
+
+/// Drawn text (`PermissionInputDrawing.text`) in rows the card controls: each row one Text that never wraps,
+/// hyphenates or truncates, inside a sideways scroll so a row that does not fit scrolls rather than changes.
+struct PermissionRowsView: View {
+    let drawn: String
+    var style: UIFont.TextStyle = .footnote
+    var weight: UIFont.Weight = .regular
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let font = PermissionInputDrawing.font(style, weight: weight, size: typeSize)
+        VStack(alignment: .leading, spacing: 0) {
+            if width > 0 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        let rows = PermissionInputDrawing.rows(drawn, perRow: PermissionInputDrawing.perRow(width: width, font: font))
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            Text(PermissionInputDrawing.attributed(row))
+                                .font(Font(font))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .textSelection(.enabled)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: drawn))
     }
 }
 
@@ -327,14 +405,13 @@ struct QuestionCardView: View {
     // MARK: A permission request
 
     @ViewBuilder private func permission(_ request: Bridge.PendingRequest) -> some View {
-        let refusal = Bridge.allowRefusal(request)
-        Text(verbatim: "Task #\(request.job) asks to use \(request.tool ?? "a tool")").font(.appHeadline)
+        let refusal = QuestionCardSend.allowRefusal(request)
+        Text(verbatim: "Task #\(request.job) asks to use").font(.appHeadline)
+        PermissionRowsView(drawn: PermissionInputDrawing.text(request.tool ?? "a tool"), style: .headline, weight: .semibold)
         Text(verbatim: (request.inputCut == false ? "Input, in full" : "Start of the input")
              + ((request.input ?? "").contains(" ") ? ", \(PermissionInputDrawing.space) marks a space" : ""))
             .font(.appFootnote).foregroundStyle(Theme.textSecondary)
-        Text(PermissionInputDrawing.attributed(request.input ?? ""))
-            .font(.system(.footnote, design: .monospaced))
-            .textSelection(.enabled)
+        PermissionRowsView(drawn: PermissionInputDrawing.text(request.input ?? ""))
             .padding(Theme.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
@@ -421,6 +498,7 @@ struct QuestionCardView: View {
     private func read() async {
         outcome = nil
         picks = [:]
+        text = ""
         phase = .reading
         do {
             let list = Bridge.requests(try await calls.pending(), job: target.job)
