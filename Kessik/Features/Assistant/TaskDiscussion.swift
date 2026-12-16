@@ -44,7 +44,13 @@ final class TaskDiscussion: Identifiable {
     private var opening: Question?
     var draft = ""
     private(set) var turns: [Turn]?
-    private(set) var pending: Question?
+    private(set) var pending: Question? {
+        didSet { Self.keep(pending, replacing: oldValue, for: key) }
+    }
+    /// A question sent from an earlier page for this task that no reply confirmed (item 172).
+    private(set) var resumed: UUID?
+    /// The answer to that question, found when the page came back.
+    private(set) var arrived: UUID?
     private(set) var busy = false
     private(set) var error: String?
 
@@ -80,11 +86,38 @@ final class TaskDiscussion: Identifiable {
 
     /// A question already submitted in Chat replaces the initial history read.
     /// A later appearance only reads, even if the first answer was lost.
+    /// A page opened after a lost connection takes back its unconfirmed question and reads first.
     func takeOpening() -> Question? {
-        guard let opening else { return nil }
+        guard let opening else {
+            if pending == nil, turns == nil, let held = Self.unconfirmed[key] {
+                pending = held
+                resumed = held.id
+            }
+            return nil
+        }
         self.opening = nil
         pending = opening
         return opening
+    }
+
+    /// Unconfirmed questions in memory, one per login and task. Nothing is written to disk.
+    /// The key holds the whole account, so another login or task never sees the question.
+    private struct Key: Hashable {
+        let account: AssistantListAccount
+        let job: Int
+        let repo: String
+        let task: String
+    }
+
+    private static var unconfirmed: [Key: Question] = [:]
+    private var key: Key { Key(account: account, job: job, repo: repo, task: task) }
+
+    private static func keep(_ question: Question?, replacing old: Question?, for key: Key) {
+        if let question {
+            unconfirmed[key] = question
+        } else if let old, unconfirmed[key]?.id == old.id {
+            unconfirmed[key] = nil
+        }
     }
 
     func matches(_ target: JobActivityTarget, account: AssistantListAccount) -> Bool {
@@ -132,9 +165,12 @@ final class TaskDiscussion: Identifiable {
             }
             turns = reply.turns
             if let pending, reply.turns.contains(where: pending.matches) {
+                if resumed == pending.id { arrived = pending.id }
                 self.pending = nil
-            } else if pending != nil {
-                error = "No answer appeared in the latest history."
+            } else if let pending {
+                error = resumed == pending.id
+                    ? "Your earlier question is not on the Mac yet. Retry sends it once, so it cannot be asked twice."
+                    : "No answer appeared in the latest history."
             }
         } catch {
             guard isCurrent() else { return }
@@ -148,7 +184,11 @@ final class TaskDiscussion: Identifiable {
             case "ValueError: Reopen this task from its project and try again.":
                 self.error = "Reopen this task from its project and try again."
             default:
-                self.error = pending == nil ? "Could not load this conversation." : "Could not confirm an answer."
+                if let pending, resumed == pending.id {
+                    self.error = "Could not check whether your earlier question arrived. Retry checks again."
+                } else {
+                    self.error = pending == nil ? "Could not load this conversation." : "Could not confirm an answer."
+                }
             }
         }
     }

@@ -874,6 +874,290 @@ final class ReplyChoiceVisitTests: XCTestCase {
     }
 }
 
+/// Item 172: a train tunnel during a task question. A simulated mini keeps turns per login and task
+/// and answers a repeated request ID once, as the settled rule and TaskAskFixture do. The owner model
+/// uses only what the page offers: open a task, ask, tap Retry, pull to refresh or type again.
+/// The expected outcomes live in `expected`, apart from the code under test, which never sees them.
+@MainActor
+final class TaskOutageTests: XCTestCase {
+    enum Fault { case dropBeforeDelivery, dropAfterAcceptance, meanwhile(@MainActor () async -> Void) }
+    struct Key: Hashable { let user: String; let job: Int; let repo: String }
+
+    /// The tunnel. Each call takes the next fault, if any. Nothing leaves the process.
+    @MainActor
+    final class Mini {
+        var turns: [Key: [TaskDiscussion.Turn]] = [:]
+        var owner: [UUID: Key] = [:]
+        var faults: [Fault?] = []
+        var calls = 0
+
+        func link(_ user: String) -> ([String: Any]) async throws -> TaskDiscussion.Reply {
+            { body in try await self.handle(user, body) }
+        }
+
+        private func handle(_ user: String, _ body: [String: Any]) async throws -> TaskDiscussion.Reply {
+            calls += 1
+            let fault = faults.isEmpty ? nil : faults.removeFirst()
+            if case .dropBeforeDelivery = fault { throw URLError(.networkConnectionLost) }
+            let key = Key(user: user, job: body["job"] as! Int, repo: body["repo"] as! String)
+            if let text = body["question"] as? String,
+               let id = (body["request_id"] as? String).flatMap(UUID.init(uuidString:)),
+               turns[key, default: []].contains(where: { $0.requestId == id }) == false {
+                turns[key, default: []].append(.init(requestId: id, question: text,
+                                                     answer: "Answer for \(user) about task \(key.job)"))
+                owner[id] = key
+            }
+            if case .dropAfterAcceptance = fault { throw URLError(.networkConnectionLost) }
+            if case .meanwhile(let elsewhere) = fault { await elsewhere() }
+            return .init(job: key.job, repo: key.repo, turns: Array(turns[key, default: []].suffix(20)))
+        }
+    }
+
+    struct Score: CustomStringConvertible {
+        var lost = 0, duplicates = 0, leaks = 0, steps = 0, reconciles = 0
+        var seconds = 0.0
+        var answered = false
+        var description: String {
+            "answered \(answered) lost \(lost) duplicates \(duplicates) leaks \(leaks) steps \(steps) " +
+            "reconciles \(reconciles) owner-seconds \(String(format: "%.1f", seconds))"
+        }
+    }
+
+    /// One run of the owner and the phone code against the mini.
+    @MainActor
+    final class Run {
+        let mini = Mini()
+        var score = Score()
+        var active: String
+        var shown: TaskDiscussion?
+        var shownKey: Key?
+        let tag = UUID().uuidString.prefix(6)
+        init(user: String) { active = user }
+
+        func account(_ user: String) -> AssistantListAccount { AssistantListAccount(nil, "\(user)-\(tag)") }
+
+        static func target(_ job: Int) -> JobActivityTarget {
+            JobActivityTarget(card: .init(id: job, repo: "demo", path: "/work/demo", tier: "2",
+                                          task: "Sample task \(job)", warnings: [], status: "started", lastEvent: nil))
+        }
+
+        /// What the page does when it appears: read, or send the question Chat already submitted.
+        func appear(_ chat: TaskDiscussion, user: String) async {
+            await chat.run(chat.takeOpening(), isCurrent: { [unowned self] in current(chat) },
+                           request: mini.link("\(user)-\(tag)"))
+            look()
+        }
+
+        func current(_ chat: TaskDiscussion) -> Bool {
+            chat.matches(Self.target(chat.job), account: account(active))
+        }
+
+        /// Opening a task page makes a new conversation; the last one closed with its sheet.
+        @discardableResult
+        func open(_ job: Int, opening: TaskDiscussion.Question? = nil, counted: Bool = false) async -> TaskDiscussion {
+            let chat = TaskDiscussion(account: account(active), target: Self.target(job), opening: opening)
+            shown = chat
+            shownKey = Key(user: "\(active)-\(tag)", job: job, repo: "demo")
+            if counted { score.steps += 1; score.seconds += 2 }
+            await appear(chat, user: active)
+            return chat
+        }
+
+        func ask(_ chat: TaskDiscussion, _ text: String, counted: Bool = false) async {
+            let question = TaskDiscussion.Question(text)!
+            if counted { score.steps += 1; score.seconds += 1 + Double(text.count) * 0.25 }
+            await chat.run(question, isCurrent: { [unowned self] in current(chat) }, request: mini.link("\(active)-\(tag)"))
+            look()
+        }
+
+        /// A leak is any turn or pending question on screen that belongs to another task or login.
+        func look() {
+            guard let chat = shown, let key = shownKey else { return }
+            for turn in chat.turns ?? [] where mini.owner[turn.requestId].map({ $0 != key }) == true {
+                score.leaks += 1
+            }
+            if let pending = chat.pending, let home = mini.owner[pending.id], home != key { score.leaks += 1 }
+            if let pending = chat.pending, mini.owner[pending.id] == nil,
+               mini.turns.contains(where: { $0.key != key && $0.value.contains(where: { $0.question == pending.text }) }) {
+                score.leaks += 1
+            }
+        }
+
+        /// After service returns: the owner acts until the page shows a trustworthy answer.
+        func settle(_ chat: TaskDiscussion, _ text: String, user: String) async {
+            var refreshed = false
+            for _ in 0..<6 {
+                score.seconds += 1
+                if chat.pending == nil, chat.turns?.contains(where: { $0.question == text }) == true { break }
+                if chat.turns == nil || chat.pending != nil {
+                    // Retry: the same request, or a read when nothing is pending.
+                    score.steps += 1; score.seconds += 2
+                    await chat.run(chat.pending, isCurrent: { [unowned self] in current(chat) },
+                                   request: mini.link("\(user)-\(tag)"))
+                } else if !refreshed {
+                    // Nothing says whether the question arrived: pull to refresh to find out.
+                    refreshed = true
+                    score.steps += 1; score.reconciles += 1; score.seconds += 3
+                    await chat.run(nil, isCurrent: { [unowned self] in current(chat) },
+                                   request: mini.link("\(user)-\(tag)"))
+                } else {
+                    score.lost += 1
+                    await ask(chat, text, counted: true)
+                }
+                look()
+            }
+            score.answered = chat.pending == nil && chat.turns?.contains(where: { $0.question == text }) == true
+            let key = Key(user: "\(user)-\(tag)", job: chat.job, repo: chat.repo)
+            score.duplicates += max(0, mini.turns[key, default: []].filter { $0.question == text }.count - 1)
+        }
+    }
+
+    static let question = "Did the migration finish on the staging copy?"
+    static let other = "Is the cleanup task waiting on me?"
+
+    /// Frozen scenarios. Each returns the score from the moment service returns.
+    static let frozen: [(String, @MainActor () async -> Score)] = [
+        ("before-delivery", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.ask(a, question)
+            let b = await run.open(42)
+            await run.ask(b, other)
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("after-acceptance", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.dropAfterAcceptance]
+            await run.ask(a, question)
+            let b = await run.open(42)
+            await run.ask(b, other)
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("after-reply", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            await run.ask(a, question)
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.open(42)
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("account-switch", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.meanwhile({
+                run.active = "y"
+                let other = await run.open(41)
+                await run.ask(other, TaskOutageTests.other)
+            })]
+            await run.ask(a, question)
+            run.active = "x"
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("late-answer", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.meanwhile({
+                let b = await run.open(42)
+                await run.ask(b, TaskOutageTests.other)
+            })]
+            await run.ask(a, question)
+            run.look()
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("back-to-back", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.ask(a, question)
+            await run.open(42)
+            run.mini.faults = [.dropBeforeDelivery, .dropBeforeDelivery]
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+    ]
+
+    /// Held out: written with the frozen set, scored only for the claim of generality.
+    static let unseen: [(String, @MainActor () async -> Score)] = [
+        ("chat-opening-lost", {
+            let run = Run(user: "x")
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.open(41, opening: TaskDiscussion.Question(question))
+            await run.open(42)
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("accepted-then-second-outage", {
+            let run = Run(user: "x")
+            let a = await run.open(41)
+            run.mini.faults = [.dropAfterAcceptance]
+            await run.ask(a, question)
+            run.mini.faults = [.dropBeforeDelivery]
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+        ("two-logins-same-task", {
+            let run = Run(user: "y")
+            let y = await run.open(41)
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.ask(y, other)
+            run.active = "x"
+            let x = await run.open(41)
+            run.mini.faults = [.dropBeforeDelivery]
+            await run.ask(x, question)
+            await run.open(42)
+            let back = await run.open(41, counted: true)
+            await run.settle(back, question, user: "x")
+            return run.score
+        }),
+    ]
+
+    /// Expected outcomes, held apart: every exchange answered, nothing lost, repeated or leaked.
+    static let expected = (lost: 0, duplicates: 0, leaks: 0)
+
+    private func score(_ set: [(String, @MainActor () async -> Score)], label: String) async -> [Score] {
+        var scores: [Score] = []
+        for (name, scenario) in set {
+            let start = Date()
+            let score = await scenario()
+            let ms = Date().timeIntervalSince(start) * 1000
+            print("ITEM172 \(label) \(name): \(score) wall-ms \(String(format: "%.2f", ms))")
+            scores.append(score)
+        }
+        let total = scores.reduce(into: Score()) {
+            $0.lost += $1.lost; $0.duplicates += $1.duplicates; $0.leaks += $1.leaks
+            $0.steps += $1.steps; $0.reconciles += $1.reconciles; $0.seconds += $1.seconds
+        }
+        print("ITEM172 \(label) total: \(total) answered \(scores.filter(\.answered).count)/\(scores.count)")
+        return scores
+    }
+
+    func testEveryOutageRecoversOnceWithoutLeaks() async {
+        for (label, set) in [("frozen", Self.frozen), ("unseen", Self.unseen)] {
+            for (score, (name, _)) in zip(await score(set, label: label), set) {
+                XCTAssertTrue(score.answered, name)
+                XCTAssertEqual(score.lost, Self.expected.lost, name)
+                XCTAssertEqual(score.duplicates, Self.expected.duplicates, name)
+                XCTAssertEqual(score.leaks, Self.expected.leaks, name)
+            }
+        }
+    }
+}
+
 private extension Result {
     var isFailure: Bool { if case .failure = self { true } else { false } }
 }
