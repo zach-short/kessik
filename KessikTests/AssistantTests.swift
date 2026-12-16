@@ -387,6 +387,11 @@ final class AssistantTests: XCTestCase {
 
     /// Runs the guard's own command on this machine's Python, as the admin login would.
     private func runGuard(_ folder: URL, since: Date? = nil) throws -> (output: String, report: JobGitGuard.Report?) {
+        let text = try runCommand(JobGitGuard.command(path: folder.path, since: since))
+        return (text, JobGitGuard.parse(text))
+    }
+
+    private func runCommand(_ command: String) throws -> String {
         var fds: [Int32] = [0, 0]
         XCTAssertEqual(pipe(&fds), 0)
         var actions: posix_spawn_file_actions_t?
@@ -394,8 +399,8 @@ final class AssistantTests: XCTestCase {
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_adddup2(&actions, fds[1], 1)
         posix_spawn_file_actions_addclose(&actions, fds[0])
-        let argv = ["/bin/sh", "-c", JobGitGuard.command(path: folder.path, since: since)].map { strdup($0) } + [nil]
-        let envp = ["PATH=/usr/bin:/bin", "HOME=" + folder.path].map { strdup($0) } + [nil]
+        let argv = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+        let envp = ["PATH=/usr/bin:/bin", "HOME=" + NSTemporaryDirectory()].map { strdup($0) } + [nil]
         defer { (argv + envp).forEach { free($0) } }
         var pid: pid_t = 0
         let spawned = posix_spawn(&pid, "/bin/sh", &actions, nil, argv, envp)
@@ -411,8 +416,7 @@ final class AssistantTests: XCTestCase {
         close(fds[0])
         var status: Int32 = 0
         waitpid(pid, &status, 0)
-        let text = String(decoding: output, as: UTF8.self)
-        return (text, JobGitGuard.parse(text))
+        return String(decoding: output, as: UTF8.self)
     }
 
     func testGitGuardPassesAnOrdinaryRepo() throws {
@@ -482,6 +486,87 @@ final class AssistantTests: XCTestCase {
         let run = try runGuard(folder, since: Date().addingTimeInterval(3600))
         let report = try XCTUnwrap(run.report, run.output)
         XCTAssertEqual(report.findings.map(\.path), ["sub"])
+    }
+
+    /// Fix round 1, B-1: the Mac's volume ignores case, so `.GIT` or `.Git` answers git's lookup of `.git`.
+    func testGitGuardFlagsCaseFormsOfDotGit() throws {
+        let folder = try ordinaryRepo()
+        try put("gitdir: ../x\n", "sub/.GIT", in: folder)
+        try put("ref: refs/heads/main\n", "sub2/.Git/HEAD", in: folder)
+        let run = try runGuard(folder)
+        let report = try XCTUnwrap(run.report, run.output)
+        XCTAssertTrue(report.complete)
+        XCTAssertEqual(Set(report.findings.map { "\($0.kind.rawValue) \($0.path)" }), ["gitfile sub/.GIT", "gitdir sub2/.Git"])
+    }
+
+    /// Fix round 1, N1: a job folder whose own `.git` is a file has its git folder elsewhere, which is not read.
+    func testGitGuardReportsALinkedWorktreeAsUncheckedOnce() throws {
+        let folder = try guardFolder()
+        try put("gitdir: /elsewhere/.git/worktrees/a\n", ".git", in: folder)
+        try put("x\n", "README.md", in: folder)
+        let run = try runGuard(folder)
+        let report = try XCTUnwrap(run.report, run.output)
+        XCTAssertFalse(report.complete)
+        XCTAssertEqual(report.findings.map(\.path), [".git"], "reported once")
+    }
+
+    /// Fix round 1, N3: every way the check can stop short reads as incomplete, never as clean.
+    func testGitGuardIsIncompleteWhenItStopsShort() throws {
+        let missing = try XCTUnwrap(try runGuard(URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")).report)
+        XCTAssertFalse(missing.complete, "an error")
+        let folder = try ordinaryRepo()
+        let bytes = try XCTUnwrap(JobGitGuard.parse(try runCommand(JobGitGuard.command(path: folder.path, since: nil, limits: (1, 60)))))
+        XCTAssertFalse(bytes.complete, "the read limit")
+        let time = try XCTUnwrap(JobGitGuard.parse(try runCommand(JobGitGuard.command(path: folder.path, since: nil, limits: (1 << 28, 0)))))
+        XCTAssertFalse(time.complete, "the time limit")
+        let full = try XCTUnwrap(JobGitGuard.parse(try runCommand(JobGitGuard.command(path: folder.path, since: nil, limits: (1 << 28, 60)))))
+        XCTAssertTrue(full.complete, "the same folder with room")
+
+        let many = try guardFolder()
+        for index in 0..<201 { try put("[core]\n\tpager = less\n", "c/\(index).cfg", in: many) }
+        let capped = try XCTUnwrap(try runGuard(many).report)
+        XCTAssertEqual(capped.findings.count, 200)
+        XCTAssertFalse(capped.complete, "more than 200 findings")
+    }
+
+    func testGitGuardIsIncompleteWhenAFileOrFolderCannotBeRead() throws {
+        let manager = FileManager.default
+        for closed in ["secret.cfg", "closed"] {
+            let folder = try ordinaryRepo()
+            if closed == "closed" { try put("[core]\n", "closed/a.cfg", in: folder) } else { try put("[core]\n", closed, in: folder) }
+            let url = folder.appendingPathComponent(closed)
+            try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+            addTeardownBlock { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path) }
+            let report = try XCTUnwrap(try runGuard(folder).report)
+            XCTAssertFalse(report.complete, closed)
+            XCTAssertEqual(report.findings.map(\.kind), [.unreadable], closed)
+        }
+    }
+
+    /// Fix round 1, N2: with a start time, any change to the root config is reported (a job's own tools cannot make one).
+    func testGitGuardReportsAChangedRootConfig() throws {
+        let report = try XCTUnwrap(try runGuard(try ordinaryRepo(), since: Date().addingTimeInterval(-3600)).report)
+        XCTAssertTrue(report.complete)
+        XCTAssertEqual(report.findings, [JobGitGuard.Finding(kind: .rootconfig, path: ".git/config", detail: "")])
+        XCTAssertTrue(JobGitGuard.words(report.findings[0]).contains("changed during the job"))
+    }
+
+    /// Fix round 1, N5: names and the gitfile line reach the owner as one visible line of at most 200 characters.
+    func testGitGuardShowsNamesAsOneVisibleLine() throws {
+        let folder = try ordinaryRepo()
+        try put("gitdir: ../x\u{1B}[2J\u{202E}" + String(repeating: "y", count: 300) + "\n", "we\nird/.git", in: folder)
+        let report = try XCTUnwrap(try runGuard(folder).report)
+        let finding = try XCTUnwrap(report.findings.first)
+        XCTAssertEqual(finding.path, "we?ird/.git")
+        XCTAssertTrue(finding.detail.hasPrefix("gitdir: ../x?[2J?yyy"), finding.detail)
+        XCTAssertLessThanOrEqual(finding.detail.count, 200)
+        let raw = JobGitGuard.Report(complete: true, checked: 1, findings: [
+            JobGitGuard.Finding(kind: .gitfile, path: "a\nb\u{1B}/.git", detail: "x\u{0}\u{2066}" + String(repeating: "z", count: 300))])
+        let summary = try XCTUnwrap(JobGitGuard.summary(raw, folder: "~/Developer/sample"))
+        let line = try XCTUnwrap(summary.split(separator: "\n").last)
+        XCTAssertTrue(line.hasPrefix("- a?b?/.git: "), String(line))
+        XCTAssertFalse(summary.unicodeScalars.contains { $0.value == 0x1B || $0.value == 0 || $0.value == 0x2066 })
+        XCTAssertEqual(summary.split(separator: "\n").count, 2)
     }
 
     func testGitGuardCommandQuotesThePathAndReadsOnly() {

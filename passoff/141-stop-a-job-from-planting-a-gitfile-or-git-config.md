@@ -35,3 +35,11 @@ Left owed:
 - Call the check when a job ends: Kessik/App/Shell.swift near the README verify (about line 1124), plus a recorded job start time. Neither is owned by this item.
 - Bridge jobs: add the same three rules to claude-home/jobs/settings.job.json (home-server board).
 - The owner's "Git glance" snippet (Kessik/Models/Models.swift:313) could take the safe options.
+
+### Fix round 1 (Deep review of 2237f6f)
+
+- B-1, case forms of `.git`: probe in a disposable repo with the shipped rules; writing `sub/.GIT` and `subb/.Git`, `mkdir sub2/.Git`, writing `.git/COMMONDIR` and the Write tool on `sub3/.GIT` were all denied, and commits still exit 0. No new rules were needed. The check now compares the name without case; a new test plants `sub/.GIT` and `sub2/.Git/`.
+- N1: a job folder whose own `.git` is a file is reported once and marked incomplete.
+- N3: an error, more than 200 findings, the time or read limit, and a file or folder that cannot be opened now each report incomplete. A missing index or hooks folder is normal and does not. The limits can be set from tests only.
+- N5: paths and the gitfile line show as one visible line (control and direction characters become `?`), at most 200 characters, in the script and again in Swift.
+- N2: with a start time, any change to the root `.git/config` is reported by name.
