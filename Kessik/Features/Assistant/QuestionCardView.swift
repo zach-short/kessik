@@ -56,13 +56,13 @@ enum QuestionCardSend {
 
     static func notSent(_ line: String) -> Outcome { Outcome(word: "Not sent", line: line, done: false) }
 
-    /// `Bridge.allowRefusal`, and fix round 4 (N2): the tool name too must be printable ASCII, since the card draws it
-    /// and the owner signs for it.
+    /// `Bridge.allowRefusal`, and fix round 4 (N2): the tool name too must be printable ASCII and not empty, since the
+    /// card draws it and the owner signs for it. This is the first layer; `Bridge.allowRefusal` (so `Bridge.mayAllow`
+    /// and `Bridge.permissionPayload`) holds the same rule as the second.
     static func allowRefusal(_ r: Bridge.PendingRequest) -> String? {
         if let why = Bridge.allowRefusal(r) { return why }
-        if let tool = r.tool, !tool.unicodeScalars.allSatisfy(Bridge.printableASCII) {
-            return "The tool's name has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
-        }
+        guard let tool = r.tool, !tool.isEmpty else { return Bridge.noToolLine }
+        if !tool.unicodeScalars.allSatisfy(Bridge.printableASCII) { return Bridge.toolCharactersLine }
         return nil
     }
 
@@ -243,7 +243,7 @@ struct PermissionRowsView: View {
         let font = PermissionInputDrawing.font(style, weight: weight, size: typeSize)
         VStack(alignment: .leading, spacing: 0) {
             if width > 0 {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         let rows = PermissionInputDrawing.rows(drawn, perRow: PermissionInputDrawing.perRow(width: width, font: font))
                         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -277,6 +277,18 @@ struct QuestionCardTarget: Identifiable, Equatable {
 }
 
 /// One card: the task, its oldest open request, and the controls for that request only.
+/// What the owner has picked or typed on the card, and the result of the last send. "Read again" (and the first
+/// read) clears all of it, so a reply typed for one request is never sent to the next.
+struct QuestionCardDraft: Equatable {
+    var picks: [Int: Set<Int>] = [:]
+    var text = ""
+    var outcome: QuestionCardSend.Outcome?
+
+    mutating func readAgain() {
+        self = QuestionCardDraft()
+    }
+}
+
 struct QuestionCardView: View {
     let target: QuestionCardTarget
     let calls: any QuestionCalls
@@ -293,10 +305,8 @@ struct QuestionCardView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var phase = Phase.reading
-    @State private var picks: [Int: Set<Int>] = [:]
-    @State private var text = ""
+    @State private var draft = QuestionCardDraft()
     @State private var sending = false
-    @State private var outcome: QuestionCardSend.Outcome?
 
     var body: some View {
         NavigationStack {
@@ -306,7 +316,7 @@ struct QuestionCardView: View {
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     content
-                    if let outcome { outcomeView(outcome) }
+                    if let outcome = draft.outcome { outcomeView(outcome) }
                 }
                 .padding(Theme.Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,7 +353,7 @@ struct QuestionCardView: View {
         }
     }
 
-    private var open: Bool { !sending && outcome == nil }
+    private var open: Bool { !sending && draft.outcome == nil }
 
     // MARK: A choice question
 
@@ -357,23 +367,23 @@ struct QuestionCardView: View {
                 }
                 Text(verbatim: q.question).font(.appHeadline)
                 ForEach(q.options.indices, id: \.self) { j in
-                    choiceRow(q.options[j], picked: picks[i]?.contains(j) == true) {
-                        var set = picks[i] ?? []
+                    choiceRow(q.options[j], picked: draft.picks[i]?.contains(j) == true) {
+                        var set = draft.picks[i] ?? []
                         if q.multi { if set.contains(j) { set.remove(j) } else { set.insert(j) } } else { set = [j] }
-                        picks[i] = set.isEmpty ? nil : set
+                        draft.picks[i] = set.isEmpty ? nil : set
                     }
                 }
             }
         }
         if open {
             Button {
-                Task { await send(.choice(picks), request) }
+                Task { await send(.choice(draft.picks), request) }
             } label: {
                 Text("Send answer").frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
-            .disabled((try? Bridge.choicePayload(request, picks: picks)) == nil)
-            replyField(limit: Bridge.freeTextMax, prompt: "Or answer in your own words") { await send(.text(text), request) }
+            .disabled((try? Bridge.choicePayload(request, picks: draft.picks)) == nil)
+            replyField(limit: Bridge.freeTextMax, prompt: "Or answer in your own words") { await send(.text(draft.text), request) }
             macButton(request)
         }
     }
@@ -449,15 +459,15 @@ struct QuestionCardView: View {
     @ViewBuilder private func plain(_ question: String) -> some View {
         Text(verbatim: question).font(.appHeadline)
         if open {
-            replyField(limit: Bridge.plainMax, prompt: "Reply to task \(target.job)") { await send(.plain(text), nil) }
+            replyField(limit: Bridge.plainMax, prompt: "Reply to task \(target.job)") { await send(.plain(draft.text), nil) }
         }
     }
 
     private func replyField(limit: Int, prompt: String, action: @escaping () async -> Void) -> some View {
-        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+        let count = draft.text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
         return VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .bottom, spacing: Theme.Space.s) {
-                TextField(prompt, text: $text)
+                TextField(prompt, text: $draft.text)
                     .font(.appBody)
                     .submitLabel(.send)
                     .onSubmit { if count > 0 && count <= limit { Task { await action() } } }
@@ -496,9 +506,7 @@ struct QuestionCardView: View {
     // MARK: Calls
 
     private func read() async {
-        outcome = nil
-        picks = [:]
-        text = ""
+        draft.readAgain()
         phase = .reading
         do {
             let list = Bridge.requests(try await calls.pending(), job: target.job)
@@ -521,7 +529,7 @@ struct QuestionCardView: View {
     private func send(_ answer: QuestionCardSend.Answer, _ request: Bridge.PendingRequest?) async {
         guard open else { return }
         sending = true
-        outcome = await QuestionCardSend.send(answer, request: request, job: target.job, calls: calls)
+        draft.outcome = await QuestionCardSend.send(answer, request: request, job: target.job, calls: calls)
         sending = false
     }
 }

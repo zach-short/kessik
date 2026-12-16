@@ -1408,6 +1408,77 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(PermissionInputDrawing.text("my tool"), "my\u{2423}tool")
     }
 
+    /// Polish (N2, N3): the tool rule holds in `Bridge` too (`mayAllow`, `permissionPayload`), not only on the card, and
+    /// an empty or missing tool name gives no Allow at either layer. Deny still signs and builds.
+    func testANamelessOrNonASCIIToolGetsNoAllowAtEitherLayer() async throws {
+        var request = try small()
+        let target = try XCTUnwrap(request.target)
+        let allowSigned: [String: Any] = ["kind": Bridge.permissionAllowKind, "target": target, "sig": "x"]
+        let denySigned: [String: Any] = ["kind": Bridge.permissionDenyKind, "target": target, "sig": "x"]
+        XCTAssertTrue(Bridge.mayAllow(request))
+        XCTAssertEqual(try Bridge.permissionPayload(request, allow: true, approval: allowSigned)["permission"] as? String, "allow")
+        let cases: [(String?, String)] = [("", Bridge.noToolLine), (nil, Bridge.noToolLine),
+                                          ("Ba\u{0455}h", Bridge.toolCharactersLine), ("Bash\u{200B}", Bridge.toolCharactersLine),
+                                          ("Bash\u{2423}", Bridge.toolCharactersLine), ("Bash\n", Bridge.toolCharactersLine)]
+        for (tool, line) in cases {
+            request.tool = tool
+            let name = String(describing: tool)
+            // The second layer, alone.
+            XCTAssertEqual(Bridge.allowRefusal(request), line, name)
+            XCTAssertFalse(Bridge.mayAllow(request), name)
+            XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true, approval: allowSigned), name)
+            XCTAssertEqual(try Bridge.permissionPayload(request, allow: false, approval: denySigned)["permission"] as? String, "deny")
+            // The card and its send.
+            XCTAssertEqual(QuestionCardSend.allowRefusal(request), line, name)
+            let calls = RecordedQuestionCalls()
+            let allow = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls, [], "no signature and no reply: \(name)")
+            XCTAssertEqual(allow.word, "Not sent")
+            XCTAssertEqual(allow.line, line)
+            _ = await QuestionCardSend.send(.deny, request: request, job: 7, calls: calls)
+            XCTAssertEqual(calls.calls.first, "sign permission-deny \(target)", "Deny still works: \(name)")
+        }
+    }
+
+    /// Polish (N4): "Read again" clears the typed reply, the picks and the last result, so a reply typed for one
+    /// request is never sent to the next.
+    func testReadAgainClearsTheTypedReply() {
+        var draft = QuestionCardDraft()
+        draft.text = "use SwiftUI"
+        draft.picks = [0: [1]]
+        draft.outcome = QuestionCardSend.notSent("Nothing was sent.")
+        draft.readAgain()
+        XCTAssertEqual(draft.text, "")
+        XCTAssertEqual(draft.picks, [:])
+        XCTAssertNil(draft.outcome)
+        XCTAssertEqual(draft, QuestionCardDraft())
+    }
+
+    /// Polish (N1): the rows' sideways scroll shows its indicator, so a row that ever did not fit would show that it
+    /// scrolls.
+    @MainActor
+    func testTheRowsShowTheSidewaysScrollIndicator() {
+        let host = UIHostingController(rootView: PermissionRowsView(drawn: "ls\u{2423}-la").frame(width: 300))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { window.windowScene = scene }
+        window.rootViewController = host
+        window.isHidden = false
+        var scrolls: [UIScrollView] = []
+        for _ in 0..<4 {
+            host.view.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        func walk(_ v: UIView) {
+            if let scroll = v as? UIScrollView { scrolls.append(scroll) }
+            v.subviews.forEach(walk)
+        }
+        walk(host.view)
+        window.isHidden = true
+        XCTAssertFalse(scrolls.isEmpty, "the rows sit in a scroll view")
+        XCTAssertTrue(scrolls.allSatisfy(\.showsHorizontalScrollIndicator))
+    }
+
     func testReplyAndPendingAreBridgeVerbs() throws {
         XCTAssertEqual(try Bridge.line("pending"), "pending")
         XCTAssertThrowsError(try Bridge.line("reply"), "a bare reply is a bad request")

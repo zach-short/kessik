@@ -1153,7 +1153,20 @@ extension Bridge {
               r.target == permissionTarget(job: r.job, requestID: r.requestId) else {
             return "Kessik could not check that this is the whole input, so you can allow it only on the Mac. Deny still works here."
         }
+        // Polish (the second layer of fix round 4's N2; the card's `QuestionCardSend.allowRefusal` is the first): the
+        // tool's name is drawn on the card and signed for, so it follows the input's rule, and it must not be empty.
+        if let why = toolRefusal(r.tool) { return why }
         return nil
+    }
+
+    static let noToolLine = "The request names no tool, so you can allow it only on the Mac. Deny still works here."
+    static let toolCharactersLine =
+        "The tool's name has characters that may not show as they run, so you can allow it only on the Mac. Deny still works here."
+
+    /// Why a tool name rules out an Allow: missing or empty, or holding a scalar outside printable ASCII. Nil when fine.
+    static func toolRefusal(_ tool: String?) -> String? {
+        guard let tool, !tool.isEmpty else { return noToolLine }
+        return tool.unicodeScalars.allSatisfy(printableASCII) ? nil : toolCharactersLine
     }
 
     static func mayAllow(_ r: PendingRequest) -> Bool { allowRefusal(r) == nil }
@@ -1171,9 +1184,10 @@ extension Bridge {
     /// The only scalars an input that can be allowed holds: printable ASCII, U+0020 to U+007E.
     static func printableASCII(_ scalar: Unicode.Scalar) -> Bool { (0x20...0x7E).contains(scalar.value) }
 
-    /// The input as the card draws it: every scalar outside printable ASCII as a visible `<U+XXXX>`, so nothing in it
-    /// draws as nothing, turns the text around or looks like another letter. An input that can be allowed is drawn
-    /// unchanged, since it holds none.
+    /// The input with every scalar outside printable ASCII written as a visible `<U+XXXX>`, so nothing in it draws as
+    /// nothing, turns the text around or looks like another letter. This function leaves an input that can be allowed
+    /// unchanged, since it holds none; the card then draws each space as "␣" (`PermissionInputDrawing`) in rows it
+    /// cuts itself (`PermissionRowsView`), so what is on screen is not this string as is.
     static func visibleInput(_ input: String) -> String {
         var out = ""
         for scalar in input.unicodeScalars {
