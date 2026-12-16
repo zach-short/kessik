@@ -28,7 +28,7 @@ struct Question {
         "guide", "manual", "documentation", "docs", "doc", "runbook", "reference", "section",
         "page", "article", "instructions", "remedy", "solution", "fix", "fixing", "resolve",
         "resolution", "troubleshoot", "recommend", "suggest", "advice", "matching", "related",
-        "match", "corresponding", "relevant", "explain", "explanation", "why"
+        "match", "matches", "matched", "corresponding", "relevant", "explain", "explanation", "why"
     ]
     static let terminal: Set<String> = ["iterm2", "iterm", "terminal", "console", "log", "logs", "output"]
     static let browser: Set<String> = ["chrome", "browser"]
@@ -49,7 +49,10 @@ struct Question {
         "claude", "chatgpt", "summarize", "summary", "everything", "like", "specific", "details",
         "pass", "passes", "passing", "passed", "not", "didn", "t", "run", "previous", "back", "screen",
         "listed", "shows", "shown", "exactly", "just", "right", "part", "info", "information", "reports",
-        "caused", "cause", "reason", "trying", "display", "visible"
+        "caused", "cause", "reason", "trying", "display", "visible", "entry", "entries", "concise",
+        "briefly", "both", "together", "include", "including", "combine", "plus", "correction",
+        "unsent", "preview", "reply", "response", "note", "drafting", "replied", "text",
+        "field", "empty", "conversation", "chat", "only", "keep", "leave", "pull", "recovery"
     ]
     static let vocabulary = failures.union(references).union(terminal).union(browser).union(search)
         .union(["check", "build", "test", "which", "please"])
@@ -77,7 +80,7 @@ struct Question {
     }
     var log: Bool { !words.isDisjoint(with: Self.terminal) }
     var guide: Bool {
-        !words.isDisjoint(with: Self.references.union(Self.browser)) ||
+        !words.isDisjoint(with: Self.references.union(Self.browser)) || (draft && words.contains("both")) ||
             text.matches(#"\b(?:what (?:should (?:i|we) (?:try|do)|next)|next steps?|how (?:can|do|should) (?:i|we) (?:repair|handle))\b"#)
     }
     var lookup: Bool {
@@ -138,5 +141,42 @@ struct Question {
         }
         let longest = candidates.map { $0.terms.count }.max()
         return candidates.filter { $0.terms.count == longest }
+    }
+}
+
+extension Question {
+    var latest: Bool {
+        !words.isDisjoint(with: ["last", "latest", "recent"]) || text.matches(#"\bjust (?:failed|broke|went wrong)\b"#)
+    }
+
+    var failureTopic: [String] {
+        guard guide || draft else { return topic }
+        let delimiters = ["?", ".", ",", " and ", " then ", " using ", " with ", " from "]
+        var clause = text
+        for delimiter in delimiters {
+            if let left = clause.components(separatedBy: delimiter).first,
+               left != clause, Question(left).failure {
+                clause = left
+            }
+        }
+        let names = Set(clause.terms)
+        return topic.filter(names.contains)
+    }
+}
+
+extension Source {
+    func matchingSections(for failure: String) -> [Int] {
+        let indices = sectionDetails?.keys.sorted() ?? Array(lines.indices)
+        let headings = indices.map { lines[$0] }
+        let hits = Set(Question.reference(for: failure, in: headings))
+        let found = indices.filter { hits.contains(lines[$0]) }
+        if !found.isEmpty { return found }
+        guard let details = sectionDetails, let name = Question.failureName(failure) else { return [] }
+        let terms = name.terms
+        guard !terms.isEmpty else { return [] }
+        return indices.filter { index in
+            guard let detail = details[index] else { return false }
+            return (" " + detail.terms.joined(separator: " ") + " ").contains(" " + terms.joined(separator: " ") + " ")
+        }
     }
 }

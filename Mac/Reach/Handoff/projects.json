@@ -1,14 +1,76 @@
 [
   {
     "name": "Example",
-    "terminal": ["PASS  Formatting", "FAIL  Export index", "PASS  Packaging"],
-    "chrome": ["Packaging", "Use a clean build.", "Export index", "Compare row counts before archiving."],
-    "fields": {"Claude": "", "ChatGPT": "Keep this existing draft."}
+    "terminal": [
+      "PASS  Formatting",
+      "FAIL  Export index",
+      "PASS  Packaging"
+    ],
+    "chrome": [
+      "Inputs",
+      "Confirm the source folder.",
+      "File naming",
+      "Keep the original extension.",
+      "Row order",
+      "Use the order in the input table.",
+      "Missing values",
+      "Leave blank values empty.",
+      "Format check",
+      "Confirm the expected date format.",
+      "Catalog IDs",
+      "Keep identifiers unchanged.",
+      "Formatting",
+      "Review column widths.",
+      "Archive",
+      "Store the manifest with the export.",
+      "Packaging",
+      "Use a clean build.",
+      "Export index",
+      "Compare row counts before archiving.",
+      "Release notes",
+      "List the affected reports."
+    ],
+    "fields": {
+      "Claude": "",
+      "ChatGPT": "Keep this existing draft."
+    },
+    "pairedGuide": true
   },
   {
     "name": "Orchard",
-    "terminal": ["PASS  Export index", "FAIL  Index refresh", "PASS  Formatting"],
-    "chrome": ["Index refresh", "Rebuild the catalog after changing the schema.", "Export index", "Check for missing records."],
-    "fields": {"Claude": "", "ChatGPT": ""}
+    "terminal": [
+      "PASS  Export index",
+      "FAIL  Index refresh",
+      "PASS  Formatting"
+    ],
+    "chrome": [
+      "Inputs",
+      "Confirm the source folder.",
+      "File naming",
+      "Keep the original extension.",
+      "Row order",
+      "Use the order in the input table.",
+      "Missing values",
+      "Leave blank values empty.",
+      "Format check",
+      "Confirm the expected date format.",
+      "Catalog IDs",
+      "Keep identifiers unchanged.",
+      "Formatting",
+      "Review column widths.",
+      "Archive",
+      "Store the manifest with the export.",
+      "Index refresh",
+      "Rebuild the catalog after changing the schema.",
+      "Export index",
+      "Check for missing records.",
+      "Release notes",
+      "List the affected reports."
+    ],
+    "fields": {
+      "Claude": "",
+      "ChatGPT": ""
+    },
+    "pairedGuide": true
   }
 ]

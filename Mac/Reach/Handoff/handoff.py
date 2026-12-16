@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import select
 import subprocess
 import sys
@@ -16,39 +15,31 @@ SCRIPT = (ROOT / "page.js").read_text()
 REQUEST = "Find the matching section and draft a question for Claude"
 
 
-def plan(history):
-    if not isinstance(history, list) or len(history) > 24:
+def plan(review):
+    if not isinstance(review, dict):
         return {"error": "Start a new review."}
-    requests = [REQUEST]
-    project = 0
-    for command in history:
-        if not isinstance(command, str) or len(command) > 160:
-            return {"error": "Use a short correction."}
-        words = " ".join(command.lower().strip(" .!?").split())
-        names = [p["name"].lower() for p in PROJECTS]
-        named = re.sub(r"^(?:switch to|use|change to|try) ", "", words)
-        if named in names or words in ("the other project", "other project", "switch projects"):
-            index = names.index(named) if named in names else 1 - project
-            if project != index:
-                requests.append("the other project")
-                project = index
-        elif named in ("chatgpt", "claude", "chatgpt instead", "claude instead"):
-            requests.append(named)
-        elif re.fullmatch(r"(omit|drop|remove|leave out) (the |that )?(line [12]|line|check|guide|section|detail|failure)", words):
-            phrase = words.replace("line 1", "check").replace("line 2", "section")
-            requests.append(phrase)
-        elif words in ("undo", "undo that") and len(requests) > 1:
-            return {"error": "Use the Undo button to restore the previous review."}
-        else:
-            return {"error": "Try the other project, omit the guide, or use Claude."}
-    data = dict(projects=PROJECTS, requests=requests)
-    result = subprocess.run([APP, "--json"], input=json.dumps(data).encode(), check=True,
-                            capture_output=True, timeout=5)
+    history = review.get("history")
+    guides = review.get("guides")
+    if not isinstance(history, list) or len(history) > 24 or not isinstance(guides, dict):
+        return {"error": "Start a new review."}
+    if any(not isinstance(q, str) or len(q.encode()) > 512 for q in history):
+        return {"error": "Use a shorter question."}
+    projects = []
+    for project in PROJECTS:
+        guide = guides.get(project["name"], project["chrome"])
+        if (not isinstance(guide, list) or not 2 <= len(guide) <= 400 or len(guide) % 2 or
+                any(not isinstance(line, str) or not line.strip() or len(line.encode()) > 1200 for line in guide)):
+            return {"error": "Use alternating headings and guidance lines."}
+        projects.append(dict(project, chrome=guide))
+    data = json.dumps(dict(projects=projects, requests=[REQUEST, *history])).encode()
+    if len(data) > 390000:
+        return {"error": "Choose a shorter test guide."}
+    result = subprocess.run([APP, "--json"], input=data, check=True, capture_output=True, timeout=5)
     answer = json.loads(result.stdout)[-1]
-    if not answer.get("body") or answer.get("destination") not in PROJECTS[project]["fields"]:
+    if answer.get("windowProposal") or (answer.get("destination") and not answer.get("confirmation")):
+        return {"error": "Use a check or guide from this test page."}
+    if not answer.get("body") and not answer["choices"] and not answer.get("partial"):
         return {"error": answer["status"]}
-    if answer["project"] != PROJECTS[project]["name"]:
-        return {"error": "Project changed. Start a new review."}
     return answer
 
 

@@ -33,6 +33,10 @@ button:focus-visible, input:focus, textarea:focus { outline:3px solid var(--blue
 #place { font-weight:600; padding:10px 17px }
 #source { background:light-dark(#f4f6f8,#12161b); padding:12px; border-radius:8px; font:14px/1.8 ui-monospace,monospace; white-space:pre-wrap }
 #source b { color:light-dark(#a6341e,#ffac91) }
+#guide { max-height:162px; overflow-y:auto; overflow-wrap:anywhere }
+#guideFile { width:100%; padding:4px; font-size:12px; margin:6px 0 }
+#choices { margin:8px 0 }
+#choices button { text-align:left; overflow-wrap:anywhere }
 #guide p { padding:4px 9px; color:var(--muted); border-left:3px solid var(--rule) }
 #guide .hit { color:var(--ink); background:var(--wash); border-color:var(--blue) }
 #preview { white-space:pre-wrap; margin:12px 0 16px; font-size:17px; line-height:1.6; overflow-wrap:anywhere }
@@ -61,16 +65,21 @@ label.selected textarea { border-color:var(--blue); color:var(--ink) }
 <div id="evidence">
 <h3>Check output</h3>
 <div id="source"></div>
-<h3>Build guide</h3>
+<h3 id="guideName">Build guide</h3>
 <div id="guide"></div>
 </div>
+<details><summary>Choose a test guide</summary>
+<small>Use a synthetic .txt file with a heading and one guidance line per entry. It stays in this test window.</small>
+<input id="guideFile" type="file" accept=".txt" aria-label="Select a synthetic guide">
+<button id="restore">Use sample guide</button></details>
 </section>
 <section class="panel">
 <h2 id="destination">Reading the check and guide...</h2>
 <p id="preview"></p>
-<label for="request">Change the draft</label>
-<div id="change"><input id="request" placeholder="Try the other project or omit line 2" spellcheck="false" autocomplete="off"><button id="update">Update</button></div>
+<label for="request">Ask a question or change the draft</label>
+<div id="change"><input id="request" placeholder="What does the guide say about the failure?" spellcheck="false" autocomplete="off"><button id="update">Update</button></div>
 <div class="row"><button id="other">Other project</button><button id="omit">Omit guide</button><button id="undo">Undo</button></div>
+<div id="choices" class="row"></div>
 <div id="actions" class="row"><button disabled id="place">Place draft</button><button id="again">Review again</button></div>
 <p id="status" role="status" aria-live="polite">Checking the destination...</p>
 </section>

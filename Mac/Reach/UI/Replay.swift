@@ -7,10 +7,17 @@ enum Replay {
             let name: String
             let terminal: [String]
             let chrome: [String]
+            let pairedGuide: Bool?
             var project: Project {
-                Project(name: name, sources: [
+                var guide = Source(app: .browser, title: "Guide", lines: chrome)
+                if pairedGuide == true {
+                    guide.sectionDetails = Dictionary(uniqueKeysWithValues: stride(from: 0, to: chrome.count, by: 2).map {
+                        ($0, chrome.indices.contains($0 + 1) ? chrome[$0 + 1] : "")
+                    })
+                }
+                return Project(name: name, sources: [
                     .terminal: Source(app: .terminal, title: "Terminal", lines: terminal),
-                    .browser: Source(app: .browser, title: "Guide", lines: chrome)
+                    .browser: guide
                 ])
             }
         }
@@ -26,6 +33,9 @@ enum Replay {
         let body: String?
         let section: String?
         let windowProposal: String?
+        let sectionIndex: Int?
+        let confirmation: String?
+        let partial: String?
     }
 
     static func run() throws {
@@ -40,7 +50,9 @@ enum Replay {
         let results = input.requests.map { query in
             turn.ask(query)
             return Output(project: turn.project.name, status: turn.status, choices: turn.choices,
-                          destination: turn.answer?.destination, body: turn.answer?.body, section: turn.answer?.section, windowProposal: turn.show?.rawValue)
+                          destination: turn.answer?.destination, body: turn.answer?.body, section: turn.answer?.section, windowProposal: turn.show?.rawValue,
+                          sectionIndex: turn.answer?.sectionIndex, confirmation: turn.review == nil ? nil : DraftReview.confirmation,
+                          partial: turn.partial)
         }
         FileHandle.standardOutput.write(try JSONEncoder().encode(results))
     }

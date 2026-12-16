@@ -1,0 +1,72 @@
+Workspace
+Choose the regional sample.
+Input format
+Use UTF-8 text for the sample.
+Import index
+Look for missing source names.
+Section order
+Group reports by region.
+Headings
+Keep a descriptive first row.
+Date labels
+Use the report date from the sample.
+Blank rows
+Leave intentionally blank cells intact.
+Name collisions
+Compare the full local file names.
+Import totals
+Count only the input rows.
+Page breaks
+Start each region on a new page.
+Preview size
+Use the full page view.
+Font check
+Inspect the numeric columns.
+Column alignment
+Line up decimal places.
+Sort order
+Keep the regional order stable.
+Table width
+Keep all labels visible.
+Summary
+Verify the subtotal per region.
+Round trip
+Compare the first and last records.
+Missing columns
+Check the sample header.
+Region identifiers
+Keep leading zeroes.
+Archive name
+Use the date and region.
+Index refresh
+Read the latest manifest.
+Temporary files
+Keep a separate working copy.
+Formatting
+Inspect the header row.
+Scale
+Check the totals in whole units.
+Export folder
+Use a distinct folder for each report.
+Export preview
+Check the last visible page.
+Index labels
+Use one label per region.
+Import history
+Keep the sample date visible.
+Page numbers
+Check the final page count.
+Report footer
+Include the local revision.
+Export status
+Review the last line of the log.
+Export index
+Count the rows in the regional file.
+Export manifest
+Compare the file names.
+Packaging
+Keep related files together.
+Release notes
+List the changed reports.
+Archive
+Keep the prior revision intact.

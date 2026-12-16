@@ -50,6 +50,7 @@ struct Answer: Equatable {
     var section: String?
     var sectionApp: Product?
     var detail: String?
+    var sectionIndex: Int?
     var question = true
     var canDraft: Bool {
         let evidence = [failure, section, detail].compactMap { $0 }.joined(separator: " ").key
@@ -65,6 +66,23 @@ struct Answer: Equatable {
                          "Next step: isolate the cause and rerun the check.")
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+struct DraftReview: Equatable {
+    let project: String
+    let destination: Product
+    let text: String
+    static let confirmation = "Place draft"
+
+    init?(_ answer: Answer?) {
+        guard let answer, answer.literal == nil, answer.canDraft,
+              answer.failure != nil || answer.sectionApp == .browser && answer.section != nil,
+              let name = answer.destination, let app = Product(rawValue: name), app.chat,
+              !answer.body.isEmpty, answer.body.utf8.count <= 8000 else { return nil }
+        project = answer.project
+        destination = app
+        text = answer.body
     }
 }
 
@@ -91,6 +109,8 @@ struct Conversation {
     }
     private var pending: Pending?
     private(set) var missingSource: Product?
+    private(set) var partial: String?
+    var review: DraftReview? { DraftReview(answer) }
     var choices: [String] { pending?.options ?? [] }
 
     init(_ projects: [Project]) { self.projects = projects }
@@ -98,6 +118,7 @@ struct Conversation {
         answer = nil
         pending = nil
         missingSource = nil
+        partial = nil
         show = nil
         last = ""
         omitted = []
@@ -113,6 +134,7 @@ struct Conversation {
         var q = request.key.trimmingCharacters(in: CharacterSet(charactersIn: "?.!"))
         show = nil
         missingSource = nil
+        partial = nil
         if Self.movieRequest(q) { stop("Select one test window in Reach to start a video."); return }
         if handleNote(request, q) { return }
         guard !q.isEmpty, q.utf8.count <= 512 else { stop("Use a short request."); return }
@@ -257,8 +279,11 @@ struct Conversation {
             return
         }
         let direct = intent.direct
-        let wantsReference = intent.guide && (intent.failure || direct.isEmpty)
-        let lookup = !intent.failure && !wantsReference && (intent.lookup || intent.guide || intent.log || intent.buildStatus)
+        let useSelection = intent.draft && !intent.failure && direct.isEmpty &&
+            previous?.sectionApp == .browser && previous?.section != nil && previous?.failure != nil
+        let wantsReference = !useSelection && intent.guide && (intent.failure || direct.isEmpty)
+        let lookup = !useSelection && !intent.failure && !wantsReference &&
+            (intent.lookup || intent.guide || intent.log || intent.buildStatus)
         let reuseFailure = wantsReference && !intent.failure && previous?.failure != nil
         let needsFailure = intent.failure || wantsReference || (intent.draft && !lookup && previous == nil)
         guard needsFailure || lookup || intent.draft else {
@@ -275,10 +300,10 @@ struct Conversation {
         } else if needsFailure {
             guard let terminal = source(.terminal) else { return }
             var failures = terminal.lines.filter { Question.failureName($0) != nil }
-            if intent.failure && !intent.topic.isEmpty {
-                failures = Question.matches(intent.topic, in: failures)
+            if intent.failure && !intent.failureTopic.isEmpty {
+                failures = Question.matches(intent.failureTopic, in: failures)
             }
-            if words.contains("latest") || words.contains("last") { failures = Array(failures.suffix(1)) }
+            if intent.latest { failures = Array(failures.suffix(1)) }
             if words.contains("first") { failures = Array(failures.prefix(1)) }
             guard let line = choose(failures, .terminal, q, selections) else { return }
             a.failure = line
@@ -286,14 +311,39 @@ struct Conversation {
         }
         if wantsReference || lookup {
             let app: Product = (intent.log || intent.buildStatus) && !intent.guide ? .terminal : .browser
-            guard let snapshot = source(app) else { return }
+            guard let snapshot = source(app) else {
+                preserveFailure(a.failure)
+                return
+            }
             let lines = snapshot.lines
             let candidates: [String]
             if wantsReference, let failure = a.failure {
-                let headings = snapshot.sectionDetails.map { details in
-                    lines.indices.filter { details[$0] != nil }.map { lines[$0] }
-                } ?? lines
-                candidates = Question.reference(for: failure, in: headings)
+                let matches = snapshot.matchingSections(for: failure)
+                let headings = matches.map { lines[$0] }
+                let duplicate = Set(headings).count != headings.count
+                let labels = matches.map { index -> String in
+                    guard duplicate, let detail = snapshot.sectionDetails?[index] else { return lines[index] }
+                    return lines[index] + " / " + String(detail.prefix(100))
+                }
+                guard let selection = choose(labels, .browser, q, selections),
+                      let position = labels.firstIndex(of: selection) else {
+                    preserveFailure(failure)
+                    return
+                }
+                let index = matches[position]
+                let detail = snapshot.sectionDetails?[index] ??
+                    (snapshot.sectionDetails == nil && lines.indices.contains(index + 1) ? lines[index + 1] : "")
+                if detail.trimmed.isEmpty && intent.draft {
+                    stop("The Chrome heading has no guidance. Choose a more complete guide.")
+                    preserveFailure(failure)
+                    return
+                }
+                a.section = lines[index]
+                a.sectionIndex = index
+                a.sectionApp = .browser
+                a.detail = detail.isEmpty ? nil : detail
+                selections[.browser] = selection
+                candidates = []
             } else if app == .terminal && intent.topic.isEmpty && !intent.lookup {
                 let evidence = intent.buildStatus ? lines.filter {
                     Question.failureName($0) != nil || $0.key.matches(#"\b(pass|passed|ok|success|succeeded|failed)\b"#)
@@ -314,6 +364,7 @@ struct Conversation {
                 guard let line = choose(candidates, app, q, selections),
                       let i = lines.firstIndex(of: line) else { return }
                 a.section = line
+                a.sectionIndex = i
                 a.sectionApp = app
                 if let details = snapshot.sectionDetails {
                     a.detail = details[i].flatMap { $0.isEmpty ? nil : $0 }
@@ -340,6 +391,14 @@ struct Conversation {
         else if let app = a.sectionApp { status = "Found in \(app.rawValue) / \(project.sources[app]?.title ?? project.name)." }
         else { status = "Found in iTerm2 / \(project.sources[.terminal]?.title ?? project.name)." }
         if needsFailure || lookup || last.isEmpty { last = q }
+    }
+
+    private mutating func preserveFailure(_ line: String?) {
+        guard let line, let name = Question.failureName(line) else { return }
+        let label = line.range(of: name, options: .caseInsensitive).map { String(line[$0]) } ?? name
+        let result = "iTerm2 reports a failure in \(label)."
+        partial = result
+        status = result + " " + status
     }
 
     private mutating func choose(_ hits: [String], _ app: Product, _ q: String,

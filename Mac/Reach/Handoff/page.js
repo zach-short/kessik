@@ -7,6 +7,8 @@ async projects => {
     const title = document.title;
     const fields = [];
     const buttons = [];
+    const guides = {};
+    let selected = projects[0];
     let generation = 0;
     let pending = null;
     let history = [];
@@ -66,31 +68,40 @@ async projects => {
                 label.textContent === name && field.dataset.project === project && field.dataset.app === app);
     };
 
-    function evidence(project, section) {
+    function evidence(project, section, index, choices = []) {
+        selected = project;
+        const lines = guides[project.name] || project.chrome;
+        byId("guideName").textContent = (guides[project.name] ? "Test guide" : "Build guide") + " / " + lines.length / 2 + " entries";
         buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(project === projects[i])));
         byId("source").replaceChildren(...project.terminal.map(line => {
             const row = document.createElement(/^FAIL\s/.test(line) ? "b" : "span");
             row.textContent = line + "\n";
             return row;
         }));
-        const match = project.chrome.indexOf(section);
-        byId("guide").replaceChildren(...project.chrome.map((line, i) => {
+        const match = section ? (index ?? lines.indexOf(section)) : -1;
+        const options = new Set(lines.flatMap((line, i) => i % 2 === 0 &&
+            choices.some(choice => choice === line || choice === line + " / " + lines[i + 1]?.slice(0, 100)) ? [i, i + 1] : []));
+        byId("guide").replaceChildren(...lines.map((line, i) => {
             const row = document.createElement("p");
             row.textContent = line;
-            if (match >= 0 && (i === match || i === match + 1)) row.className = "hit";
+            if (options.has(i) || (match >= 0 && (i === match || i === match + 1))) row.className = "hit";
             return row;
         }));
+        const guide = byId("guide");
+        const hit = guide.querySelector(".hit");
+        guide.scrollTop = hit ? hit.offsetTop - guide.firstElementChild.offsetTop - 25 : 0;
     }
 
     async function review(next) {
         invalidate();
         delivered = null;
+        byId("choices").replaceChildren();
         const revision = generation;
         const before = fields.map(({field}) => field.value);
         status("reading", "Matching the check and guide...");
         let answer;
         try {
-            answer = await window.reviewDraft(next);
+            answer = await window.reviewDraft({history: next, guides});
         } catch {
             answer = {error: "Reach could not read the test sources."};
         }
@@ -103,10 +114,26 @@ async projects => {
         }
         const project = projects.find(p => p.name === answer.project);
         const targets = fields.filter(t => t.app === answer.destination && t.project === answer.project);
-        if (!project || targets.length !== 1 || !answer.body) return stop();
+        if (!project) return stop();
         history = next;
+        evidence(project, answer.section, answer.sectionIndex, answer.choices);
+        if (!answer.destination) {
+            fields.forEach(t => t.label.classList.remove("selected"));
+            byId("undo").disabled = !history.length;
+            byId("preview").textContent = answer.body || answer.partial || "";
+            byId("destination").textContent = project.name + (answer.choices.length ? " / Choose one" : " / Answer");
+            answer.choices.forEach((label, i) => {
+                const choice = document.createElement("button");
+                choice.textContent = (i + 1) + ". " + label;
+                choice.onclick = () => revise(String(i + 1));
+                byId("choices").append(choice);
+            });
+            const message = answer.partial ? answer.status.replace(answer.partial, "").trim() : answer.status;
+            status(answer.choices.length ? "asked" : answer.partial ? "blocked" : "answered", message);
+            return;
+        }
+        if (targets.length !== 1 || !answer.body || answer.confirmation !== place.textContent) return stop();
         const target = targets[0];
-        evidence(project, answer.section);
         fields.forEach(t => t.label.classList.toggle("selected", t === target));
         byId("undo").disabled = !history.length;
         byId("preview").textContent = answer.body;
@@ -128,6 +155,43 @@ async projects => {
         if (/^(undo|undo that)$/i.test(change)) return review(history.slice(0, -1));
         return review(change ? [...history, change] : history);
     }
+
+    function changeGuide(lines) {
+        invalidate();
+        if (lines) guides[selected.name] = lines;
+        else delete guides[selected.name];
+        history = [];
+        request.value = "";
+        evidence(selected);
+        byId("choices").replaceChildren();
+        byId("preview").textContent = "";
+        byId("destination").textContent = selected.name + " / New guide";
+        fields.forEach(t => t.label.classList.remove("selected"));
+        byId("undo").disabled = true;
+        if (selected !== projects[0]) history.push("use " + selected.name);
+        status("changed", "Guide changed. Ask about the failed check or review again.");
+    }
+
+    byId("restore").onclick = () => changeGuide(null);
+    byId("guideFile").onchange = async event => {
+        invalidate();
+        const revision = generation;
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (!file || file.size > 48000 || !file.name.toLowerCase().endsWith(".txt")) {
+            return status("blocked", "Choose a synthetic text guide up to 48 KB.");
+        }
+        try {
+            const lines = (await file.text()).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+            if (revision !== generation) return;
+            if (!lines.length || lines.length % 2 || lines.length > 400 || lines.some(line => line.length > 1200)) {
+                return status("blocked", "Use up to 200 pairs of headings and guidance lines.");
+            }
+            changeGuide(lines);
+        } catch {
+            if (revision === generation) status("blocked", "Could not read the test guide.");
+        }
+    };
 
     request.addEventListener("input", () => {
         invalidate();
