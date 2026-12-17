@@ -21,6 +21,7 @@ final class OperatorClient: ObservableObject {
     private var process: Process?
     private var input: FileHandle?
     private var buffer = Data()
+    private var axBroker: AXBroker?
     let backend: String
     let model: String
 
@@ -54,6 +55,8 @@ final class OperatorClient: ObservableObject {
         p.currentDirectoryURL = script.deletingLastPathComponent()
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = (env["PATH"] ?? "") + ":/opt/homebrew/bin:/usr/local/bin:" + NSHomeDirectory() + "/.local/bin"
+        if axBroker == nil { axBroker = AXBroker() }
+        if let broker = axBroker { env["REACH_AX_SOCKET"] = broker.socketPath }
         p.environment = env
         let toChild = Pipe(), fromChild = Pipe()
         p.standardInput = toChild

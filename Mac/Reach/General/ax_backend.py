@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import threading
 
@@ -259,13 +260,46 @@ class SwiftAXClient:
 
     def __init__(self, helper_path: str | None = None, timeout: float = 10.0):
         self.helper_path = helper_path or AX_HELPER
+        self.helper_path_explicit = helper_path is not None
+        self._sock: socket.socket | None = None
+        self._sock_dead = False
+        self._rf = self._wf = None
         self.timeout = timeout
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
         self._n = 0
 
+    def _connect_broker(self) -> bool:
+        """Use the helper that Reach.app launched, so macOS attributes
+        Accessibility to Reach.app and not to Python. The bytes are the same
+        JSON lines the helper speaks on stdin and stdout."""
+        path = os.environ.get("REACH_AX_SOCKET")
+        if not path or self.helper_path_explicit:
+            return False
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        try:
+            sock.connect(path)
+        except OSError:
+            sock.close()
+            return False
+        self._sock = sock
+        self._rf = sock.makefile("r", encoding="utf-8", newline="\n")
+        self._wf = sock.makefile("w", encoding="utf-8", newline="\n")
+        return True
+
+    def _alive(self) -> bool:
+        if self._sock is not None:
+            return not self._sock_dead
+        return self._proc is not None and self._proc.poll() is None
+
     def _ensure_started(self):
-        if self._proc is not None and self._proc.poll() is None:
+        if self._alive():
+            return
+        self._sock = None
+        self._sock_dead = False
+        if self._connect_broker():
+            self._read_greeting(self._rf)
             return
         if not (os.path.isfile(self.helper_path) and os.access(self.helper_path, os.X_OK)):
             raise RuntimeError(f"AX helper binary not found at {self.helper_path}. Run Mac/Reach/build.sh.")
@@ -277,7 +311,12 @@ class SwiftAXClient:
             text=True,
             bufsize=1,
         )
-        ready_line = self._proc.stdout.readline()
+        self._rf, self._wf = self._proc.stdout, self._proc.stdin
+        self._read_greeting(self._rf)
+
+    @staticmethod
+    def _read_greeting(rf):
+        ready_line = rf.readline()
         if not ready_line:
             raise RuntimeError("AX helper exited before sending ready event.")
         packet = json.loads(ready_line)
@@ -287,13 +326,17 @@ class SwiftAXClient:
     def _call(self, **cmd) -> dict:
         with self._lock:
             self._ensure_started()
-            assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
             self._n += 1
             cmd["id"] = self._n
-            self._proc.stdin.write(json.dumps(cmd) + "\n")
-            self._proc.stdin.flush()
-            line = self._proc.stdout.readline()
+            try:
+                self._wf.write(json.dumps(cmd) + "\n")
+                self._wf.flush()
+                line = self._rf.readline()
+            except (OSError, ValueError):
+                self._sock_dead = True
+                return {"ok": False, "error": "AX helper closed unexpectedly."}
             if not line:
+                self._sock_dead = True
                 return {"ok": False, "error": "AX helper closed unexpectedly."}
             try:
                 return json.loads(line)
@@ -331,6 +374,18 @@ class SwiftAXClient:
 
     def close(self):
         with self._lock:
+            if self._sock is not None:
+                for f in (self._wf, self._rf):
+                    try:
+                        f.close()
+                    except (OSError, ValueError):
+                        pass
+                try:
+                    self._sock.close()
+                except OSError:
+                    pass
+                self._sock = None
+                return
             if self._proc is None:
                 return
             try:
