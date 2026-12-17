@@ -138,6 +138,17 @@ reach/integration from reach/general-operator: ax-backend merges cleanly; speak-
 
 Sonnet worker, read-only, 10 to 15 runs each, load 2.5 to 4.7. Raw data in scratchpad perf/. Phone bridge verb 195 to 210 ms, almost all Node start and module load (SSH unmeasured). Desk server ready 0.5 s, first snapshot 0.8 s, idle 340 MB; whole app about 1.04 GB. Ledger list 7 to 17 ms at 20k events (no message bodies). Front door 95 ms cold on the real 65 repositories, cost is one git spawn per repository. Reach and assistant local work negligible. Verdict: no Rust rewrite qualifies now. Cheapest real gain: phone verbs call the running server through a thin shim (estimate 25 to 45 ms).
 
+## Owner direction 2026-12-17
+
+The discovery conversation (owner library, kessik/discovery-conversation.md) is the reference. Work that does not map to a decision there is off track. Coordinator reads it; workers get minimal briefs.
+
+Running work mapped: Reach screen vision, input, full access, notes, move and send to back (46, 51, 52, 53, 56, 57; owner request); Desk server fixes for wrong destination, false Running, unrequested push (70, 26, 81); Desk interface fixes and design (65, 70, 77, 35); phone shim (42, owner request, small).
+
+Next waves, in order of the conversation's Phase 2 then 3 then 4:
+1. Desk: one main Kessik conversation that creates task conversations and answers about them (8, 9, 94, 100); Auto model selection as default (77); project profiles with risk-based review and push rules (31, 32, 26); the agent tries its own UI before handing back (23, 38); result card with preview (84).
+2. Reach: global summon from anywhere, menu bar, hold-to-talk (48, 49); conversational voice without Return (50); Freefall comparison on real unfamiliar requests (47, 62); owner 20-minute acceptance (62).
+3. Shared: Reach and Desk use one conversation and task list (60); iPhone reads the same (94, 106, 112).
+
 ## Next actions
 
 Running at 00:2x UTC 2026-12-17:
