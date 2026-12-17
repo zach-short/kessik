@@ -146,6 +146,10 @@ kessik/phone-shim 02f6785630 (Sonnet): server listens on <home>/userdata/phone.s
 
 Opus review (report in scratchpad reach-base/REPORT.md): adopt Freefall (MIT, 9f629e4, about 515 tests pass, 0 failures) as the Reach base. It already has screen capture, pixel and element actions, a Swift stop and takeover, a large safety gate, local speech and partial-speech actions; Python overhead about 50 ms by its own tests, so no compiled rewrite. Port from Kessik: warm Claude Code subscription planner, generation lock, edited-field guard, allow and deny lists. Estimate 8 to 14 engineer-days against 40 to 60 for a rewrite. Owner approved Freefall if it is a good base. Kessik Reach screen work preserved on reach/screen-wip; building continues on freefall branch kessik/base.
 
+## Reach on Freefall, first build
+
+freefall-kessik kessik/base cc23a7f (Opus): Claude Code planner, late-action lock, deny list, edit guard, verified notes with layers. Unit and Swift Core and App tests pass; one Python test fails on clean main too. Live screen untested. Owner decision 2026-12-17: default Reach planner is Gemini through Antigravity (Freefall notes Anthropic terms on plan use by other apps); Claude Code only when selected. Owner rule: no xhigh effort for workers.
+
 ## Owner direction 2026-12-17
 
 The discovery conversation (owner library, kessik/discovery-conversation.md) is the reference. Work that does not map to a decision there is off track. Coordinator reads it; workers get minimal briefs.
