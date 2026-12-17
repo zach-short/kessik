@@ -128,7 +128,7 @@ kessik-desk `kessik/integration` = candidate + front-door + phone-bridge + safet
 
 ### Reach integration
 
-reach/integration from reach/general-operator: ax-backend merges cleanly; speak-while-planning conflicts in Mac/Reach/General/operator_loop.py. Merge aborted; assigned to a worker.
+reach/integration from reach/general-operator: ax-backend merges cleanly; speak-while-planning conflicts in Mac/Reach/General/operator_loop.py. Merged by a Sonnet worker at bc28e6e: Accessibility refusal first, then speculative start. 18 unit tests pass (2 skipped); speculative tests pass; S3, S6, G1 pass with 0 wrong effects; M1 and M2 rows fail as designed (mutation guards, same as the coordinator's earlier run); change-of-mind speech pass with 0 wrong effects; build.sh builds Mac/Reach/build/91503/Reach.app. Known: on a fresh checkout the harness needs `swiftc ... -o build/general/testbed` first, because `General/testbed` resolves to the `Testbed` source folder on a case-insensitive disk.
 
 ## Next actions
 
