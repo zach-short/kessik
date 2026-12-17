@@ -130,6 +130,10 @@ kessik-desk `kessik/integration` = candidate + front-door + phone-bridge + safet
 
 reach/integration from reach/general-operator: ax-backend merges cleanly; speak-while-planning conflicts in Mac/Reach/General/operator_loop.py. Merged by a Sonnet worker at bc28e6e: Accessibility refusal first, then speculative start. 18 unit tests pass (2 skipped); speculative tests pass; S3, S6, G1 pass with 0 wrong effects; M1 and M2 rows fail as designed (mutation guards, same as the coordinator's earlier run); change-of-mind speech pass with 0 wrong effects; build.sh builds Mac/Reach/build/91503/Reach.app. Known: on a fresh checkout the harness needs `swiftc ... -o build/general/testbed` first, because `General/testbed` resolves to the `Testbed` source folder on a case-insensitive disk.
 
+## Reach on a real app
+
+2026-12-17: the owner granted Accessibility to Reach.app. First try refused with "Accessibility permission needed" because Python started the helper. Fix edc7cb5 (Sonnet): Reach.app launches ax_helper and bridges it over a private 0600 socket. After a fresh grant, Reach typed into a TextEdit scratch document (verified by reading the document text), and the owner's own Chrome request was refused by the allow list with nothing opened. No duplicate effects: the second identical line was the owner's own request.
+
 ## Next actions
 
 Running at 00:2x UTC 2026-12-17:
