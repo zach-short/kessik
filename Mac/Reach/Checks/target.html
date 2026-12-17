@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width">
+<title>Build guide</title>
+<style>
+:root {color-scheme: light dark}
+body {font: 17px/1.55 system-ui; margin: 36px auto; max-width: 680px; padding: 0 28px}
+h1 {font-size: 30px; letter-spacing: -.8px}
+h2 {font-size: 22px; margin-bottom: 4px}
+p {margin-top: 4px}
+section {border-top: 1px solid #8886; margin-top: 32px}
+textarea {display: block; border: 1px solid #8889; margin: 8px 0 20px; padding: 12px; box-sizing: border-box;
+          font: 15px/1.5 system-ui; width: 100%; border-radius: 8px}
+small {color: GrayText}
+aside {padding: 16px; margin-top: 16px; background: #798eaa18; border-radius: 12px}
+button {font: inherit; margin: 0 12px 8px 0; padding: 4px 12px}
+aside p {margin: 12px 0}
+</style>
+<main>
+<small>Reach / Disposable local document</small>
+<h1>Build guide</h1>
+<h2>Packaging</h2>
+<p>Use a clean build.</p>
+<h2>Export index</h2>
+<p>Compare row counts before archiving.</p>
+<section>
+<h2>Test drafts</h2>
+<p>Drop the reviewed text into the empty field. These local fields have no send action.</p>
+<label>Claude test draft<textarea data-app="Claude" rows="4" autocomplete="off" spellcheck="false"></textarea></label>
+<label>ChatGPT test draft<textarea data-app="ChatGPT" rows="3" autocomplete="off" spellcheck="false">Keep this existing draft.</textarea></label>
+</section>
+</main>
+</html>

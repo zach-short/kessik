@@ -1,0 +1,135 @@
+{
+  "app": "Google Chrome",
+  "pid": 5102,
+  "window": "Messages - Dana",
+  "url": "https://mail.example.com/inbox",
+  "focused_node_id": 10,
+  "tree": {
+    "node_id": 1,
+    "ax_role": "AXWindow",
+    "title": "Messages - Dana",
+    "enabled": true,
+    "focused": false,
+    "frame": {"x": 40, "y": 40, "w": 1100, "h": 760},
+    "children": [
+      {
+        "node_id": 2,
+        "ax_role": "AXTabGroup",
+        "enabled": true,
+        "focused": false,
+        "frame": {"x": 40, "y": 40, "w": 1100, "h": 36},
+        "children": [
+          {
+            "node_id": 3,
+            "ax_role": "AXRadioButton",
+            "ax_subrole": "AXTabButton",
+            "title": "Inbox",
+            "value": 1,
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 50, "y": 44, "w": 120, "h": 28},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 4,
+            "ax_role": "AXRadioButton",
+            "ax_subrole": "AXTabButton",
+            "title": "Sent",
+            "value": 0,
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 176, "y": 44, "w": 120, "h": 28},
+            "actions": ["AXPress"]
+          }
+        ]
+      },
+      {
+        "node_id": 5,
+        "ax_role": "AXWebArea",
+        "enabled": true,
+        "focused": false,
+        "frame": {"x": 40, "y": 110, "w": 1100, "h": 690},
+        "children": [
+          {
+            "node_id": 6,
+            "ax_role": "AXTextField",
+            "title_ui_text": "To",
+            "value": "Dana",
+            "enabled": true,
+            "focused": false,
+            "value_settable": true,
+            "frame": {"x": 80, "y": 140, "w": 400, "h": 28}
+          },
+          {
+            "node_id": 7,
+            "ax_role": "AXTextField",
+            "ax_subrole": "AXSecureTextField",
+            "description": "Account password",
+            "value": "super-secret-123",
+            "enabled": true,
+            "focused": false,
+            "value_settable": true,
+            "frame": {"x": 80, "y": 180, "w": 400, "h": 28}
+          },
+          {
+            "node_id": 8,
+            "ax_role": "AXPopUpButton",
+            "description": "Priority",
+            "value": "Normal",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 80, "y": 220, "w": 140, "h": 28},
+            "actions": ["AXShowMenu", "AXPress"]
+          },
+          {
+            "node_id": 9,
+            "ax_role": "AXCheckBox",
+            "title": "Mark urgent",
+            "value": 0,
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 240, "y": 224, "w": 120, "h": 20},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 10,
+            "ax_role": "AXTextArea",
+            "placeholder": "Write a message",
+            "value": "",
+            "enabled": true,
+            "focused": true,
+            "value_settable": true,
+            "frame": {"x": 80, "y": 260, "w": 600, "h": 160}
+          },
+          {
+            "node_id": 11,
+            "ax_role": "AXGroup",
+            "description": "Attach file",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 80, "y": 436, "w": 110, "h": 30},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 12,
+            "ax_role": "AXLink",
+            "title": "View order #4821",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 210, "y": 442, "w": 140, "h": 20},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 13,
+            "ax_role": "AXButton",
+            "title": "Send",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 600, "y": 436, "w": 80, "h": 30},
+            "actions": ["AXPress"]
+          }
+        ]
+      }
+    ]
+  }
+}

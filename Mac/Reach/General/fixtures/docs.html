@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Files</title>
+<style>body{font:15px -apple-system;margin:0;display:flex}nav{width:180px;background:#eef;padding:12px}main{padding:16px}a{display:block;margin:8px 0}</style></head>
+<body><nav><h3>Folders</h3><a href="#" data-folder="Planning">Planning</a><a href="#" data-folder="Finance">Finance</a><a href="#" data-folder="Archive">Archive</a></nav>
+<main><h1 id="head">Choose a folder</h1><div id="list"></div></main>
+<script src="common.js"></script>
+<script>
+const files = {Planning: ['Project Plan template', 'Quarterly Plan draft', 'Project Plan', 'Quarterly Plan'],
+               Finance: ['Budget sheet 2025', 'Budget sheet', 'Invoices'],
+               Archive: ['Project Plan (old)', 'Quarterly Plan 2024']};
+window.__open = null;
+function show(folder) {
+  document.getElementById('head').textContent = 'Folder: ' + folder;
+  const list = document.getElementById('list'); list.innerHTML = '';
+  for (const f of files[folder]) {
+    const a = document.createElement('a'); a.href = '#'; a.textContent = f;
+    a.onclick = e => { e.preventDefault(); openDoc(f); }; list.appendChild(a);
+  }
+}
+function openDoc(name) {
+  window.__open = name; document.title = name + ' - Files';
+  document.getElementById('head').textContent = 'Open document: ' + name;
+  document.getElementById('list').innerHTML = '<p>Contents of ' + name + '.</p>';
+}
+for (const a of document.querySelectorAll('[data-folder]')) a.onclick = e => { e.preventDefault(); show(a.dataset.folder); };
+</script></body></html>

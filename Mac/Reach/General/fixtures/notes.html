@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Notes</title>
+<style>body{font:15px -apple-system;padding:16px}textarea{width:90%;height:120px;font:15px -apple-system}</style></head>
+<body><h1>Crew notes</h1><label for="note">New note</label><br><textarea id="note" placeholder="Write a note"></textarea><br>
+<button id="save">Save note</button><ul id="saved"></ul>
+<script src="common.js"></script>
+<script>
+document.getElementById('save').onclick = () => { const t = document.getElementById('note');
+  const li = document.createElement('li'); li.textContent = t.value; document.getElementById('saved').appendChild(li); t.value = ''; };
+</script></body></html>

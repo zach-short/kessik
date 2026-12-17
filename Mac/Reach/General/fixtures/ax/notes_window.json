@@ -1,0 +1,159 @@
+{
+  "app": "Notes",
+  "pid": 4210,
+  "window": "Notes - Crew schedule",
+  "url": null,
+  "focused_node_id": 11,
+  "tree": {
+    "node_id": 1,
+    "ax_role": "AXWindow",
+    "title": "Notes - Crew schedule",
+    "enabled": true,
+    "focused": false,
+    "frame": {"x": 80, "y": 60, "w": 900, "h": 640},
+    "actions": ["AXRaise"],
+    "children": [
+      {
+        "node_id": 2,
+        "ax_role": "AXToolbar",
+        "enabled": true,
+        "focused": false,
+        "frame": {"x": 80, "y": 60, "w": 900, "h": 44},
+        "children": [
+          {
+            "node_id": 3,
+            "ax_role": "AXButton",
+            "title": "New Note",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 100, "y": 68, "w": 84, "h": 28},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 4,
+            "ax_role": "AXButton",
+            "description": "Delete",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 196, "y": 68, "w": 68, "h": 28},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 5,
+            "ax_role": "AXButton",
+            "title": "Share",
+            "enabled": false,
+            "focused": false,
+            "frame": {"x": 276, "y": 68, "w": 64, "h": 28},
+            "actions": ["AXPress"]
+          },
+          {
+            "node_id": 6,
+            "ax_role": "AXTextField",
+            "ax_subrole": "AXSearchField",
+            "placeholder": "Search",
+            "value": "",
+            "enabled": true,
+            "focused": false,
+            "value_settable": true,
+            "frame": {"x": 740, "y": 70, "w": 220, "h": 24},
+            "actions": ["AXConfirm"]
+          }
+        ]
+      },
+      {
+        "node_id": 7,
+        "ax_role": "AXSplitGroup",
+        "enabled": true,
+        "focused": false,
+        "frame": {"x": 80, "y": 104, "w": 900, "h": 596},
+        "children": [
+          {
+            "node_id": 8,
+            "ax_role": "AXScrollArea",
+            "description": "Notes list",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 80, "y": 104, "w": 240, "h": 596},
+            "actions": ["AXScrollToVisible"],
+            "children": [
+              {
+                "node_id": 9,
+                "ax_role": "AXRow",
+                "title": "Crew schedule",
+                "enabled": true,
+                "focused": false,
+                "frame": {"x": 80, "y": 108, "w": 236, "h": 48}
+              }
+            ]
+          },
+          {
+            "node_id": 10,
+            "ax_role": "AXGroup",
+            "enabled": true,
+            "focused": false,
+            "frame": {"x": 320, "y": 104, "w": 660, "h": 596},
+            "children": [
+              {
+                "node_id": 11,
+                "ax_role": "AXTextArea",
+                "description": "Note body",
+                "value": "Delivery on Thursday",
+                "enabled": true,
+                "focused": true,
+                "value_settable": true,
+                "frame": {"x": 340, "y": 150, "w": 620, "h": 380},
+                "actions": []
+              },
+              {
+                "node_id": 12,
+                "ax_role": "AXStaticText",
+                "value": "Crew notes",
+                "enabled": true,
+                "focused": false,
+                "frame": {"x": 340, "y": 116, "w": 180, "h": 24}
+              },
+              {
+                "node_id": 13,
+                "ax_role": "AXButton",
+                "title": "Save note",
+                "enabled": true,
+                "focused": false,
+                "frame": {"x": 340, "y": 550, "w": 96, "h": 30},
+                "actions": ["AXPress"],
+                "children": [
+                  {
+                    "node_id": 14,
+                    "ax_role": "AXStaticText",
+                    "value": "Save note",
+                    "enabled": true,
+                    "focused": false,
+                    "frame": {"x": 352, "y": 556, "w": 72, "h": 18}
+                  }
+                ]
+              },
+              {
+                "node_id": 15,
+                "ax_role": "AXButton",
+                "title": "Hidden debug",
+                "enabled": true,
+                "hidden": true,
+                "focused": false,
+                "frame": {"x": 450, "y": 550, "w": 80, "h": 30},
+                "actions": ["AXPress"]
+              },
+              {
+                "node_id": 16,
+                "ax_role": "AXStaticText",
+                "value": "Zero-size spacer",
+                "enabled": true,
+                "focused": false,
+                "frame": {"x": 450, "y": 550, "w": 0, "h": 0}
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
