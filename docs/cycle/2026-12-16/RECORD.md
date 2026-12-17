@@ -134,6 +134,10 @@ reach/integration from reach/general-operator: ax-backend merges cleanly; speak-
 
 2026-12-17: the owner granted Accessibility to Reach.app. First try refused with "Accessibility permission needed" because Python started the helper. Fix edc7cb5 (Sonnet): Reach.app launches ax_helper and bridges it over a private 0600 socket. After a fresh grant, Reach typed into a TextEdit scratch document (verified by reading the document text), and the owner's own Chrome request was refused by the allow list with nothing opened. No duplicate effects: the second identical line was the owner's own request.
 
+## Rust measurement (owner request)
+
+Sonnet worker, read-only, 10 to 15 runs each, load 2.5 to 4.7. Raw data in scratchpad perf/. Phone bridge verb 195 to 210 ms, almost all Node start and module load (SSH unmeasured). Desk server ready 0.5 s, first snapshot 0.8 s, idle 340 MB; whole app about 1.04 GB. Ledger list 7 to 17 ms at 20k events (no message bodies). Front door 95 ms cold on the real 65 repositories, cost is one git spawn per repository. Reach and assistant local work negligible. Verdict: no Rust rewrite qualifies now. Cheapest real gain: phone verbs call the running server through a thin shim (estimate 25 to 45 ms).
+
 ## Next actions
 
 Running at 00:2x UTC 2026-12-17:
