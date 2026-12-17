@@ -775,13 +775,16 @@ struct Shell: View {
                 if state == .connected { flushDeskOutboxIfReachable() }
             }
             .onChange(of: desk.tasksReadAt) { _, readAt in
+                syncDeskHomeFeed()
                 if readAt != nil, desk.failure == nil { flushDeskOutboxIfReachable() }
             }
+            .onChange(of: desk.failure) { _, _ in syncDeskHomeFeed() }
             .onChange(of: store.hosts.map(\.id), initial: true) { _, macs in
                 desk.removeOutbox(keepingMacs: Set(macs))
             }
             .onChange(of: store.activeMac?.id, initial: true) { _, id in
                 desk.reloadOutbox(for: id)
+                syncDeskHomeFeed()
             }
             .environment(\.channelAccent, profiles.profile().accent)
             .tint(profiles.profile().accent)
@@ -866,6 +869,26 @@ struct Shell: View {
         chats.state.path = []
         showsHome = true
         tab = .chat
+    }
+
+    private func syncDeskHomeFeed() {
+        guard assistantEnabled, let mac = store.activeMac, mac.isDesk else { return }
+        let source = account
+        if feed.account != source { feed.begin(source, enabled: assistantEnabled) }
+        guard desk.hostID == mac.id else { return }
+        tasksWaiting = DeskTaskSelection.waitingCount(desk.tasks)
+        if desk.loaded && desk.failure == nil {
+            let picked = TideFocus.pickDesk(desk.tasks, projects: desk.projects, readAt: desk.tasksReadAt)
+            feed.found(picked, at: desk.tasksReadAt ?? .now, settled: false)
+            feed.ranked(HomeSuggestion.rankedDesk(
+                tasks: desk.tasks,
+                projects: desk.projects,
+                readAt: desk.tasksReadAt,
+                excludingTaskID: picked?.deskID
+            ))
+        } else if desk.failure != nil {
+            feed.fail()
+        }
     }
 
     private func flushDeskOutboxIfReachable() {
@@ -1134,6 +1157,13 @@ struct Shell: View {
         }
         #endif
         guard scenePhase == .active, let mac = store.activeMac else { feed.stop(); return }
+        if mac.isDesk {
+            await desk.refresh(host: mac, link: link, full: !desk.loaded)
+            guard !Task.isCancelled, account == source else { return }
+            syncDeskHomeFeed()
+            if !desk.loaded && desk.failure == nil { feed.stop() }
+            return
+        }
         guard assistant.state == .connected else {
             if let watch {
                 chats.taskUpdate = .init(watch: watch, jobs: [], attempt: 0, failed: true)

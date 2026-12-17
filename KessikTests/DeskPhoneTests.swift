@@ -614,4 +614,99 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertNil(flushed[0].state.waitingLabel)
         XCTAssertTrue(outbox.load(hostID: deskHost.id).isEmpty)
     }
+
+    // MARK: - Fix 2: Desk tasks in Home (Cove) and compact task lines in Chat (Quiet)
+
+    func testHomeFocusAndSuggestionsPrioritizeDeskDecisionsAndActiveTasks() throws {
+        let now = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:00:00Z"))
+        let projects = [
+            DeskPhone.Project(id: "p1", title: "Kessik"),
+            DeskPhone.Project(id: "p2", title: "Website"),
+        ]
+        let completed = DeskPhone.TaskSummary(
+            id: "t-done", projectId: "p1", title: "Old finished task", status: "completed", working: false, ageS: 300
+        )
+        let working = DeskPhone.TaskSummary(
+            id: "t-run", projectId: "p1", title: "Refine onboarding spacing", status: "running", working: true,
+            activity: "Editing layout", ageS: 30
+        )
+        let approval = DeskPhone.TaskSummary(
+            id: "t-apr", projectId: "p1", title: "Run database migration", status: "waiting", working: false,
+            waitingOnYou: DeskPhone.WaitingOnYou(questionId: "q-apr", kind: "approval", since: "2026-12-16T11:59:00Z"),
+            ageS: 60
+        )
+        let question = DeskPhone.TaskSummary(
+            id: "t-q", projectId: "p2", title: "Choose checkout copy", status: "waiting", working: false,
+            waitingOnYou: DeskPhone.WaitingOnYou(questionId: "q-copy", kind: "question", since: "2026-12-16T11:58:00Z"),
+            ageS: 120
+        )
+
+        // Lead focus picks the newest decision needing the person first.
+        let lead = try XCTUnwrap(TideFocus.pickDesk([completed, working, question, approval], projects: projects, readAt: now, now: now))
+        XCTAssertEqual(lead.deskID, "t-apr")
+        XCTAssertEqual(lead.repo, "Kessik")
+        XCTAssertEqual(lead.look.state, .needsInput)
+        XCTAssertEqual(lead.workerUpdate, "Approval needed")
+
+        // Remaining active tasks & decisions appear as Cove Home suggestions (even within same project).
+        let suggestions = HomeSuggestion.rankedDesk(
+            tasks: [completed, working, question, approval],
+            projects: projects,
+            readAt: now,
+            excludingTaskID: lead.deskID,
+            now: now
+        )
+        XCTAssertEqual(suggestions.map(\.deskTaskID), ["t-q", "t-run"])
+        XCTAssertEqual(suggestions[0].repo, "Website")
+        XCTAssertEqual(suggestions[0].reason, "Waiting for an answer")
+        XCTAssertTrue(suggestions[0].urgent)
+        XCTAssertEqual(suggestions[1].repo, "Kessik")
+        XCTAssertEqual(suggestions[1].reason, "In progress")
+        XCTAssertFalse(suggestions[1].urgent)
+
+        // With only a completed task, Home shows no active Desk focus.
+        XCTAssertNil(TideFocus.pickDesk([completed], projects: projects, readAt: now, now: now))
+        XCTAssertEqual(DeskTaskSelection.waitingCount([completed, working, question, approval]), 2)
+    }
+
+    func testChatDeskTaskLinesPrioritizeDecisionsAndActiveWork() throws {
+        let now = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:00:00Z"))
+        let projects = [DeskPhone.Project(id: "p1", title: "Kessik")]
+        let idle = DeskPhone.TaskSummary(
+            id: "t-idle", projectId: "p1", title: "Idle task", status: "idle", working: false, ageS: 100
+        )
+        let completed = DeskPhone.TaskSummary(
+            id: "t-done", projectId: "p1", title: "Completed task", status: "completed", working: false, ageS: 50
+        )
+        let running = DeskPhone.TaskSummary(
+            id: "t-run", projectId: "p1", title: "Build sidebar", status: "running", working: true,
+            latestMessage: "Updating NavigationStack", ageS: 20
+        )
+        let waiting = DeskPhone.TaskSummary(
+            id: "t-wait", projectId: "p1", title: "Approve release notes", status: "waiting", working: false,
+            waitingOnYou: DeskPhone.WaitingOnYou(questionId: "q-1", kind: "approval", since: "2026-12-16T11:59:30Z"),
+            ageS: 30
+        )
+        let recentFailed = DeskPhone.TaskSummary(
+            id: "t-fail", projectId: "p1", title: "Run UI suite", status: "failed", working: false,
+            lastError: "Simulator timed out", ageS: 600
+        )
+        let oldFailed = DeskPhone.TaskSummary(
+            id: "t-old-fail", projectId: "p1", title: "Old failure", status: "failed", working: false,
+            ageS: 100_000
+        )
+
+        let chatLines = DeskTaskSelection.chatItems(
+            tasks: [idle, completed, oldFailed, running, recentFailed, waiting],
+            projects: projects,
+            readAt: now,
+            now: now
+        )
+        XCTAssertEqual(chatLines.map(\.deskID), ["t-wait", "t-run", "t-fail"])
+        XCTAssertEqual(chatLines[0].look.state, .needsInput)
+        XCTAssertEqual(chatLines[0].detail, "Approval needed")
+        XCTAssertEqual(chatLines[1].look.state, .working)
+        XCTAssertEqual(chatLines[1].workerUpdate, "Updating NavigationStack")
+        XCTAssertEqual(chatLines[2].look.state, .failed)
+    }
 }

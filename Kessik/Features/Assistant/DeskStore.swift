@@ -1212,3 +1212,46 @@ final class DeskStore {
         return nil
     }
 }
+
+/// Pure, testable selection of active Desk tasks and decisions that need the person for Home
+/// (Cove) and compact task lines in Chat (Quiet).
+enum DeskTaskSelection {
+    /// Active Desk tasks and decisions needing the person for Chat's compact task line list:
+    /// waiting decisions first, then running tasks, then failures/stops within the last day.
+    static func chatItems(
+        tasks: [DeskPhone.TaskSummary],
+        projects: [DeskPhone.Project],
+        readAt: Date?,
+        now: Date = .now
+    ) -> [TaskItem] {
+        let projectTitles = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.title) })
+        let candidates: [(priority: Int, item: TaskItem)] = tasks.compactMap { task in
+            let item = TaskItem(desk: task, projectTitle: projectTitles[task.projectId], readAt: readAt)
+            if task.isWaitingOnYou {
+                return (0, item)
+            }
+            if task.isWorking {
+                return (1, item)
+            }
+            if task.status == "failed" || task.status == "interrupted" {
+                let recent = item.date.map { now.timeIntervalSince($0) < 86_400 } ?? true
+                return recent ? (2, item) : nil
+            }
+            return nil
+        }
+        return candidates
+            .sorted { a, b in
+                if a.priority != b.priority { return a.priority < b.priority }
+                let da = a.item.date ?? .distantPast
+                let db = b.item.date ?? .distantPast
+                if da != db { return da > db }
+                return a.item.title < b.item.title
+            }
+            .map(\.item)
+    }
+
+    /// Count of Desk tasks currently waiting on a decision from the person.
+    static func waitingCount(_ tasks: [DeskPhone.TaskSummary]) -> Int {
+        tasks.filter(\.isWaitingOnYou).count
+    }
+}

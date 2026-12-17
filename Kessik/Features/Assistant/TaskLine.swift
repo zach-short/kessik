@@ -335,8 +335,12 @@ struct TaskItem: Identifiable, Equatable {
             default: deskStateWord = task.status.isEmpty ? "Task" : task.status
             }
         }
-        lastEvent = task.lastError ?? task.activity ?? task.latestMessage
-        workerUpdate = task.latestMessage ?? task.activity
+        let fallbackDetail: String? = {
+            guard task.isWaitingOnYou else { return nil }
+            return task.waitingOnYou?.kind == "approval" ? "Approval needed" : "Waiting for your answer"
+        }()
+        lastEvent = task.lastError ?? task.activity ?? task.latestMessage ?? fallbackDetail
+        workerUpdate = task.latestMessage ?? task.activity ?? fallbackDetail
     }
 
     var date: Date? {
@@ -771,6 +775,7 @@ struct TaskLine: View {
     }
 
     private var status: String {
+        if item.isDesk { return item.stateWord ?? "Task" }
         if item.question?.setup == true { return "Setup pending" }
         if item.verified && look.state == .done { return "Verified" }
         if look.state == .yourTurn {
