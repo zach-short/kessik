@@ -154,6 +154,8 @@ private struct MacForm: View {
     /// Nil is "Same as app".
     @State private var paletteID: String?
     @State private var startCommand = ""
+    @State private var kind: Host.Kind = .bridge
+    @State private var deskProgram = ""
     /// Read so the colors picker lists newly imported palettes.
     @AppStorage(CustomPalettes.key) private var customPalettes = Data()
     @State private var finding = false
@@ -180,6 +182,16 @@ private struct MacForm: View {
                     }
                     .onSubmit { paste(SSHLine.parse(hostname)) }
                 CalmFieldRow(label: "User", prompt: "whoami on the Mac", text: $username)
+                #if KESSIK_HOME
+                CalmPickerRow("Host kind", selection: $kind) {
+                    ForEach(Host.Kind.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
+                    }
+                }
+                if kind == .desk {
+                    CalmFieldRow(label: "Program", prompt: "kessik-phone", text: $deskProgram)
+                }
+                #endif
                 CalmDisclosure("Advanced", expanded: $advanced) {
                     CalmFieldRow(label: "Port", prompt: "22", text: $port, keyboard: .numberPad)
                     JumpHostFields(draft: $jump, hasSavedPassword: jumpPasswordSaved)
@@ -263,6 +275,11 @@ private struct MacForm: View {
         host.paletteID = existing(paletteID)
         let command = startCommand.trimmingCharacters(in: .whitespaces)
         host.startCommand = command.isEmpty ? nil : command
+        #if KESSIK_HOME
+        host.kind = kind == .bridge ? nil : kind
+        let program = deskProgram.trimmingCharacters(in: .whitespacesAndNewlines)
+        host.deskProgram = kind == .desk && !program.isEmpty ? program : nil
+        #endif
         return host
     }
 
@@ -272,6 +289,8 @@ private struct MacForm: View {
         return !draft.sameLogin(as: editing) || draft.name != editing.name || draft.jump != editing.jump
             || !jump.password.isEmpty || draft.paletteID != existing(editing.paletteID)
             || draft.startCommand != editing.customStartCommand
+            || draft.effectiveKind != editing.effectiveKind
+            || draft.customDeskProgram != editing.customDeskProgram
     }
 
     private var footer: String {
@@ -303,6 +322,8 @@ private struct MacForm: View {
         jump = JumpHostDraft(host.jump)
         paletteID = existing(host.paletteID)
         startCommand = host.startCommand ?? ""
+        kind = host.effectiveKind
+        deskProgram = host.deskProgram ?? ""
         jumpPasswordSaved = host.jump.map { SavedPassword.get(for: $0.login) != nil } ?? false
     }
 

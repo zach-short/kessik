@@ -9,7 +9,9 @@ struct HomeSuggestion: Identifiable, Equatable {
     var destination: Destination
     /// Lower comes first: 0 a waiting question, 2 a due note, 4 live work, 6 an open item.
     var priority = 0
-    var id: String { repo }
+    /// Set for a Kessik Desk task so tapping opens its `DeskTaskView` directly.
+    var deskTaskID: String? = nil
+    var id: String { deskTaskID.map { "desk:\($0)" } ?? repo }
     /// A waiting question or a note that is due today or overdue.
     var urgent: Bool { priority <= 2 }
 
@@ -68,6 +70,48 @@ struct HomeSuggestion: Identifiable, Equatable {
             return a.row.repo < b.row.repo
         }
         return Array(sorted.compactMap { seen.insert($0.row.repo).inserted ? $0.row : nil }.prefix(3))
+    }
+
+    /// Ranks remaining active Desk tasks and decisions that need the person for Cove Home,
+    /// excluding the lead task already shown in focus.
+    static func rankedDesk(
+        tasks: [DeskPhone.TaskSummary],
+        projects: [DeskPhone.Project],
+        readAt: Date?,
+        excludingTaskID: String?,
+        now: Date = .now
+    ) -> [Self] {
+        struct Candidate {
+            let row: HomeSuggestion
+            let priority: Int
+            let date: Date
+        }
+        let projectTitles = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.title) })
+        var options: [Candidate] = []
+        for task in tasks where task.id != excludingTaskID {
+            let item = TaskItem(desk: task, projectTitle: projectTitles[task.projectId], readAt: readAt)
+            let repo = item.repo ?? task.projectId
+            let date = item.date ?? .distantPast
+            if task.isWaitingOnYou {
+                let reason = task.waitingOnYou?.kind == "approval" ? "Approval needed" : "Waiting for an answer"
+                let row = Self(repo: repo, title: item.title, reason: reason, destination: .tasks, priority: 0, deskTaskID: task.id)
+                options.append(Candidate(row: row, priority: 0, date: date))
+            } else if task.isWorking {
+                let row = Self(repo: repo, title: item.title, reason: "In progress", destination: .tasks, priority: 4, deskTaskID: task.id)
+                options.append(Candidate(row: row, priority: 4, date: date))
+            } else if (task.status == "failed" || task.status == "interrupted"),
+                      item.date.map({ now.timeIntervalSince($0) < 86_400 }) ?? true {
+                let reason = task.status == "interrupted" ? "Stopped recently" : "Stopped in the last day"
+                let row = Self(repo: repo, title: item.title, reason: reason, destination: .tasks, priority: 4, deskTaskID: task.id)
+                options.append(Candidate(row: row, priority: 4, date: date))
+            }
+        }
+        let sorted = options.sorted { a, b in
+            if a.priority != b.priority { return a.priority < b.priority }
+            if a.date != b.date { return a.date > b.date }
+            return a.row.title < b.row.title
+        }
+        return Array(sorted.prefix(3).map(\.row))
     }
 
     /// Item 168: one version per job. A repeated or late copy, such as a question already
@@ -318,6 +362,33 @@ enum TideFocus {
             }
     }
 
+    /// Picks the single highest-priority active Desk task or decision needing the person for Home.
+    static func pickDesk(
+        _ tasks: [DeskPhone.TaskSummary],
+        projects: [DeskPhone.Project],
+        readAt: Date?,
+        now: Date = .now
+    ) -> TaskItem? {
+        let projectTitles = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.title) })
+        let candidates: [(rank: Int, item: TaskItem)] = tasks.compactMap { task in
+            let item = TaskItem(desk: task, projectTitle: projectTitles[task.projectId], readAt: readAt)
+            if task.isWaitingOnYou { return (0, item) }
+            if task.isWorking { return (1, item) }
+            if task.status == "failed" || task.status == "interrupted" || task.status == "waiting" {
+                let recent = item.date.map { now.timeIntervalSince($0) < 86_400 } ?? true
+                return recent ? (2, item) : nil
+            }
+            return nil
+        }
+        return candidates.min { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            let da = a.item.date ?? .distantPast
+            let db = b.item.date ?? .distantPast
+            if da != db { return da > db }
+            return a.item.title < b.item.title
+        }?.item
+    }
+
     static var startsAtHome: Bool {
         #if DEBUG && targetEnvironment(simulator)
         if UITestMode.isOn { return SampleFlag.on("-KessikPreviewHome") }
@@ -338,6 +409,7 @@ struct TideHome<Header: View, Footer: View>: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var link
     @Environment(MacLink.self) private var macLink
+    @Environment(DeskStore.self) private var desk: DeskStore?
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     /// Bumped by "I have looked" (item 193).
     @State private var gitTick = 0
@@ -349,6 +421,7 @@ struct TideHome<Header: View, Footer: View>: View {
     @State private var controlsHidden = false
     @State private var choosingScene = false
     @State private var activity: TaskThreadTarget?
+    @State private var openedDesk: DeskTaskSession?
     /// What Shell read (item 189). The body draws `item`: the live task, or the last one read, labelled.
     private let feed: HomeFeed
     private var given: TaskItem? { feed.item }
@@ -379,17 +452,30 @@ struct TideHome<Header: View, Footer: View>: View {
 
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
 
+    private var isDeskHost: Bool { store.activeMac?.isDesk == true }
+
     private var linkState: AssistantLink.State {
         #if DEBUG
         if TaskSamples.any { return .connected }
         #endif
+        if isDeskHost {
+            if let failure = desk?.failure { return .failed(failure) }
+            if desk?.loaded == true { return .connected }
+            if desk?.reading == true { return .connecting }
+            switch macLink.state {
+            case .connected: return .connected
+            case .connecting: return .connecting
+            case .failed(let msg): return .failed(msg)
+            case .needsPassword: return .idle
+            }
+        }
         return link.state
     }
 
     private var read: HomeRead {
         HomeRead.judge(item: given, suggestions: suggestions.count, connected: connectedAccount, link: linkState,
-                       taskReadFailed: taskReadFailed, macError: chats.error != nil, kept: kept, account: account,
-                       reading: feed.pending, readAt: feed.readAt, now: .now)
+                       taskReadFailed: taskReadFailed, macError: isDeskHost ? false : chats.error != nil, kept: kept,
+                       account: account, reading: feed.pending, readAt: feed.readAt, now: .now)
     }
 
     /// The task on Home. Item 193: a job held by its git check is never drawn ready or done here.
@@ -430,7 +516,12 @@ struct TideHome<Header: View, Footer: View>: View {
     }
 
     private var missing: (title: String, body: String) {
-        read.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
+        if isDeskHost, read.state == .failed, let reason = desk?.activeUnreachableReason {
+            let name = store.activeMac?.name ?? "your Mac"
+            return (reason.headline(hostName: name), reason.readMessage(hostName: name))
+        }
+        return read.missing(connected: connectedAccount, macError: isDeskHost ? false : chats.error != nil,
+                            taskReadFailed: taskReadFailed)
     }
 
     private var summary: String {
@@ -562,6 +653,12 @@ struct TideHome<Header: View, Footer: View>: View {
             if choice == .plain && expanded { toggleLandscape() }
         }
         .fullScreenCover(item: $activity) { target in TaskThreadView(target: target) }
+        .fullScreenCover(item: $openedDesk, onDismiss: {
+            guard let mac = store.activeMac, mac.isDesk else { return }
+            Task { await desk?.refresh(host: mac, link: macLink, full: false) }
+        }) { session in
+            DeskTaskView(session: session)
+        }
         .onChange(of: HomeKeep(item: given, live: [.live, .empty].contains(read.state), suggestions: suggestions.count,
                                readAt: feed.readAt), initial: true) { _, now in
             kept = HomeKept.update(kept, given: now.item, live: now.live, suggestions: now.suggestions,
@@ -679,6 +776,12 @@ struct TideHome<Header: View, Footer: View>: View {
                 .lineSpacing(3)
                 .lineLimit(hold == nil ? 4 : nil)
         }
+        if let deskID = item?.deskID, let count = desk?.waitingWrites(for: deskID).count, count > 0 {
+            Label(count == 1 ? "1 action waiting to send" : "\(count) actions waiting to send",
+                  systemImage: "clock.arrow.circlepath")
+                .font(.appFootnote.weight(.medium))
+                .foregroundStyle(Theme.warning)
+        }
         if item != nil || suggestions.isEmpty {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 22) { actions }
@@ -740,7 +843,13 @@ struct TideHome<Header: View, Footer: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if item != nil {
                 // A due note can come from the live task's own project.
-                Text(list.contains { $0.repo == item?.repo } ? "Also on your list" : "Other projects")
+                let title: String = {
+                    if isDeskHost {
+                        return list.contains(where: \.urgent) ? "Also needs you" : "Other active tasks"
+                    }
+                    return list.contains { $0.repo == item?.repo } ? "Also on your list" : "Other projects"
+                }()
+                Text(title)
                     .font(.appFootnote.weight(.medium)).foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             }
@@ -754,7 +863,9 @@ struct TideHome<Header: View, Footer: View>: View {
 
     private func idea(_ suggestion: HomeSuggestion) -> some View {
         Button {
-            if suggestion.destination == .tasks {
+            if let deskTaskID = suggestion.deskTaskID {
+                openDeskTask(id: deskTaskID)
+            } else if suggestion.destination == .tasks {
                 tasks(suggestion.repo)
             } else {
                 outbox.prepareProjectQuestion(suggestion.repo,
@@ -822,10 +933,21 @@ struct TideHome<Header: View, Footer: View>: View {
         }
     }
 
+    private func openDeskTask(id taskID: String) {
+        guard let mac = store.activeMac, mac.isDesk, let desk,
+              let task = desk.tasks.first(where: { $0.id == taskID }) else {
+            tasks(nil)
+            return
+        }
+        openedDesk = desk.session(for: task, on: mac, link: macLink)
+    }
+
     private var primary: some View {
         Button {
             if hold != nil {
                 lookedAtGit()
+            } else if let deskID = item?.deskID {
+                openDeskTask(id: deskID)
             } else if let item {
                 guard GitHold.opens(item, hold: hold) else { return }
                 activity = TaskThreadTarget.open(item, mac: store.activeMac?.id)
@@ -834,8 +956,10 @@ struct TideHome<Header: View, Footer: View>: View {
             } else { openChat(false) }
         } label: {
             HStack(spacing: 9) {
-                Text(hold != nil ? "I have looked" : item?.look.state == .yourTurn && item?.question == nil ? "Ask worker" :
-                    item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
+                Text(hold != nil ? "I have looked"
+                     : item?.isDesk == true && item?.look.state == .needsInput ? "Review decision"
+                     : item?.look.state == .yourTurn && item?.question == nil ? "Ask worker"
+                     : item != nil ? "Open task" : needsSettings ? "Settings" : "Open chat")
                 Image(systemName: "arrow.right")
             }
             .font(.appSubheadline.weight(.medium))

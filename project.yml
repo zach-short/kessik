@@ -149,6 +149,7 @@ targets:
           - ChatTabTests.swift
           - ChatOutboxTests.swift
           - ChatDeliveryTests.swift
+          - DeskPhoneTests.swift
           - DetachedStartTests.swift
           - JobActivitySheetTests.swift
           - JobReplyTests.swift
@@ -185,6 +186,7 @@ targets:
           - ChatTabTests.swift
           - ChatOutboxTests.swift
           - ChatDeliveryTests.swift
+          - DeskPhoneTests.swift
           - DetachedStartTests.swift
           - EditionTests.swift
           - JobActivitySheetTests.swift

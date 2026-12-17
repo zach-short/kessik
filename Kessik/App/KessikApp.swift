@@ -6,6 +6,7 @@ struct KessikApp: App {
     @State private var link: MacLink
     #if KESSIK_HOME
     @State private var assistant = AssistantLink()
+    @State private var desk = DeskStore()
     #endif
     @State private var remote = RemoteLink()
     @State private var connection = ConnectionState()
@@ -90,6 +91,7 @@ struct KessikApp: App {
             .environment(link)
             #if KESSIK_HOME
             .environment(assistant)
+            .environment(desk)
             #endif
             .environment(remote)
             .environment(connection)

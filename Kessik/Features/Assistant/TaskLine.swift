@@ -48,6 +48,22 @@ struct TaskLook: Equatable {
 
     init(noteDone done: Bool) { state = done ? .noteDone : .note }
 
+    /// The look of a Kessik Desk task. Completed Desk tasks stay `.finished` (never `.ready`)
+    /// because `kessik-phone` reports ledger facts and does not verify results.
+    init(deskStatus: String, waitingOnYou: Bool, working: Bool) {
+        if waitingOnYou {
+            state = .needsInput
+        } else if working || deskStatus == "running" {
+            state = .working
+        } else {
+            switch deskStatus {
+            case "failed": state = .failed
+            case "completed": state = .finished
+            default: state = .yourTurn
+            }
+        }
+    }
+
     /// The one word for a job that finished (item 192), used by the task list, the Home digest and
     /// the task page. A word that says "Ready for review" needs a readable check: the phone's own
     /// verified check. A finished job with none says "Finished". The owner's review turns it into
@@ -152,12 +168,20 @@ struct TaskItem: Identifiable, Equatable {
     enum Kind: Hashable {
         case job(Int)
         case note(Int)
+        case desk(String)
     }
 
     var kind: Kind
     var model: String?
+    /// Override state word for Kessik Desk tasks (e.g., `"Stopped"`, `"Idle"`, `"Finished"`).
+    var deskStateWord: String? = nil
+    /// The Mac's `read_at` clock from the `kessik-phone` read that produced this Desk task.
+    var deskReadAt: Date? = nil
+    /// Seconds since this Desk task changed at `deskReadAt` (`age_s`).
+    var deskAgeS: Double? = nil
     /// The word the list draws for the task. Item 192 makes it the one word of the page and the digest.
     var stateWord: String? {
+        if let deskStateWord { return deskStateWord }
         if let word = TaskLook.finishedWord(status: status, verified: verified, reviewed: look.state == .done) {
             return word
         }
@@ -190,7 +214,7 @@ struct TaskItem: Identifiable, Equatable {
     var id: Kind { kind }
 
     /// True for a job that ended: it finished, or it failed.
-    var ended: Bool { !isNote && (verified || status == "finished" || status == "failed") }
+    var ended: Bool { !isNote && !isDesk && (verified || status == "finished" || status == "failed") }
 
     /// A local acknowledgement covers only the version of the result that was reviewed.
     func seen(_ update: String?) -> TaskItem {
@@ -231,6 +255,13 @@ struct TaskItem: Identifiable, Equatable {
         if case .note(let id) = kind { return id }
         return nil
     }
+
+    var deskID: String? {
+        if case .desk(let id) = kind { return id }
+        return nil
+    }
+
+    var isDesk: Bool { deskID != nil }
 
     /// A job from the jobs list. Nil for a job that is not a task (proposed or rejected).
     init?(job: Assistant.Job) {
@@ -277,13 +308,56 @@ struct TaskItem: Identifiable, Equatable {
         due = note.due
     }
 
-    var date: Date? { updatedAt.flatMap(Self.parse) }
+    init(desk task: DeskPhone.TaskSummary, projectTitle: String? = nil, readAt: Date? = nil) {
+        kind = .desk(task.id)
+        let rawTitle = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shownTitle = rawTitle.isEmpty ? task.id : rawTitle
+        title = TaskLook.title(shownTitle)
+        request = shownTitle
+        repo = projectTitle ?? task.projectId
+        status = task.status
+        look = TaskLook(deskStatus: task.status, waitingOnYou: task.isWaitingOnYou, working: task.isWorking)
+        model = task.model?.displayLabel
+        updatedAt = task.updatedAt
+        deskReadAt = readAt
+        deskAgeS = task.ageS
+        if task.isWaitingOnYou {
+            deskStateWord = "Needs input"
+        } else if task.isWorking {
+            deskStateWord = "Working"
+        } else {
+            switch task.status {
+            case "interrupted": deskStateWord = "Stopped"
+            case "failed": deskStateWord = "Could not finish"
+            case "completed": deskStateWord = "Finished"
+            case "idle": deskStateWord = "Idle"
+            case "waiting": deskStateWord = "Your turn"
+            default: deskStateWord = task.status.isEmpty ? "Task" : task.status
+            }
+        }
+        let fallbackDetail: String? = {
+            guard task.isWaitingOnYou else { return nil }
+            return task.waitingOnYou?.kind == "approval" ? "Approval needed" : "Waiting for your answer"
+        }()
+        lastEvent = task.lastError ?? task.activity ?? task.latestMessage ?? fallbackDetail
+        workerUpdate = task.latestMessage ?? task.activity ?? fallbackDetail
+    }
+
+    var date: Date? {
+        if isDesk {
+            return DeskPhone.effectiveChangeDate(readAt: deskReadAt, ageS: deskAgeS, updatedAt: updatedAt)
+        }
+        return updatedAt.flatMap(Self.parse)
+    }
 
     /// The line under the title, after the state word: the job's last event, or a note's due day.
     var detail: String? {
         if isNote {
             guard look.state == .note, let due, let day = Self.day(due) else { return nil }
             return "Due " + day.formatted(.dateTime.month(.abbreviated).day())
+        }
+        if isDesk {
+            return lastEvent ?? workerUpdate
         }
         if verified { return "Verified one new line in README.md." }
         return question?.title ?? TaskLook.eventLine(lastEvent)
@@ -701,6 +775,7 @@ struct TaskLine: View {
     }
 
     private var status: String {
+        if item.isDesk { return item.stateWord ?? "Task" }
         if item.question?.setup == true { return "Setup pending" }
         if item.verified && look.state == .done { return "Verified" }
         if look.state == .yourTurn {

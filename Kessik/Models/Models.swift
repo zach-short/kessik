@@ -7,6 +7,19 @@ struct Host: Identifiable, Codable, Hashable {
         case online, unreachable, unknown
     }
 
+    /// Which task host protocol this Mac uses. Nil defaults to `.bridge` for backward compatibility.
+    enum Kind: String, Codable, CaseIterable, Hashable {
+        case bridge
+        case desk
+
+        var label: String {
+            switch self {
+            case .bridge: "Bridge"
+            case .desk: "Kessik Desk"
+            }
+        }
+    }
+
     var id = UUID()
     var name: String
     var hostname: String
@@ -23,6 +36,10 @@ struct Host: Identifiable, Codable, Hashable {
     /// Run in place of `claude --remote-control` when New session starts tmux, such as `codex`.
     /// Nil or blank keeps the default. Older builds saved no such key, and a missing key decodes as nil.
     var startCommand: String?
+    /// Host kind for assistant tasks. Older builds saved no such key, and a missing key decodes as nil.
+    var kind: Kind?
+    /// Optional command path for `kessik-phone` on a Kessik Desk Mac. Nil or blank uses `kessik-phone`.
+    var deskProgram: String?
 
     var address: String { port == 22 ? "\(username)@\(hostname)" : "\(username)@\(hostname):\(port)" }
 
@@ -30,11 +47,19 @@ struct Host: Identifiable, Codable, Hashable {
     static let unset = Host(name: "Mac", hostname: "", username: "")
 
     var isSet: Bool { !hostname.isEmpty && !username.isEmpty }
+    var effectiveKind: Kind { kind ?? .bridge }
+    var isDesk: Bool { effectiveKind == .desk }
 
     /// The start command when one is set, trimmed. Nil runs Claude Code with Remote Control.
     var customStartCommand: String? {
         let command = startCommand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return command.isEmpty ? nil : command
+    }
+
+    /// The `kessik-phone` program override when set, trimmed. Nil uses `kessik-phone`.
+    var customDeskProgram: String? {
+        let program = deskProgram?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return program.isEmpty ? nil : program
     }
 
     /// Same login target: the Keychain password and host key belong to it.

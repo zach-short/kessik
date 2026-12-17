@@ -93,6 +93,22 @@ final class MacLink {
         }
     }
 
+    /// Runs one command and returns stdout without failing on stderr warnings. A non-zero exit
+    /// status, timeout, or dropped connection still throws.
+    func runStdout(_ command: String) async throws -> String {
+        guard let client else { throw NotConnected() }
+        let gen = generation
+        do {
+            let output = try await withTimeout(20) {
+                try await client.executeCommand(command, mergeStreams: false)
+            }
+            return String(buffer: output)
+        } catch {
+            if error is TimedOut || !client.isConnected { drop(gen: gen) }
+            throw error
+        }
+    }
+
     /// Checks that the Mac still answers. Called when the app comes back, when the network
     /// changes, and on a timer, because a dead socket after sleep reports no error.
     func checkAlive() {

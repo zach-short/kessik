@@ -6,6 +6,7 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
     @Environment(AssistantLink.self) private var assistant
+    @Environment(DeskStore.self) private var desk: DeskStore?
     @Environment(ChatOutbox.self) private var outbox
     @Environment(ChatList.self) private var chats
     @Environment(ChatProfiles.self) private var profiles
@@ -89,6 +90,8 @@ struct ChatView: View {
     private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
     /// The task whose thread is open over the chat.
     @State private var thread: TaskThreadTarget?
+    /// The Kessik Desk task opened from a compact task line in Chat.
+    @State private var openedDesk: DeskTaskSession?
     /// Item 128: the answer target over the chat box, saved per Mac and login.
     @State private var answerState = AnswerPillState()
     /// The account `answerState` was loaded for. It is shown and changed only under that account,
@@ -191,6 +194,12 @@ struct ChatView: View {
             // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
             .fullScreenCover(item: $thread) { target in
                 TaskThreadView(target: target)
+            }
+            .fullScreenCover(item: $openedDesk, onDismiss: {
+                guard let mac = store.activeMac, mac.isDesk else { return }
+                Task { await desk?.refresh(host: mac, link: link, full: false) }
+            }) { session in
+                DeskTaskView(session: session)
             }
         }
         .background(Theme.background)
@@ -702,6 +711,22 @@ struct ChatView: View {
         }
     }
 
+    private var isDeskHost: Bool { store.activeMac?.isDesk == true }
+
+    /// Active Desk tasks and decisions that need the person, shown as compact Quiet task lines in Chat.
+    private var deskChatItems: [TaskItem] {
+        guard root, isDeskHost, let desk, let mac = store.activeMac, desk.hostID == mac.id else { return [] }
+        return DeskTaskSelection.chatItems(tasks: desk.tasks, projects: desk.projects, readAt: desk.tasksReadAt)
+    }
+
+    private func openDeskItem(_ item: TaskItem) {
+        guard let deskID = item.deskID,
+              let mac = store.activeMac, mac.isDesk,
+              let desk,
+              let task = desk.tasks.first(where: { $0.id == deskID }) else { return }
+        openedDesk = desk.session(for: task, on: mac, link: link)
+    }
+
     /// Explicit lookups show every match. Otherwise the original turn owns its
     /// question, even when the owner has moved on to a different subject.
     @ViewBuilder private var outstandingTasks: some View {
@@ -716,6 +741,10 @@ struct ChatView: View {
                     Bubble(text: "Which task do you want to review?", mine: false)
                 }
                 TaskLineList(items: matches, onOpen: openThread)
+            }
+        } else if root, isDeskHost {
+            if !deskChatItems.isEmpty {
+                TaskLineList(items: deskChatItems, onOpen: openDeskItem)
             }
         } else if root {
             let other = TaskChatRow.unrepresented(needsInput, in: messages)
@@ -911,6 +940,10 @@ struct ChatView: View {
     }
 
     private func openThread(_ item: TaskItem) {
+        if item.isDesk {
+            openDeskItem(item)
+            return
+        }
         guard reviewOpens(jobs.first { $0.id == item.jobID }) else { return }
         thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
     }
@@ -2057,8 +2090,12 @@ struct ChatView: View {
     /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.
     private func loadJobs() async {
         let source = questionAccount
-        guard let mac = store.activeMac, target.mac == mac.id,
-              let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
+        guard let mac = store.activeMac, target.mac == mac.id else { return }
+        if mac.isDesk {
+            await desk?.refresh(host: mac, link: link, full: desk?.loaded != true)
+            return
+        }
+        guard let list = try? await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs,
               !Task.isCancelled, questionAccount == source else { return }
         receiveJobs(list)
     }
