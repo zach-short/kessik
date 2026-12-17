@@ -132,9 +132,11 @@ reach/integration from reach/general-operator: ax-backend merges cleanly; speak-
 
 ## Next actions
 
-Read each worker result, verify its central claim directly, then assign the next most valuable piece.
+Running at 00:2x UTC 2026-12-17:
+- Independent Mac evaluation (Sonnet 5.5): hidden S01-S14 on kessik/integration in its own instance; results to scratchpad mac-eval/.
+- Reach merge (Sonnet 5.5): speak-while-planning into reach/integration, then tests, scenarios and build.
+- Design pass (Codex, default model, one exec session): kessik-desk `kessik/design` from integration; destination heading conflict, state vocabulary, Ask vs Steer, Kessik surfaces only; docs/kessik/DESIGN.md.
 
-## Lessons about coordination
+After them: fix blocking evaluation findings on integration; merge design if checks pass; rebuild the owner's launchable app from kessik/integration (the owner's app now runs kessik/candidate in the main kessik-desk checkout; switching that checkout's branch needs care because it is running); final report.
 
-- 2026-12-16, Antigravity headless runs: `agy -p --mode auto` without `--sandbox` auto-denies file reads in print mode, so the worker ends at once with a plausible "SUCCESS" status and no work (first N1 run: 14.5 s, 23.7k tokens wasted). `--mode auto --sandbox` allows edits, shell, and nested `agy -p` and `claude -p` calls. A coordinator must check commits, not the status field.
-- 2026-12-16, Antigravity sandbox: `--mode auto --sandbox` still auto-denies some shell commands in print mode ("command" permission). The Desk Antigravity worker ran 225 s and 224k tokens, then ended "SUCCESS" with no commits. Add `--settings '{"permissions":{"allow":["command(*)"]}}'` with `--sandbox`. Inside the sandbox PATH node is v22, not the mise node 26.
+Owner items to raise: grant Accessibility to Reach for a disposable-app test; an isolated-profile Chrome run; live iPhone test over SSH to kessik-phone; whether to install Rust for a DMG; Playwright Chromium for browser tests; the SecurityAgent dialog seen on screen.
