@@ -441,6 +441,30 @@ final class DeskTaskSession: Identifiable {
         }
     }
 
+    /// Refreshes this task immediately on foreground entry and then on a sensible interval while
+    /// in the foreground, always using the existing `after` cursor (`full: false`). Stops when
+    /// leaving the foreground or cancelled — never refreshes in the background and never writes.
+    func runForegroundRefreshLoop(
+        isForeground: @escaping @MainActor () -> Bool,
+        sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
+        guard !Task.isCancelled, isForeground() else { return }
+        await refresh(full: false)
+        while !Task.isCancelled, isForeground() {
+            let interval = DeskRefreshPolicy.openTaskInterval(
+                isWorking: isWorking,
+                hasPending: !pending.isEmpty
+            )
+            do {
+                try await sleep(interval)
+            } catch {
+                break
+            }
+            guard !Task.isCancelled, isForeground() else { break }
+            await refresh(full: false)
+        }
+    }
+
     private func apply(_ reply: DeskPhone.TaskReply, usedCursor: Int?) {
         detail = reply.task
         if let facts = reply.facts { self.facts = facts }
@@ -935,6 +959,29 @@ final class DeskStore {
         }
     }
 
+    /// Refreshes the Desk task list immediately on foreground entry and then on a sensible interval
+    /// while in the foreground, using the existing `after` cursor (`full: false`). Stops immediately
+    /// when leaving the foreground or cancelled — never refreshes in the background.
+    func runForegroundRefreshLoop(
+        host: Host,
+        link: MacLink? = nil,
+        isForeground: @escaping @MainActor () -> Bool,
+        sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
+        guard host.isDesk, !Task.isCancelled, isForeground() else { return }
+        await refresh(host: host, link: link, full: false)
+        while !Task.isCancelled, isForeground() {
+            let interval = DeskRefreshPolicy.taskListInterval(tasks: tasks)
+            do {
+                try await sleep(interval)
+            } catch {
+                break
+            }
+            guard !Task.isCancelled, isForeground() else { break }
+            await refresh(host: host, link: link, full: false)
+        }
+    }
+
     private func applyTasks(_ reply: DeskPhone.TasksReply, usedCursor: Int?) {
         let replace = usedCursor == nil || reply.reset == true
         lastReset = reply.reset == true
@@ -1210,6 +1257,23 @@ final class DeskStore {
             return updated
         }
         return nil
+    }
+}
+
+/// Foreground-only automatic refresh cadence for Kessik Desk tasks and task lists.
+enum DeskRefreshPolicy {
+    static let openTaskActiveInterval: Duration = .seconds(5)
+    static let openTaskIdleInterval: Duration = .seconds(15)
+    static let taskListActiveInterval: Duration = .seconds(10)
+    static let taskListIdleInterval: Duration = .seconds(30)
+
+    static func openTaskInterval(isWorking: Bool, hasPending: Bool) -> Duration {
+        (isWorking || hasPending) ? openTaskActiveInterval : openTaskIdleInterval
+    }
+
+    static func taskListInterval(tasks: [DeskPhone.TaskSummary]) -> Duration {
+        let hasActive = tasks.contains { $0.isWorking || $0.isWaitingOnYou }
+        return hasActive ? taskListActiveInterval : taskListIdleInterval
     }
 }
 

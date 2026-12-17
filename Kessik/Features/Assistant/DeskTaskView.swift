@@ -63,10 +63,13 @@ struct DeskTaskView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { composerBar }
         .tint(accent)
-        .task {
-            await session.refresh()
-            if session.hasQueuedWrites, NetworkMonitor.shared.isOnline {
-                await session.flushQueuedWrites()
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await session.runForegroundRefreshLoop(isForeground: { scenePhase == .active })
+        }
+        .onAppear {
+            if scenePhase == .active, session.hasQueuedWrites, NetworkMonitor.shared.isOnline {
+                Task { await session.flushQueuedWrites() }
             }
         }
         .onChange(of: NetworkMonitor.shared.isOnline) { _, online in

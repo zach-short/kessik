@@ -709,4 +709,121 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(chatLines[1].workerUpdate, "Updating NavigationStack")
         XCTAssertEqual(chatLines[2].look.state, .failed)
     }
+
+    // MARK: - Fix 3: Foreground-only auto-refresh with `after` cursor
+
+    func testOpenTaskForegroundAutoRefreshUsesAfterCursorAndStopsInBackground() async throws {
+        let transport = FakeDeskTransport()
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":30,"task":{"id":"t-auto","project_id":"p1","title":"Watch build","status":"running","age_s":5},"facts":{},"verification":"Not verified.","pending":[],"recent":[{"seq":30,"type":"message","role":"assistant","text":"Building","at":"2026-12-16T11:59:55Z"}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:05Z","cursor":32,"task":{"id":"t-auto","project_id":"p1","title":"Watch build","status":"completed","age_s":1},"facts":{},"verification":"Not verified.","pending":[],"events":[{"seq":32,"type":"message","role":"assistant","text":"Done","at":"2026-12-16T12:00:04Z"}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:05:00Z","cursor":35,"task":{"id":"t-auto","project_id":"p1","title":"Watch build","status":"running","age_s":2},"facts":{},"verification":"Not verified.","pending":[],"events":[{"seq":35,"type":"message","role":"assistant","text":"Resumed","at":"2026-12-16T12:04:58Z"}]}
+        """)
+
+        let session = DeskTaskSession(host: deskHost, taskID: "t-auto", transport: transport)
+        var inForeground = true
+        var recordedIntervals: [Duration] = []
+
+        // First foreground session: initial read (active -> 5s), then 1 tick (now idle -> 15s), then move to background.
+        await session.runForegroundRefreshLoop(
+            isForeground: { inForeground },
+            sleep: { interval in
+                recordedIntervals.append(interval)
+                if recordedIntervals.count >= 2 {
+                    inForeground = false
+                }
+            }
+        )
+
+        XCTAssertEqual(recordedIntervals, [DeskRefreshPolicy.openTaskActiveInterval, DeskRefreshPolicy.openTaskIdleInterval])
+        XCTAssertEqual(transport.recordedLines.count, 2)
+        XCTAssertNil(DeskPhone.decodePayload(from: transport.recordedLines[0])?["after"])
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[1])?["after"] as? Int, 30)
+        XCTAssertEqual(session.cursor, 32)
+
+        // While in background: zero refreshes occur.
+        await session.runForegroundRefreshLoop(
+            isForeground: { inForeground },
+            sleep: { _ in XCTFail("Must not sleep or refresh in background") }
+        )
+        XCTAssertEqual(transport.recordedLines.count, 2)
+
+        // Return to foreground: immediately refreshes using the existing `after` cursor (32).
+        inForeground = true
+        await session.runForegroundRefreshLoop(
+            isForeground: { inForeground },
+            sleep: { _ in inForeground = false }
+        )
+        XCTAssertEqual(transport.recordedLines.count, 3)
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[2])?["after"] as? Int, 32)
+        XCTAssertEqual(session.cursor, 35)
+        XCTAssertEqual(session.timeline.map(\.seq), [30, 32, 35])
+        XCTAssertTrue(transport.recordedLines.allSatisfy(DeskPhone.isReadLine))
+    }
+
+    func testTaskListForegroundAutoRefreshUsesAfterCursorAndSkipsBackground() async throws {
+        let transport = FakeDeskTransport()
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"projects","read_at":"2026-12-16T12:00:00Z","cursor":1,"projects":[{"id":"p1","title":"Kessik"}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:00:00Z","cursor":10,"tasks":[{"id":"t1","project_id":"p1","title":"Active task","status":"running","working":true,"age_s":5}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:00:10Z","cursor":12,"tasks":[{"id":"t1","project_id":"p1","title":"Active task","status":"completed","working":false,"age_s":2}]}
+        """)
+        transport.enqueue("""
+        {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:03:00Z","cursor":14,"tasks":[{"id":"t2","project_id":"p1","title":"New foreground task","status":"running","working":true,"age_s":1}]}
+        """)
+
+        let store = DeskStore(transport: transport)
+        var inForeground = true
+        var recordedIntervals: [Duration] = []
+
+        await store.runForegroundRefreshLoop(
+            host: deskHost,
+            isForeground: { inForeground },
+            sleep: { interval in
+                recordedIntervals.append(interval)
+                if recordedIntervals.count >= 2 {
+                    inForeground = false
+                }
+            }
+        )
+
+        XCTAssertEqual(recordedIntervals, [DeskRefreshPolicy.taskListActiveInterval, DeskRefreshPolicy.taskListIdleInterval])
+        // projects + tasks (initial) + tasks (after: 10)
+        XCTAssertEqual(transport.recordedLines.count, 3)
+        XCTAssertEqual(DeskPhone.verb(of: transport.recordedLines[0]), "projects")
+        XCTAssertEqual(DeskPhone.verb(of: transport.recordedLines[1]), "tasks")
+        XCTAssertNil(DeskPhone.decodePayload(from: transport.recordedLines[1])?["after"])
+        XCTAssertEqual(DeskPhone.verb(of: transport.recordedLines[2]), "tasks")
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[2])?["after"] as? Int, 10)
+        XCTAssertEqual(store.tasksCursor, 12)
+
+        // Background: zero calls.
+        await store.runForegroundRefreshLoop(
+            host: deskHost,
+            isForeground: { inForeground },
+            sleep: { _ in XCTFail("Must not sleep or refresh in background") }
+        )
+        XCTAssertEqual(transport.recordedLines.count, 3)
+
+        // Return to foreground: immediately uses `after: 12`.
+        inForeground = true
+        await store.runForegroundRefreshLoop(
+            host: deskHost,
+            isForeground: { inForeground },
+            sleep: { _ in inForeground = false }
+        )
+        XCTAssertEqual(transport.recordedLines.count, 4)
+        XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[3])?["after"] as? Int, 12)
+        XCTAssertEqual(store.tasksCursor, 14)
+        XCTAssertEqual(store.tasks.map(\.id), ["t1", "t2"])
+        XCTAssertTrue(transport.recordedLines.allSatisfy(DeskPhone.isReadLine))
+    }
 }

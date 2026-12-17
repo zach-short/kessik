@@ -795,6 +795,11 @@ struct Shell: View {
                                 linked: link.state == .connected, watch: chatWatch)) {
                     await loadTaskBadge()
                 }
+            .task(id: DeskRefreshKey(hostID: store.activeMac?.id, isDesk: store.activeMac?.isDesk == true,
+                                     enabled: assistantEnabled, active: scenePhase == .active)) {
+                guard assistantEnabled, scenePhase == .active, let mac = store.activeMac, mac.isDesk else { return }
+                await desk.runForegroundRefreshLoop(host: mac, link: link, isForeground: { scenePhase == .active })
+            }
             #endif
             .sensoryFeedback(.selection, trigger: tab)
             .onChange(of: tab) { _, now in
@@ -1092,6 +1097,13 @@ struct Shell: View {
     }
 
     #if KESSIK_HOME
+    private struct DeskRefreshKey: Equatable {
+        let hostID: UUID?
+        let isDesk: Bool
+        let enabled: Bool
+        let active: Bool
+    }
+
     private struct BadgeRead: Equatable {
         let account: AssistantListAccount
         let tab: ShellTab
@@ -1158,7 +1170,7 @@ struct Shell: View {
         #endif
         guard scenePhase == .active, let mac = store.activeMac else { feed.stop(); return }
         if mac.isDesk {
-            await desk.refresh(host: mac, link: link, full: !desk.loaded)
+            await desk.refresh(host: mac, link: link, full: false)
             guard !Task.isCancelled, account == source else { return }
             syncDeskHomeFeed()
             if !desk.loaded && desk.failure == nil { feed.stop() }
