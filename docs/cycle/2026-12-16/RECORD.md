@@ -142,6 +142,10 @@ Sonnet worker, read-only, 10 to 15 runs each, load 2.5 to 4.7. Raw data in scrat
 
 kessik/phone-shim 02f6785630 (Sonnet): server listens on <home>/userdata/phone.sock (0600); kessik-phone sh calls curl --unix-socket, falls back in-process. Same output (clock fields masked), idempotency kept. Shim median status 27, tasks 18, task 15 ms (15 runs, empty temp home). Fair baseline is the earlier dist measurement, about 200 ms; the worker's own 380 to 480 ms ran from TypeScript source. Real task reads with history unmeasured. Not merged yet.
 
+## Reach base decision
+
+Opus review (report in scratchpad reach-base/REPORT.md): adopt Freefall (MIT, 9f629e4, about 515 tests pass, 0 failures) as the Reach base. It already has screen capture, pixel and element actions, a Swift stop and takeover, a large safety gate, local speech and partial-speech actions; Python overhead about 50 ms by its own tests, so no compiled rewrite. Port from Kessik: warm Claude Code subscription planner, generation lock, edited-field guard, allow and deny lists. Estimate 8 to 14 engineer-days against 40 to 60 for a rewrite. Owner approved Freefall if it is a good base. Kessik Reach screen work preserved on reach/screen-wip; building continues on freefall branch kessik/base.
+
 ## Owner direction 2026-12-17
 
 The discovery conversation (owner library, kessik/discovery-conversation.md) is the reference. Work that does not map to a decision there is off track. Coordinator reads it; workers get minimal briefs.
