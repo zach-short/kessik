@@ -6,7 +6,9 @@ import SwiftUI
 struct DeskTaskView: View {
     @State var session: DeskTaskSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(ChatProfiles.self) private var profiles
+    @Environment(MacLink.self) private var link
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var sendKind: DeskPhone.SendKind = .steer
@@ -61,7 +63,32 @@ struct DeskTaskView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { composerBar }
         .tint(accent)
-        .task { await session.refresh() }
+        .task {
+            await session.refresh()
+            if session.hasQueuedWrites, NetworkMonitor.shared.isOnline {
+                await session.flushQueuedWrites()
+            }
+        }
+        .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
+            if online, session.hasQueuedWrites {
+                Task { await session.flushQueuedWrites() }
+            }
+        }
+        .onChange(of: link.state) { _, state in
+            if state == .connected, session.hasQueuedWrites {
+                Task { await session.flushQueuedWrites() }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, NetworkMonitor.shared.isOnline, session.hasQueuedWrites {
+                Task { await session.flushQueuedWrites() }
+            }
+        }
+        .onChange(of: session.readAt) { _, readAt in
+            if readAt != nil, session.loadError == nil, session.hasQueuedWrites {
+                Task { await session.flushQueuedWrites() }
+            }
+        }
         .confirmationDialog("Stop this task?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop task", role: .destructive) {
                 Task { await session.stop() }
@@ -290,6 +317,14 @@ struct DeskTaskView: View {
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(icon.color)
                 Spacer(minLength: Theme.Space.s)
+                if let waiting = write.state.waitingLabel {
+                    Text(verbatim: waiting)
+                        .font(.appCaption.weight(.semibold))
+                        .foregroundStyle(Theme.warning)
+                        .padding(.horizontal, Theme.Space.s)
+                        .padding(.vertical, 3)
+                        .background(Theme.warning.opacity(0.14), in: Capsule())
+                }
                 Text(verbatim: write.action.label)
                     .font(.appCaption.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
@@ -405,6 +440,18 @@ struct DeskTaskView: View {
 
             if let resolution {
                 resolvedCardBody(resolution)
+            } else if let pendingReply = session.pendingReplyWrite(for: item.questionId) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Label("Waiting to send", systemImage: "clock.arrow.circlepath")
+                        .font(.appSubheadline.weight(.semibold))
+                        .foregroundStyle(Theme.warning)
+                    Text(verbatim: "Saved answer: \(pendingReply.action.preview)")
+                        .font(.appBody)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Will send automatically when your Mac is reachable, using the same request ID.")
+                        .font(.appFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             } else if item.isApproval {
                 approvalBody(item, enabled: enabled, isSending: isSending)
             } else {

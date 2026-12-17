@@ -30,7 +30,7 @@ struct SSHDeskTransport: DeskTransport {
 
 /// Observable delivery state of a single Desk write (`send`, `reply`, `stop`, or new task),
 /// matching the product experience states.
-enum DeskWriteState: Equatable {
+enum DeskWriteState: Codable, Equatable {
     /// Offline before anything left the phone.
     case savedOnPhone
     /// Sent, then the connection dropped or the Mac gave no final JSON line (`no_reply`).
@@ -71,12 +71,33 @@ enum DeskWriteState: Equatable {
         }
     }
 
+    /// True until the Mac confirms or permanently refuses the write.
+    var isWaitingToSend: Bool {
+        switch self {
+        case .savedOnPhone, .checkingArrival: true
+        case .accepted, .alreadyAnswered, .refused: false
+        }
+    }
+
+    /// Shown on queued or unconfirmed writes until the Mac confirms them.
+    var waitingLabel: String? {
+        isWaitingToSend ? "Waiting to send" : nil
+    }
+
+    /// True once the Mac confirmed receipt (either accepted or already answered elsewhere).
+    var isConfirmedByMac: Bool {
+        switch self {
+        case .accepted, .alreadyAnswered: true
+        case .savedOnPhone, .checkingArrival, .refused: false
+        }
+    }
+
     var detail: String {
         switch self {
         case .savedOnPhone:
-            return "Not sent yet. Send when back online, or cancel."
+            return "Waiting to send when your Mac is reachable, or cancel."
         case .checkingArrival:
-            return "Connection dropped before confirmation. Retry resends the same request ID so it cannot run twice."
+            return "Waiting to send — checking whether it arrived. Retry resends the same request ID so it cannot run twice."
         case .accepted(_, let sequence, let delivery, _):
             var parts: [String] = []
             if delivery == "queued_after_active_turn" {
@@ -111,8 +132,8 @@ enum DeskWriteState: Equatable {
 }
 
 /// One write action initiated from the phone, keeping its stable `request_id` and exact wire line.
-struct DeskPendingWrite: Identifiable, Equatable {
-    enum Action: Equatable {
+struct DeskPendingWrite: Identifiable, Codable, Equatable {
+    enum Action: Codable, Equatable {
         case steer(String)
         case ask(String)
         case reply(questionID: String, summary: String)
@@ -146,6 +167,105 @@ struct DeskPendingWrite: Identifiable, Equatable {
     let wireLine: String
     let createdAt: Date
     var state: DeskWriteState
+    /// Whether this unsent write should be flushed automatically once the Mac is reachable again.
+    var queuedForReconnect: Bool = true
+}
+
+/// Persists unsent Desk writes (steers, asks, replies, stops, and new tasks) per host in a
+/// backup-excluded, file-protected JSON file under Application Support/DeskOutbox so writes
+/// survive app termination and flush on reconnect using their original `request_id`.
+struct DeskWriteOutboxStore: Sendable {
+    let directory: URL
+    var write: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
+
+    static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
+    static let protection = FileProtectionType.complete
+    static let onPhone = DeskWriteOutboxStore(
+        directory: URL.applicationSupportDirectory.appending(path: "DeskOutbox", directoryHint: .isDirectory)
+    )
+
+    private struct File: Codable {
+        var hostID: UUID
+        var writes: [DeskPendingWrite]
+    }
+
+    func url(for hostID: UUID) -> URL {
+        directory.appending(path: "\(hostID.uuidString).json")
+    }
+
+    func load(hostID: UUID) -> [DeskPendingWrite] {
+        let fileURL = url(for: hostID)
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode(File.self, from: data),
+              decoded.hostID == hostID else {
+            return []
+        }
+        return decoded.writes.filter { $0.state.isWaitingToSend }
+    }
+
+    func load(hostID: UUID, taskID: String?) -> [DeskPendingWrite] {
+        load(hostID: hostID).filter { $0.taskID == taskID }
+    }
+
+    func save(_ writes: [DeskPendingWrite], for hostID: UUID) {
+        let unsent = writes.filter { $0.state.isWaitingToSend }
+        let fileURL = url(for: hostID)
+        guard !unsent.isEmpty else {
+            try? FileManager.default.removeItem(at: fileURL)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: Self.protection]
+            )
+            var folder = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+            let data = try JSONEncoder().encode(File(hostID: hostID, writes: unsent))
+            try write(data, fileURL, Self.writeOptions)
+            var savedFile = fileURL
+            try savedFile.setResourceValues(values)
+        } catch {
+            // Keep in memory if the phone is locked or out of space.
+        }
+    }
+
+    func upsert(_ entry: DeskPendingWrite, for hostID: UUID) {
+        var existing = load(hostID: hostID)
+        if entry.state.isWaitingToSend {
+            if let idx = existing.firstIndex(where: { $0.id == entry.id }) {
+                existing[idx] = entry
+            } else {
+                existing.insert(entry, at: 0)
+            }
+        } else {
+            existing.removeAll { $0.id == entry.id }
+        }
+        save(existing, for: hostID)
+    }
+
+    func remove(id requestID: String, for hostID: UUID) {
+        var existing = load(hostID: hostID)
+        let before = existing.count
+        existing.removeAll { $0.id == requestID }
+        if existing.count != before {
+            save(existing, for: hostID)
+        }
+    }
+
+    func removeHosts(keeping hostIDs: Set<UUID>) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names {
+            guard name.hasSuffix(".json") else { continue }
+            let stem = String(name.dropLast(5))
+            guard let id = UUID(uuidString: stem), !hostIDs.contains(id) else { continue }
+            try? FileManager.default.removeItem(at: directory.appending(path: name))
+        }
+    }
 }
 
 /// Final resolution of a Desk question/approval on this screen so stale controls stay disabled.
@@ -197,8 +317,11 @@ final class DeskTaskSession: Identifiable {
     private(set) var writes: [DeskPendingWrite] = []
 
     @ObservationIgnored private let transport: any DeskTransport
+    @ObservationIgnored private let outbox: DeskWriteOutboxStore?
+    @ObservationIgnored private let onOutboxChange: (() -> Void)?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let makeRequestID: () -> String
+    @ObservationIgnored private var inFlightWriteIDs: Set<String> = []
 
     init(
         host: Host,
@@ -207,6 +330,8 @@ final class DeskTaskSession: Identifiable {
         summary: DeskPhone.TaskSummary? = nil,
         initialReadAt: Date? = nil,
         transport: any DeskTransport,
+        outbox: DeskWriteOutboxStore? = nil,
+        onOutboxChange: (() -> Void)? = nil,
         now: @escaping () -> Date = { .now },
         makeRequestID: @escaping () -> String = { UUID().uuidString.lowercased() }
     ) {
@@ -214,6 +339,8 @@ final class DeskTaskSession: Identifiable {
         self.taskID = taskID
         self.projectName = projectName
         self.transport = transport
+        self.outbox = outbox
+        self.onOutboxChange = onOutboxChange
         self.now = now
         self.makeRequestID = makeRequestID
         if let summary {
@@ -229,6 +356,9 @@ final class DeskTaskSession: Identifiable {
                 ageS: summary.ageS
             )
             self.readAt = initialReadAt
+        }
+        if let outbox {
+            self.writes = outbox.load(hostID: host.id, taskID: taskID)
         }
     }
 
@@ -267,8 +397,24 @@ final class DeskTaskSession: Identifiable {
         return max(0, (reference ?? now()).timeIntervalSince(readAt))
     }
 
+    /// Returns an unconfirmed queued reply write for `questionID`, if one exists.
+    func pendingReplyWrite(for questionID: String) -> DeskPendingWrite? {
+        writes.first { write in
+            guard write.state.isWaitingToSend else { return false }
+            if case .reply(let qid, _) = write.action { return qid == questionID }
+            return false
+        }
+    }
+
+    var hasQueuedWrites: Bool {
+        writes.contains { $0.state.isWaitingToSend && $0.queuedForReconnect }
+    }
+
     func canAnswer(_ item: DeskPhone.PendingItem) -> Bool {
-        item.canAnswer && resolutions[item.questionId] == nil && !replyingIDs.contains(item.questionId)
+        item.canAnswer
+            && resolutions[item.questionId] == nil
+            && !replyingIDs.contains(item.questionId)
+            && pendingReplyWrite(for: item.questionId) == nil
     }
 
     // MARK: - Read-only refresh (never triggers any write)
@@ -349,6 +495,7 @@ final class DeskTaskSession: Identifiable {
             state: .savedOnPhone
         )
         writes.insert(write, at: 0)
+        persistWrite(write)
         guard transport.isOnline else { return writes.first }
         return await dispatchWrite(id: requestID)
     }
@@ -371,6 +518,7 @@ final class DeskTaskSession: Identifiable {
             state: .savedOnPhone
         )
         writes.insert(write, at: 0)
+        persistWrite(write)
         guard transport.isOnline else { return writes.first }
         return await dispatchWrite(id: requestID)
     }
@@ -378,7 +526,9 @@ final class DeskTaskSession: Identifiable {
     /// Answers an approval request once.
     @discardableResult
     func replyApproval(questionID: String, decision: String) async -> DeskPendingWrite? {
-        guard resolutions[questionID] == nil, !replyingIDs.contains(questionID) else { return nil }
+        guard resolutions[questionID] == nil,
+              !replyingIDs.contains(questionID),
+              pendingReplyWrite(for: questionID) == nil else { return nil }
         let requestID = makeRequestID()
         let payload = DeskPhone.replyApprovalPayload(
             requestID: requestID,
@@ -393,7 +543,9 @@ final class DeskTaskSession: Identifiable {
     /// Answers a single-part question once.
     @discardableResult
     func replySingleQuestion(questionID: String, answer: DeskPhone.AnswerValue) async -> DeskPendingWrite? {
-        guard resolutions[questionID] == nil, !replyingIDs.contains(questionID) else { return nil }
+        guard resolutions[questionID] == nil,
+              !replyingIDs.contains(questionID),
+              pendingReplyWrite(for: questionID) == nil else { return nil }
         let requestID = makeRequestID()
         let payload = DeskPhone.replySingleAnswerPayload(
             requestID: requestID,
@@ -407,7 +559,10 @@ final class DeskTaskSession: Identifiable {
     /// Answers a multi-part question once.
     @discardableResult
     func replyMultiQuestion(questionID: String, answers: [String: DeskPhone.AnswerValue]) async -> DeskPendingWrite? {
-        guard resolutions[questionID] == nil, !replyingIDs.contains(questionID), !answers.isEmpty else { return nil }
+        guard resolutions[questionID] == nil,
+              !replyingIDs.contains(questionID),
+              pendingReplyWrite(for: questionID) == nil,
+              !answers.isEmpty else { return nil }
         let requestID = makeRequestID()
         let payload = DeskPhone.replyMultiAnswersPayload(
             requestID: requestID,
@@ -437,6 +592,7 @@ final class DeskTaskSession: Identifiable {
             state: .savedOnPhone
         )
         writes.insert(write, at: 0)
+        persistWrite(write)
         guard transport.isOnline else { return writes.first }
         return await dispatchWrite(id: requestID)
     }
@@ -446,6 +602,7 @@ final class DeskTaskSession: Identifiable {
     func retryWrite(id requestID: String) async -> DeskPendingWrite? {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return nil }
         guard writes[index].state.canRetry else { return writes[index] }
+        guard !inFlightWriteIDs.contains(requestID) else { return writes[index] }
         guard transport.isOnline else {
             // Stay in current state (.savedOnPhone stays saved; .checkingArrival stays checking).
             return writes[index]
@@ -453,16 +610,43 @@ final class DeskTaskSession: Identifiable {
         return await dispatchWrite(id: requestID)
     }
 
+    /// Flushes all persisted/queued writes for this task in chronological order once reachable.
+    /// Keeps every original `request_id` and never sends an already-confirmed or in-flight write.
+    @discardableResult
+    func flushQueuedWrites() async -> [DeskPendingWrite] {
+        guard transport.isOnline else { return [] }
+        let candidates = writes.reversed().filter {
+            $0.state.isWaitingToSend && $0.queuedForReconnect && !inFlightWriteIDs.contains($0.id)
+        }
+        var results: [DeskPendingWrite] = []
+        for write in candidates {
+            guard transport.isOnline else { break }
+            if let updated = await retryWrite(id: write.id) {
+                results.append(updated)
+                if updated.state.isWaitingToSend {
+                    // Connection is still unavailable; wait for next reconnect.
+                    break
+                }
+            }
+        }
+        return results
+    }
+
     /// Cancels a write that has never left the phone (`.savedOnPhone` only).
     func cancelSavedWrite(id requestID: String) {
         guard let index = writes.firstIndex(where: { $0.id == requestID }),
               writes[index].state == .savedOnPhone else { return }
         writes.remove(at: index)
+        outbox?.remove(id: requestID, for: host.id)
+        onOutboxChange?()
     }
 
     private func dispatchWrite(id requestID: String) async -> DeskPendingWrite? {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return nil }
         let write = writes[index]
+        guard write.state.canRetry, !inFlightWriteIDs.contains(requestID) else { return write }
+        inFlightWriteIDs.insert(requestID)
+        defer { inFlightWriteIDs.remove(requestID) }
 
         var replyQuestionID: String?
         if case .reply(let qid, _) = write.action {
@@ -563,6 +747,24 @@ final class DeskTaskSession: Identifiable {
     private func updateWriteState(id requestID: String, to state: DeskWriteState) {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return }
         writes[index].state = state
+        persistWrite(writes[index])
+    }
+
+    private func persistWrite(_ write: DeskPendingWrite) {
+        outbox?.upsert(write, for: host.id)
+        onOutboxChange?()
+    }
+
+    /// Applies an external flush result (e.g., from `DeskStore.flushQueuedWrites`) to this open session.
+    func applyExternalWriteUpdate(_ updated: DeskPendingWrite, resolution: DeskQuestionResolution? = nil) {
+        if let resolution {
+            resolutions[resolution.questionID] = resolution
+        }
+        if let index = writes.firstIndex(where: { $0.id == updated.id }) {
+            writes[index] = updated
+        } else {
+            writes.insert(updated, at: 0)
+        }
     }
 }
 
@@ -571,6 +773,11 @@ final class DeskTaskSession: Identifiable {
 @MainActor
 @Observable
 final class DeskStore {
+    private final class WeakSession {
+        weak var value: DeskTaskSession?
+        init(_ value: DeskTaskSession) { self.value = value }
+    }
+
     private(set) var hostID: UUID?
     private(set) var projects: [DeskPhone.Project] = []
     private(set) var tasks: [DeskPhone.TaskSummary] = []
@@ -581,22 +788,30 @@ final class DeskStore {
     private(set) var failure: String?
     private(set) var lastReset = false
     private(set) var pendingNewTasks: [DeskPendingWrite] = []
+    /// Persisted unsent writes targeting existing tasks (steers, asks, replies, stops) for `hostID`.
+    private(set) var queuedTaskWrites: [DeskPendingWrite] = []
 
     @ObservationIgnored private let makeTransport: (MacLink?) -> any DeskTransport
+    @ObservationIgnored let outbox: DeskWriteOutboxStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let makeRequestID: () -> String
+    @ObservationIgnored private var inFlightWriteIDs: Set<String> = []
+    @ObservationIgnored private var openSessions: [String: WeakSession] = [:]
 
     init(
         transport: (any DeskTransport)? = nil,
+        outbox: DeskWriteOutboxStore? = nil,
         now: @escaping () -> Date = { .now },
         makeRequestID: @escaping () -> String = { UUID().uuidString.lowercased() }
     ) {
         if let transport {
             self.makeTransport = { _ in transport }
+            self.outbox = outbox
         } else {
             self.makeTransport = { link in
                 SSHDeskTransport(link: link ?? MacLink(host: .unset))
             }
+            self.outbox = outbox ?? .onPhone
         }
         self.now = now
         self.makeRequestID = makeRequestID
@@ -604,6 +819,44 @@ final class DeskStore {
 
     func projectTitle(for projectID: String) -> String? {
         projects.first(where: { $0.id == projectID })?.title
+    }
+
+    /// Persisted unsent writes waiting to send for a specific task.
+    func waitingWrites(for taskID: String) -> [DeskPendingWrite] {
+        queuedTaskWrites.filter { $0.taskID == taskID && $0.state.isWaitingToSend }
+    }
+
+    /// Total count of persisted unsent writes across all tasks and new tasks for the active host.
+    var totalWaitingWriteCount: Int {
+        pendingNewTasks.filter { $0.state.isWaitingToSend }.count
+            + queuedTaskWrites.filter { $0.state.isWaitingToSend }.count
+    }
+
+    /// True if any persisted write for the active host is queued to send on reconnect.
+    var hasQueuedWrites: Bool {
+        pendingNewTasks.contains { $0.state.isWaitingToSend && $0.queuedForReconnect }
+            || queuedTaskWrites.contains { $0.state.isWaitingToSend && $0.queuedForReconnect }
+    }
+
+    /// Reloads persisted unsent writes for `host` from disk (e.g., on app launch or host switch).
+    func reloadOutbox(for hostID: UUID?) {
+        guard let hostID, let outbox else {
+            queuedTaskWrites = []
+            return
+        }
+        let persisted = outbox.load(hostID: hostID)
+        queuedTaskWrites = persisted.filter { $0.taskID != nil }
+        let persistedNew = persisted.filter { $0.taskID == nil }
+        let persistedIDs = Set(persistedNew.map(\.id))
+        let inMemorySettled = pendingNewTasks.filter { !$0.state.isWaitingToSend && !persistedIDs.contains($0.id) }
+        pendingNewTasks = persistedNew + inMemorySettled
+    }
+
+    func removeOutbox(keepingMacs macs: Set<UUID>) {
+        outbox?.removeHosts(keeping: macs)
+        if let hostID, !macs.contains(hostID) {
+            reset(for: nil)
+        }
     }
 
     func reset(for host: Host?) {
@@ -617,19 +870,33 @@ final class DeskStore {
         failure = nil
         lastReset = false
         pendingNewTasks = []
+        queuedTaskWrites = []
+        openSessions = [:]
+        reloadOutbox(for: host?.id)
     }
 
     func session(for task: DeskPhone.TaskSummary, on host: Host, link: MacLink? = nil) -> DeskTaskSession {
-        DeskTaskSession(
+        if hostID != host.id {
+            reloadOutbox(for: host.id)
+        }
+        let key = "\(host.id.uuidString)::\(task.id)"
+        let session = DeskTaskSession(
             host: host,
             taskID: task.id,
             projectName: projectTitle(for: task.projectId),
             summary: task,
             initialReadAt: tasksReadAt,
             transport: makeTransport(link),
+            outbox: outbox,
+            onOutboxChange: { [weak self] in
+                guard let self else { return }
+                self.reloadOutbox(for: self.hostID ?? host.id)
+            },
             now: now,
             makeRequestID: makeRequestID
         )
+        openSessions[key] = WeakSession(session)
+        return session
     }
 
     /// Read-only refresh of Desk projects and tasks. Uses the stored `after` cursor for incremental
@@ -724,7 +991,9 @@ final class DeskStore {
             createdAt: now(),
             state: .savedOnPhone
         )
+        if hostID != host.id { reset(for: host) }
         pendingNewTasks.insert(write, at: 0)
+        outbox?.upsert(write, for: host.id)
         let transport = makeTransport(link)
         guard transport.isOnline else { return pendingNewTasks.first }
         return await dispatchNewTask(id: requestID, on: host, transport: transport)
@@ -733,7 +1002,8 @@ final class DeskStore {
     @discardableResult
     func retryNewTask(id requestID: String, on host: Host, link: MacLink? = nil) async -> DeskPendingWrite? {
         guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }),
-              pendingNewTasks[index].state.canRetry else { return nil }
+              pendingNewTasks[index].state.canRetry,
+              !inFlightWriteIDs.contains(requestID) else { return nil }
         let transport = makeTransport(link)
         guard transport.isOnline else { return pendingNewTasks[index] }
         return await dispatchNewTask(id: requestID, on: host, transport: transport)
@@ -743,6 +1013,146 @@ final class DeskStore {
         guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }),
               pendingNewTasks[index].state == .savedOnPhone else { return }
         pendingNewTasks.remove(at: index)
+        if let hostID {
+            outbox?.remove(id: requestID, for: hostID)
+        }
+    }
+
+    /// Flushes all persisted unsent writes (steers, asks, replies, stops, and new tasks) for `host`
+    /// in chronological order once reachable. Keeps every original `request_id` and never sends one twice.
+    @discardableResult
+    func flushQueuedWrites(on host: Host, link: MacLink? = nil) async -> [DeskPendingWrite] {
+        guard host.isDesk else { return [] }
+        if hostID != host.id {
+            hostID = host.id
+        }
+        reloadOutbox(for: host.id)
+        let transport = makeTransport(link)
+        guard transport.isOnline else { return [] }
+
+        let allWaiting: [DeskPendingWrite]
+        if let outbox {
+            allWaiting = outbox.load(hostID: host.id)
+        } else {
+            allWaiting = pendingNewTasks + queuedTaskWrites
+        }
+        let queued = allWaiting.reversed().filter {
+            $0.state.isWaitingToSend && $0.queuedForReconnect && !inFlightWriteIDs.contains($0.id)
+        }
+        var results: [DeskPendingWrite] = []
+        for write in queued {
+            guard transport.isOnline else { break }
+            if write.taskID == nil {
+                if let updated = await dispatchNewTask(id: write.id, on: host, transport: transport) {
+                    results.append(updated)
+                    if updated.state.isWaitingToSend { break }
+                }
+            } else if let taskID = write.taskID,
+                      let session = openSessions["\(host.id.uuidString)::\(taskID)"]?.value {
+                if let updated = await session.retryWrite(id: write.id) {
+                    results.append(updated)
+                    if updated.state.isWaitingToSend { break }
+                }
+            } else {
+                if let updated = await dispatchPersistedTaskWrite(write, on: host, transport: transport) {
+                    results.append(updated)
+                    if updated.state.isWaitingToSend { break }
+                }
+            }
+        }
+        reloadOutbox(for: host.id)
+        return results
+    }
+
+    private func dispatchPersistedTaskWrite(
+        _ original: DeskPendingWrite,
+        on host: Host,
+        transport: any DeskTransport
+    ) async -> DeskPendingWrite? {
+        guard original.state.canRetry, !inFlightWriteIDs.contains(original.id) else { return original }
+        inFlightWriteIDs.insert(original.id)
+        defer { inFlightWriteIDs.remove(original.id) }
+
+        var write = original
+        write.state = .checkingArrival
+        outbox?.upsert(write, for: host.id)
+
+        var resolution: DeskQuestionResolution?
+        do {
+            let output = try await transport.run(line: write.wireLine, on: host)
+            switch write.verb {
+            case "send":
+                let reply = try DeskPhone.decode(DeskPhone.SendReply.self, from: output)
+                write.state = .accepted(
+                    workerName: write.workerName,
+                    sequence: reply.acceptedSequence,
+                    delivery: reply.delivery,
+                    recovered: reply.recovered == true
+                )
+            case "stop":
+                let reply = try DeskPhone.decode(DeskPhone.StopReply.self, from: output)
+                write.state = .accepted(
+                    workerName: write.workerName,
+                    sequence: reply.acceptedSequence,
+                    delivery: "stop",
+                    recovered: reply.recovered == true
+                )
+            case "reply":
+                let reply = try DeskPhone.decode(DeskPhone.ReplyResult.self, from: output)
+                let qid = reply.questionId
+                if reply.alreadyAnswered == true {
+                    resolution = DeskQuestionResolution(
+                        questionID: qid,
+                        alreadyAnsweredOnOtherDevice: true,
+                        recovered: reply.recovered == true,
+                        recorded: reply.recorded
+                    )
+                    write.state = .alreadyAnswered(recorded: reply.recorded)
+                } else {
+                    resolution = DeskQuestionResolution(
+                        questionID: qid,
+                        alreadyAnsweredOnOtherDevice: false,
+                        recovered: reply.recovered == true,
+                        recorded: reply.recorded
+                    )
+                    write.state = .accepted(
+                        workerName: write.workerName,
+                        sequence: reply.acceptedSequence,
+                        delivery: "reply",
+                        recovered: reply.recovered == true
+                    )
+                }
+            default:
+                break
+            }
+        } catch let wire as DeskPhone.WireError {
+            if wire.isUncertain {
+                write.state = .checkingArrival
+            } else if case .protocolError(let err) = wire {
+                write.state = .refused(
+                    code: err.code,
+                    message: err.message,
+                    retryable: err.retryable,
+                    waitingQuestionIDs: err.questionIDs
+                )
+            } else {
+                write.state = .refused(
+                    code: "malformed",
+                    message: wire.localizedDescription,
+                    retryable: false,
+                    waitingQuestionIDs: []
+                )
+            }
+        } catch {
+            write.state = .checkingArrival
+        }
+
+        outbox?.upsert(write, for: host.id)
+        if let taskID = write.taskID,
+           let session = openSessions["\(host.id.uuidString)::\(taskID)"]?.value {
+            session.applyExternalWriteUpdate(write, resolution: resolution)
+        }
+        return write
     }
 
     private func dispatchNewTask(
@@ -752,7 +1162,12 @@ final class DeskStore {
     ) async -> DeskPendingWrite? {
         guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }) else { return nil }
         let write = pendingNewTasks[index]
+        guard write.state.canRetry, !inFlightWriteIDs.contains(requestID) else { return write }
+        inFlightWriteIDs.insert(requestID)
+        defer { inFlightWriteIDs.remove(requestID) }
+
         pendingNewTasks[index].state = .checkingArrival
+        outbox?.upsert(pendingNewTasks[index], for: host.id)
 
         do {
             let output = try await transport.run(line: write.wireLine, on: host)
@@ -790,6 +1205,10 @@ final class DeskStore {
                 pendingNewTasks[idx].state = .checkingArrival
             }
         }
-        return pendingNewTasks.first(where: { $0.id == requestID })
+        if let updated = pendingNewTasks.first(where: { $0.id == requestID }) {
+            outbox?.upsert(updated, for: host.id)
+            return updated
+        }
+        return nil
     }
 }

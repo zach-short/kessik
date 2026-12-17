@@ -507,9 +507,20 @@ struct TasksView<Options: View>: View {
 
     private func deskPendingWriteRow(_ write: DeskPendingWrite) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text(verbatim: write.state.headline)
-                .font(.appSubheadline.weight(.semibold))
-                .foregroundStyle(write.state.canRetry ? Theme.warning : Theme.textPrimary)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                Text(verbatim: write.state.headline)
+                    .font(.appSubheadline.weight(.semibold))
+                    .foregroundStyle(write.state.canRetry ? Theme.warning : Theme.textPrimary)
+                Spacer(minLength: Theme.Space.s)
+                if let waiting = write.state.waitingLabel {
+                    Text(verbatim: waiting)
+                        .font(.appCaption.weight(.semibold))
+                        .foregroundStyle(Theme.warning)
+                        .padding(.horizontal, Theme.Space.s)
+                        .padding(.vertical, 3)
+                        .background(Theme.warning.opacity(0.14), in: Capsule())
+                }
+            }
             Text(verbatim: write.action.preview)
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textPrimary)

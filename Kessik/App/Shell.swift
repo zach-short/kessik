@@ -593,6 +593,7 @@ struct Shell: View {
         showsHome && tab == .chat && assistantEnabled && chats.state.path.isEmpty && outbox.pending == nil
     }
     @Environment(AssistantLink.self) private var assistant
+    @Environment(DeskStore.self) private var desk
     @AppStorage(SettingsKey.assistantUser) private var assistantUser = "agent"
     @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -761,8 +762,26 @@ struct Shell: View {
                 profiles.today = .now
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { profiles.today = .now }
+                if phase == .active {
+                    profiles.today = .now
+                    flushDeskOutboxIfReachable()
+                }
                 else { completions = CompletionTracker(); feed.leave() }
+            }
+            .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
+                if online { flushDeskOutboxIfReachable() }
+            }
+            .onChange(of: link.state) { _, state in
+                if state == .connected { flushDeskOutboxIfReachable() }
+            }
+            .onChange(of: desk.tasksReadAt) { _, readAt in
+                if readAt != nil, desk.failure == nil { flushDeskOutboxIfReachable() }
+            }
+            .onChange(of: store.hosts.map(\.id), initial: true) { _, macs in
+                desk.removeOutbox(keepingMacs: Set(macs))
+            }
+            .onChange(of: store.activeMac?.id, initial: true) { _, id in
+                desk.reloadOutbox(for: id)
             }
             .environment(\.channelAccent, profiles.profile().accent)
             .tint(profiles.profile().accent)
@@ -847,6 +866,22 @@ struct Shell: View {
         chats.state.path = []
         showsHome = true
         tab = .chat
+    }
+
+    private func flushDeskOutboxIfReachable() {
+        guard assistantEnabled,
+              scenePhase == .active,
+              NetworkMonitor.shared.isOnline,
+              let mac = store.activeMac,
+              mac.isDesk else { return }
+        desk.reloadOutbox(for: mac.id)
+        guard desk.hasQueuedWrites else { return }
+        Task {
+            let results = await desk.flushQueuedWrites(on: mac, link: link)
+            if results.contains(where: { $0.state.isConfirmedByMac }) {
+                await desk.refresh(host: mac, link: link, full: false)
+            }
+        }
     }
     #endif
 

@@ -386,7 +386,7 @@ enum DeskPhone {
     }
 
     /// A single or multi-select answer value for a question part.
-    enum AnswerValue: Decodable, Equatable, Hashable {
+    enum AnswerValue: Codable, Equatable, Hashable {
         case single(String)
         case multiple([String])
 
@@ -396,6 +396,14 @@ enum DeskPhone {
                 self = .multiple(list)
             } else {
                 self = .single(try box.decode(String.self))
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var box = encoder.singleValueContainer()
+            switch self {
+            case .single(let value): try box.encode(value)
+            case .multiple(let list): try box.encode(list)
             }
         }
 
@@ -833,7 +841,7 @@ enum DeskPhone {
         var projectId: String?
     }
 
-    struct RecordedChoice: Decodable, Equatable {
+    struct RecordedChoice: Codable, Equatable {
         var status: String?
         var resolvedAt: String?
         var decision: String?

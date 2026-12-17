@@ -479,4 +479,139 @@ final class DeskPhoneTests: XCTestCase {
         store.cancelSavedNewTask(id: created.id)
         XCTAssertTrue(store.pendingNewTasks.isEmpty)
     }
+
+    // MARK: - Fix 1: Persistent outbox across quit, reconnect flush, no duplicate sends, "Waiting to send"
+
+    func testUnsentSteerAskAndReplyPersistAcrossAppQuitAndFlushOnReconnectWithoutDuplicate() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "desk-outbox-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var recordedOptions: [Data.WritingOptions] = []
+        let outbox = DeskWriteOutboxStore(directory: dir) { data, url, options in
+            recordedOptions.append(options)
+            try data.write(to: url, options: options)
+        }
+
+        // Launch 1: offline — user sends steer, ask, reply, and a new task.
+        let offlineTransport = FakeDeskTransport()
+        offlineTransport.isOnline = false
+        var firstIDs = ["req-steer-1", "req-ask-1", "req-reply-1", "req-new-1"]
+        let store1 = DeskStore(
+            transport: offlineTransport,
+            outbox: outbox,
+            makeRequestID: { firstIDs.removeFirst() }
+        )
+        let summary = DeskPhone.TaskSummary(id: "t-persist", projectId: "p1", title: "Offline task", status: "waiting")
+        let session1 = store1.session(for: summary, on: deskHost)
+
+        let steerRaw = await session1.send(kind: .steer, text: "Use Cove styling")
+        let steer = try XCTUnwrap(steerRaw)
+        let askRaw = await session1.send(kind: .ask, text: "Why was this skipped?")
+        let ask = try XCTUnwrap(askRaw)
+        let replyRaw = await session1.replySingleQuestion(questionID: "q-7", answer: .single("option_a"))
+        let reply = try XCTUnwrap(replyRaw)
+        let createdRaw = await store1.createTask(on: deskHost, project: "p1", text: "Audit onboarding")
+        let created = try XCTUnwrap(createdRaw)
+
+        for write in [steer, ask, reply, created] {
+            XCTAssertTrue(write.state.isWaitingToSend)
+            XCTAssertEqual(write.state.waitingLabel, "Waiting to send")
+        }
+        XCTAssertTrue(offlineTransport.recordedLines.isEmpty)
+        XCTAssertFalse(recordedOptions.isEmpty)
+        XCTAssertTrue(recordedOptions.allSatisfy { $0.contains(.atomic) && $0.contains(.completeFileProtection) })
+
+        // Duplicate reply to the same question while waiting to send is prevented.
+        let pendingItem = DeskPhone.PendingItem(taskId: "t-persist", questionId: "q-7", kind: "question", answerable: true)
+        XCTAssertFalse(session1.canAnswer(pendingItem))
+        let duplicateReply = await session1.replySingleQuestion(questionID: "q-7", answer: .single("option_b"))
+        XCTAssertNil(duplicateReply)
+
+        // Launch 2 (simulated app quit + relaunch): fresh store & session load persisted writes from disk.
+        let reconnectTransport = FakeDeskTransport()
+        reconnectTransport.isOnline = true
+        let store2 = DeskStore(transport: reconnectTransport, outbox: outbox)
+        store2.reloadOutbox(for: deskHost.id)
+
+        XCTAssertEqual(store2.pendingNewTasks.map(\.id), ["req-new-1"])
+        XCTAssertEqual(store2.waitingWrites(for: "t-persist").map(\.id), ["req-reply-1", "req-ask-1", "req-steer-1"])
+        XCTAssertEqual(store2.totalWaitingWriteCount, 4)
+
+        // Another host must never see deskHost's persisted writes.
+        let otherHost = Host(name: "Other Mac", hostname: "other.ts.net", username: "owner", kind: .desk)
+        XCTAssertTrue(outbox.load(hostID: otherHost.id).isEmpty)
+
+        let session2 = store2.session(for: summary, on: deskHost)
+        XCTAssertEqual(session2.writes.map(\.id), ["req-reply-1", "req-ask-1", "req-steer-1"])
+        XCTAssertTrue(session2.writes.allSatisfy { $0.state.waitingLabel == "Waiting to send" })
+        XCTAssertFalse(session2.canAnswer(pendingItem))
+
+        // Enqueue Mac confirmations for all 4 writes in chronological order: steer, ask, reply, newTask.
+        reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-steer-1","task_id":"t-persist","kind":"steer","accepted_sequence":10,"recovered":false,"delivery":"steer"}"#)
+        reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-ask-1","task_id":"t-persist","kind":"ask","accepted_sequence":11,"recovered":false,"delivery":"queued_after_active_turn"}"#)
+        reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"reply","request_id":"req-reply-1","question_id":"q-7","recovered":false,"already_answered":false,"recorded":{"status":"answered","answers":{"q":"option_a"}},"accepted_sequence":12}"#)
+        reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-new-1","task_id":"t-new","accepted_sequence":13,"recovered":false}"#)
+
+        let flushed = await store2.flushQueuedWrites(on: deskHost)
+        XCTAssertEqual(flushed.count, 4)
+        XCTAssertTrue(flushed.allSatisfy { $0.state.isConfirmedByMac && $0.state.waitingLabel == nil })
+
+        // Verify exact original request_ids were sent once each.
+        let sentRequestIDs = reconnectTransport.recordedLines.compactMap { DeskPhone.decodePayload(from: $0)?["request_id"] as? String }
+        XCTAssertEqual(sentRequestIDs, ["req-steer-1", "req-ask-1", "req-reply-1", "req-new-1"])
+
+        // Open session received live updates and disk outbox is now empty.
+        XCTAssertTrue(session2.writes.allSatisfy { $0.state.isConfirmedByMac && !$0.state.isWaitingToSend })
+        XCTAssertNotNil(session2.resolutions["q-7"])
+        XCTAssertEqual(store2.totalWaitingWriteCount, 0)
+        XCTAssertTrue(outbox.load(hostID: deskHost.id).isEmpty)
+
+        // Flushing again or relaunching must never send any write a second time.
+        let secondFlush = await store2.flushQueuedWrites(on: deskHost)
+        XCTAssertTrue(secondFlush.isEmpty)
+        XCTAssertEqual(reconnectTransport.recordedLines.count, 4)
+
+        let store3 = DeskStore(transport: reconnectTransport, outbox: outbox)
+        let thirdFlush = await store3.flushQueuedWrites(on: deskHost)
+        XCTAssertTrue(thirdFlush.isEmpty)
+        XCTAssertEqual(reconnectTransport.recordedLines.count, 4)
+    }
+
+    func testUncertainWritePersistsAcrossQuitAndRecoversWithOriginalRequestID() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "desk-outbox-drop-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let outbox = DeskWriteOutboxStore(directory: dir)
+
+        let dropTransport = FakeDeskTransport()
+        dropTransport.enqueueError(FakeError.connectionDropped)
+        let session1 = DeskTaskSession(
+            host: deskHost,
+            taskID: "t-drop",
+            transport: dropTransport,
+            outbox: outbox,
+            makeRequestID: { "req-drop-keep" }
+        )
+
+        let droppedRaw = await session1.send(kind: .steer, text: "Keep this request ID")
+        let dropped = try XCTUnwrap(droppedRaw)
+        XCTAssertEqual(dropped.state, .checkingArrival)
+        XCTAssertEqual(dropped.state.waitingLabel, "Waiting to send")
+        let originalWireLine = dropped.wireLine
+
+        // Relaunch: still waiting to send with exact same request_id and wireLine.
+        let recoverTransport = FakeDeskTransport()
+        recoverTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-drop-keep","task_id":"t-drop","kind":"steer","accepted_sequence":55,"recovered":true,"delivery":"steer"}"#)
+        let session2 = DeskTaskSession(host: deskHost, taskID: "t-drop", transport: recoverTransport, outbox: outbox)
+        XCTAssertEqual(session2.writes.count, 1)
+        XCTAssertEqual(session2.writes[0].id, "req-drop-keep")
+        XCTAssertEqual(session2.writes[0].wireLine, originalWireLine)
+        XCTAssertEqual(session2.writes[0].state.waitingLabel, "Waiting to send")
+
+        let flushed = await session2.flushQueuedWrites()
+        XCTAssertEqual(flushed.count, 1)
+        XCTAssertEqual(recoverTransport.recordedLines, [originalWireLine])
+        XCTAssertEqual(flushed[0].state, .accepted(workerName: "t-drop", sequence: 55, delivery: "steer", recovered: true))
+        XCTAssertNil(flushed[0].state.waitingLabel)
+        XCTAssertTrue(outbox.load(hostID: deskHost.id).isEmpty)
+    }
 }
