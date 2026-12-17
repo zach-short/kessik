@@ -8,6 +8,8 @@ Read [the vision](docs/product/VISION.md) and the relevant section of [the roadm
 
 The owner approved product direction on 2026-12-16. Older feature briefs and the Mac trial describe existing work. Resolve conflicts about intended experience in favor of this specification. Preserve stricter permissions, test freezes, reviews, explicit holds, model assignments and ownership. A plan grants no authority to build, spend, publish, contact anyone, deploy, move private data or change a live service. For planning or review, stay read-only on the product. Start implementation only on a request for it.
 
+The specification summarizes a ten-round discovery conversation in which the owner agreed with every recommendation. The full conversation, with the owner's examples and intent for each decision, is a private owner record: `kessik/discovery-conversation.md` in the owner's library (see the library README). A coordinator with access reads the matching decision there before building, especially for Reach (decisions 46 to 63), Kessik Mac (64 to 86) and iPhone (87 to 112), and when a requirement line is short or unclear. Brief workers with the relevant excerpt in your own words, never the whole record, and keep it out of product files.
+
 ## Carry the outcome to every worker
 
 A coordinator must supply the following in the brief itself, including to reviewers, local models and agents that skip project files. For a detached worker include the applicable excerpts or an authorized copy at the same revision. Keep private records and hidden answers out. A file path alone does not transfer context.
