@@ -826,4 +826,96 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(store.tasks.map(\.id), ["t1", "t2"])
         XCTAssertTrue(transport.recordedLines.allSatisfy(DeskPhone.isReadLine))
     }
+
+    // MARK: - Fix 4: Specific unreachable message and "Queue for reconnect" choice
+
+    func testUnreachableMacShowsSpecificMessageAndOffersQueueForReconnectChoice() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "desk-unreachable-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let outbox = DeskWriteOutboxStore(directory: dir)
+
+        // 1) Specific read messages for each unreachability cause (never generic errors).
+        let readTransport = FakeDeskTransport()
+        readTransport.enqueueError(TimedOut())
+        readTransport.enqueueError(MacLink.NeedsLogin())
+        readTransport.enqueue(#"{"ok":false,"protocol":1,"verb":"task","error":{"code":"not_running","message":"Desk is stopped","retryable":true}}"#)
+
+        let session = DeskTaskSession(
+            host: deskHost,
+            taskID: "t-reach",
+            transport: readTransport,
+            outbox: outbox,
+            makeRequestID: { "req-reach-1" }
+        )
+
+        await session.refresh()
+        XCTAssertEqual(session.unreachableReason, .macUnreachable)
+        XCTAssertEqual(session.loadError, "Studio Desk is unreachable right now. It may be asleep, offline, or off Tailscale.")
+        XCTAssertFalse(session.loadError?.contains("Connection failed") == true)
+
+        await session.refresh()
+        XCTAssertEqual(session.unreachableReason, .needsLogin)
+        XCTAssertEqual(session.loadError, "Log in to Studio Desk in Sessions to read tasks from Kessik Desk.")
+
+        await session.refresh()
+        XCTAssertEqual(session.unreachableReason, .deskNotRunning)
+        XCTAssertEqual(session.loadError, "Kessik Desk is not running on Studio Desk. Open Kessik Desk on your Mac to resume updates.")
+
+        // 2) Send fails before reaching Mac -> saved with specific reason and offers "Queue for reconnect" choice.
+        readTransport.enqueueError(DeskTransportError.unreachableBeforeSend(.macUnreachable))
+        let attemptedRaw = await session.send(kind: .steer, text: "Check mobile contrast")
+        let attempted = try XCTUnwrap(attemptedRaw)
+        XCTAssertEqual(attempted.state, .savedOnPhone)
+        XCTAssertTrue(attempted.needsQueueChoice)
+        XCTAssertFalse(attempted.queuedForReconnect)
+        XCTAssertEqual(attempted.unreachableReason, .macUnreachable)
+        XCTAssertEqual(attempted.unreachableReason?.headline(hostName: deskHost.name), "Studio Desk is unreachable")
+        XCTAssertTrue(attempted.unreachableReason?.message(hostName: deskHost.name).contains("Queue this for reconnect") == true)
+
+        // Before the user taps "Queue for reconnect", flush does not auto-send it.
+        let skipped = await session.flushQueuedWrites()
+        XCTAssertTrue(skipped.isEmpty)
+
+        // User chooses "Queue for reconnect": now shows "Waiting to send" and flushes on reconnect with same request_id.
+        session.queueForReconnect(id: attempted.id)
+        let queued = try XCTUnwrap(session.writes.first(where: { $0.id == attempted.id }))
+        XCTAssertFalse(queued.needsQueueChoice)
+        XCTAssertTrue(queued.queuedForReconnect)
+        XCTAssertEqual(queued.displayWaitingLabel, "Waiting to send")
+
+        readTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-reach-1","task_id":"t-reach","kind":"steer","accepted_sequence":70,"recovered":false,"delivery":"steer"}"#)
+        let flushed = await session.flushQueuedWrites()
+        XCTAssertEqual(flushed.count, 1)
+        XCTAssertEqual(flushed[0].id, "req-reach-1")
+        XCTAssertTrue(flushed[0].state.isConfirmedByMac)
+        XCTAssertNil(session.unreachableReason)
+    }
+
+    func testQueueSendAndNewTaskDirectlyWhenMacAlreadyUnreachable() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "desk-queue-direct-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let outbox = DeskWriteOutboxStore(directory: dir)
+
+        let transport = FakeDeskTransport()
+        transport.enqueueError(DeskTransportError.unreachableBeforeSend(.deskNotRunning))
+
+        var ids = ["req-direct-steer", "req-direct-new"]
+        let store = DeskStore(transport: transport, outbox: outbox, makeRequestID: { ids.removeFirst() })
+        await store.refresh(host: deskHost)
+        XCTAssertEqual(store.unreachableReason, .deskNotRunning)
+        XCTAssertEqual(store.activeUnreachableReason, .deskNotRunning)
+        XCTAssertEqual(store.failure, "Kessik Desk is not running on Studio Desk. Open Kessik Desk on your Mac to resume updates.")
+
+        let summary = DeskPhone.TaskSummary(id: "t-q", projectId: "p1", title: "Task", status: "running")
+        let session = store.session(for: summary, on: deskHost)
+
+        // Direct "Queue for reconnect" persists without touching transport.
+        let callsBefore = transport.recordedLines.count
+        let queuedSteer = try XCTUnwrap(session.queueSendForReconnect(kind: .steer, text: "Keep tabs fixed"))
+        let queuedTask = try XCTUnwrap(store.queueNewTaskForReconnect(on: deskHost, project: "p1", text: "Verify dark mode", title: "Dark mode"))
+        XCTAssertEqual(transport.recordedLines.count, callsBefore)
+        XCTAssertEqual(queuedSteer.displayWaitingLabel, "Waiting to send")
+        XCTAssertEqual(queuedTask.displayWaitingLabel, "Waiting to send")
+        XCTAssertEqual(outbox.load(hostID: deskHost.id).count, 2)
+    }
 }

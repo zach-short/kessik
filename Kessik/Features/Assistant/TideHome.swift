@@ -516,7 +516,12 @@ struct TideHome<Header: View, Footer: View>: View {
     }
 
     private var missing: (title: String, body: String) {
-        read.missing(connected: connectedAccount, macError: chats.error != nil, taskReadFailed: taskReadFailed)
+        if isDeskHost, read.state == .failed, let reason = desk?.activeUnreachableReason {
+            let name = store.activeMac?.name ?? "your Mac"
+            return (reason.headline(hostName: name), reason.readMessage(hostName: name))
+        }
+        return read.missing(connected: connectedAccount, macError: isDeskHost ? false : chats.error != nil,
+                            taskReadFailed: taskReadFailed)
     }
 
     private var summary: String {

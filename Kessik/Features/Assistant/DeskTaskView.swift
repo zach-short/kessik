@@ -182,13 +182,16 @@ struct DeskTaskView: View {
     // MARK: - Stale / Failed Read Card
 
     private func readStatusCard(_ error: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Label(
-                session.detail != nil ? "Task data may be out of date" : "Could not read task",
-                systemImage: "exclamationmark.triangle"
-            )
-            .font(.appHeadline)
-            .foregroundStyle(Theme.warning)
+        let unreachable = session.activeUnreachableReason
+        let title = unreachable?.headline(hostName: session.hostDisplayName)
+            ?? (session.detail != nil ? "Task data may be out of date" : "Could not read task")
+        let symbol = unreachable?.symbol ?? "exclamationmark.triangle"
+        let bodyText = unreachable?.message(hostName: session.hostDisplayName) ?? error
+
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Label(title, systemImage: symbol)
+                .font(.appHeadline)
+                .foregroundStyle(Theme.warning)
 
             if session.detail != nil {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
@@ -200,7 +203,7 @@ struct DeskTaskView: View {
                 }
             }
 
-            Text(verbatim: error)
+            Text(verbatim: bodyText)
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textSecondary)
 
@@ -304,23 +307,39 @@ struct DeskTaskView: View {
     }
 
     private func writeCard(_ write: DeskPendingWrite) -> some View {
+        let needsQueueChoice = write.needsQueueChoice
+        let headline: String = {
+            if needsQueueChoice, let reason = write.unreachableReason {
+                return reason.headline(hostName: session.hostDisplayName)
+            }
+            return write.state.headline
+        }()
+        let detailText: String = {
+            if needsQueueChoice, let reason = write.unreachableReason {
+                return reason.message(hostName: session.hostDisplayName)
+            }
+            return write.state.detail
+        }()
         let icon: (symbol: String, color: Color) = {
+            if needsQueueChoice, let reason = write.unreachableReason {
+                return (reason.symbol, Theme.warning)
+            }
             switch write.state {
-            case .savedOnPhone: ("iphone.and.arrow.forward", Theme.warning)
-            case .checkingArrival: ("arrow.triangle.2.circlepath", Theme.warning)
-            case .accepted: ("checkmark.circle", Theme.online)
-            case .alreadyAnswered: ("checkmark.circle.badge.questionmark", Theme.textSecondary)
-            case .refused: ("exclamationmark.circle", Theme.danger)
+            case .savedOnPhone: return ("iphone.and.arrow.forward", Theme.warning)
+            case .checkingArrival: return ("arrow.triangle.2.circlepath", Theme.warning)
+            case .accepted: return ("checkmark.circle", Theme.online)
+            case .alreadyAnswered: return ("checkmark.circle.badge.questionmark", Theme.textSecondary)
+            case .refused: return ("exclamationmark.circle", Theme.danger)
             }
         }()
 
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Label(write.state.headline, systemImage: icon.symbol)
+                Label(headline, systemImage: icon.symbol)
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(icon.color)
                 Spacer(minLength: Theme.Space.s)
-                if let waiting = write.state.waitingLabel {
+                if let waiting = write.displayWaitingLabel {
                     Text(verbatim: waiting)
                         .font(.appCaption.weight(.semibold))
                         .foregroundStyle(Theme.warning)
@@ -339,13 +358,24 @@ struct DeskTaskView: View {
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(3)
-            Text(verbatim: write.state.detail)
+            Text(verbatim: detailText)
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textSecondary)
 
             if write.state.canRetry || write.state.canCancel {
                 HStack(spacing: Theme.Space.m) {
-                    if write.state.canRetry {
+                    if needsQueueChoice {
+                        Button("Queue for reconnect") {
+                            session.queueForReconnect(id: write.id)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        Button("Try again") {
+                            Task { await session.retryWrite(id: write.id) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else if write.state.canRetry {
                         Button(write.state == .savedOnPhone ? "Send now" : "Check & retry") {
                             Task { await session.retryWrite(id: write.id) }
                         }
@@ -793,7 +823,17 @@ struct DeskTaskView: View {
     }
 
     private var composerBar: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
+        let unreachable = session.activeUnreachableReason
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            if let unreachable {
+                Label(
+                    unreachable.headline(hostName: session.hostDisplayName) + " — queue to send on reconnect.",
+                    systemImage: unreachable.symbol
+                )
+                .font(.appCaption.weight(.medium))
+                .foregroundStyle(Theme.warning)
+            }
+
             // Visibly distinct mode toggle: Steer (accent, changes assignment) vs Ask (neutral, question only).
             HStack(spacing: Theme.Space.s) {
                 modeChip(.steer, icon: "arrow.turn.up.right")
@@ -821,30 +861,38 @@ struct DeskTaskView: View {
                     let text = draft
                     let kind = sendKind
                     draft = ""
-                    Task { await session.send(kind: kind, text: text) }
+                    if unreachable != nil {
+                        session.queueSendForReconnect(kind: kind, text: text)
+                    } else {
+                        Task { await session.send(kind: kind, text: text) }
+                    }
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: sendKind == .steer ? "arrow.turn.up.right" : "questionmark.bubble")
+                        Image(systemName: unreachable != nil
+                              ? "clock.arrow.circlepath"
+                              : (sendKind == .steer ? "arrow.turn.up.right" : "questionmark.bubble"))
                             .font(.appFootnote.weight(.semibold))
-                        Text(verbatim: sendKind.label)
+                        Text(verbatim: unreachable != nil ? "Queue for reconnect" : sendKind.label)
                             .font(.appSubheadline.weight(.semibold))
                     }
                     .padding(.horizontal, Theme.Space.m)
                     .frame(minHeight: 44)
-                    .foregroundStyle(sendKind == .steer ? Theme.background : Theme.textPrimary)
+                    .foregroundStyle(sendKind == .steer || unreachable != nil ? Theme.background : Theme.textPrimary)
                     .background(
-                        sendKind == .steer ? accent : Theme.surfaceRaised,
+                        unreachable != nil ? Theme.warning : (sendKind == .steer ? accent : Theme.surfaceRaised),
                         in: Capsule()
                     )
                     .overlay {
-                        if sendKind == .ask {
+                        if sendKind == .ask && unreachable == nil {
                             Capsule().stroke(Theme.stroke, lineWidth: 1)
                         }
                     }
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSendDraft)
-                .accessibilityLabel(sendKind == .steer ? "Send steer to \(session.displayTitle)" : "Send ask to \(session.displayTitle)")
+                .accessibilityLabel(unreachable != nil
+                                    ? "Queue \(sendKind.label.lowercased()) for reconnect"
+                                    : (sendKind == .steer ? "Send steer to \(session.displayTitle)" : "Send ask to \(session.displayTitle)"))
             }
         }
         .padding(.horizontal, Theme.Space.l)

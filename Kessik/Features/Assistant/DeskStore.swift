@@ -1,5 +1,111 @@
 import Foundation
+import NIOCore
+import NIOPosix
 import Observation
+
+/// Specific reason Kessik Desk on the Mac could not be reached, avoiding generic connection errors.
+enum DeskUnreachableReason: String, Codable, Equatable {
+    case phoneOffline
+    case macUnreachable
+    case deskNotRunning
+    case needsLogin
+
+    var symbol: String {
+        switch self {
+        case .phoneOffline: "wifi.slash"
+        case .macUnreachable: "desktopcomputer.trianglebadge.exclamationmark"
+        case .deskNotRunning: "macwindow.badge.plus"
+        case .needsLogin: "lock.fill"
+        }
+    }
+
+    func headline(hostName: String) -> String {
+        let name = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = name.isEmpty ? "Your Mac" : name
+        switch self {
+        case .phoneOffline:
+            return "This phone is offline"
+        case .macUnreachable:
+            return "\(label) is unreachable"
+        case .deskNotRunning:
+            return "Kessik Desk is not running on \(label)"
+        case .needsLogin:
+            return "\(label) needs a login"
+        }
+    }
+
+    func message(hostName: String) -> String {
+        let name = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = name.isEmpty ? "your Mac" : name
+        switch self {
+        case .phoneOffline:
+            return "Connect to Wi-Fi or cellular to reach \(label), or queue this for reconnect so it sends automatically once online."
+        case .macUnreachable:
+            return "Could not reach \(label). It may be asleep, offline, or off Tailscale. Queue this for reconnect to send automatically when \(label) answers."
+        case .deskNotRunning:
+            return "Open Kessik Desk on \(label), or queue this for reconnect to send once Kessik Desk is running."
+        case .needsLogin:
+            return "Log in to \(label) in Sessions, or queue this for reconnect to send after signing in."
+        }
+    }
+
+    func readMessage(hostName: String) -> String {
+        let name = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = name.isEmpty ? "your Mac" : name
+        switch self {
+        case .phoneOffline:
+            return "This phone is offline. Connect to Wi-Fi or cellular to reach \(label)."
+        case .macUnreachable:
+            return "\(label) is unreachable right now. It may be asleep, offline, or off Tailscale."
+        case .deskNotRunning:
+            return "Kessik Desk is not running on \(label). Open Kessik Desk on your Mac to resume updates."
+        case .needsLogin:
+            return "Log in to \(label) in Sessions to read tasks from Kessik Desk."
+        }
+    }
+
+    static func classify(_ error: Error, isOnline: Bool) -> DeskUnreachableReason? {
+        if !isOnline { return .phoneOffline }
+        if case let DeskTransportError.unreachableBeforeSend(reason) = error {
+            return reason
+        }
+        if case let DeskPhone.WireError.protocolError(proto) = error, proto.isNotRunning {
+            return .deskNotRunning
+        }
+        if error is MacLink.NeedsLogin { return .needsLogin }
+        if error is MacLink.NotConnected
+            || error is TimedOut
+            || error is ConnectionLost
+            || error is NIOConnectionError
+            || error is ChannelError
+            || error is IOError {
+            return .macUnreachable
+        }
+        let desc = String(describing: error)
+        if desc.contains("connectionRefused")
+            || desc.contains("Connection refused")
+            || desc.contains("timedOut")
+            || desc.contains("unreachable")
+            || desc.contains("NXDOMAIN")
+            || desc.contains("nodename nor servname")
+            || desc.contains("unknownHost") {
+            return .macUnreachable
+        }
+        return nil
+    }
+}
+
+/// Transport-level failure raised before any command leaves the phone for `kessik-phone`.
+enum DeskTransportError: Error, LocalizedError, Equatable {
+    case unreachableBeforeSend(DeskUnreachableReason)
+
+    var errorDescription: String? {
+        switch self {
+        case .unreachableBeforeSend(let reason):
+            return reason.readMessage(hostName: "your Mac")
+        }
+    }
+}
 
 /// Transport boundary for `kessik-phone`. Production runs over SSH via `MacLink`; tests supply a
 /// fake transport that replays recorded JSON lines and toggles connectivity.
@@ -18,11 +124,16 @@ struct SSHDeskTransport: DeskTransport {
     var isOnline: Bool { onlineCheck() }
 
     func run(line: String, on host: Host) async throws -> String {
-        guard isOnline else { throw MacLink.NotConnected() }
+        guard isOnline else { throw DeskTransportError.unreachableBeforeSend(.phoneOffline) }
         if !link.host.sameLogin(as: host) || link.host.jump != host.jump {
             link.use(host)
         }
-        _ = try await link.ensureConnected()
+        do {
+            _ = try await link.ensureConnected()
+        } catch {
+            let reason = DeskUnreachableReason.classify(error, isOnline: isOnline) ?? .macUnreachable
+            throw DeskTransportError.unreachableBeforeSend(reason)
+        }
         let cmd = try DeskPhone.command(line, program: host.customDeskProgram)
         return try await link.runStdout(cmd)
     }
@@ -169,6 +280,20 @@ struct DeskPendingWrite: Identifiable, Codable, Equatable {
     var state: DeskWriteState
     /// Whether this unsent write should be flushed automatically once the Mac is reachable again.
     var queuedForReconnect: Bool = true
+    /// Specific reason the Mac could not be reached when this write was saved.
+    var unreachableReason: DeskUnreachableReason? = nil
+
+    /// True when the write could not reach the Mac before sending and awaits the person's choice
+    /// to queue for reconnect, retry now, or cancel.
+    var needsQueueChoice: Bool {
+        state == .savedOnPhone && !queuedForReconnect
+    }
+
+    /// Waiting-to-send badge text: shown once queued or checking arrival until Mac confirms.
+    var displayWaitingLabel: String? {
+        guard state.isWaitingToSend else { return nil }
+        return queuedForReconnect || state == .checkingArrival ? "Waiting to send" : nil
+    }
 }
 
 /// Persists unsent Desk writes (steers, asks, replies, stops, and new tasks) per host in a
@@ -307,6 +432,7 @@ final class DeskTaskSession: Identifiable {
     private(set) var didReset = false
     private(set) var loading = false
     private(set) var loadError: String?
+    private(set) var unreachableReason: DeskUnreachableReason?
     private(set) var consecutiveReadFailures = 0
 
     /// Resolved questions keyed by `question_id`. Any question here has its controls disabled.
@@ -361,6 +487,19 @@ final class DeskTaskSession: Identifiable {
             self.writes = outbox.load(hostID: host.id, taskID: taskID)
         }
     }
+
+    var hostDisplayName: String {
+        let trimmed = host.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "your Mac" : trimmed
+    }
+
+    /// Active unreachability reason, prioritizing phone offline status over cached errors.
+    var activeUnreachableReason: DeskUnreachableReason? {
+        if !transport.isOnline { return .phoneOffline }
+        return unreachableReason
+    }
+
+    var isUnreachable: Bool { activeUnreachableReason != nil }
 
     var displayTitle: String {
         let raw = detail?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -431,12 +570,25 @@ final class DeskTaskSession: Identifiable {
             let reply = try DeskPhone.decode(DeskPhone.TaskReply.self, from: output)
             apply(reply, usedCursor: afterCursor)
             loadError = nil
+            unreachableReason = nil
             consecutiveReadFailures = 0
         } catch let wire as DeskPhone.WireError {
-            loadError = wire.localizedDescription
+            if let reason = DeskUnreachableReason.classify(wire, isOnline: transport.isOnline) {
+                unreachableReason = reason
+                loadError = reason.readMessage(hostName: hostDisplayName)
+            } else {
+                unreachableReason = nil
+                loadError = wire.localizedDescription
+            }
             consecutiveReadFailures += 1
         } catch {
-            loadError = SSHSession.calm(SSHSession.message(for: error, host: host), host: host)
+            if let reason = DeskUnreachableReason.classify(error, isOnline: transport.isOnline) {
+                unreachableReason = reason
+                loadError = reason.readMessage(hostName: hostDisplayName)
+            } else {
+                unreachableReason = nil
+                loadError = SSHSession.calm(SSHSession.message(for: error, host: host), host: host)
+            }
             consecutiveReadFailures += 1
         }
     }
@@ -508,6 +660,7 @@ final class DeskTaskSession: Identifiable {
         guard let wireLine = try? DeskPhone.line("send", payload: payload) else { return nil }
 
         let action: DeskPendingWrite.Action = kind == .steer ? .steer(text) : .ask(text)
+        let offline = !transport.isOnline
         let write = DeskPendingWrite(
             id: requestID,
             taskID: taskID,
@@ -516,12 +669,51 @@ final class DeskTaskSession: Identifiable {
             verb: "send",
             wireLine: wireLine,
             createdAt: now(),
-            state: .savedOnPhone
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: offline ? .phoneOffline : nil
         )
         writes.insert(write, at: 0)
         persistWrite(write)
-        guard transport.isOnline else { return writes.first }
-        return await dispatchWrite(id: requestID)
+        guard !offline else { return writes.first }
+        return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
+    }
+
+    /// Explicitly queues a steer or ask to send automatically when the Mac is reachable again,
+    /// without making a failing network call while the Mac is known to be unreachable.
+    @discardableResult
+    func queueSendForReconnect(kind: DeskPhone.SendKind, text rawText: String) -> DeskPendingWrite? {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        let requestID = makeRequestID()
+        let payload = DeskPhone.sendPayload(requestID: requestID, task: taskID, kind: kind, text: text)
+        guard let wireLine = try? DeskPhone.line("send", payload: payload) else { return nil }
+
+        let action: DeskPendingWrite.Action = kind == .steer ? .steer(text) : .ask(text)
+        let write = DeskPendingWrite(
+            id: requestID,
+            taskID: taskID,
+            workerName: displayTitle,
+            action: action,
+            verb: "send",
+            wireLine: wireLine,
+            createdAt: now(),
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: activeUnreachableReason ?? .macUnreachable
+        )
+        writes.insert(write, at: 0)
+        persistWrite(write)
+        return writes.first
+    }
+
+    /// Confirms the "Queue for reconnect" choice on a saved write whose Mac was unreachable.
+    func queueForReconnect(id requestID: String) {
+        guard let index = writes.firstIndex(where: { $0.id == requestID }),
+              writes[index].state == .savedOnPhone else { return }
+        writes[index].queuedForReconnect = true
+        persistWrite(writes[index])
     }
 
     /// Stops the running turn on this task. Keeps task and history intact.
@@ -531,6 +723,7 @@ final class DeskTaskSession: Identifiable {
         let payload = DeskPhone.stopPayload(requestID: requestID, task: taskID)
         guard let wireLine = try? DeskPhone.line("stop", payload: payload) else { return nil }
 
+        let offline = !transport.isOnline
         let write = DeskPendingWrite(
             id: requestID,
             taskID: taskID,
@@ -539,12 +732,14 @@ final class DeskTaskSession: Identifiable {
             verb: "stop",
             wireLine: wireLine,
             createdAt: now(),
-            state: .savedOnPhone
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: offline ? .phoneOffline : nil
         )
         writes.insert(write, at: 0)
         persistWrite(write)
-        guard transport.isOnline else { return writes.first }
-        return await dispatchWrite(id: requestID)
+        guard !offline else { return writes.first }
+        return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
     }
 
     /// Answers an approval request once.
@@ -605,6 +800,7 @@ final class DeskTaskSession: Identifiable {
         summary: String
     ) async -> DeskPendingWrite? {
         guard let wireLine = try? DeskPhone.line("reply", payload: payload) else { return nil }
+        let offline = !transport.isOnline
         let write = DeskPendingWrite(
             id: requestID,
             taskID: taskID,
@@ -613,12 +809,14 @@ final class DeskTaskSession: Identifiable {
             verb: "reply",
             wireLine: wireLine,
             createdAt: now(),
-            state: .savedOnPhone
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: offline ? .phoneOffline : nil
         )
         writes.insert(write, at: 0)
         persistWrite(write)
-        guard transport.isOnline else { return writes.first }
-        return await dispatchWrite(id: requestID)
+        guard !offline else { return writes.first }
+        return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
     }
 
     /// Retries a saved or uncertain write using the exact original `request_id` and payload.
@@ -631,7 +829,7 @@ final class DeskTaskSession: Identifiable {
             // Stay in current state (.savedOnPhone stays saved; .checkingArrival stays checking).
             return writes[index]
         }
-        return await dispatchWrite(id: requestID)
+        return await dispatchWrite(id: requestID, wasQueuedForReconnect: writes[index].queuedForReconnect)
     }
 
     /// Flushes all persisted/queued writes for this task in chronological order once reachable.
@@ -665,7 +863,7 @@ final class DeskTaskSession: Identifiable {
         onOutboxChange?()
     }
 
-    private func dispatchWrite(id requestID: String) async -> DeskPendingWrite? {
+    private func dispatchWrite(id requestID: String, wasQueuedForReconnect: Bool = true) async -> DeskPendingWrite? {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return nil }
         let write = writes[index]
         guard write.state.canRetry, !inFlightWriteIDs.contains(requestID) else { return write }
@@ -687,6 +885,7 @@ final class DeskTaskSession: Identifiable {
 
         do {
             let output = try await transport.run(line: write.wireLine, on: host)
+            unreachableReason = nil
             switch write.verb {
             case "send":
                 let reply = try DeskPhone.decode(DeskPhone.SendReply.self, from: output)
@@ -741,9 +940,17 @@ final class DeskTaskSession: Identifiable {
             default:
                 break
             }
+        } catch let transportError as DeskTransportError {
+            if case .unreachableBeforeSend(let reason) = transportError {
+                unreachableReason = reason
+                markUnreachableBeforeSend(id: requestID, reason: reason, keepQueued: wasQueuedForReconnect)
+            }
         } catch let wire as DeskPhone.WireError {
             if wire.isUncertain {
                 updateWriteState(id: requestID, to: .checkingArrival)
+            } else if case .protocolError(let err) = wire, err.isNotRunning {
+                unreachableReason = .deskNotRunning
+                markUnreachableBeforeSend(id: requestID, reason: .deskNotRunning, keepQueued: wasQueuedForReconnect)
             } else if case .protocolError(let err) = wire {
                 updateWriteState(
                     id: requestID,
@@ -768,9 +975,20 @@ final class DeskTaskSession: Identifiable {
         return writes.first(where: { $0.id == requestID })
     }
 
+    private func markUnreachableBeforeSend(id requestID: String, reason: DeskUnreachableReason, keepQueued: Bool) {
+        guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return }
+        writes[index].state = .savedOnPhone
+        writes[index].unreachableReason = reason
+        writes[index].queuedForReconnect = keepQueued
+        persistWrite(writes[index])
+    }
+
     private func updateWriteState(id requestID: String, to state: DeskWriteState) {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return }
         writes[index].state = state
+        if state.isConfirmedByMac {
+            writes[index].unreachableReason = nil
+        }
         persistWrite(writes[index])
     }
 
@@ -810,6 +1028,7 @@ final class DeskStore {
     private(set) var loaded = false
     private(set) var reading = false
     private(set) var failure: String?
+    private(set) var unreachableReason: DeskUnreachableReason?
     private(set) var lastReset = false
     private(set) var pendingNewTasks: [DeskPendingWrite] = []
     /// Persisted unsent writes targeting existing tasks (steers, asks, replies, stops) for `hostID`.
@@ -883,6 +1102,12 @@ final class DeskStore {
         }
     }
 
+    /// Active unreachability reason for the current Desk host, checking phone connectivity first.
+    var activeUnreachableReason: DeskUnreachableReason? {
+        if !makeTransport(nil).isOnline { return .phoneOffline }
+        return unreachableReason
+    }
+
     func reset(for host: Host?) {
         hostID = host?.id
         projects = []
@@ -892,6 +1117,7 @@ final class DeskStore {
         loaded = false
         reading = false
         failure = nil
+        unreachableReason = nil
         lastReset = false
         pendingNewTasks = []
         queuedTaskWrites = []
@@ -952,10 +1178,25 @@ final class DeskStore {
             applyTasks(reply, usedCursor: useCursor)
             loaded = true
             failure = nil
+            unreachableReason = nil
         } catch let wire as DeskPhone.WireError {
-            failure = wire.localizedDescription
+            let name = host.name.isEmpty ? "your Mac" : host.name
+            if let reason = DeskUnreachableReason.classify(wire, isOnline: transport.isOnline) {
+                unreachableReason = reason
+                failure = reason.readMessage(hostName: name)
+            } else {
+                unreachableReason = nil
+                failure = wire.localizedDescription
+            }
         } catch {
-            failure = SSHSession.calm(SSHSession.message(for: error, host: host), host: host)
+            let name = host.name.isEmpty ? "your Mac" : host.name
+            if let reason = DeskUnreachableReason.classify(error, isOnline: transport.isOnline) {
+                unreachableReason = reason
+                failure = reason.readMessage(hostName: name)
+            } else {
+                unreachableReason = nil
+                failure = SSHSession.calm(SSHSession.message(for: error, host: host), host: host)
+            }
         }
     }
 
@@ -1028,6 +1269,8 @@ final class DeskStore {
         )
         guard let wireLine = try? DeskPhone.line("send", payload: payload) else { return nil }
         let projectLabel = projectTitle(for: project) ?? project
+        let transport = makeTransport(link)
+        let offline = !transport.isOnline
         let write = DeskPendingWrite(
             id: requestID,
             taskID: nil,
@@ -1036,14 +1279,66 @@ final class DeskStore {
             verb: "send",
             wireLine: wireLine,
             createdAt: now(),
-            state: .savedOnPhone
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: offline ? .phoneOffline : nil
         )
         if hostID != host.id { reset(for: host) }
         pendingNewTasks.insert(write, at: 0)
         outbox?.upsert(write, for: host.id)
-        let transport = makeTransport(link)
-        guard transport.isOnline else { return pendingNewTasks.first }
-        return await dispatchNewTask(id: requestID, on: host, transport: transport)
+        guard !offline else { return pendingNewTasks.first }
+        return await dispatchNewTask(id: requestID, on: host, transport: transport, wasQueuedForReconnect: false)
+    }
+
+    /// Explicitly queues a new Desk task to send automatically when `host` is reachable again.
+    @discardableResult
+    func queueNewTaskForReconnect(
+        on host: Host,
+        project: String,
+        text rawText: String,
+        title: String? = nil,
+        model: DeskPhone.ModelSpec? = nil,
+        runtimeMode: DeskPhone.RuntimeMode? = nil
+    ) -> DeskPendingWrite? {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !project.isEmpty else { return nil }
+        let requestID = makeRequestID()
+        let payload = DeskPhone.createTaskPayload(
+            requestID: requestID,
+            project: project,
+            text: text,
+            title: title,
+            model: model,
+            runtimeMode: runtimeMode
+        )
+        guard let wireLine = try? DeskPhone.line("send", payload: payload) else { return nil }
+        let projectLabel = projectTitle(for: project) ?? project
+        let write = DeskPendingWrite(
+            id: requestID,
+            taskID: nil,
+            workerName: projectLabel,
+            action: .newTask(project: project, text: text),
+            verb: "send",
+            wireLine: wireLine,
+            createdAt: now(),
+            state: .savedOnPhone,
+            queuedForReconnect: true,
+            unreachableReason: activeUnreachableReason ?? .macUnreachable
+        )
+        if hostID != host.id { reset(for: host) }
+        pendingNewTasks.insert(write, at: 0)
+        outbox?.upsert(write, for: host.id)
+        return pendingNewTasks.first
+    }
+
+    /// Confirms the "Queue for reconnect" choice for an existing saved new-task write.
+    func queuePendingNewTaskForReconnect(id requestID: String) {
+        guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }),
+              pendingNewTasks[index].state == .savedOnPhone else { return }
+        pendingNewTasks[index].queuedForReconnect = true
+        if let hostID {
+            outbox?.upsert(pendingNewTasks[index], for: hostID)
+        }
     }
 
     @discardableResult
@@ -1053,7 +1348,12 @@ final class DeskStore {
               !inFlightWriteIDs.contains(requestID) else { return nil }
         let transport = makeTransport(link)
         guard transport.isOnline else { return pendingNewTasks[index] }
-        return await dispatchNewTask(id: requestID, on: host, transport: transport)
+        return await dispatchNewTask(
+            id: requestID,
+            on: host,
+            transport: transport,
+            wasQueuedForReconnect: pendingNewTasks[index].queuedForReconnect
+        )
     }
 
     func cancelSavedNewTask(id requestID: String) {
@@ -1172,9 +1472,21 @@ final class DeskStore {
             default:
                 break
             }
+        } catch let transportError as DeskTransportError {
+            if case .unreachableBeforeSend(let reason) = transportError {
+                unreachableReason = reason
+                write.state = .savedOnPhone
+                write.unreachableReason = reason
+                write.queuedForReconnect = original.queuedForReconnect
+            }
         } catch let wire as DeskPhone.WireError {
             if wire.isUncertain {
                 write.state = .checkingArrival
+            } else if case .protocolError(let err) = wire, err.isNotRunning {
+                unreachableReason = .deskNotRunning
+                write.state = .savedOnPhone
+                write.unreachableReason = .deskNotRunning
+                write.queuedForReconnect = original.queuedForReconnect
             } else if case .protocolError(let err) = wire {
                 write.state = .refused(
                     code: err.code,
@@ -1205,7 +1517,8 @@ final class DeskStore {
     private func dispatchNewTask(
         id requestID: String,
         on host: Host,
-        transport: any DeskTransport
+        transport: any DeskTransport,
+        wasQueuedForReconnect: Bool = true
     ) async -> DeskPendingWrite? {
         guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }) else { return nil }
         let write = pendingNewTasks[index]
@@ -1218,6 +1531,7 @@ final class DeskStore {
 
         do {
             let output = try await transport.run(line: write.wireLine, on: host)
+            unreachableReason = nil
             let reply = try DeskPhone.decode(DeskPhone.SendReply.self, from: output)
             if let idx = pendingNewTasks.firstIndex(where: { $0.id == requestID }) {
                 pendingNewTasks[idx].state = .accepted(
@@ -1226,11 +1540,26 @@ final class DeskStore {
                     delivery: reply.delivery,
                     recovered: reply.recovered == true
                 )
+                pendingNewTasks[idx].unreachableReason = nil
+            }
+        } catch let transportError as DeskTransportError {
+            if case .unreachableBeforeSend(let reason) = transportError {
+                unreachableReason = reason
+                if let idx = pendingNewTasks.firstIndex(where: { $0.id == requestID }) {
+                    pendingNewTasks[idx].state = .savedOnPhone
+                    pendingNewTasks[idx].unreachableReason = reason
+                    pendingNewTasks[idx].queuedForReconnect = wasQueuedForReconnect
+                }
             }
         } catch let wire as DeskPhone.WireError {
             if let idx = pendingNewTasks.firstIndex(where: { $0.id == requestID }) {
                 if wire.isUncertain {
                     pendingNewTasks[idx].state = .checkingArrival
+                } else if case .protocolError(let err) = wire, err.isNotRunning {
+                    unreachableReason = .deskNotRunning
+                    pendingNewTasks[idx].state = .savedOnPhone
+                    pendingNewTasks[idx].unreachableReason = .deskNotRunning
+                    pendingNewTasks[idx].queuedForReconnect = wasQueuedForReconnect
                 } else if case .protocolError(let err) = wire {
                     pendingNewTasks[idx].state = .refused(
                         code: err.code,

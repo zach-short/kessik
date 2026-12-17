@@ -103,6 +103,7 @@ private struct JobsPage: View {
                 deskProjects: desk.projects,
                 deskReadAt: desk.tasksReadAt,
                 deskPendingNewTasks: desk.pendingNewTasks,
+                deskUnreachableReason: desk.activeUnreachableReason,
                 loaded: desk.loaded,
                 reading: desk.reading,
                 failure: desk.failure,
@@ -119,6 +120,13 @@ private struct JobsPage: View {
                     if case .accepted = write?.state {
                         await desk.refresh(host: host, link: link, full: false)
                     }
+                },
+                onQueueNewDeskTask: { project, text, title in
+                    guard let host = readHost else { return }
+                    desk.queueNewTaskForReconnect(on: host, project: project, text: text, title: title)
+                },
+                onQueueDeskWrite: { requestID in
+                    desk.queuePendingNewTaskForReconnect(id: requestID)
                 },
                 onRetryDeskWrite: { requestID in
                     guard let host = readHost else { return }

@@ -16,6 +16,7 @@ struct TasksView<Options: View>: View {
     var deskProjects: [DeskPhone.Project] = []
     var deskReadAt: Date? = nil
     var deskPendingNewTasks: [DeskPendingWrite] = []
+    var deskUnreachableReason: DeskUnreachableReason? = nil
     let loaded: Bool
     let reading: Bool
     let failure: String?
@@ -24,6 +25,8 @@ struct TasksView<Options: View>: View {
     let archive: (Int) -> Void
     var onOpenDesk: ((DeskPhone.TaskSummary) -> Void)? = nil
     var onCreateDeskTask: ((String, String, String?) async -> Void)? = nil
+    var onQueueNewDeskTask: ((String, String, String?) -> Void)? = nil
+    var onQueueDeskWrite: ((String) -> Void)? = nil
     var onRetryDeskWrite: ((String) async -> Void)? = nil
     var onCancelDeskWrite: ((String) -> Void)? = nil
     let options: Options
@@ -354,9 +357,24 @@ struct TasksView<Options: View>: View {
     }
 
     private var deskTaskSheet: some View {
-        NavigationStack {
+        let hostName = store.activeMac?.name ?? "your Mac"
+        let unreachable = deskUnreachableReason
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    if let unreachable {
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Label(unreachable.headline(hostName: hostName), systemImage: unreachable.symbol)
+                                .font(.appSubheadline.weight(.semibold))
+                                .foregroundStyle(Theme.warning)
+                            Text(verbatim: unreachable.message(hostName: hostName))
+                                .font(.appFootnote)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Space.m)
+                        .card()
+                    }
                     if !deskProjects.isEmpty {
                         CalmCard {
                             CalmPickerRow("Project", selection: $newDeskProject) {
@@ -383,14 +401,18 @@ struct TasksView<Options: View>: View {
                     Button("Cancel") { newDeskTaskShown = false }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") {
+                    Button(unreachable != nil ? "Queue for reconnect" : "Start") {
                         let project = newDeskProject.isEmpty ? (deskProjects.first?.id ?? "") : newDeskProject
                         let prompt = newDeskPrompt
                         let title = newDeskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         newDeskTaskShown = false
                         newDeskTitle = ""
                         newDeskPrompt = ""
-                        Task { await onCreateDeskTask?(project, prompt, title.isEmpty ? nil : title) }
+                        if unreachable != nil, let onQueueNewDeskTask {
+                            onQueueNewDeskTask(project, prompt, title.isEmpty ? nil : title)
+                        } else {
+                            Task { await onCreateDeskTask?(project, prompt, title.isEmpty ? nil : title) }
+                        }
                     }
                     .disabled(newDeskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || deskProjects.isEmpty)
                 }
@@ -506,13 +528,18 @@ struct TasksView<Options: View>: View {
     }
 
     private func deskPendingWriteRow(_ write: DeskPendingWrite) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+        let hostName = store.activeMac?.name ?? "your Mac"
+        let needsQueue = write.needsQueueChoice
+        let headline = needsQueue ? (write.unreachableReason?.headline(hostName: hostName) ?? write.state.headline) : write.state.headline
+        let detail = needsQueue ? (write.unreachableReason?.message(hostName: hostName) ?? write.state.detail) : write.state.detail
+
+        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(verbatim: write.state.headline)
+                Text(verbatim: headline)
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundStyle(write.state.canRetry ? Theme.warning : Theme.textPrimary)
                 Spacer(minLength: Theme.Space.s)
-                if let waiting = write.state.waitingLabel {
+                if let waiting = write.displayWaitingLabel {
                     Text(verbatim: waiting)
                         .font(.appCaption.weight(.semibold))
                         .foregroundStyle(Theme.warning)
@@ -525,12 +552,23 @@ struct TasksView<Options: View>: View {
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
-            Text(verbatim: write.state.detail)
+            Text(verbatim: detail)
                 .font(.appFootnote)
                 .foregroundStyle(Theme.textSecondary)
             if write.state.canRetry || write.state.canCancel {
                 HStack(spacing: Theme.Space.m) {
-                    if write.state.canRetry {
+                    if needsQueue {
+                        Button("Queue for reconnect") {
+                            onQueueDeskWrite?(write.id)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        Button("Try again") {
+                            Task { await onRetryDeskWrite?(write.id) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else if write.state.canRetry {
                         Button(write.state == .savedOnPhone ? "Send now" : "Check & retry") {
                             Task { await onRetryDeskWrite?(write.id) }
                         }
