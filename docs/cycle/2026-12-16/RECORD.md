@@ -138,6 +138,10 @@ reach/integration from reach/general-operator: ax-backend merges cleanly; speak-
 
 Sonnet worker, read-only, 10 to 15 runs each, load 2.5 to 4.7. Raw data in scratchpad perf/. Phone bridge verb 195 to 210 ms, almost all Node start and module load (SSH unmeasured). Desk server ready 0.5 s, first snapshot 0.8 s, idle 340 MB; whole app about 1.04 GB. Ledger list 7 to 17 ms at 20k events (no message bodies). Front door 95 ms cold on the real 65 repositories, cost is one git spawn per repository. Reach and assistant local work negligible. Verdict: no Rust rewrite qualifies now. Cheapest real gain: phone verbs call the running server through a thin shim (estimate 25 to 45 ms).
 
+## Phone shim
+
+kessik/phone-shim 02f6785630 (Sonnet): server listens on <home>/userdata/phone.sock (0600); kessik-phone sh calls curl --unix-socket, falls back in-process. Same output (clock fields masked), idempotency kept. Shim median status 27, tasks 18, task 15 ms (15 runs, empty temp home). Fair baseline is the earlier dist measurement, about 200 ms; the worker's own 380 to 480 ms ran from TypeScript source. Real task reads with history unmeasured. Not merged yet.
+
 ## Owner direction 2026-12-17
 
 The discovery conversation (owner library, kessik/discovery-conversation.md) is the reference. Work that does not map to a decision there is off track. Coordinator reads it; workers get minimal briefs.
