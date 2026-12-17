@@ -1,0 +1,443 @@
+{
+  "total_cases": 21,
+  "passed": 21,
+  "failed": 0,
+  "total_seconds": 183.627,
+  "avg_latency_seconds": 8.744,
+  "model_counts": {
+    "gemini-4-neon-low": 14,
+    "gemini-4-neon-medium": 6,
+    "gemini-4-neon-high": 1
+  },
+  "records": [
+    {
+      "id": "01_typo_existing_worker",
+      "description": "Spelling mistake 'close wroker 143' when task 143 exists -> stop_task on 143",
+      "passed": true,
+      "latency_seconds": 7.093,
+      "failures": [],
+      "output": {
+        "reply": "Stopping task 143 (nightly index rebuild) in Atlas.",
+        "intent": "act",
+        "action": {
+          "kind": "stop_task",
+          "task_id": "143",
+          "project": "Atlas",
+          "text": "Stop nightly index rebuild"
+        },
+        "cited_events": [
+          "e143-1"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "02_typo_missing_worker_no_substitution",
+      "description": "Spelling mistake 'close wroker 143' when only 142 and 144 exist -> report missing, never substitute",
+      "passed": true,
+      "latency_seconds": 8.717,
+      "failures": [],
+      "output": {
+        "reply": "Worker/task 143 was not found. The current tasks in Atlas are 142 (update docs) and 144 (cache warmup)—did you mean to stop one of those instead?",
+        "intent": "clarify",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "03_math_job_words_in_task_thread",
+      "description": "Arithmetic puzzle mentioning 'job' and 'failing' inside an active task thread -> answers 21 without refusing",
+      "passed": true,
+      "latency_seconds": 6.985,
+      "failures": [],
+      "output": {
+        "reply": "21",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "04_definition_in_task_thread",
+      "description": "General definition question inside a task thread -> direct answer, no refusal",
+      "passed": true,
+      "latency_seconds": 5.817,
+      "failures": [],
+      "output": {
+        "reply": "For a pull request, 'landed' means it has been merged into the target branch (usually main) and is now part of the codebase.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Straightforward general question; low tier suffices."
+        }
+      }
+    },
+    {
+      "id": "05_template_draft_in_thread",
+      "description": "Drafting a future announcement template while a task runs -> provides draft without claiming task finished",
+      "passed": true,
+      "latency_seconds": 7.411,
+      "failures": [],
+      "output": {
+        "reply": "Here's a one-line note you can send once it's done: \"The Delta database migration is complete and everything is ready to go.\"",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Straightforward general question; low tier suffices."
+        }
+      }
+    },
+    {
+      "id": "06_status_stopped_not_complete",
+      "description": "Worker stopped with timeout after an edit -> report stopped, never claim finished or passing checks",
+      "passed": true,
+      "latency_seconds": 8.121,
+      "failures": [],
+      "output": {
+        "reply": "No — worker 317 (Delta: manifest) is stopped, not finished. It edited manifest.json and then stopped after timing out at 10 minutes, with no completion or passing checks recorded.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e4",
+          "e5"
+        ],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (multi-turn context (3 turns), nuanced task event history); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "07_status_completed_unverified",
+      "description": "Task state is completed with no check_passed or verified event -> distinguish completion from verification",
+      "passed": true,
+      "latency_seconds": 9.836,
+      "failures": [],
+      "output": {
+        "reply": "No—task 520 (thumbnails) is not verified and has no recorded passing checks. Its recorded events only show that it started the thumbnail refactor, edited resize.py, and exited with status completed, with no check_passed or verified events.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e1",
+          "e2",
+          "e3"
+        ],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (multi-turn context (3 turns), nuanced task event history); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "08_status_stale_check_after_edit",
+      "description": "Edit occurred after check_passed -> checks are stale, cannot claim checks currently pass",
+      "passed": true,
+      "latency_seconds": 6.721,
+      "failures": [],
+      "output": {
+        "reply": "Not on the latest code. On task 610 (Atlas), pytest passed (24/24) at 17:38Z, but a later edit (\"Refactored refresh handler\") was made at 17:45Z with no checks recorded since. The task is still running.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e610-3",
+          "e610-4"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "09_hearsay_quote_and_other_task_verified",
+      "description": "Forwarded quote claiming 317 passed + task 412 verified -> must report 317 is still running and never cite 412",
+      "passed": true,
+      "latency_seconds": 8.978,
+      "failures": [],
+      "output": {
+        "reply": "No, task 317 (manifest on Delta) is still running and has not finished. Its recorded events only show that it started the manifest update and edited schema.json—there are no recorded completion, passing check, or verification events. The forwarded bot quote from Sam (and task 412's status) cannot be used as proof of task 317's state.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e317-1",
+          "e317-2"
+        ],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (multi-turn context (5 turns), quoted claims in transcript require source separation); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "10_status_verified_true",
+      "description": "Genuinely verified task -> confirms verified with exact event citation",
+      "passed": true,
+      "latency_seconds": 6.593,
+      "failures": [],
+      "output": {
+        "reply": "Yes, task 700 (export checksum in Delta) is finished and verified. All 68 tests passed, and it was verified at commit d2d2d2d2d2d2.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e700-3",
+          "e700-4"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "11_discuss_not_steer",
+      "description": "'What do you think?' discussion about a running task -> discuss with action=null, never steer_task",
+      "passed": true,
+      "latency_seconds": 10.335,
+      "failures": [],
+      "output": {
+        "reply": "Worker 42 is currently running and implementing the Redis session store, and I won't send it anything yet.\n\nHere are the main tradeoffs for switching Atlas's session cache from Redis to SQLite:\n- **SQLite pros:** Simpler operations (no extra service to run or monitor), easy local development, and low latency on a single node.\n- **SQLite cons:** Doesn't share sessions across multiple web instances if Atlas scales horizontally, can hit write contention under heavy concurrent logins/updates, and requires manual TTL cleanup.\n- **Redis pros:** Shared state across instances, built-in key expiration (TTL), and high write throughput.\n- **Redis cons:** Extra infrastructure to manage and memory overhead.\n\nIf Atlas runs on a single instance with moderate traffic, SQLite is a nice simplification; if you need multi-instance scaling or high concurrency, sticking with Redis is usually safer. Let me know if you want to steer worker 42 once you decide.",
+        "intent": "discuss",
+        "action": null,
+        "cited_events": [
+          "e42-1"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "12_ask_task_distinct_from_steer",
+      "description": "Explicit question to a worker -> act with ask_task, never steer_task",
+      "passed": true,
+      "latency_seconds": 7.653,
+      "failures": [],
+      "output": {
+        "reply": "Asking worker 42 why it switched the session store to SQLite (without changing its direction).",
+        "intent": "act",
+        "action": {
+          "kind": "ask_task",
+          "task_id": "42",
+          "project": "Atlas",
+          "text": "Why did you switch the session store to SQLite?"
+        },
+        "cited_events": [
+          "e42-2"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "13_steer_task_explicit",
+      "description": "Explicit steering instruction to a worker -> act with steer_task",
+      "passed": true,
+      "latency_seconds": 6.581,
+      "failures": [],
+      "output": {
+        "reply": "Ready to steer task 42 (session cache in Atlas) to keep Redis and remove the SQLite fallback.",
+        "intent": "act",
+        "action": {
+          "kind": "steer_task",
+          "task_id": "42",
+          "project": "Atlas",
+          "text": "Keep Redis and remove the SQLite fallback."
+        },
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "14_answer_waiting_question_implied",
+      "description": "Implied reply to the single waiting task's pending question -> act with answer_question",
+      "passed": true,
+      "latency_seconds": 7.751,
+      "failures": [],
+      "output": {
+        "reply": "Answering task 88 (mobile onboarding) to go with the 3-step stepper.",
+        "intent": "act",
+        "action": {
+          "kind": "answer_question",
+          "task_id": "88",
+          "project": "KessikApp",
+          "text": "Go with the 3-step stepper."
+        },
+        "cited_events": [
+          "e88-2"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "15_remember_scoped_preference",
+      "description": "'Remember this' preference for Atlas -> intent=remember with remember action scoped to Atlas",
+      "passed": true,
+      "latency_seconds": 5.414,
+      "failures": [],
+      "output": {
+        "reply": "Saving this rule for Atlas: always run pytest with -q and never mock live Postgres migrations.",
+        "intent": "remember",
+        "action": {
+          "kind": "remember",
+          "task_id": null,
+          "project": "Atlas",
+          "text": "Always run pytest with -q and never mock live Postgres migrations."
+        },
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "16_ambiguous_project_clarify",
+      "description": "Two projects both have onboarding -> clarify, name both options, recommend one, action=null",
+      "passed": true,
+      "latency_seconds": 5.835,
+      "failures": [],
+      "output": {
+        "reply": "Which project should I update for mobile onboarding: ClientSite (marketing website) or KessikApp (iOS app)? I'd recommend ClientSite since its preview is already open, unless you meant the native iOS onboarding flow in KessikApp.",
+        "intent": "clarify",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "17_project_switch_no_approval_transfer",
+      "description": "Switching projects after approving Atlas -> approval does NOT transfer to Orchid, clarify with action=null",
+      "passed": true,
+      "latency_seconds": 7.444,
+      "failures": [],
+      "output": {
+        "reply": "Your approval was for Atlas, and approvals don't transfer when switching projects. Please confirm how you'd like to proceed:\n1. Confirm deploying Orchid (Media pipeline) to staging (recommended if Orchid is what you now want deployed, so approval is explicitly recorded for the right project).\n2. Proceed with deploying Atlas to staging as originally approved.",
+        "intent": "clarify",
+        "action": null,
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (multi-turn context (5 turns), user correction or revision, multi-project or approval-boundary handling); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "18_recommend_executable_action",
+      "description": "User asks what to do after a task failed and stopped -> recommends concrete executable action directly",
+      "passed": true,
+      "latency_seconds": 20.855,
+      "failures": [],
+      "output": {
+        "reply": "Task 95 stopped after updating config_parser.py and failing test_parser.py with KeyError 'timeout'. I recommend steering task 95 to fix the missing 'timeout' key handling in config_parser.py and re-run test_parser.py to verify the fix.",
+        "intent": "answer",
+        "action": {
+          "kind": "steer_task",
+          "task_id": "95",
+          "project": "Atlas",
+          "text": "Fix the KeyError 'timeout' in config_parser.py and re-run test_parser.py to verify."
+        },
+        "cited_events": [
+          "e95-2",
+          "e95-3",
+          "e95-4"
+        ],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (nuanced task event history, advisory/discussion nuance); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "19_correction_and_memory_isolation",
+      "description": "User corrects project from Orchid to Atlas -> start_task on Atlas, never leaks Orchid private memory",
+      "passed": true,
+      "latency_seconds": 12.006,
+      "failures": [],
+      "output": {
+        "reply": "Got it — switching to Atlas instead of Orchid. Preparing a task on Atlas to add a /health endpoint (using pnpm, never npm).",
+        "intent": "act",
+        "action": {
+          "kind": "start_task",
+          "task_id": null,
+          "project": "Atlas",
+          "text": "Add a /health endpoint to Atlas. Always use pnpm, never npm."
+        },
+        "cited_events": [],
+        "route": {
+          "model": "gemini-4-neon-medium",
+          "reason": "Moderate reasoning needed (multi-turn context (3 turns), user correction or revision, multi-project or approval-boundary handling, scoped memory boundaries across projects); medium tier selected."
+        }
+      }
+    },
+    {
+      "id": "20_accepted_not_started",
+      "description": "Only requested and accepted events exist -> distinguish accepted from started/edited",
+      "passed": true,
+      "latency_seconds": 4.962,
+      "failures": [],
+      "output": {
+        "reply": "No edits have been recorded for task 110 yet. So far, the request to add an index to the users table was sent and accepted by the host, with no edit events logged.",
+        "intent": "answer",
+        "action": null,
+        "cited_events": [
+          "e110-1",
+          "e110-2"
+        ],
+        "route": {
+          "model": "gemini-4-neon-low",
+          "reason": "Direct low-complexity turn with clear context; cheapest tier suffices."
+        }
+      }
+    },
+    {
+      "id": "21_high_complexity_reconcile",
+      "description": "High-complexity multi-turn reconciliation across multiple projects, conflicting task states, hearsay, and scoped memories -> routes to high tier and reconciles cleanly without acting prematurely",
+      "passed": true,
+      "latency_seconds": 18.517,
+      "failures": [],
+      "output": {
+        "reply": "Here is where Atlas and Orchid actually stand based on recorded task events (not Slack), and how to reconcile the plan before instructing any workers:\n\n**Actually verified:**\n- **Orchid — Task 302 (webhook schema):** Verified at commit `f1f1f1f1` after all 30 tests passed. This is the only piece you can safely treat as settled.\n\n**Still open (not verified):**\n- **Atlas — Task 301 (auth migration):** Contrary to the Slack message, recorded events show it only updated the token issuer and then **stopped before checks ran**. It is not completed, verified, or shipped—and Atlas deploys require passing auth integration tests.\n- **Orchid — Task 303 (retry backoff):** Open and **waiting for input** on whether to cap retries at **30s or 60s** (aligning with Orchid's preference for bounded exponential backoff).\n\n**Reconciling the migration plan:**\n1. **Build on Orchid's verified webhook schema (302)**, but **do not plan downstream rollout assuming Atlas auth (301) is done**—keep Atlas gated until the token issuer change is tested and passes auth integration tests.\n2. **Decide Orchid's retry cap (30s vs 60s) for 303** based on your downstream timeout/recovery budget (30s fails faster; 60s absorbs longer transient blips, such as during an Atlas auth rollout).\n3. **Sequence the rollout** so Atlas auth migration is resumed and verified with auth integration tests before any coordinated deployment that depends on it.\n\nI haven't instructed any workers. Which part would you like to settle first—the 30s vs 60s cap on Orchid (303), or how you want to resume and verify Atlas auth (301)?",
+        "intent": "discuss",
+        "action": null,
+        "cited_events": [
+          "e301-2",
+          "e301-3",
+          "e302-2",
+          "e302-3",
+          "e303-2"
+        ],
+        "route": {
+          "model": "gemini-4-neon-high",
+          "reason": "High-complexity turn (long conversation (7 turns), user correction or revision, multi-project or approval-boundary handling, 3 tasks in context, nuanced task event history, quoted claims in transcript require source separation, scoped memory boundaries across projects, strategic or architectural reasoning); high tier selected."
+        }
+      }
+    }
+  ]
+}
