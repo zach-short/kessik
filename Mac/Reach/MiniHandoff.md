@@ -11,7 +11,7 @@ This is a local evaluation build. Try the [first-use walkthrough](README.md) wit
 - App: /Users/zachshort/.codex/worktrees/kessik-03-reach/kessik/Mac/Reach/build/91503/Reach.app
 - Recovered base: 7b29f20f93794fdc76d3c5acf2fedfaef03e9d4a. The previous Chrome product was b4356d903af0082872a92fabc6481e47586bb8ee. The prior session left Main.swift, UI/Desk.swift, README.md and build.sh changed and UI/Bar.swift and UI/Voice.swift new. The private mini-before directory holds their archive, the original app and prior logs beside the build.
 
-Use the [current verification record](FreefallUpdate.md) for this build. The previous panel build, source archive and logs are in build/91503/freefall-before. The earlier [Mini evidence](MiniEvidence.md) records the original language limits and the closed performance budget. Zach authorized a local commit only. Run `git log -1 --format=%H -- FreefallUpdate.md` in Mac/Reach to identify the update.
+Use the [current verification record](ReachUpdate.md) for this build. The previous panel build, source archive and logs are in build/91503/freefall-before. The earlier [Mini evidence](MiniEvidence.md) records the original language limits and the closed performance budget. Zach authorized a local commit only. Run `git log -1 --format=%H -- ReachUpdate.md` in Mac/Reach to identify the update.
 
 ## Returning to Chrome
 

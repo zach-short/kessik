@@ -65,7 +65,7 @@ Reject a wholesale fork if ordinary work needs a second task ledger, if policy c
 
 ## Reach and Freefall
 
-Reach lives on `codex/kessik-03-reach` at `38e80cb` under `Mac/Reach/`. Inspect `Main.swift`, `UI/Bar.swift`, `UI/Voice.swift`, `UI/ChromeSwitch.swift`, `Engine.swift`, `Operator/` and `FreefallUpdate.md`. The checkout also had local signing and build documentation work. Separate it from committed behavior.
+Reach lives on `codex/kessik-03-reach` at `38e80cb` under `Mac/Reach/`. Inspect `Main.swift`, `UI/Bar.swift`, `UI/Voice.swift`, `UI/ChromeSwitch.swift`, `Engine.swift`, `Operator/` and `ReachUpdate.md`. The checkout also had local signing and build documentation work. Separate it from committed behavior.
 
 The bar, editable local dictation, source preview, target recheck, manual takeover, draft read-back and pending-work cancellation are valuable. The confirmed Chrome switch requires an already running app. The engine enumerates four products and uses a bounded vocabulary. A disposable guide with controlled fields is the strongest demonstrated draft path. Timing a prepared guide excludes part of the user's wait. The prior update borrowed ideas from Freefall. It did not establish a general desktop operator.
 

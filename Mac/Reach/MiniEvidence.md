@@ -1,6 +1,6 @@
 # Earlier Mini evaluation, December 16, 2026
 
-For the current build, see the [Freefall update](FreefallUpdate.md). The results below describe the preceding panel build. Its original Mini records are preserved in build/91503/freefall-before/mini.
+For the current build, see the [Reach update](ReachUpdate.md). The results below describe the preceding panel build. Its original Mini records are preserved in build/91503/freefall-before/mini.
 
 Use the [handoff](MiniHandoff.md) for first use and safety. This record distinguishes the installed Chrome application, the separate panel harness, the packaged executable and simulated desktops. Keep raw artifacts local under build/91503/mini. The handoff never requires access to private expected answers.
 
