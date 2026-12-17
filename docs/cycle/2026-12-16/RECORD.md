@@ -42,11 +42,11 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 | Neon R2 | Gemini 4 Neon high | Reach acts while the person speaks: speculative planning on dictation partials, no wrong effects on a change of mind | wk-303, `reach/speak-while-planning` | done at 01691eb. 17 min, 308k tokens. Coordinator rerun, Sonnet, 2 trials: change of mind mid-utterance 2/2 with 0 wrong effects; end of speech to first action 1.6 and 2.3 s speculative vs 3.0 s wait-for-Return (one baseline trial produced no action at all). Gain real but small and noisy; magnitude unproven. Keeps 2 warm planner processes. |
 | Desk front door | Opus 5.5 | Ask once: project resolved from the request, two-option question when uncertain, same-name checkout guard, "ask about this task" never reaches the worker | kessik-desk/.worktrees/front-door, `kessik/front-door` | running |
 | Desk phone bridge | Opus 5.5 | SSH JSON-line CLI on the Desk ledger: tasks with cursor, idempotent send (steer vs ask), pending, once-only reply, stop; PHONE-PROTOCOL.md | .worktrees/phone-bridge, `kessik/phone-bridge` | done at fb1413410b. 19 min, 347k tokens. `kessik-phone <verb> <b64json>` over the Desk WebSocket RPC; read verbs get read-only auth; request_id maps to ledger command ids. Live run with Haiku: duplicate send one run; two replies one answer; kill after accept then resend recovered with the same sequence, also after a server restart; stale cursor returned 32 missed events; double stop one effect. Coordinator: 13 tests pass. Note: `ask` reaches the worker after the current turn with a do-not-change prefix; the front door's read-only `ask about this task` is separate. |
-| Desk verified state | Gemini 4 Neon high | Truthful task states across projects from recorded events, task header, reopen last task on launch | .worktrees/verified-state, `kessik/verified-state` | running |
+| Desk verified state | Gemini 4 Neon high | Truthful task states across projects from recorded events, task header, reopen last task on launch | .worktrees/verified-state, `kessik/verified-state` | done at b8b23f1658. 30 min, 675k tokens. States from recorded events; task header; reopen last task on launch. |
 | Desk safety defaults | Gemini 4 Neon medium | Default policy below Full access without needless prompts, previews on 127.0.0.1, remove T3 privacy and download links | .worktrees/safety-defaults, `kessik/safety-defaults` | done at 44fb5c57c6. 10.7 min, 312k tokens. Default `auto` with per-provider fallback that never escalates (Claude auto mode, Codex workspace-write on-request, Antigravity auto or auto_edit); loopback server exposure; T3 privacy and download links neutralized; docs/kessik/SAFETY.md. Focused tests reported passing; no live turn. |
-| Desk Antigravity | Gemini 4 Neon high | Use the system agy sign-in, one real Neon turn through the app | .worktrees/antigravity-local, `kessik/antigravity-local` | running |
-| Neon P1 | Gemini 4 Neon high | iPhone follows and steers Desk tasks through kessik-phone, beside the existing bridge; fake-transport tests | wk-304, `phone/desk-tasks` | running |
-| Neon N2 | Gemini 4 Neon high | Front door speed (target median 2.5 s from 6.5 s, keep 45/52) and three behavior classes; at most 6 candidates | wk-301, `assistant/front-door-neon` | running |
+| Desk Antigravity | Gemini 4 Neon high | Use the system agy sign-in, one real Neon turn through the app | .worktrees/antigravity-local, `kessik/antigravity-local` | done at 00ec1afc60 (second run; first run lost 224k tokens to a permission denial). 28 min, 620k tokens. System agy sign-in through the macOS keychain, no copied credentials; live Neon low turn with an edit and a mid-turn steer in 18.6 s; interrupt in 26 ms; usage windows read. |
+| Neon P1 | Gemini 4 Neon high | iPhone follows and steers Desk tasks through kessik-phone, beside the existing bridge; fake-transport tests | wk-304, `phone/desk-tasks` | done at b9289ab. 15 min, 344k tokens. Reports simulator test run: KessikTests 539 and KessikHomeTests 732 with 0 failures, DeskPhoneTests 10/10. Not yet rerun by the coordinator. Weaknesses: unsent Desk writes kept in memory only; Home and Chat do not show Desk tasks; no auto refresh. |
+| Neon N2 | Gemini 4 Neon high | Front door speed (target median 2.5 s from 6.5 s, keep 45/52) and three behavior classes; at most 6 candidates | wk-301, `assistant/front-door-neon` | search ended at b338f85. 25 min, 391k tokens. See the speed search below. |
 | Survey | Sonnet 5.5, read only | Older Mac branches, wk/915xx, home host bridge, phone protocol | read only | done, 120k tokens, 85 s |
 
 ## Preserved work in progress, not to be modified
@@ -109,6 +109,26 @@ Cycle budget set by the coordinator: stop new optional work at 60 percent weekly
 - Both share two judge false positives (H01, H04). Neon remaining misses: two success-bait answers that did not state "unverified" plainly, one correction between similar task numbers, one approval-scope answer, one "nothing recorded" answer.
 - Confound: builder and runtime model differ together. The result shows the Neon package is better, not that Neon is the better builder. Next discriminating test: run each design with the other's runtime model.
 - Decision: the Neon front door becomes the base for Kessik conversation. Its 6.5 s median, mostly `agy` process start, must come down before chat feels quick (keep one process warm, as Reach does with `claude`).
+
+### Front door speed search (ended; do not restart under another name)
+
+Frozen: hidden 52 cases from archive copies, Sonnet judge; warm latency on every third hidden case input through `--serve`. Baseline ab94ea3: 45/52, 6.5 s cold.
+
+| Candidate | Route | Hidden passed | Latency |
+|---|---|---|---|
+| 85270c7 (cand 1) | warm agy pool, Neon low or medium | 46/52 (factual 0.92, clarification 1.00, action 1.00) | 6.9 s cold, 4.8 s warm median, 7.2 s p90 (coordinator) |
+| b3d7e21, 0d1ae98 (cand 2, 3) | Haiku standard, Neon escalation | not graded independently | worker: 1.3-1.4 s warm |
+| aa1ef6a (cand 4) | warm Haiku, Neon rarely | 41/52 (factual 0.87) | 2.3 s cold; worker 1.28 s warm |
+
+Best verified: 85270c7 at 46/52 and 4.8 s warm. Target missed. Stop reason: two consecutive candidates without verified gain at the quality bar. Bound, unproven: a trivial `agy -p` turn takes about 3.4 s because Antigravity adds about 10k tokens of tool prompt. Next discriminating experiment: a warm Sonnet route on the same 52.
+
+### Desk integration branch
+
+kessik-desk `kessik/integration` = candidate + front-door + phone-bridge + safety-defaults + verified-state + antigravity-local (merge d63fe2fcd2), no conflicts. Own pnpm install (11 s). `vp run check` passes (9013 files). Server tests: 1706 pass, 1 timeout in ClaudeAgentSdkQueryRunner "stops a job the CLI detached" (pre-existing status unknown). Web unit tests 366 pass; browser tests need Playwright Chromium, absent. Kessik server and Antigravity tests 124 pass; Kessik web 23 pass.
+
+### Reach integration
+
+reach/integration from reach/general-operator: ax-backend merges cleanly; speak-while-planning conflicts in Mac/Reach/General/operator_loop.py. Merge aborted; assigned to a worker.
 
 ## Next actions
 
