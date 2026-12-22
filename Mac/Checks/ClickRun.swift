@@ -1,6 +1,5 @@
 import AppKit
 
-// The exact same board and capture path as the preview. Only the window layout differs.
 @main @MainActor struct ClickRun {
     static let test = ClickTest()
     static var window: NSWindow!

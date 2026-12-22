@@ -1,12 +1,7 @@
 import Foundation
 
-/// The history of a tmux pane as plain lines, and a literal, case-insensitive search over it.
-/// tmux owns the scrollback (SwiftTerm only holds the visible screen), so the text comes from
-/// `tmux capture-pane` on its own exec channel.
 struct Scrollback: Sendable {
-    /// Lines of history to read. More would make the capture and the list slow on a phone.
     static let maxLines = 10_000
-    /// A stop for very long lines. 10,000 full lines of a wide pane fit well under this.
     static let maxBytes = 8 * 1024 * 1024
 
     /// `-p` prints to stdout. Without `-e` tmux sends no escape sequences, so the text is plain.
@@ -19,8 +14,6 @@ struct Scrollback: Sendable {
 
     let lines: [String]
 
-    /// `-J` keeps trailing spaces, and the empty rows below the cursor come out as blank lines.
-    /// Both go, so the newest line is the last one.
     init(output: String, maxLines: Int = Scrollback.maxLines) {
         var lines = output.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             String(line.reversed().drop(while: { $0 == " " || $0 == "\r" || $0 == "\t" }).reversed())
@@ -30,7 +23,6 @@ struct Scrollback: Sendable {
     }
 
     struct Hit: Identifiable, Equatable, Sendable {
-        /// The line's index in `lines`.
         let id: Int
         let line: String
         let ranges: [Range<String.Index>]
@@ -38,8 +30,6 @@ struct Scrollback: Sendable {
         let after: [String]
     }
 
-    /// Lines that hold `query`, oldest first, so the newest is last as in the terminal.
-    /// An empty query matches nothing.
     func search(_ query: String, context: Int = 1) -> [Hit] {
         guard !query.isEmpty else { return [] }
         return lines.indices.compactMap { index in
@@ -51,8 +41,6 @@ struct Scrollback: Sendable {
         }
     }
 
-    /// Every place the query appears, without overlap. Without `.regularExpression`, `range(of:)`
-    /// reads the query as plain text, so `.` or `*` match only themselves.
     static func occurrences(of query: String, in line: String) -> [Range<String.Index>] {
         guard !query.isEmpty else { return [] }
         var ranges: [Range<String.Index>] = []
@@ -65,12 +53,10 @@ struct Scrollback: Sendable {
         return ranges
     }
 
-    /// The number of matches, not of lines: a line that holds the query twice counts twice.
     static func matchCount(_ hits: [Hit]) -> Int {
         hits.reduce(0) { $0 + $1.ranges.count }
     }
 
-    /// The line cut into plain and matched pieces, in order, for highlighting.
     static func segments(_ line: String, ranges: [Range<String.Index>]) -> [(text: String, match: Bool)] {
         var parts: [(text: String, match: Bool)] = []
         var cursor = line.startIndex

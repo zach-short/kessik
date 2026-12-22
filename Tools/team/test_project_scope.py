@@ -51,8 +51,6 @@ class ProjectScope(unittest.TestCase):
                                     "tomorrow", forbid=("quartz",))
 
     def test_compare_and_plan_requests_take_a_trailing_project(self):
-        # Only a later deferral anchors a bare first name. Without one, main and
-        # this study both miss the source (disclosed in the item close-out).
         reply = plan(["Compare the thumbnail sizes in Sable.", "Defer Lumen.", "Local only, zero cost.",
                       "Do the same for the other one."])
         self.assertPlan(reply, "Lumen", "thumbnail", "zero cost", forbid=("sable",))

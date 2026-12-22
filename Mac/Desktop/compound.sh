@@ -1,5 +1,4 @@
 #!/bin/bash
-# Regression run on the mini. All files go to a fresh private directory.
 set -euo pipefail
 umask 077
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1

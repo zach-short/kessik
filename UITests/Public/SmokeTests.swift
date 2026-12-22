@@ -1,7 +1,5 @@
 import XCTest
 
-/// The public edition launches in test mode and shows its content, with no lock cover and no
-/// splash or first-run flow in front of it.
 final class SmokeTests: XCTestCase {
     func testLaunchesInTestMode() {
         let app = XCUIApplication.kessik()

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A small rounded label, such as a repo name or a model tier. Long text is cut in the middle.
 struct Chip: View {
     var text: String
     var icon: String?
@@ -21,7 +20,6 @@ struct Chip: View {
     }
 }
 
-/// Chips side by side when they fit, else one under the other.
 struct ChipRow<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -33,10 +31,8 @@ struct ChipRow<Content: View>: View {
     }
 }
 
-/// A state word for a job, with its color.
 struct JobStatus: View {
     var status: String
-    /// The job's last event: a waiting job whose turn finished (`stop`) is "Your turn".
     var lastEvent: String? = nil
 
     var body: some View {
@@ -61,7 +57,6 @@ struct JobStatus: View {
     }
 }
 
-/// Request errors on the Assistant screens use the shared notice.
 extension Notice {
     static func failure(_ text: String) -> Notice {
         Notice(text, icon: "exclamationmark.triangle", tone: .warning)

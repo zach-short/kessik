@@ -40,8 +40,6 @@ struct Bar: View {
         let clean = text.trimmed
         guard !clean.isEmpty else { return }
         desk.expanded = true
-        // Narrow verified skills keep their path when they apply. Everything else,
-        // and every correction while the operator works, goes to the general operator.
         let skill = ChromeSwitch.matches(clean.lowercased()) && !ChromeSwitch.candidates.isEmpty
         if op.backend == "off" || (skill && !op.busy) {
             op.cancelSpeculative()

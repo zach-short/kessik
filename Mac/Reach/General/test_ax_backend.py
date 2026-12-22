@@ -52,7 +52,7 @@ class FakeAXClient:
         self._baseline_focused: int | None = None
         self._baseline_values: dict[int, str] = {}
         self._baseline_app: str | None = None
-        self.on_before_act = None  # Optional test hook invoked inside act() before mutation.
+        self.on_before_act = None
 
     def _index_nodes(self, tree: dict | None) -> dict[int, dict]:
         out: dict[int, dict] = {}
@@ -88,7 +88,6 @@ class FakeAXClient:
                 vals[nid] = str(node.get("value", ""))
         return vals
 
-    # ---- Simulated human interventions between observe() and act() ----
     def human_focus(self, node_id: int):
         nodes = self._index_nodes(self.fixture["tree"])
         for nid, node in nodes.items():
@@ -102,7 +101,6 @@ class FakeAXClient:
     def human_switch_app(self, app_name: str):
         self.front_app = app_name
 
-    # ---- AXClient protocol ----
     def is_trusted(self) -> bool:
         return self.trusted
 
@@ -150,7 +148,6 @@ class FakeAXClient:
         if self.on_before_act:
             self.on_before_act(action, node_id, params)
 
-        # Atomic takeover check mirroring AXHelper.swift.
         if self._baseline_app and self.front_app != self._baseline_app:
             return {"ok": False, "takeover": True, "detail": f"switched app to {self.front_app}", "changed_nodes": []}
 
@@ -241,13 +238,11 @@ class TestAXConversion(unittest.TestCase):
         fixture = load_fixture("notes_window.json")
         elements, mapping = ax_backend.convert_ax_tree(fixture["tree"])
 
-        # Deterministic stable IDs within an observation.
         elements_again, mapping_again = ax_backend.convert_ax_tree(fixture["tree"])
         self.assertEqual(elements, elements_again)
         self.assertEqual(mapping, mapping_again)
         self.assertEqual([e["id"] for e in elements], [f"e{i}" for i in range(1, len(elements) + 1)])
 
-        # Every emitted element has required planner fields and valid node mapping.
         for el in elements:
             self.assertIn("id", el)
             self.assertIn("role", el)
@@ -260,7 +255,6 @@ class TestAXConversion(unittest.TestCase):
             self.assertIn(el["id"], mapping)
 
         by_name = {e["name"]: e for e in elements}
-        # Roles normalized to planner vocabulary.
         self.assertEqual(by_name["New Note"]["role"], "button")
         self.assertEqual(by_name["Delete"]["role"], "button")
         self.assertEqual(by_name["Search"]["role"], "field")
@@ -270,15 +264,12 @@ class TestAXConversion(unittest.TestCase):
         self.assertEqual(by_name["Notes list"]["role"], "scroll")
         self.assertEqual(by_name["Crew notes"]["role"], "text")
 
-        # Disabled state preserved.
         self.assertFalse(by_name["Share"]["enabled"])
         self.assertTrue(by_name["Save note"]["enabled"])
 
-        # Hidden and zero-sized nodes excluded.
         self.assertNotIn("Hidden debug", by_name)
         self.assertNotIn("Zero-size spacer", by_name)
 
-        # Redundant static text child inside "Save note" button deduplicated.
         save_items = [e for e in elements if e["name"] == "Save note"]
         self.assertEqual(len(save_items), 1)
         self.assertEqual(save_items[0]["role"], "button")
@@ -288,21 +279,19 @@ class TestAXConversion(unittest.TestCase):
         elements, _ = ax_backend.convert_ax_tree(fixture["tree"])
         by_name = {e["name"]: e for e in elements}
 
-        # Secure text field NEVER exposes password value.
         pwd = by_name["Account password"]
         self.assertEqual(pwd["role"], "field")
         self.assertTrue(pwd.get("secure"))
         self.assertNotIn("value", pwd)
         self.assertNotIn("super-secret-123", json.dumps(elements))
 
-        # Specialized roles & label fallbacks.
         self.assertEqual(by_name["Inbox"]["role"], "tab")
         self.assertEqual(by_name["To"]["role"], "field")
         self.assertEqual(by_name["To"]["value"], "Dana")
         self.assertEqual(by_name["Priority"]["role"], "menu")
         self.assertEqual(by_name["Priority"]["value"], "Normal")
         self.assertEqual(by_name["Mark urgent"]["role"], "checkbox")
-        self.assertEqual(by_name["Attach file"]["role"], "button")  # AXGroup with AXPress
+        self.assertEqual(by_name["Attach file"]["role"], "button")
         self.assertEqual(by_name["View order #4821"]["role"], "link")
         self.assertEqual(by_name["Send"]["role"], "button")
 
@@ -323,7 +312,7 @@ class TestPermissionMissing(unittest.TestCase):
         self.assertEqual(obs["permission"], "accessibility_needed")
         self.assertIn("Accessibility permission needed", obs["error"])
         self.assertEqual(obs["elements"], [])
-        self.assertEqual(fake.observe_calls, 0)  # Checked AXIsProcessTrusted first!
+        self.assertEqual(fake.observe_calls, 0)
 
         with self.assertRaises(backends.Refused) as ctx:
             backend.act({"do": "click", "element": "e1"})
@@ -371,7 +360,6 @@ class TestPermissionMissing(unittest.TestCase):
         self.assertEqual(data["error_code"], "permission_needed")
         self.assertIn("Accessibility permission needed", data["error"])
 
-        # Also exercise the live JSON-line protocol over stdin/stdout through MacAX.
         backend = backends.MacAX(allowed=["Notes"], helper_path=helper)
         try:
             obs = backend.observe()
@@ -413,35 +401,27 @@ class TestAllowListAndActions(unittest.TestCase):
         self.assertEqual(obs["window"], "Notes - Crew schedule")
         by_name = {e["name"]: e["id"] for e in obs["elements"]}
 
-        # Focus search field
         res_focus = backend.act({"do": "focus", "element": by_name["Search"]})
         self.assertEqual(res_focus["action"], "focus")
 
-        # Set value on search field
         res_set = backend.act({"do": "set_value", "element": by_name["Search"], "value": "crew"})
         self.assertEqual(res_set["action"], "set_value")
 
-        # Scroll notes list
         res_scroll = backend.act({"do": "scroll", "element": by_name["Notes list"], "direction": "down", "amount": 4})
         self.assertEqual(res_scroll["action"], "scroll")
 
-        # Keyboard input
         res_key = backend.act({"do": "press", "keys": "cmd+f"})
         self.assertEqual(res_key["action"], "key")
 
-        # Type into note body
         res_type = backend.act({"do": "type", "element": by_name["Note body"], "text": " at 7am"})
         self.assertEqual(res_type["action"], "type")
 
-        # Press Save note (explicit press on element)
         res_press = backend.act({"do": "press", "element": by_name["Save note"]})
         self.assertEqual(res_press["action"], "press")
 
-        # Disabled button is refused
         with self.assertRaises(backends.Refused):
             backend.act({"do": "click", "element": by_name["Share"]})
 
-        # Re-observing after Reach's own edits must NOT falsely mark them human-edited
         obs2 = backend.observe()
         self.assertEqual(obs2["human_edited_fields"], [])
         self.assertEqual(obs2["window"], "Notes - Saved")
@@ -460,7 +440,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         obs = backend.observe()
         save_id = next(e["id"] for e in obs["elements"] if e["name"] == "Save note")
 
-        # Person clicks into Search field (node_id=6) after observation.
         fake.human_focus(6)
 
         with self.assertRaises(backends.Refused) as ctx:
@@ -480,7 +459,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         )
         events: list[dict] = []
 
-        # Turn 1 plan tries to overwrite Note body, then press Save note.
         obs0 = backend.observe()
         note_id = next(e["id"] for e in obs0["elements"] if e["name"] == "Note body")
         save_id = next(e["id"] for e in obs0["elements"] if e["name"] == "Save note")
@@ -495,7 +473,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
             "expect": {"title_contains": "Saved"},
             "status": "done",
         })
-        # Simulate the person typing into Note body (node_id=11) right before Reach acts.
         triggered = {"done": False}
 
         def inject_human(*_args):
@@ -509,11 +486,9 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         session.thread.join(timeout=5)
 
         self.assertEqual(session.state, "suspended")
-        self.assertEqual(fake.act_log, [])  # Neither set_value nor click ran!
-        # Verify the person's text is intact in the AX layer.
+        self.assertEqual(fake.act_log, [])
         self.assertEqual(fake._index_nodes(fake.fixture["tree"])[11]["value"], "Owner typed this")
 
-        # Now late speech arrives in a fresh request: Reach must STILL refuse overwriting the field.
         fake.on_before_act = None
         late_plan = json.dumps({
             "target": {"computer": "this Mac", "app": "Notes", "window": "Notes - Crew schedule"},
@@ -549,7 +524,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         note_id = next(e["id"] for e in obs0["elements"] if e["name"] == "Note body")
         save_id = next(e["id"] for e in obs0["elements"] if e["name"] == "Save note")
 
-        # Planner blocks until we call session.stop() and then tries to deliver a late reply.
         release = threading.Event()
         started = threading.Event()
 
@@ -621,7 +595,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         session.thread.join(timeout=5)
 
         self.assertEqual(session.state, "stopped")
-        # Only the first action ran; the second action was blocked by the generation lock.
         self.assertEqual(len(fake.act_log), 1)
         self.assertEqual(fake.act_log[0]["action"], "type")
 
@@ -631,7 +604,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         obs0 = backend.observe()
         send_id = next(e["id"] for e in obs0["elements"] if e["name"] == "Send")
 
-        # 1. Explicit AX press on Send without approval -> declined on silence.
         plan_send = json.dumps({
             "target": {"app": "Google Chrome"},
             "say": "Sending message.",
@@ -648,7 +620,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         self.assertEqual(fake.act_log, [])
         self.assertTrue(any(e["event"] == "declined" for e in events))
 
-        # 2. Return key while a text field is focused -> waits for approval, silence declines.
         plan_return = json.dumps({
             "target": {"app": "Google Chrome"},
             "say": "Pressing Return.",
@@ -702,7 +673,6 @@ class TestTakeoverAndGenerationLock(unittest.TestCase):
         helper = ax_backend.AX_HELPER
         if not (os.path.isfile(helper) and os.access(helper, os.X_OK)):
             self.skipTest("ax_helper not built yet")
-        # Verify operator_loop.py serve --backend ax constructs MacAX without touching any app.
         import operator_loop
         import planner as planner_mod
 

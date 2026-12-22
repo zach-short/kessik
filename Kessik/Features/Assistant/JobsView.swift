@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One account-scoped coordinator for Tasks, its archive and session controls.
 struct JobsView: View {
     @Environment(AppStore.self) private var store
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -37,15 +36,11 @@ private struct JobsPage: View {
         return store.activeMac
     }
     @State private var error: String?
-    /// Item 193: the held job whose open was refused here; its words show at the top of the list.
     @State private var heldShown: Int?
     @State private var gitTick = 0
     @State private var launch: SessionLaunch?
-    /// The job whose activity sheet is open. A job tap opens this, never the terminal (item 104).
     @State private var activity: JobActivityTarget?
-    /// The terminal the sheet's link asked for; it opens once the sheet is gone.
     @State private var pendingLaunch: SessionLaunch?
-    /// true: this screen lists Archived jobs.
     var archivedList = false
     @State private var editMode: EditMode = .inactive
     @State private var selection = Set<Int>()
@@ -188,8 +183,6 @@ private struct JobsPage: View {
         .navigationTitle(selecting ? (selection.isEmpty ? "Select tasks" : "\(selection.count) selected")
                          : (archivedList ? "Archived tasks" : "Tasks"))
         .toolbar {
-            // Select mode starts from a job's long-press menu (owner, 2026-12-11); Done ends it. The
-            // item exists only in select mode: an empty item still took a row above the title.
             if selecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
@@ -213,7 +206,6 @@ private struct JobsPage: View {
             }
         }
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
-        // The chat box and the shell's tab bar step aside, so Select all and Archive are free.
         .preference(key: ShellBottomBarsHidden.self, value: selecting)
         .task { await load(.appear) }
         #if DEBUG
@@ -290,7 +282,6 @@ private struct JobsPage: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Theme.surface)
                     .listRowSeparatorTint(Theme.stroke)
-                    // A full swipe archives at once, with no question; Undo and Archived jobs bring it back.
                     .swipeActions(edge: archivedList ? .leading : .trailing, allowsFullSwipe: true) {
                         if archivedList {
                             Button { Task { await setArchived([job.id], false) } } label: {
@@ -309,7 +300,6 @@ private struct JobsPage: View {
         }
     }
 
-    /// Select mode, with the pressed job already selected.
     private func startSelecting(with id: Int) {
         withAnimation {
             editMode = .active
@@ -317,10 +307,8 @@ private struct JobsPage: View {
         }
     }
 
-    /// In select mode a tap anywhere on a job selects it or clears it; it opens no sheet.
     private func tapped(_ job: Assistant.Job) {
         guard selecting else {
-            // Item 193, review N1: an archived or listed job held by its git check opens nothing and says why.
             if let item = TaskItem(job: job), let held = gitHold(job), !GitHold.opens(item, hold: held) {
                 error = GitHold.refused(held.job)
                 heldShown = held.job
@@ -383,10 +371,6 @@ private struct JobsPage: View {
             .foregroundStyle(Theme.textTertiary)
     }
 
-    /// Archives or restores jobs. The job's tmux session goes with it: archiving a job archives its
-    /// session on the Mac (as Zach, over the Sessions login), and restoring the job restores that session
-    /// when the archive still holds it. A session that is gone or not reachable leaves the job as it is.
-    /// The refused job's hold, read again on each draw, so "I have looked" clears it.
     private var shownHold: GitHold? {
         _ = gitTick
         return jobs.first { $0.id == heldShown }.flatMap(gitHold)
@@ -400,7 +384,6 @@ private struct JobsPage: View {
         gitTick += 1
     }
 
-    /// Item 193: the git check's hold on a job in this list.
     private func gitHold(_ job: Assistant.Job) -> GitHold? {
         guard let mac = store.activeMac else { return nil }
         return GitHold.of(job, checks: TaskRules(mac: mac, user: user).gitChecks, reach: JobGitCheck.reach(
@@ -409,7 +392,6 @@ private struct JobsPage: View {
 
     private func setArchived(_ ids: [Int], _ on: Bool, undo: Bool = false) async {
         guard let mac = store.activeMac, !ids.isEmpty else { return }
-        // Item 193, review N1: a selection with a held job archives nothing, so the held job keeps its warning.
         if on, let held = jobs.filter({ ids.contains($0.id) }).compactMap(gitHold).first,
            !GitHold.archives(held.job, hold: held) {
             error = GitHold.refusedArchive(held.job)
@@ -427,7 +409,6 @@ private struct JobsPage: View {
             await load(.afterAction)
             return
         }
-        // The jobs whose session started again. Only these count as a restore for the toast (item 143).
         var started: [Int] = []
         var refused: [String] = []
         if (try? await link.ensureConnected()) == nil {
@@ -437,7 +418,6 @@ private struct JobsPage: View {
                 for job in moved { _ = try? await link.run(Tmux.archiveCommand(job.session)) }
             } else {
                 let archived = Tmux.parseArchived((try? await link.run(Tmux.listArchivedCommand)) ?? "")
-                // The job check needs the Mac's current repo list, so a folder that is gone refuses the restore.
                 if moved.contains(where: { job in archived.contains { $0.name == job.session } }),
                    let output = try? await link.run(JobStart.reposCommand), let parsed = JobStart.parseRepos(output) {
                     assistant.macHome = parsed.home
@@ -447,7 +427,6 @@ private struct JobsPage: View {
                         refused.append("\(job.session): no saved session on the Mac")
                         continue
                     }
-                    // A job restores with its job settings, never bare (item 142). A refused one stays archived on the Mac.
                     let arguments: [String]
                     do {
                         arguments = try JobStart.restoreArguments(for: job, saved: saved, home: assistant.macHome ?? "")
@@ -469,9 +448,8 @@ private struct JobsPage: View {
             self.error = "The session was not started again. " + refused.joined(separator: "; ") + "."
         }
         if undo { await load(.afterAction); return }
-        // A restore toast only for sessions that started; the line above says what happened to the rest.
         guard let text = JobRestoreOutcome.toast(archived: on, ids: ids, started: started) else { return }
-        undoIDs = ids  // Undo takes back the whole action, as the assistant restored every job record.
+        undoIDs = ids
         show(text)
     }
 
@@ -483,7 +461,6 @@ private struct JobsPage: View {
         }
     }
 
-    /// The 7-day archive after a list read. Only `JobsAutoArchive` decides whether it may run.
     private func archiveDone(_ mac: Host, cause: JobsReadCause, afterFailure: Bool) async {
         let archived = await JobsAutoArchive.run(cause: cause, afterFailure: afterFailure, jobs: jobs, mac: mac.id) { due in
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "job-archive", due)
@@ -497,7 +474,6 @@ private struct JobsPage: View {
             return
         }
         #if DEBUG
-        // Simulator screenshots, where no Mac answers (`-KessikSampleTasks`).
         if TaskSamples.any, !archivedList {
             jobs = TaskSamples.on ? TaskSamples.jobs : []
             notes = TaskSamples.on ? TaskSamples.notes : []
@@ -517,7 +493,6 @@ private struct JobsPage: View {
         } else if reading {
             return
         }
-        // A read that follows a failed one is a retry, whatever started it (item 186).
         let afterFailure = failure != nil
         let token = UUID()
         request = token
@@ -564,31 +539,19 @@ private struct JobsPage: View {
 }
 
 
-/// What started a Tasks list read (item 186).
 enum JobsReadCause: CaseIterable {
-    /// The page appears (`.task`): the ordinary load.
     case appear
-    /// Try again or a recovery option on the read status line, or the Tasks page's own reload.
     case retry
-    /// Pull to refresh on the archive list, or the list fixture's second read.
     case refresh
-    /// A read after something else: a test job started, the terminal closed, a failed archive, an Undo.
     case afterAction
 }
 
-/// The one write a Tasks list read makes: the 7-day archive of Done jobs (item 137), with the existing
-/// `job-archive` verb, for each Done job the owner saw 7 days ago or more. A failure stays quiet: a later
-/// load tries again.
 @MainActor
 enum JobsAutoArchive {
-    /// Whether a read may archive: only the page's appearance with no failed read before it (item 186).
-    /// Every retry, refresh and reload only reads (owner, 2026-12-15: "Retry: Always read-only"); the
-    /// archive waits for the next appearance.
     static func allowed(_ cause: JobsReadCause, afterFailure: Bool) -> Bool {
         cause == .appear && !afterFailure
     }
 
-    /// Sends the due Done jobs through `send` when the read may write, and returns the ids archived.
     static func run(cause: JobsReadCause, afterFailure: Bool, jobs: [Assistant.Job], mac: UUID,
                     now: Date = .now, defaults: UserDefaults = .standard,
                     send: ([Int]) async throws -> Void) async -> [Int] {
@@ -606,10 +569,8 @@ enum JobsAutoArchive {
     }
 }
 
-/// The value that opens the archived jobs list, so the push goes into the stack's path.
 struct ArchivedJobsRoute: Hashable {}
 
-/// Registers the archived jobs page once, on the root jobs list only.
 private struct ArchivedJobsDestination: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
@@ -621,13 +582,8 @@ private struct ArchivedJobsDestination: ViewModifier {
     }
 }
 
-/// What one `Tmux.parseStart` result means for a job restore (item 143). Only a session that started
-/// counts: its archive entry is forgotten and the toast may show. A session that waits on the trust
-/// question started too, as on the Sessions page. Every other result keeps the archive entry and says what happened, as the
-/// Sessions page does. Pure, so a test drives it.
 struct JobRestoreOutcome: Equatable {
     var started: Bool
-    /// The line for the job's part of the error notice, or nil when there is nothing to say.
     var problem: String?
 
     init(started: Bool, problem: String?) {
@@ -650,8 +606,6 @@ struct JobRestoreOutcome: Equatable {
         }
     }
 
-    /// The toast after an archive or a restore. An archive names every job; a restore names only the
-    /// jobs whose session started, and shows nothing when none did.
     static func toast(archived: Bool, ids: [Int], started: [Int]) -> String? {
         let shown = archived ? ids : started
         guard !shown.isEmpty else { return nil }

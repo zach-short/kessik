@@ -1,6 +1,5 @@
 extends SceneTree
 
-# This driver runs in an empty, private project. Only the generated scene is loaded.
 const SCENE = "res://Reach.tscn"
 
 func save_scene(root_node: Node3D) -> bool:
@@ -12,7 +11,6 @@ func _initialize() -> void:
     if args[0] != "session":
         run_commands(args)
         return
-    # Complete fixture setup first. Wait for a bounded list of name changes.
     args[0] = "create"
     var before := run_commands(args, true)
     if before.is_empty():

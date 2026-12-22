@@ -7,7 +7,6 @@ final class AssistantTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // The job folder must be in the repo list that `parseRepos` last gave for this home folder (item 123, fix round 2).
         JobStart.remember(repos: [job.path], home: "/Users/me")
     }
 
@@ -128,7 +127,6 @@ final class AssistantTests: XCTestCase {
         ArchivedSession(name: name, path: path, sessionId: id, origin: "assistant", archivedAt: 100)
     }
 
-    /// Item 142: a restored job runs with the same options as a new one, with `--resume <id>` in place of the task.
     func testJobRestoreArgumentsAreTheStartArgumentsWithResume() throws {
         let start = try JobStart.claudeArguments(for: job, home: "/Users/me")
         let restore = try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me")
@@ -140,14 +138,12 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(restore.contains(job.task), "the task is in the transcript; it is not sent again")
         let noID = try JobStart.restoreArguments(for: archivedJob, saved: saved(id: ""), home: "/Users/me")
         XCTAssertEqual(noID, Array(start.dropLast(2)))
-        // `--settings` is what turns on the repository check of item 134 before tmux starts the session.
         let script = Tmux.startDetachedScript(name: "job-12", path: job.path, claudeArguments: restore)
         XCTAssertTrue(script.contains(Tmux.noRepoMarker))
         let plain = Tmux.startDetachedScript(name: "kessik", path: job.path, claudeArguments: ["--resume", "abc"])
         XCTAssertFalse(plain.contains(Tmux.noRepoMarker), "a plain session restores as before")
     }
 
-    /// The reason `restoreArguments` refuses with, or nil when it does not refuse (item 143: the tests assert the reason).
     private func refusal(_ saved: ArchivedSession, home: String = "/Users/me") -> String? {
         do {
             _ = try JobStart.restoreArguments(for: archivedJob, saved: saved, home: home)
@@ -157,7 +153,6 @@ final class AssistantTests: XCTestCase {
         }
     }
 
-    /// Item 142: a restore that cannot carry the job settings is refused, never run bare.
     func testJobRestoreRefusesRatherThanRunningBare() {
         XCTAssertEqual(refusal(saved(name: "job-13")), "the saved session is not job-12")
         XCTAssertEqual(refusal(saved(path: "/Users/me/Developer/other")), "the saved session is in another folder than the job")
@@ -169,8 +164,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(refusal(saved()), "the folder is not in the Mac's repo list; open the chat drawer to refresh it")
     }
 
-    /// Item 143: the Sessions page restores a `job-N` session with the job options, or refuses with a line
-    /// that points to the Jobs page. It never plans a bare `--resume` for a job name.
     func testSessionsPageJobRestoreBuildsTheJobArgumentsOrRefuses() throws {
         let built = try JobStart.restoreArguments(for: archivedJob, saved: saved(), home: "/Users/me")
         XCTAssertEqual(SessionRestore.plan(for: saved(), jobs: [archivedJob], home: "/Users/me"), .run(built))
@@ -196,7 +189,6 @@ final class AssistantTests: XCTestCase {
                                + jobsPage))
     }
 
-    /// Item 143: a session that is not a job's restores as before, with a bare `--resume` or nothing.
     func testSessionsPagePlainRestoreIsAsBefore() {
         for name in ["kessik", "job-", "job-12a", "my-job-12", "job-x"] {
             XCTAssertFalse(SessionRestore.isJob(name), name)
@@ -209,8 +201,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(SessionRestore.isJob("job-7"))
     }
 
-    /// Item 143: a job restore forgets the archive entry only when the session started; every other
-    /// result keeps it and says what happened.
     func testJobRestoreOutcomeKeepsTheArchiveEntryUnlessStarted() {
         XCTAssertEqual(JobRestoreOutcome(.started, session: "job-12"), JobRestoreOutcome(started: true, problem: nil))
         XCTAssertEqual(JobRestoreOutcome(.needsTrust, session: "job-12"), JobRestoreOutcome(started: true, problem: nil))
@@ -224,7 +214,6 @@ final class AssistantTests: XCTestCase {
                        JobRestoreOutcome(started: false, problem: "job-12: the Mac did not start it; the folder may not be a git repo any more"))
     }
 
-    /// Item 143: the restore toast shows only for jobs whose session started.
     func testJobRestoreToastOnlyOnARealStart() {
         XCTAssertNil(JobRestoreOutcome.toast(archived: false, ids: [12], started: []))
         XCTAssertNil(JobRestoreOutcome.toast(archived: false, ids: [12, 13], started: []))
@@ -258,7 +247,6 @@ final class AssistantTests: XCTestCase {
                                                              "/private/var/folders"])
         XCTAssertEqual(filesystem["denyWrite"] as? [String], ["/private/tmp/claude-*/s", "/private/tmp/claude-*/-*"],
                        "other sessions' scratch folders and task output")
-        // The job folder as `~/<path under home>`, then the git config files that git needs on every command.
         let folder = "~/" + job.path.dropFirst("/Users/me/".count)
         XCTAssertTrue(folder.hasPrefix("~/Developer/") && !folder.contains("/Users/"))
         XCTAssertEqual(filesystem["allowRead"] as? [String], [folder, "~/.gitconfig", "~/.config/git/config",
@@ -285,7 +273,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(args[3].contains("/Users/me"), "no home folder name in the settings")
     }
 
-    /// Item 134: the tools that the home-server bridge jobs deny by name (items 217 and 229), one assertion each.
     func testJobDeniesTheAgentScheduleAndPushTools() throws {
         let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
         let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
@@ -304,7 +291,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(deny.contains("Edit(**/.claude/**)"), "it would match the root .claude/worktrees too")
     }
 
-    /// Item 134 (from home-server item 217): a nested repo's or a submodule's config and hooks, next to the root forms.
     func testJobDeniesNestedGitConfigAndHooks() throws {
         let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
         let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
@@ -317,8 +303,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(deny.contains("Edit(.git/**)"))
     }
 
-    /// Item 141: a file or folder named `.git` below the job folder, and `commondir`, are closed to writes; the root
-    /// `.git` is not, or `git commit` stops (proof of item 141 in the sandbox).
     func testJobDeniesNestedGitfilesAndCommondir() throws {
         let args = try JobStart.claudeArguments(for: job, home: "/Users/me")
         let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(args[3].utf8)) as? [String: Any])
@@ -330,7 +314,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(deny.contains("Edit(.git)"), "it closes the root .git and stops git commit")
     }
 
-    /// A folder for one guard test, removed afterwards.
     private func guardFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gitguard-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -344,8 +327,6 @@ final class AssistantTests: XCTestCase {
         try Data(text.utf8).write(to: url)
     }
 
-    /// A version 2 git index, written by hand (no git runs in the tests): each entry is a path and its mode, with a
-    /// zero hash and zero times.
     private func putIndex(_ entries: [(path: String, mode: UInt32)], in folder: URL) throws {
         func word(_ value: UInt32, _ data: inout Data) { withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) } }
         var data = Data("DIRC".utf8)
@@ -364,8 +345,6 @@ final class AssistantTests: XCTestCase {
         try data.write(to: folder.appendingPathComponent(".git/index"))
     }
 
-    /// An ordinary repo: the root `.git` folder with its usual files, and files that look like settings but are not
-    /// git's.
     private func ordinaryRepo() throws -> URL {
         let folder = try guardFolder()
         try put("ref: refs/heads/main\n", ".git/HEAD", in: folder)
@@ -385,7 +364,6 @@ final class AssistantTests: XCTestCase {
         return folder
     }
 
-    /// Runs the guard's own command on this machine's Python, as the admin login would.
     private func runGuard(_ folder: URL, since: Date? = nil) throws -> (output: String, report: JobGitGuard.Report?) {
         let text = try runCommand(JobGitGuard.command(path: folder.path, since: since))
         return (text, JobGitGuard.parse(text))
@@ -427,7 +405,6 @@ final class AssistantTests: XCTestCase {
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let checks = JobGitCheck(mac: Host(name: "Fixture", hostname: "example.invalid", username: "owner"),
                                  user: "agent", defaults: defaults)
-        // A phone whose first job list held no ended job, so every end in these tests is new (N5 has its own test).
         checks.takeSnapshot([])
         return checks
     }
@@ -439,7 +416,6 @@ final class AssistantTests: XCTestCase {
                       updatedAt: updatedAt, archivedAt: archived ? updatedAt : nil)
     }
 
-    /// Runs the store's checks with `check` and waits for them, counting the calls and the start times passed.
     @MainActor
     private func runChecks(_ checks: JobGitCheck, _ jobs: [Assistant.Job], reach: JobGitCheck.Reach = .ready,
                            check: @escaping (String, Date?) throws -> JobGitGuard.Report?) async
@@ -476,7 +452,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(text.contains("- x/config: a git settings file"), text)
         XCTAssertTrue(checks.holds(job))
 
-        // A second view, a refresh and a second refresh of the same end reuse the stored words.
         for _ in 0..<2 {
             let again = await runChecks(checks, [job]) { try self.runGuard(URL(fileURLWithPath: $0), since: $1).report }
             XCTAssertEqual(again.calls.count, 0, "one check for each job end, not one for each refresh")
@@ -488,7 +463,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(checks.holds(job), "the owner has looked")
         XCTAssertEqual(checks.shown(job), .warning(text), "the words stay in the chat after the owner looked")
 
-        // The job ran again and stopped again: a new end gets a new check, and a new hold.
         var later = job
         later.updatedAt = "2026-12-16 10:20:00"
         XCTAssertTrue(checks.holds(later))
@@ -503,7 +477,6 @@ final class AssistantTests: XCTestCase {
         let checks = try gitChecks()
         let running = endedJob(91_002, path: folder.path, status: "started", event: "tool")
         let clean = endedJob(91_003, path: folder.path)
-        // The Mac's clock read when the job started, after the repo's own files were written.
         checks.noteStart(job: clean.id, path: clean.path, clock: String(Int(Date().timeIntervalSince1970) + 300))
         let run = await runChecks(checks, [running, clean]) {
             try self.runGuard(URL(fileURLWithPath: $0), since: $1).report
@@ -615,7 +588,6 @@ final class AssistantTests: XCTestCase {
             XCTAssertTrue(checks.holds(job))
             XCTAssertFalse(checks.opens(job))
         }
-        // N2: "I have looked" while the check is pending frees it; a later warning holds it again.
         checks.look(job)
         XCTAssertFalse(checks.holds(job))
         XCTAssertTrue(checks.opens(job))
@@ -645,7 +617,6 @@ final class AssistantTests: XCTestCase {
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let mac = fixtureMac
         let checks = JobGitCheck(mac: mac, user: "agent", defaults: defaults)
-        // Ends with old and new times: no clock decides, only the first job list.
         let old = endedJob(91_030, path: "/work/sample", updatedAt: "2020-01-01T07:00:00Z")
         let working = endedJob(91_031, path: "/work/sample", status: "started", event: nil, updatedAt: "2020-01-01T07:00:00Z")
         XCTAssertNil(checks.snapshot)
@@ -659,7 +630,6 @@ final class AssistantTests: XCTestCase {
         checks.sawQuiet(old)
         XCTAssertNil(checks.shown(old), "the quiet line shows once")
 
-        // The job that was working ends later, with a time older than this test: it is checked and held.
         var ended = working
         ended.status = "finished"
         XCTAssertTrue(checks.due(ended), "not in the snapshot, whatever its time")
@@ -668,7 +638,6 @@ final class AssistantTests: XCTestCase {
         resumed.updatedAt = "2020-01-01T08:00:00Z"
         XCTAssertTrue(checks.due(resumed), "a later end of a snapshot job is checked")
 
-        // A scope edit (another user or address for the same Mac) keeps the snapshot: a later end is still checked.
         var edited = mac
         edited.username = "renamed"
         edited.hostname = "renamed.invalid"
@@ -722,7 +691,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(checks.holds(twice))
     }
 
-    /// Source with comments removed, from the repo.
     private func appSource(_ path: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
@@ -731,7 +699,6 @@ final class AssistantTests: XCTestCase {
         }.joined(separator: "\n")
     }
 
-    /// From the start of the member that holds `index` to `index`.
     private func memberPrefix(_ text: String, before index: String.Index) -> String {
         let head = text[..<index]
         let start = ["\n    private func ", "\n    func ", "\n    @ViewBuilder private func "]
@@ -745,8 +712,6 @@ final class AssistantTests: XCTestCase {
         return String(text[start.lowerBound..<end.upperBound])
     }
 
-    /// B2: the pollers call the check, and every chat entry that opens a job's thread, discussion or activity
-    /// passes the one hold gate first.
     func testGitCheckCallSitesAndEveryChatEntryPassTheGate() throws {
         let shell = try appSource("Kessik/App/Shell.swift")
         let chat = try appSource("Kessik/Features/Assistant/ChatView.swift")
@@ -782,7 +747,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertNil(JobGitGuard.summary(report, folder: "~/Developer/sample"))
     }
 
-    /// Each kind of git metadata a job could leave, planted as inert text in the test's folder, is flagged at its path.
     func testGitGuardFlagsEachKindOfPlantedMetadata() throws {
         let folder = try ordinaryRepo()
         try put("gitdir: ../x\n", "sub/.git", in: folder)
@@ -831,7 +795,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(summary.contains("true"), "values are not shown")
     }
 
-    /// With the job's start time, a file the job did not touch is not reported; a gitlink with no times still is.
     func testGitGuardSkipsFilesOlderThanTheJob() throws {
         let folder = try ordinaryRepo()
         try put("gitdir: ../x\n", "sub/.git", in: folder)
@@ -842,7 +805,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(report.findings.map(\.path), ["sub"])
     }
 
-    /// Fix round 1, B-1: the Mac's volume ignores case, so `.GIT` or `.Git` answers git's lookup of `.git`.
     func testGitGuardFlagsCaseFormsOfDotGit() throws {
         let folder = try ordinaryRepo()
         try put("gitdir: ../x\n", "sub/.GIT", in: folder)
@@ -853,7 +815,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(Set(report.findings.map { "\($0.kind.rawValue) \($0.path)" }), ["gitfile sub/.GIT", "gitdir sub2/.Git"])
     }
 
-    /// Fix round 1, N1: a job folder whose own `.git` is a file has its git folder elsewhere, which is not read.
     func testGitGuardReportsALinkedWorktreeAsUncheckedOnce() throws {
         let folder = try guardFolder()
         try put("gitdir: /elsewhere/.git/worktrees/a\n", ".git", in: folder)
@@ -864,7 +825,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(report.findings.map(\.path), [".git"], "reported once")
     }
 
-    /// Fix round 1, N3: every way the check can stop short reads as incomplete, never as clean.
     func testGitGuardIsIncompleteWhenItStopsShort() throws {
         let missing = try XCTUnwrap(try runGuard(URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")).report)
         XCTAssertFalse(missing.complete, "an error")
@@ -897,7 +857,6 @@ final class AssistantTests: XCTestCase {
         }
     }
 
-    /// Fix round 1, N2: with a start time, any change to the root config is reported (a job's own tools cannot make one).
     func testGitGuardReportsAChangedRootConfig() throws {
         let report = try XCTUnwrap(try runGuard(try ordinaryRepo(), since: Date().addingTimeInterval(-3600)).report)
         XCTAssertTrue(report.complete)
@@ -905,7 +864,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertTrue(JobGitGuard.words(try XCTUnwrap(report.findings.first)).contains("changed during the job"))
     }
 
-    /// Fix round 1, N5: names and the gitfile line reach the owner as one visible line of at most 200 characters.
     func testGitGuardShowsNamesAsOneVisibleLine() throws {
         let folder = try ordinaryRepo()
         try put("gitdir: ../x\u{1B}[2J\u{202E}" + String(repeating: "y", count: 300) + "\n", "we\nird/.git", in: folder)
@@ -952,8 +910,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertFalse(words.contains("The job left"), "no findings, so no list")
     }
 
-    /// Item 134: the registries are the only hosts, the job is told to keep build output in the repo, and the
-    /// per-user temporary folders are closed to reads.
     func testJobSandboxOpensOnlyTheRegistriesAndKeepsBuildsInTheRepo() throws {
         let sandbox = JobStart.sandbox(for: job, home: "/Users/me")
         let network = try XCTUnwrap(sandbox["network"] as? [String: Any])
@@ -981,14 +937,12 @@ final class AssistantTests: XCTestCase {
         for path in ["/Users/me/Developer/*", "/Users/me/Developer/a?b", "/Users/me/Developer/[ab]", "/Users/me/Developer/{a,b}",
                      "/Users/me/Developer/a]b", "/Users/me/Developer/a}b", #"/Users/me/Developer/a\b"#] {
             var bad = job; bad.path = path
-            JobStart.remember(repos: [path], home: "/Users/me")   // refused even when listed
+            JobStart.remember(repos: [path], home: "/Users/me")
             XCTAssertThrowsError(try JobStart.claudeArguments(for: bad, home: "/Users/me"), path)
         }
     }
 
     func testJobFolderMustBeOneListedProjectFolder() throws {
-        // Folders that would open far more than one project as `allowRead` (second Deep review, B3). Each is refused
-        // even when the repo list names it, so the shape check stands alone.
         for path in ["/Users/me/Library", "/Users/me/Library/Messages", "/Users/me/Documents", "/Users/me/Developer",
                      "/Users/me/Developer/org/library", "/Users/me/Developer/org/Library",
                      "/Users/me/Developer/library", "/Users/me/Projects", "/Users/me/Projects/a/b", "/Users/me/Developer/a/b/c"] {
@@ -996,11 +950,9 @@ final class AssistantTests: XCTestCase {
             JobStart.remember(repos: [path], home: "/Users/me")
             XCTAssertThrowsError(try JobStart.claudeArguments(for: bad, home: "/Users/me"), path)
         }
-        // `~/Developer/<org>` has the shape of `~/Developer/<repo>`, so the repo list refuses it: it lists the org's repos, not the org.
         var org = job; org.path = "/Users/me/Developer/org"
         JobStart.remember(repos: ["/Users/me/Developer/org/app", "/Users/me/Developer/org/library"], home: "/Users/me")
         XCTAssertThrowsError(try JobStart.claudeArguments(for: org, home: "/Users/me"))
-        // Real project shapes are accepted when the repo list names them, and refused when it does not.
         for path in ["/Users/me/Developer/org/app", "/Users/me/Developer/app", "/Users/me/Projects/app"] {
             var good = job; good.path = path
             JobStart.remember(repos: [path], home: "/Users/me")
@@ -1008,12 +960,10 @@ final class AssistantTests: XCTestCase {
             JobStart.remember(repos: [], home: "/Users/me")
             XCTAssertThrowsError(try JobStart.claudeArguments(for: good, home: "/Users/me"), "not listed: \(path)")
         }
-        // `parseRepos` fills the list.
         _ = JobStart.parseRepos("/Users/me\n/Users/me/Developer/org/app\n")
         XCTAssertEqual(JobStart.knownRepos(home: "/Users/me"), ["/Users/me/Developer/org/app"])
     }
 
-    /// MC (item 134): the repo list is kept per home folder, so one Mac's list never admits a folder on another.
     func testRepoListsAreKeptPerHomeFolder() throws {
         JobStart.remember(repos: ["/Users/me/Developer/org/app"], home: "/Users/me")
         JobStart.remember(repos: ["/Users/other/Developer/org/tool"], home: "/Users/other")
@@ -1025,14 +975,12 @@ final class AssistantTests: XCTestCase {
         XCTAssertThrowsError(try JobStart.claudeArguments(for: crossed, home: "/Users/other"), "listed for the other home only")
         crossed.path = "/Users/me/Developer/org/tool"
         XCTAssertThrowsError(try JobStart.claudeArguments(for: crossed, home: "/Users/me"), "listed for the other home only")
-        // A new list for one home leaves the other as it was.
         _ = JobStart.parseRepos("/Users/other\n/Users/other/Developer/org/new\n")
         XCTAssertEqual(JobStart.knownRepos(home: "/Users/me"), ["/Users/me/Developer/org/app"])
         XCTAssertEqual(JobStart.knownRepos(home: "/Users/other"), ["/Users/other/Developer/org/new"])
         XCTAssertThrowsError(try JobStart.claudeArguments(for: theirs, home: "/Users/other"))
     }
 
-    /// N9 (item 134): the empty-part check was dead, because a path with an empty part is not in standard form.
     func testAJobFolderWithAnEmptyPartIsRefused() {
         for path in ["/Users/me/Developer//app", "/Users/me/Developer/app/", "/Users/me/Projects//app"] {
             var bad = job; bad.path = path
@@ -1041,7 +989,6 @@ final class AssistantTests: XCTestCase {
         }
     }
 
-    /// N8 (item 134): a symlinked repo or org folder is not listed, and a repo inside a listed repo is dropped.
     func testReposSkipLinksAndNestedRepos() {
         XCTAssertTrue(JobStart.reposCommand.contains(#"[ ! -L "$p" ] && [ ! -L "${p%/*}" ] && echo "$p""#))
         let out = "/Users/me\n/Users/me/Developer/org/app\n/Users/me/Developer/outer\n/Users/me/Developer/outer/inner\n"
@@ -1063,7 +1010,6 @@ final class AssistantTests: XCTestCase {
         let existing = try XCTUnwrap(script.range(of: "if tmux has-session"))
         XCTAssertLessThan(existing.lowerBound, check.lowerBound, "a running job is left as it is")
         XCTAssertNil(Tmux.parseStart(Tmux.noRepoMarker + "\n"), "no answer, so the job is not started")
-        // Plain sessions and resumes keep their start as it was.
         XCTAssertFalse(Tmux.startDetachedScript(name: "app", path: "/Users/me/app").contains(Tmux.noRepoMarker))
         XCTAssertFalse(Tmux.startDetachedScript(name: "app", path: "/Users/me/app", claudeArguments: ["--resume", "x"])
             .contains(Tmux.noRepoMarker))
@@ -1220,7 +1166,6 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(ask.question, "Do you want to proceed?")
         XCTAssertEqual(ask.lines, ["Bash command", "Append line to README.md and show result", ask.command!, "Do you want to proceed?"])
         XCTAssertEqual(ask.summary, "run \(ask.command!)?")
-        // A pane with no menu asks nothing; a working pane with "esc to interrupt" is no menu either.
         XCTAssertNil(JobAsk(screen: "❯ 1. one\n  2. two\n\n esc to interrupt"))
         XCTAssertNil(JobAsk(screen: ""))
         XCTAssertTrue(JobFollow.paneCommand(session: "job-6").contains("capture-pane -p -J -t '=job-6:'"))
@@ -1228,28 +1173,23 @@ final class AssistantTests: XCTestCase {
 
     @MainActor
     func testANeedsEventShowsTheWaitingState() {
-        // The Mac turns a `needs` event into status "waiting", and leaves "needs" as the last event.
         let started = Assistant.Card(id: 6, repo: "kessik-test", path: "/tmp/repo", tier: "Light", task: "Append a line",
                                      warnings: [], status: "started", lastEvent: "working")
         var waiting = started
         waiting.status = "waiting"
         waiting.lastEvent = "needs"
-        // The follow loop's read replaces the card the chat holds, and only for the same job.
         XCTAssertEqual(JobFollow.current(started, read: waiting).status, "waiting")
         XCTAssertEqual(JobFollow.current(started, read: nil).status, "started")
         var other = waiting
         other.id = 7
         XCTAssertEqual(JobFollow.current(started, read: other).status, "started")
         XCTAssertEqual(JobLook(status: JobFollow.current(started, read: waiting).status).word, "Needs you")
-        // The loop runs while the job can change, and stops when it ends.
         XCTAssertTrue(["approved", "started", "waiting"].allSatisfy { JobFollow.follows(status: $0) })
         XCTAssertFalse(["proposed", "finished", "failed", "rejected"].contains { JobFollow.follows(status: $0) })
-        // A pane that shows a question makes a working job waiting before the event lands.
         XCTAssertEqual(JobFollow.status("started", asks: true), "waiting")
         XCTAssertEqual(JobFollow.status("started", asks: false), "started")
         XCTAssertEqual(JobFollow.status("finished", asks: true), "finished")
 
-        // The sheet: the state word, never the raw event word, and what the job asks.
         let target = JobActivityTarget(card: started)
         let unknown = JobActivitySheet.activity(target.activity, read: waiting, ask: nil)
         XCTAssertEqual(unknown.look.word, "Needs you")
@@ -1259,7 +1199,6 @@ final class AssistantTests: XCTestCase {
         let known = JobActivitySheet.activity(target.activity, read: nil, ask: ask)
         XCTAssertEqual(known.look.stage, .waiting)
         XCTAssertEqual(known.step, ask?.lines.joined(separator: "\n"))
-        // A working job shows no "working" line; the job goes back to working after the answer.
         let back = JobActivitySheet.activity(target.activity, read: started, ask: nil)
         XCTAssertEqual(back.look.word, "Working")
         XCTAssertNil(back.step)
@@ -1274,12 +1213,10 @@ final class AssistantTests: XCTestCase {
         XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
         XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
         XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
-        // A good read resets the count of misses.
         XCTAssertEqual(schedule.next(after: .read(changed: false), now: start), 3)
         XCTAssertEqual(schedule.next(after: .failed, now: start), 6)
         XCTAssertEqual(schedule.next(after: .failed, now: start), 12)
         XCTAssertNil(schedule.next(after: .failed, now: start), "the third miss in a row stops the loop")
-        // A timeout stops the loop at once, so the shared login is not dropped on every pass.
         var timed = JobFollow.Schedule(now: start)
         XCTAssertNil(timed.next(after: .timedOut, now: start))
         XCTAssertEqual(JobFollow.outcome(of: TimedOut()), .timedOut)
@@ -1290,7 +1227,6 @@ final class AssistantTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1_000_000)
         var schedule = JobFollow.Schedule(now: start)
         XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(29 * 60)), 3)
-        // A change of status starts the 30 minutes again.
         XCTAssertEqual(schedule.next(after: .read(changed: true), now: start.addingTimeInterval(29 * 60)), 3)
         XCTAssertEqual(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(58 * 60)), 3)
         XCTAssertNil(schedule.next(after: .read(changed: false), now: start.addingTimeInterval(59 * 60)))
@@ -1331,7 +1267,6 @@ final class AssistantTests: XCTestCase {
         let notification = hooks?["Notification"] as? [[String: Any]] ?? []
         XCTAssertEqual(notification.first?["matcher"] as? String, "permission_prompt")
         XCTAssertTrue(args[3].contains("job-event 12 needs"))
-        // After the answer the tool runs, and a tool that ran reports working.
         let post = hooks?["PostToolUse"] as? [[String: Any]] ?? []
         let working = post.filter { $0["matcher"] == nil }
         XCTAssertEqual(working.count, 1)
@@ -1340,7 +1275,6 @@ final class AssistantTests: XCTestCase {
     }
 }
 
-/// Item 110: the Chat tab is one chat, and the drawer lists the chats.
 @MainActor
 final class ChatTabTests: XCTestCase {
     private let macA = UUID()
@@ -1356,7 +1290,6 @@ final class ChatTabTests: XCTestCase {
         XCTAssertTrue(state.path.isEmpty)
         state.openNewest([conv(1, "Old", "2026-12-01T10:00:00Z"), conv(2, "New", "2026-12-09T10:00:00Z")], mac: macA)
         XCTAssertEqual(state.shown.convID, 2)
-        // A later load never swaps the chat on screen.
         let instance = state.shown.instance
         state.openNewest([conv(3, "Newer", "2026-12-10T10:00:00Z")], mac: macA)
         XCTAssertEqual(state.shown.instance, instance)
@@ -1376,8 +1309,6 @@ final class ChatTabTests: XCTestCase {
         XCTAssertNil(state.shown.convID)
     }
 
-    /// A send from the Tasks or Work tab lands in the chat on screen, and a page pushed over the
-    /// chat closes, so the chat that takes it is the chat the person sees.
     func testASendFromAnotherTabLandsInTheShownChat() {
         let outbox = ChatOutbox()
         var state = ChatTabState(mac: macA)
@@ -1410,7 +1341,6 @@ final class ChatTabTests: XCTestCase {
         state.removed([4, 5], mac: macA)
         XCTAssertNil(state.shown.convID)
         XCTAssertNotEqual(state.shown.instance, old)
-        // The next send goes to the new chat on screen.
         XCTAssertEqual(state.aimSend(activeMac: macA), state.shown.instance)
     }
 
@@ -1422,7 +1352,6 @@ final class ChatTabTests: XCTestCase {
         state.adopt(conv: 9, for: instance)
         XCTAssertEqual(state.shown.convID, 9)
         XCTAssertEqual(state.shown.instance, instance)
-        // Opening the chat on screen from the drawer keeps its screen.
         state.open(conv: 9, mac: macA)
         XCTAssertEqual(state.shown.instance, instance)
     }
@@ -1441,18 +1370,13 @@ final class ChatTabTests: XCTestCase {
         let before = Assistant.date("2026-12-01T10:00:00Z")!
         let after = Assistant.date("2026-12-09T10:00:05Z")!
         XCTAssertEqual(ChatList.mark(for: c, writing: [1], seen: [:], shown: 1), .writing)
-        // A first install has no record, so no dots.
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [:], shown: nil), .none)
-        // Seen after its last change (as after a send or a reply on screen): no dot.
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: after], shown: nil), .none)
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: before], shown: nil), .unread)
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [2: before], shown: nil), .unread)
-        // The chat on screen is never unread.
         XCTAssertEqual(ChatList.mark(for: c, writing: [], seen: [1: before], shown: 1), .none)
     }
 
-    /// Audit fix: a delete moves the screen before the Mac answers, so no send can aim at a chat
-    /// being deleted, and the drawer cannot open it again in that time.
     func testNoSendCanAimAtAChatBeingDeleted() {
         var state = ChatTabState(mac: macA)
         state.open(conv: 5, mac: macA)
@@ -1467,13 +1391,11 @@ final class ChatTabTests: XCTestCase {
         XCTAssertNil(state.shown.convID)
         state.openNewest([conv(5, "Being deleted", "2026-12-10T10:00:00Z")], mac: macA)
         XCTAssertNil(state.shown.convID)
-        // Once the Mac answered, the chat can be opened again (after an Undo, say).
         state.endDelete([5])
         state.open(conv: 5, mac: macA)
         XCTAssertEqual(state.shown.convID, 5)
     }
 
-    /// Audit fix: seen is kept per Mac, and a chat noted on screen shows no dot for its own change.
     func testSeenIsKeptPerMac() throws {
         let suite = "row110-seen-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1483,7 +1405,6 @@ final class ChatTabTests: XCTestCase {
         list.noteSeen(conv: 1, mac: macA, at: seenTime)
         XCTAssertEqual(list.seen(for: macA), [1: seenTime])
         XCTAssertTrue(list.seen(for: macB).isEmpty)
-        // A new list reads the same record back.
         XCTAssertEqual(ChatList(defaults: defaults).seen(for: macA), [1: seenTime])
     }
 
@@ -1501,7 +1422,6 @@ final class ChatTabTests: XCTestCase {
                      "Show me what you remember for Arcade."] {
             XCTAssertTrue(ProjectInspection.memoryCommand(text), text)
         }
-        // These can reach the project path on the mini, so the phone still checks the project.
         for text in ["What should we work on in Arcade?",
                      "Remember the Arcade demo is on Friday.",
                      "Forget about the multiplayer bug in Arcade, it is fixed.",
@@ -1513,10 +1433,6 @@ final class ChatTabTests: XCTestCase {
     }
 }
 
-/// Item 163: what Home recommends first. The expected answers live only here, written from the
-/// settled order (HANDOFF 2026-12-15): a waiting question, a due note, live work, an open project
-/// item, then a pinned project with nothing found. A pin only breaks ties. Archived, closed and
-/// already read work is never a recommendation. Titles are alike on purpose, so a title cannot decide.
 final class HomeLeadTests: XCTestCase {
     enum Place: Equatable { case thread, tasks, question, board, empty }
     struct Pick: Equatable { let repo: String; let place: Place }
@@ -1527,7 +1443,6 @@ final class HomeLeadTests: XCTestCase {
         var boards: [ProjectInspection.OpenItem] = []
         var projects: [String] = []
         var pins: [String] = []
-        /// Jobs the owner already opened at their current update.
         var seen: [Int] = []
         let expected: Pick
     }
@@ -1558,7 +1473,6 @@ final class HomeLeadTests: XCTestCase {
               modified: now.addingTimeInterval(-minutes * 60).timeIntervalSince1970)
     }
 
-    /// The same calls Shell makes for Home: the live task, then the other projects without it.
     static func home(_ s: Scenario) throws -> (lead: HomeLead, shown: [Pick]) {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1575,7 +1489,6 @@ final class HomeLeadTests: XCTestCase {
         let projects = s.projects.sorted { pins.contains($0) && !pins.contains($1) }
         let ranked = HomeSuggestion.ranked(jobs: s.jobs, notes: s.notes, projects: projects, pinned: pins,
                                            boards: s.boards, excluding: picked?.repo, now: now)
-        // The live task never comes back in the list; only a due note from its project may.
         if let repo = picked?.repo {
             for row in ranked where row.repo == repo {
                 XCTAssertTrue(row.reason.hasSuffix("Due today") || row.reason.hasSuffix("Overdue"),
@@ -1599,8 +1512,6 @@ final class HomeLeadTests: XCTestCase {
         }
     }
 
-    /// One tap when the first choice is right, two when the owner must look past it on Home,
-    /// three when Home does not show it (All tasks, the project, the item).
     static func score(_ first: Pick, shown: [Pick], expected: [Pick], into total: inout Score) {
         total.count += 1
         if expected.contains(first) { total.taps += 1; return }
@@ -1608,7 +1519,6 @@ final class HomeLeadTests: XCTestCase {
         total.taps += shown.contains(where: expected.contains) ? 2 : 3
     }
 
-    /// A plausible failure: the newest record wins, whatever it asks of the owner.
     static func newest(_ s: Scenario) -> Pick {
         var options = [(Date, Pick)]()
         for job in s.jobs where job.archivedAt == nil && TaskItem(job: job) != nil {
@@ -1684,8 +1594,6 @@ final class HomeLeadTests: XCTestCase {
             print("HOMESCORE scenario \(first == s.expected ? "hit " : "MISS") \(s.name): got \(first.repo)/\(first.place)")
         }
         print("HOMESCORE frozen home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
-        // Baseline before item 163: 5 of 16 first choices irrelevant, 22 taps. The one left is the
-        // read failure, which needs Shell to pass the Mac to `ranked` (see the next test).
         XCTAssertLessThanOrEqual(home.irrelevant, 1)
         XCTAssertLessThanOrEqual(home.taps, 17)
         XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
@@ -1754,7 +1662,6 @@ final class HomeLeadTests: XCTestCase {
         }
     }
 
-    /// The independent answer for a generated history: the set of acceptable first choices.
     static func oracle(_ s: Scenario) -> [Pick] {
         var tiers = [Int: [(Pick, Bool)]]()
         let pins = Set(s.pins)
@@ -1795,7 +1702,6 @@ final class HomeLeadTests: XCTestCase {
             case 0...5:
                 let status = statuses[r.next(statuses.count)]
                 let event = status == "waiting" ? (r.next(2) == 0 ? "stop" : "needs") : nil
-                // Most old questions were answered or archived; keep live questions rare.
                 let archived = r.next(10) < (status == "waiting" && event == "needs" ? 9 : 3)
                 s.jobs.append(job(id, repo, status, event: event, minutes: minutes, archived: archived))
                 if (status == "finished" || status == "failed"), r.next(3) == 0 { s.seen.append(id) }
@@ -1825,13 +1731,10 @@ final class HomeLeadTests: XCTestCase {
             Self.score(Self.newest(s), shown: result.shown, expected: expected, into: &recency)
         }
         print("HOMESCORE history home irrelevant=\(home.irrelevant)/\(home.count) taps=\(home.taps) recency irrelevant=\(recency.irrelevant)/\(recency.count) taps=\(recency.taps) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
-        // Baseline before item 163: 180 of 300 irrelevant, 484 taps. Stretch target was at most 15;
-        // the observed result is 0, so the bound is tightened to catch a regression.
         XCTAssertLessThanOrEqual(home.irrelevant, 2)
         XCTAssertGreaterThan(recency.irrelevant, home.irrelevant)
     }
 
-    /// Seeds not used while the change was made.
     func testUnseenMixedHistories() throws {
         var home = Score(), recency = Score()
         for seed in UInt64(1001)...1300 {

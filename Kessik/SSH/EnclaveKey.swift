@@ -5,15 +5,11 @@ import LocalAuthentication
 import NIOSSH
 
 extension SettingsKey {
-    /// Which login key the app holds and offers. See `LoginKeyKind`. Holds no secret.
     static let loginKeyKind = "loginKeyKind"
 }
 
-/// The two kinds of login key. The person picks one in Settings > Security > SSH key, and logins offer only that one.
 enum LoginKeyKind: String, CaseIterable, Identifiable {
-    /// The key in `DeviceKey`: a generated ed25519 key, or an imported ed25519 or ECDSA key.
     case ed25519
-    /// The P-256 key in `EnclaveKey`. Every login asks for Face ID.
     case secureEnclave
 
     var id: String { rawValue }
@@ -25,7 +21,6 @@ enum LoginKeyKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The saved choice. A phone without a Secure Enclave, such as the simulator, always uses ed25519.
     static var current: LoginKeyKind {
         let saved = UserDefaults.standard.string(forKey: SettingsKey.loginKeyKind).flatMap(LoginKeyKind.init(rawValue:))
         // With no saved choice (a fresh install), use the key that is already in the Keychain. A new
@@ -39,9 +34,7 @@ enum LoginKeyKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// The key of the picked kind, for Settings and for the "key is tried first" notes.
 enum PhoneKey {
-    /// The `authorized_keys` line of the picked key, or nil when that kind has no key yet.
     static func publicLine(_ kind: LoginKeyKind = .current) -> String? {
         switch kind {
         case .ed25519: return DeviceKey.load().map(DeviceKey.publicLine(for:))
@@ -56,7 +49,6 @@ enum PhoneKey {
         }
     }
 
-    /// Makes a new key of `kind` in place of the old one and returns its public line.
     static func generate(_ kind: LoginKeyKind) throws -> String {
         switch kind {
         case .ed25519: return DeviceKey.publicLine(for: try DeviceKey.generate())
@@ -72,9 +64,6 @@ enum PhoneKey {
     }
 }
 
-/// A P-256 login key made in the Secure Enclave. The private key never leaves the Enclave, and
-/// each signature needs Face ID from the faces enrolled when the key was made. The Keychain holds
-/// only the key's `dataRepresentation`, a handle that works on this phone's Enclave and nowhere else.
 enum EnclaveKey {
     struct Failure: LocalizedError {
         var errorDescription: String?
@@ -90,7 +79,6 @@ enum EnclaveKey {
 
     static var exists: Bool { keychain.data(for: account) != nil }
 
-    /// The key without Face ID. It can give its public key but asks for Face ID to sign.
     static func load() -> SecureEnclave.P256.Signing.PrivateKey? {
         guard isAvailable, let data = keychain.data(for: account) else { return nil }
         return try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data)
@@ -115,7 +103,6 @@ enum EnclaveKey {
         keychain.delete(account)
     }
 
-    /// One `authorized_keys` line: `ecdsa-sha2-nistp256 AAAA… kessik`.
     static func publicLine(for key: SecureEnclave.P256.Signing.PrivateKey) -> String {
         publicLine(for: NIOSSHPrivateKey(secureEnclaveP256Key: key))
     }
@@ -147,15 +134,12 @@ enum EnclaveKey {
         }
     }
 
-    /// The key with `context`, after one test signature. Throws `.enclaveKeyLocked` when it does not sign.
     private static func signingKey(_ data: Data, context: LAContext) throws -> SecureEnclave.P256.Signing.PrivateKey {
         guard let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context),
               (try? key.signature(for: Data("kessik".utf8))) != nil else { throw LoginGate.Failure.enclaveKeyLocked }
         return key
     }
 
-    /// Signing needs Face ID as it is set up now. A reset or a new appearance in Face ID, or the passcode,
-    /// cannot unlock the key.
     private static func accessControl() throws -> SecAccessControl {
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(

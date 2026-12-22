@@ -7,41 +7,22 @@ import Citadel
 // runs, opens or follows anything from it. This client speaks only the chat group. It has no path
 // that approves anything.
 
-/// Sends one request line and returns the raw reply. The SSH transport is the real one; tests and
-/// the Debug fake agent pass their own.
 @MainActor
 protocol AgentTransport: AnyObject {
-    /// Makes sure a connection is open and returns its number. Each new connection gets a new
-    /// number, so the client can run the capability check again on a new connection.
     func connect() async throws -> Int
-    /// Runs one request. A reply over `maxBytes` throws `AgentError.tooLarge`.
     func run(_ line: String, maxBytes: Int) async throws -> Data
-    /// Closes the connection for good. A closed transport never connects again.
     func close()
 }
 
-/// A request or reply that the client refuses, with a calm line for the user. The agent's own
-/// error text is never shown, because it is text from another program.
 enum AgentError: LocalizedError, Equatable {
-    /// The reply was over the size cap. It is refused, not cut.
     case tooLarge
-    /// The reply was not one JSON object of the expected shape.
     case malformed
-    /// The agent answered `ok: false`, with its code when it gave a known one.
     case refused(code: String?)
-    /// The client would not build this request: a verb outside the chat group, or a verb the
-    /// agent does not list, or a bad number.
     case notAllowed
-    /// Chat is off: the capability check has not passed, or it failed again on a new connection.
     case chatOff
-    /// On a new connection the agent gave a different data statement. Chat is off until the user
-    /// sees it in the agent settings.
     case statementChanged
-    /// The message is empty after trimming.
     case emptyText
-    /// The message is longer than the text cap.
     case textTooLong
-    /// The connection failed or timed out.
     case offline(String)
 
     static let notAnswering = "The agent is not answering. Check that the Mac is on and try again."
@@ -69,7 +50,6 @@ enum AgentError: LocalizedError, Equatable {
 
 // MARK: Replies
 
-/// One conversation in the `convs` list.
 struct AgentConversation: Decodable, Equatable, Identifiable {
     var id: Int
     var title: String?
@@ -77,8 +57,6 @@ struct AgentConversation: Decodable, Equatable, Identifiable {
     var last: String?
 }
 
-/// One message of a conversation. Version 1 of the protocol defines no card in a chat message, so
-/// a `card` field, like any other unknown field, is ignored (owner's answer to item 75).
 struct AgentMessage: Decodable, Equatable, Identifiable {
     enum Role: String, Decodable {
         case user, assistant
@@ -90,7 +68,6 @@ struct AgentMessage: Decodable, Equatable, Identifiable {
     var createdAt: String?
 }
 
-/// The agent's work on one message.
 struct AgentTurn: Decodable, Equatable {
     enum Status: String, Decodable {
         case queued, running, done, error
@@ -105,21 +82,17 @@ struct AgentTurn: Decodable, Equatable {
 
     var finished: Bool { status == .done || status == .error }
 
-    /// The client's own words for the activity label, or nil for no label or one it does not know.
     var activityWords: String? { activity.flatMap { AgentWire.activityWords[$0] } }
 
-    /// The quick-reply choices, only once the turn is done. They are text to send, nothing more.
     var replyChoices: [String] { status == .done ? (choices ?? []) : [] }
 }
 
-/// One page of a conversation.
 struct AgentConversationPage: Decodable, Equatable {
     var messages: [AgentMessage]
     var turn: AgentTurn?
     var more: Bool?
 }
 
-/// The reply of `send`.
 struct AgentSent: Decodable, Equatable {
     var conv: Int
     var turn: Int
@@ -133,10 +106,7 @@ private struct HealthReply: Decodable { var health: AgentHealth }
 
 // MARK: Wire
 
-/// Request lines and reply parsing, as plain functions.
 enum AgentRequest {
-    /// Builds one request line: `<verb> [<int> ...] [<payload>]`. The verb must be in the chat group
-    /// and in `allowed`. The line must fit `cap` and the grammar of the document.
     static func line(_ verb: String, _ numbers: [Int] = [], payload: [String: Any]? = nil,
                      allowed: Set<String>, cap: Int = AgentWire.requestCap) throws -> String {
         guard AgentWire.chatVerbs.contains(verb), allowed.contains(verb) else { throw AgentError.notAllowed }
@@ -152,7 +122,6 @@ enum AgentRequest {
         return line
     }
 
-    /// The grammar line of the document, in ASCII.
     static func matchesGrammar(_ line: String) -> Bool {
         line.range(of: #"^[a-z][a-z0-9-]{0,31}( [0-9]{1,9})*( [A-Za-z0-9_-]+)?$"#, options: .regularExpression) != nil
     }
@@ -164,8 +133,6 @@ enum AgentRequest {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    /// Reads one reply. Over `cap` bytes is refused, not cut. The reply is the last line that starts
-    /// with `{`. It must be a JSON object whose `ok` is the JSON value true.
     static func parse<T: Decodable>(_ type: T.Type, from data: Data, cap: Int) throws -> T {
         guard data.count <= cap else { throw AgentError.tooLarge }
         guard let text = String(data: data, encoding: .utf8) else { throw AgentError.malformed }
@@ -192,7 +159,6 @@ enum AgentRequest {
         }
     }
 
-    /// True when a quick-reply choice fits the document: short plain text on one line.
     static func validChoice(_ choice: String) -> Bool {
         let trimmed = choice.trimmingCharacters(in: .whitespaces)
         return !trimmed.isEmpty && choice.count <= AgentWire.choiceLength
@@ -211,29 +177,20 @@ enum AgentRequest {
 
 // MARK: Client
 
-/// Speaks the chat group to one agent. Chat text goes out only after the capability check passed.
 @MainActor
 final class AgentClient {
     let transport: AgentTransport
-    /// The caps in force: the protocol caps until a hello lowers them.
     private(set) var caps = AgentLimits.protocolCaps
-    /// The verbs this client may call: `hello` only until the check passes, then the chat verbs
-    /// that the agent lists.
     private(set) var allowed: Set<String> = ["hello"]
-    /// True only after every check passed. `send` refuses while it is false.
     private(set) var chatReady = false
-    /// The failure of the newest check, for the calm line when a check on a new connection fails.
     private(set) var lastFailure: AgentCheckFailure?
-    /// The connection the check passed on. A request on any other connection runs the check again.
     private var checkedConnection: Int?
-    /// The data statement the check passed with. A different one on a new connection turns Chat off.
     private var checkedData: AgentDataStatement?
 
     init(transport: AgentTransport) {
         self.transport = transport
     }
 
-    /// The capability check, steps 2 to 7. Step 1, the host key, happens in the SSH login.
     func check() async -> Result<AgentHello, AgentCheckFailure> {
         let result = await runCheck()
         switch result {
@@ -314,8 +271,6 @@ final class AgentClient {
         return page
     }
 
-    /// Sends the user's text. `conv` nil starts a new conversation. A quick-reply tap comes here too,
-    /// as plain text: it is the user's message and never an approval.
     func send(_ text: String, conv: Int?) async throws -> AgentSent {
         try await requireChat()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -334,9 +289,6 @@ final class AgentClient {
 
     func close() { transport.close() }
 
-    /// Chat must be on, and the connection must be the one the check passed on. A new connection
-    /// (after a drop or a timeout) runs hello and health again before any chat request. If the check
-    /// fails, or the data statement changed, Chat turns off and the request does not go out.
     private func requireChat() async throws {
         guard chatReady else { throw AgentError.chatOff }
         let connection: Int
@@ -378,17 +330,14 @@ final class AgentClient {
 
 // MARK: SSH
 
-/// The real transport: the agent's own login on a saved Mac, through the app's SSH layer, which
 /// checks the host key on every connection (check 1).
 @MainActor
 final class SSHAgentTransport: AgentTransport {
     let host: Host
     private var client: SSHClient?
-    /// The number of the open connection. It goes up by one for each new connection.
     private var connection = 0
     private var closed = false
 
-    /// The saved Mac with the agent's own user in place of the login user.
     static func host(for mac: Host, user: String) -> Host {
         var host = mac
         host.username = user.trimmingCharacters(in: .whitespaces)
@@ -405,8 +354,6 @@ final class SSHAgentTransport: AgentTransport {
         Task { try? await old?.close() }
     }
 
-    /// Opens a connection when there is none. Only this opens one: `run` never reconnects, so the
-    /// client always sees a new connection here and runs its check again first.
     func connect() async throws -> Int {
         guard !closed else { throw AgentError.offline(AgentError.notAnswering) }
         if let client, client.isConnected { return connection }
@@ -432,7 +379,6 @@ final class SSHAgentTransport: AgentTransport {
         do {
             return try await withTimeout(20) { try await Self.read(client, line, maxBytes: maxBytes) }
         } catch AgentError.tooLarge {
-            // Stop reading: the rest of the reply is never taken in.
             drop()
             throw AgentError.tooLarge
         } catch {
@@ -441,10 +387,6 @@ final class SSHAgentTransport: AgentTransport {
         }
     }
 
-    /// Reads standard output and standard error of one command. Each stream is capped at
-    /// `maxBytes`: past the cap the read stops and the reply is refused, never cut. Text on
-    /// standard error alone does not fail a good reply. A non-zero exit after a reply still
-    /// returns the reply, because the client reads the JSON object, not the status.
     private nonisolated static func read(_ client: SSHClient, _ line: String, maxBytes: Int) async throws -> Data {
         var out = Data()
         var errBytes = 0
@@ -468,13 +410,11 @@ final class SSHAgentTransport: AgentTransport {
         return out
     }
 
-    /// Closes the connection for good. A closed transport never connects again.
     func close() {
         closed = true
         drop()
     }
 
-    /// Ends the open connection. The next `connect` opens a new one, with a new number.
     private func drop() {
         let old = client
         client = nil
@@ -483,28 +423,20 @@ final class SSHAgentTransport: AgentTransport {
 }
 
 #if DEBUG
-/// A fake agent for screenshots and manual checks in Debug builds, on with the launch argument
-/// `-KessikFakeAgent`. It answers from synthetic fixtures and never opens a connection.
 @MainActor
 final class FakeAgentTransport: AgentTransport {
     static var isOn: Bool {
         #if targetEnvironment(simulator)
-        // The UI test mode never connects to a Mac.
         if UITestMode.isOn { return true }
         #endif
         return SampleFlag.on("-KessikFakeAgent")
     }
 
-    /// The data note the fake agent gives.
     static let note = "Chats stay on this Mac and go only to a local model."
-    /// The quick-reply choices a UI test fixture sets, in place of the usual two.
     static var choices: [String]?
 
-    /// One fake agent for the whole run, so its chat lasts while the app is open.
     static let shared = FakeAgentTransport()
 
-    /// A Mac to pick in the agent settings when the fake agent is on. Its id is fixed, so a saved
-    /// fake agent finds it again after a relaunch.
     static let mac = Host(id: UUID(uuidString: "0A6E0000-0000-4000-8000-000000000075") ?? UUID(),
                           name: "Test Mac", hostname: "test-mac.example", username: "me")
 
@@ -512,7 +444,6 @@ final class FakeAgentTransport: AgentTransport {
         ["id": 1, "role": "user", "text": "What is on the list for today?"],
         ["id": 2, "role": "assistant", "text": "Two things: water the plants and read the draft."],
     ]
-    /// The fake has one connection that never drops.
     func connect() async throws -> Int { 1 }
 
     func run(_ line: String, maxBytes: Int) async throws -> Data {
@@ -546,7 +477,6 @@ final class FakeAgentTransport: AgentTransport {
 
     func close() {}
 
-    /// The `text` of a `send` payload, for the fake reply.
     private static func text(of line: String) -> String {
         guard var payload = line.split(separator: " ").last.map(String.init) else { return "" }
         payload = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")

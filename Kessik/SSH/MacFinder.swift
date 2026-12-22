@@ -3,22 +3,17 @@ import Network
 import Observation
 import dnssd
 
-/// Finds computers on this Wi-Fi that accept SSH. A Mac with Remote Login on announces `_ssh._tcp`
-/// over Bonjour. Tailscale does not carry Bonjour, so this finds Macs on the same network only.
 @MainActor
 @Observable
 final class MacFinder {
     struct Found: Identifiable, Hashable {
         var id: String { name }
-        /// The Mac's computer name, such as "Studio Mac mini".
         var name: String
-        /// Its local hostname, such as `mac-mini.local`. Nil until Bonjour resolves it.
         var hostname: String?
         var port = 22
     }
 
     private(set) var found: [Found] = []
-    /// Why the search stopped, such as Local Network access turned off.
     private(set) var problem: String?
 
     @ObservationIgnored private var browser: NWBrowser?
@@ -31,7 +26,6 @@ final class MacFinder {
         browser.stateUpdateHandler = { [weak self] state in
             Task { @MainActor in self?.update(state) }
         }
-        // A Mac shows once per network interface. One row per name is enough.
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let names = Set(results.compactMap { result -> String? in
                 if case .service(let name, _, _, _) = result.endpoint { return name }
@@ -81,7 +75,6 @@ final class MacFinder {
 
     // MARK: Resolve
 
-    /// One DNSServiceResolve call. Its callbacks and the timeout run on `queue`, so `finish` runs once.
     private final class Resolve: @unchecked Sendable {
         let queue = DispatchQueue(label: "SSHTerm.resolve")
         var ref: DNSServiceRef?
@@ -124,7 +117,6 @@ final class MacFinder {
 
     // MARK: Reach
 
-    /// One TCP connection attempt. Its state updates and the timeout run on `queue`, so `finish` runs once.
     private final class Probe: @unchecked Sendable {
         let queue = DispatchQueue(label: "SSHTerm.reach")
         let connection: NWConnection
@@ -140,7 +132,6 @@ final class MacFinder {
         }
     }
 
-    /// Opens a TCP connection to check that this phone can reach `hostname`, without logging in.
     nonisolated static func canReach(_ hostname: String, port: Int, timeout: TimeInterval = 6) async -> Bool {
         let probe = Probe(NWConnection(host: NWEndpoint.Host(hostname),
                                        port: NWEndpoint.Port(rawValue: UInt16(clamping: port)) ?? .ssh,
@@ -148,7 +139,6 @@ final class MacFinder {
         return await withCheckedContinuation { continuation in
             probe.queue.async {
                 probe.continuation = continuation
-                // `waiting` means refused or no route. Either way the address does not work now.
                 probe.connection.stateUpdateHandler = { state in
                     switch state {
                     case .ready: probe.finish(true)
@@ -163,7 +153,6 @@ final class MacFinder {
     }
 }
 
-/// Asks the Mac for its Tailscale IPv4 address, so a Mac found on Wi-Fi also works away from home.
 enum TailscaleAddress {
     /// The CLI inside the Mac app, then one on PATH. If neither answers, a 100.x address on a `utun`
     /// interface, where Tailscale puts its own. Only `utun`, because some networks, such as campus
@@ -173,7 +162,6 @@ enum TailscaleAddress {
         + #"[ -n "$ts" ] && "$ts" ip -4 2>/dev/null; "#
         + #"for i in $(ifconfig -l 2>/dev/null); do case $i in utun*) ifconfig "$i" | awk '/inet 100\./ {print $2}';; esac; done; true"#
 
-    /// The first line in Tailscale's range, 100.64.0.0/10.
     static func parse(_ output: String) -> String? {
         output.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -185,8 +173,6 @@ enum TailscaleAddress {
         return parts[0] == 100 && (64...127).contains(parts[1])
     }
 
-    /// A Bonjour name, such as `my-mac.local`, or a private or link-local IPv4 address. Each works
-    /// only on the Mac's own network, and Tailscale does not carry it.
     static func isLanOnly(_ hostname: String) -> Bool {
         if hostname.lowercased().hasSuffix(".local") { return true }
         guard let parts = ipv4(hostname) else { return false }

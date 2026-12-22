@@ -1,7 +1,6 @@
 import Foundation
 import Vision
 
-// Read one supplied test image. No screen access or file discovery.
 struct Token: Codable {
     let word: String
     let x: Double

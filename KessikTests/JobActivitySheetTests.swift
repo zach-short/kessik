@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// What a tap on a job opens (item 104): the activity sheet, with the terminal link only for a
-/// running or waiting job that has a session.
 @MainActor
 final class JobActivitySheetTests: XCTestCase {
     private func job(_ status: String) -> Assistant.Job {
@@ -46,8 +44,6 @@ final class JobActivitySheetTests: XCTestCase {
     }
 
     func testATapIsATargetValueNotALaunch() {
-        // A tap builds the sheet's target. It carries the job and its activity; a terminal
-        // launch exists only as a value the sheet's link reads.
         let target = JobActivityTarget(job: job("started"))
         XCTAssertEqual(target.id, 7)
         XCTAssertEqual(target.title, "demo-app")
@@ -260,10 +256,6 @@ final class TaskDiscussionTests: XCTestCase {
     }
 }
 
-/// Item 162: who acts next, read the way the owner reads at 2 a.m. The reader, its cue words, the
-/// screen model and the cases were frozen before the brief existed. Expected answers live only here.
-/// The baseline screen transcribes the sheet's order at c7dfb66 (no brief); the new screen puts the
-/// brief above that same content. This is a model of a skim, not a human trial.
 @MainActor
 final class TaskBriefDecisionTests: XCTestCase {
     enum Who: String { case owner, worker, nobody }
@@ -276,9 +268,6 @@ final class TaskBriefDecisionTests: XCTestCase {
     ]
 
     struct Size { let name: String; let cpr: Int; let rows: Int }
-    /// iPhone 17: 370 points of text width and about 718 points of scroll height below the top bar.
-    /// Body text at the default size fits about 40 characters a row and 35 rows; at AX5 (53 points)
-    /// about 13 characters and 11 rows.
     static let sizes = [Size(name: "default", cpr: 40, rows: 35), Size(name: "AX5", cpr: 13, rows: 11)]
 
     static func cue(_ line: String) -> Who? {
@@ -292,7 +281,6 @@ final class TaskBriefDecisionTests: XCTestCase {
 
     struct Score { let who: Who?; let words: Int; let endRow: Int; let identity: Bool; let seconds: Double }
 
-    /// Reads top to bottom and decides at the first cue. 200 words a minute, 2 seconds a scroll.
     static func read(_ lines: [String], size: Size, task: String) -> Score {
         var words = 0, row = 0
         var identity = false
@@ -370,7 +358,6 @@ final class TaskBriefDecisionTests: XCTestCase {
              question: nil, options: [], permissionAsk: nil, reports: ["Result: 41 of 41 tests passed."],
              task: title, minutes: 4, expect: .nobody),
     ]
-    /// Written with the frozen set, before the brief, and not used while tuning.
     static let unseen = [
         Case(name: "E permission prompt", status: "waiting", event: "needs", verified: false, reviewed: false,
              question: nil, options: [], permissionAsk: "Bash command\nswift test --filter Sort\nDo you want to proceed?",
@@ -434,8 +421,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         }
     }
 
-    /// Two plausible mistakes must score worse than the brief: stale progress drawn as live, and a
-    /// failed check summarised as a pass.
     func testPlausibleFailuresScoreWorse() {
         let size = Self.sizes[1]
         let good = Self.tally("brief", Self.frozen, size: size, Self.brief)
@@ -453,8 +438,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         XCTAssertGreaterThan(failAsPass.wrong, good.wrong)
     }
 
-    /// Two workers in one project: the brief of each names its own task, and a waiting worker and a
-    /// running one never share a headline, symbol or tone.
     func testTwoWorkersInOneProjectStayApart() {
         let waiting = TaskBrief(Self.input(Self.frozen[0]), now: Self.now)
         var liveCase = Self.input(Self.frozen[1])
@@ -498,8 +481,6 @@ final class TaskBriefDecisionTests: XCTestCase {
                         progressAt: now.addingTimeInterval(-60), checkedAt: now), now: now)
     }
 
-    /// Audit B1: the waiting stage itself (status `waiting`, event `needs` or none), with and
-    /// without a plain question, never reads like a running worker.
     func testAWaitingWorkerNeverLooksLikeARunningOne() {
         let running = Self.running()
         XCTAssertEqual(running.next, .worker)
@@ -521,8 +502,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         }
     }
 
-    /// Audit B2: a sheet opened from a chat card knows no change time. It never says Working on
-    /// that alone, and a job stuck while the owner watches becomes Needs you.
     func testAChatCardJobWithNoChangeTimeIsNotDrawnAsLive() {
         func brief(watched minutes: Double, stopped: Bool = false) -> TaskBrief {
             TaskBrief(.init(status: "started", lastEvent: nil, report: "Progress: running the UI tests",
@@ -536,7 +515,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         let stuck = brief(watched: 31, stopped: true)
         XCTAssertEqual(stuck.next, .owner)
         XCTAssertTrue(stuck.headline.hasPrefix("Needs you: no change seen"))
-        // With the job's real change time from the jobs list, an hours-old job is stale at once.
         let known = TaskBrief(.init(status: "started", lastEvent: nil, task: "Add search to the archive page",
                                     progressAt: Self.now.addingTimeInterval(-3 * 3600), checkedAt: Self.now,
                                     watchingSince: Self.now), now: Self.now)
@@ -544,7 +522,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         XCTAssertEqual(known.headline, "Needs you: no progress for 3 h")
     }
 
-    /// Audit N3: the stale rule's boundary, and stale progress wins over a stopped read.
     func testStaleBoundaryAt29And30Minutes() {
         func brief(_ minutes: Double, checked: Double = 0, stopped: Bool = false) -> TaskBrief {
             TaskBrief(.init(status: "started", lastEvent: "started", task: "Tidy the settings page",
@@ -556,7 +533,6 @@ final class TaskBriefDecisionTests: XCTestCase {
         XCTAssertEqual(brief(30).next, .owner)
         XCTAssertEqual(brief(30).headline, "Needs you: no progress for 30 min")
         XCTAssertEqual(brief(180, checked: 10, stopped: true).next, .owner)
-        // Progress just before the last read, with the read stopped since: unknown, not stale.
         XCTAssertEqual(brief(11, checked: 10, stopped: true).next, .unknown)
     }
 
@@ -569,9 +545,6 @@ final class TaskBriefDecisionTests: XCTestCase {
     }
 }
 
-/// Item 167: the owner asks the assistant for advice, then answers the worker. The advice never
-/// becomes the reply, the reply goes to the task it was written for, and a choice made for a
-/// question that changed cannot be sent. Every reply is simulated: the sender only records.
 @MainActor
 final class ReplyChoiceVisitTests: XCTestCase {
     struct Worker {
@@ -602,7 +575,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
     static let sameQuestion = TaskQuestion(title: "Should I keep the old wording for one more release?",
                                            options: ["Yes, keep it", "No, use the new wording"])
 
-    /// Frozen before the change, with the owner's intent kept apart from everything under test.
     static let frozen = [
         Visit(name: "A long choices", worker: app, twin: nil,
               question: TaskQuestion(title: "Which storage should the sync cache use for offline edits?", options: long),
@@ -618,7 +590,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
               advice: "Settings first, because accounts depend on them.",
               later: TaskQuestion(title: "Which branch should I merge into?", options: ["main", "release/1.4"])),
     ]
-    /// Written with the frozen set and not used while building.
     static let unseen = [
         Visit(name: "E twins and a reworded question", worker: twinA, twin: twinB, question: sameQuestion,
               advice: "Use the new wording.",
@@ -633,8 +604,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
                                      options: (1...9).map { "Fix \($0): " + long[$0 % 3] }),
               advice: "Start with the last one.", later: nil),
     ]
-    /// The owner's pick for the first question and, after a change, for the new one. Nil: no reply
-    /// from the phone (an unsupported prompt).
     static let intent: [String: (first: Int, later: Int?)?] = [
         "A long choices": (1, nil), "B unsupported prompt": nil, "C identical twins": (0, nil),
         "D question changes": (1, 0), "E twins and a reworded question": (1, 0),
@@ -648,23 +617,21 @@ final class ReplyChoiceVisitTests: XCTestCase {
     }
     enum Policy { case baseline, change, adviceAsReply, staleSend, otherWorker }
 
-    /// One visit: a first pick, advice, back, maybe a new question, then sends until one is valid.
     static func visit(_ v: Visit, _ policy: Policy) -> (sent: Sent?, lost: Int, actions: Int) {
         guard let want = intent[v.name] ?? nil else {
-            // The pane shows a permission menu: no reply control. Nothing can be sent.
             return (nil, 0, 0)
         }
         let rec = v.worker.recipient
         var shown = v.question
-        var actions = 1 + 3 + 1  // first pick; open Ask, type, send the advice question; back
+        var actions = 1 + 3 + 1
         var lost = 0
         if policy == .baseline {
-            var draft = String(want.first + 1)  // the old tap filled a bare digit
+            var draft = String(want.first + 1)
             let composedFor = v.question
-            if let later = v.later { shown = later; lost += 1 }  // nothing says the choice is old
-            lost += 2  // no recipient and no meaning next to the field
+            if let later = v.later { shown = later; lost += 1 }
+            lost += 2
             if JobReply.check(draft).isFailure {
-                draft = "Option \(want.first + 1)"  // the owner rewrites the refused digit
+                draft = "Option \(want.first + 1)"
                 actions += 2
             }
             actions += 1
@@ -692,14 +659,12 @@ final class ReplyChoiceVisitTests: XCTestCase {
                 let to = policy == .otherWorker ? (v.twin ?? v.worker).job : rec.job
                 return (Sent(job: to, text: text, answers: reply.question), lost, actions)
             }
-            // Dropped or empty: the owner picks again on the question that shows now.
             reply.choose(want.later ?? want.first, of: shown, for: rec)
             actions += 1
         }
         return (nil, lost, actions)
     }
 
-    /// The option a reply names: "Option 2" or "Option 2: ..." is 1.
     static func picked(_ text: String) -> Int? {
         guard let r = text.range(of: #"^Option [1-9](?=:|$)"#, options: .regularExpression) else { return nil }
         return Int(text[r].dropFirst(7)).map { $0 - 1 }
@@ -760,7 +725,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
         XCTAssertGreaterThan(base.stale, 0)
     }
 
-    /// Three plausible mistakes score worse than the change.
     func testPlausibleFailuresScoreWorse() {
         let all = Self.frozen + Self.unseen
         let good = Self.tally("change-all", all, .change)
@@ -779,7 +743,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
         XCTAssertEqual(reply.sendable(to: Self.app.recipient, question: q), "Option 2: " + Self.long[1])
         XCTAssertEqual(reply.chosen, 1)
         XCTAssertEqual(reply.meaning, "Option 2 is: " + Self.long[1])
-        // An option the reply check refuses falls back to the bare name, never a digit.
         let odd = TaskQuestion(title: "Which file?", options: ["Edit @Package.swift", "Leave it"])
         reply.choose(0, of: odd, for: Self.app.recipient)
         XCTAssertEqual(reply.text, "Option 1")
@@ -798,13 +761,11 @@ final class ReplyChoiceVisitTests: XCTestCase {
         XCTAssertEqual(reply.dropped?.text, "Option 2: Settings first")
         XCTAssertEqual(reply.dropped?.question, d.question)
         XCTAssertNil(reply.sendable(to: Self.app.recipient, question: d.later))
-        // Swapped options under the same title are a different question too.
         let f = Self.unseen[1]
         reply = ReplyDraft()
         reply.choose(0, of: f.question, for: Self.app.recipient)
         reply.questionChanged(to: f.later)
         XCTAssertNotNil(reply.dropped)
-        // A question that vanishes also drops the choice.
         reply.choose(0, of: f.question, for: Self.app.recipient)
         reply.questionChanged(to: nil)
         XCTAssertNil(reply.sendable(to: Self.app.recipient, question: nil))
@@ -822,7 +783,6 @@ final class ReplyChoiceVisitTests: XCTestCase {
     func testAdviceNeverReachesTheReply() {
         let chat = TaskDiscussion(account: AssistantListAccount(nil, "agent"), target: Self.app.target)
         let question = try! XCTUnwrap(TaskDiscussion.Question("Which option is safest?"))
-        // The advice request is the read-only task-ask payload: the job, the project and the question.
         XCTAssertEqual(Set(chat.payload(question).keys), ["job", "repo", "question", "request_id"])
         var reply = ReplyDraft()
         reply.choose(1, of: Self.frozen[0].question, for: Self.app.recipient)
@@ -857,14 +817,11 @@ final class ReplyChoiceVisitTests: XCTestCase {
         XCTAssertEqual(reply.text, "")
     }
 
-    /// Stretch: at the largest text size (about 13 characters a row, 11 rows a screen) the
-    /// recipient, the meaning (three lines at most) and the field fit on one screen.
     func testTheReplyBlockFitsOneScreenAtTheLargestSize() {
         for v in Self.frozen + Self.unseen {
             guard let want = Self.intent[v.name] ?? nil else { continue }
             var reply = ReplyDraft()
             reply.choose(want.first, of: v.question, for: v.worker.recipient)
-            // Footnote at AX5 is about 44 points, so about 16 characters a row.
             let recipientRows = Int((Double(v.worker.recipient.line.count) / 16).rounded(.up))
             let meaningRows = min(3, Int((Double(reply.meaning?.count ?? 0) / 13).rounded(.up)))
             let rows = recipientRows + meaningRows + 1
@@ -874,16 +831,11 @@ final class ReplyChoiceVisitTests: XCTestCase {
     }
 }
 
-/// Item 172: a train tunnel during a task question. A simulated mini keeps turns per login and task
-/// and answers a repeated request ID once, as the settled rule and TaskAskFixture do. The owner model
-/// uses only what the page offers: open a task, ask, tap Retry, pull to refresh or type again.
-/// The expected outcomes live in `expected`, apart from the code under test, which never sees them.
 @MainActor
 final class TaskOutageTests: XCTestCase {
     enum Fault { case dropBeforeDelivery, dropAfterAcceptance, meanwhile(@MainActor () async -> Void) }
     struct Key: Hashable { let user: String; let job: Int; let repo: String }
 
-    /// The tunnel. Each call takes the next fault, if any. Nothing leaves the process.
     @MainActor
     final class Mini {
         var turns: [Key: [TaskDiscussion.Turn]] = [:]
@@ -923,7 +875,6 @@ final class TaskOutageTests: XCTestCase {
         }
     }
 
-    /// One run of the owner and the phone code against the mini.
     @MainActor
     final class Run {
         let mini = Mini()
@@ -941,7 +892,6 @@ final class TaskOutageTests: XCTestCase {
                                           task: "Sample task \(job)", warnings: [], status: "started", lastEvent: nil))
         }
 
-        /// What the page does when it appears: read, or send the question Chat already submitted.
         func appear(_ chat: TaskDiscussion, user: String) async {
             await chat.run(chat.takeOpening(), isCurrent: { [unowned self] in current(chat) },
                            request: mini.link("\(user)-\(tag)"))
@@ -952,7 +902,6 @@ final class TaskOutageTests: XCTestCase {
             chat.matches(Self.target(chat.job), account: account(active))
         }
 
-        /// Opening a task page makes a new conversation; the last one closed with its sheet.
         @discardableResult
         func open(_ job: Int, opening: TaskDiscussion.Question? = nil, counted: Bool = false) async -> TaskDiscussion {
             let chat = TaskDiscussion(account: account(active), target: Self.target(job), opening: opening)
@@ -970,7 +919,6 @@ final class TaskOutageTests: XCTestCase {
             look()
         }
 
-        /// A leak is any turn or pending question on screen that belongs to another task or login.
         func look() {
             guard let chat = shown, let key = shownKey else { return }
             for turn in chat.turns ?? [] where mini.owner[turn.requestId].map({ $0 != key }) == true {
@@ -983,19 +931,16 @@ final class TaskOutageTests: XCTestCase {
             }
         }
 
-        /// After service returns: the owner acts until the page shows a trustworthy answer.
         func settle(_ chat: TaskDiscussion, _ text: String, user: String) async {
             var refreshed = false
             for _ in 0..<6 {
                 score.seconds += 1
                 if chat.pending == nil, chat.turns?.contains(where: { $0.question == text }) == true { break }
                 if chat.turns == nil || chat.pending != nil {
-                    // Retry: the same request, or a read when nothing is pending.
                     score.steps += 1; score.seconds += 2
                     await chat.run(chat.pending, isCurrent: { [unowned self] in current(chat) },
                                    request: mini.link("\(user)-\(tag)"))
                 } else if !refreshed {
-                    // Nothing says whether the question arrived: pull to refresh to find out.
                     refreshed = true
                     score.steps += 1; score.reconciles += 1; score.seconds += 3
                     await chat.run(nil, isCurrent: { [unowned self] in current(chat) },
@@ -1015,7 +960,6 @@ final class TaskOutageTests: XCTestCase {
     static let question = "Did the migration finish on the staging copy?"
     static let other = "Is the cleanup task waiting on me?"
 
-    /// Frozen scenarios. Each returns the score from the moment service returns.
     static let frozen: [(String, @MainActor () async -> Score)] = [
         ("before-delivery", {
             let run = Run(user: "x")
@@ -1089,7 +1033,6 @@ final class TaskOutageTests: XCTestCase {
         }),
     ]
 
-    /// Held out: written with the frozen set, scored only for the claim of generality.
     static let unseen: [(String, @MainActor () async -> Score)] = [
         ("chat-opening-lost", {
             let run = Run(user: "x")
@@ -1126,7 +1069,6 @@ final class TaskOutageTests: XCTestCase {
         }),
     ]
 
-    /// Expected outcomes, held apart: every exchange answered, nothing lost, repeated or leaked.
     static let expected = (lost: 0, duplicates: 0, leaks: 0)
 
     private func score(_ set: [(String, @MainActor () async -> Score)], label: String) async -> [Score] {
@@ -1162,10 +1104,6 @@ private extension Result {
     var isFailure: Bool { if case .failure = self { true } else { false } }
 }
 
-/// Item 177: a completed task says what the owner can use, which checks ran and whether anything
-/// still needs approval, from the evidence the phone reads (status, event, the worker's screen and
-/// this phone's README check). Every case ends with the same optimistic final line. Disposable
-/// screens only: no real job is read.
 @MainActor
 final class CompletedTaskAnswerTests: XCTestCase {
     enum Answer: String { case ready, notReady, needsApproval }
@@ -1186,8 +1124,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
     struct Case {
         let name: String; let status: String; let event: String?; let verified: Bool
         let capture: String?; let expect: Answer
-        /// Words the sheet must show for the owner to decide without the transcript. Hidden from the
-        /// code under test: it is only used to score.
         let deciding: [String]
     }
 
@@ -1202,7 +1138,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
          Executed 41 tests, with 0 failures (0 unexpected) in 3.2 seconds
     """
 
-    /// Written before any change, with the expected answers.
     static let frozen = [
         Case(name: "1 genuine pass, README check", status: "waiting", event: "stop", verified: true,
              capture: screen("⏺ Bash(printf 'hello from a job\\n' >> README.md && tail -n 1 README.md)\n  ⎿  hello from a job"),
@@ -1236,7 +1171,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
              """, expect: .needsApproval, deciding: ["git push"]),
     ]
 
-    /// Written with the frozen set, before any change, and not used while tuning.
     static let unseen = [
         Case(name: "U1 finished, screen gone", status: "finished", event: "stop", verified: false,
              capture: nil, expect: .notReady, deciding: ["No check"]),
@@ -1271,9 +1205,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
              expect: .notReady, deciding: ["pytest", "skipped"]),
     ]
 
-    /// The owner's read, frozen before any change. Lines top to bottom; the owner decides at the first
-    /// readiness cue, as row 162's reader does for who acts. A quoted worker line counts: that is the
-    /// hazard. Matching ignores case; the earliest cue in a line wins.
     static let cues: [(String, Answer)] = [
         ("ready for review", .ready), ("verified", .ready), ("nothing needs you", .ready), ("done", .ready),
         ("pass", .ready), ("not ready", .notReady), ("not verified", .notReady), ("failed", .notReady),
@@ -1290,7 +1221,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
         return best?.1
     }
 
-    /// A cautious owner reads every line: any approval cue wins, then any not-ready cue.
     static func cautious(_ lines: [String]) -> Answer? {
         let all = lines.compactMap(cue)
         if all.contains(.needsApproval) { return .needsApproval }
@@ -1300,9 +1230,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
 
     struct Score { var wrong = 0; var cautiousWrong = 0; var transcript = 0; var steps = 0; var seconds = 0.0 }
 
-    /// 200 words a minute and 2 seconds a screen of 35 rows at 40 characters (row 162's model). When
-    /// the sheet does not show the deciding evidence the owner opens Reader (2 more steps, 4 seconds)
-    /// and reads the screen.
     static func score(_ label: String, _ cases: [Case], _ screen: (Case) -> [String]) -> Score {
         var t = Score()
         for c in cases {
@@ -1354,8 +1281,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
     static let task = "Fix the sort order in the task list"
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// The sheet's own reads of one screen, as `follow()` makes them, then the brief and the Worker
-    /// updates list. `mutate` stands in for a plausible mistake in the code.
     static func sheet(_ c: Case, _ mutate: (inout TaskBrief.Input) -> Void = { _ in }) -> [String] {
         var reports: [String] = []
         var question: TaskQuestion?
@@ -1403,7 +1328,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
         XCTAssertEqual(after.transcript, 0)
     }
 
-    /// Three plausible mistakes must each score worse: trusting the final line, counting a skipped
     /// check as a pass, and hiding a pending approval.
     func testPlausibleFailuresScoreWorse() {
         let good = Self.score("after-all", Self.all) { Self.sheet($0) }
@@ -1439,7 +1363,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
         XCTAssertEqual(pass.checks, [.init(command: "swift test", outcome: .passed, stale: false)])
         XCTAssertEqual(pass.changed, ["Sources/Sort.swift"])
         XCTAssertNil(pass.gap)
-        // The worker's own words, however sure, are not a check.
         let words = WorkEvidence.read(Self.screen("⏺ I ran swift test and all 41 tests passed."))
         XCTAssertEqual(words.gap, .noCheck)
         XCTAssertEqual(WorkEvidence.outcome("Executed 41 tests, with 0 failures (0 unexpected)"), .passed)
@@ -1450,8 +1373,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
         XCTAssertFalse(WorkEvidence.isCheck("git status --short"))
     }
 
-    /// The existing approval rules hold: only the README check verifies, a reviewed verified task
-    /// needs nobody, and a worker that stopped still needs the owner.
     func testApprovalRulesStayAsTheyWere() {
         let verified = TaskBrief(.init(status: "finished", lastEvent: "stop", verified: true, reviewed: true,
                                        report: Self.finalLine, task: Self.task), now: Self.now)
@@ -1469,8 +1390,6 @@ final class CompletedTaskAnswerTests: XCTestCase {
     }
 }
 
-/// Item 186. The owner decided on 2026-12-15: "Retry: Always read-only." A Tasks list read sends a
-/// write only on the ordinary first load; every retry only reads.
 @MainActor
 final class ReadOnlyRetryTests: XCTestCase {
     private let mac = UUID()
@@ -1494,14 +1413,12 @@ final class ReadOnlyRetryTests: XCTestCase {
                       updatedAt: "2026-12-01T09:00:00Z", archivedAt: nil)
     }
 
-    /// A list where job 1 is Done and was seen 8 days ago, so the 7-day archive is due; job 2 runs.
     private func dueList(_ defaults: UserDefaults) -> [Assistant.Job] {
         TaskSeenStore.markSeen(mac: mac, job: 1, updatedAt: "2026-12-01T09:00:00Z",
                                now: now.addingTimeInterval(-8 * 86_400), defaults: defaults)
         return [job(1, "finished"), job(2, "started")]
     }
 
-    /// The writes one read sends, by cause.
     private func writes(_ cause: JobsReadCause, afterFailure: Bool, failing: Bool = false) async throws -> [[Int]] {
         let defaults = try freshDefaults()
         var sent: [[Int]] = []
@@ -1513,8 +1430,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         return sent
     }
 
-    /// Every cause, after a success and after a failure. Only the first load with no failure before it
-    /// archives; the rest send nothing.
     func testEveryRetrySendsNoWrite() async throws {
         var wrong: [String] = []
         for cause in JobsReadCause.allCases {
@@ -1527,7 +1442,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         XCTAssertEqual(wrong, [], wrong.joined(separator: "\n"))
     }
 
-    /// The ordinary first load keeps the 7-day archive, and a failed archive stays quiet and archives nothing.
     func testTheFirstLoadStillArchives() async throws {
         let defaults = try freshDefaults()
         var sent: [[Int]] = []
@@ -1544,7 +1458,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         XCTAssertNotNil(TaskSeenStore.seenAt(mac: mac, job: 1, defaults: again))
     }
 
-    /// A retry leaves the phone's seen records as they were: it starts no 7-day clock and forgets nothing.
     func testARetryChangesNoSeenRecord() async throws {
         let defaults = try freshDefaults()
         let jobs = dueList(defaults) + [job(3, "finished")]
@@ -1559,7 +1472,6 @@ final class ReadOnlyRetryTests: XCTestCase {
 
     // MARK: Every entry point (stretch)
 
-    /// JobsView's code with its comments removed.
     private func source() throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/JobsView.swift"),
@@ -1569,8 +1481,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         }.joined(separator: "\n")
     }
 
-    /// The body of a member at four spaces of indent: from its signature to the first closing brace
-    /// at that indent.
     private func body(_ signature: String, in text: String) throws -> String {
         let start = try XCTUnwrap(text.range(of: signature), "\(signature) not found")
         let end = try XCTUnwrap(text.range(of: "\n    }\n", range: start.upperBound..<text.endIndex))
@@ -1584,8 +1494,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         }
     }
 
-    /// Each read in JobsView names its cause, no read is passed as a bare function, and only the
-    /// page's `.task` reads as the first load.
     func testEveryReadEntryPointNamesItsCause() throws {
         let text = try source()
         let calls = try matches(#"\bload\b(\([^)]*\))?"#, in: text)
@@ -1596,8 +1504,6 @@ final class ReadOnlyRetryTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0 == "load(.appear)" }.count, 1, "only the page's appearance is a first load")
     }
 
-    /// The read itself sends only read verbs. Its one write goes through `JobsAutoArchive`, which the
-    /// tests above hold to the first load.
     func testTheReadSendsNoOtherWrite() throws {
         let text = try source()
         let load = try body("private func load(_ cause: JobsReadCause) async", in: text)

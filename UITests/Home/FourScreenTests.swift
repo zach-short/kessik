@@ -16,7 +16,6 @@ final class FourScreenTests: XCTestCase {
                 let send = app.buttons["Send"].firstMatch
                 guard send.waitForExistence(timeout: 10) else { return XCTFail("Missing chat box") }
                 XCTAssertFalse(send.isEnabled)
-                // The Send slot spans the height of the single-line box.
                 send.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: edge))
                     .withOffset(CGVector(dx: -100, dy: edge == 0 ? 5 : -5)).tap()
                 guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else {

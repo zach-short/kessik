@@ -176,7 +176,6 @@ def parse(text: str | None) -> dict | None:
             return plan
     except json.JSONDecodeError:
         pass
-    # If the model self-corrected mid-reply and wrote multiple JSON objects, take the final valid plan.
     decoder = json.JSONDecoder()
     last: dict | None = None
     i = start

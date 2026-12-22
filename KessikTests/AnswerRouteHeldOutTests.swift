@@ -1,11 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Item 128: held-out routing cases, written after the method and the frozen cases were fixed.
-/// They reuse the frozen simulator in `TaskLineTests`. After the owner chose tap-to-answer only
-/// (2026-12-16), each expectation is the one for a pill set only by Answer; the steps are as first
-/// written, plus `.notice` steps. Fix round 2 (review T1) gave H02, H04, H06 and H07 back the tap
-/// on Answer they need to reach `AnswerRoute.decide`, and their refusals.
 @MainActor
 final class AnswerRouteHeldOutTests: XCTestCase {
     typealias T = TaskLineTests

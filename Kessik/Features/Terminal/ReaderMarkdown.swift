@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// Claude's reply cut into the few shapes the reader draws: paragraphs, headings, list items and
-/// code. Bold, italic, links and inline code inside a line go through `AttributedString`.
 enum ReaderMarkdown {
     enum Piece: Equatable {
         case paragraph(String)
         case heading(String)
-        /// `marker` is "•" or a number such as "2.". `depth` counts indent steps.
         case item(marker: String, text: String, depth: Int)
-        /// A fenced block, or a table, which needs its columns kept in line.
         case code(String)
     }
 
@@ -63,26 +59,22 @@ enum ReaderMarkdown {
                 flush()
                 pieces.append(.item(marker: "\(match.1).", text: String(match.2), depth: depth))
             } else if case .item(let marker, let text, let itemDepth)? = pieces.last, paragraph.isEmpty, line.hasPrefix("  ") {
-                // An indented line right under a list item continues that item.
                 pieces[pieces.count - 1] = .item(marker: marker, text: text + " " + trimmed, depth: itemDepth)
             } else {
                 paragraph.append(trimmed)
             }
         }
-        // A fence that never closes is a reply still being written.
         if let code { pieces.append(.code(code.joined(separator: "\n"))) }
         flush()
         return pieces
     }
 
-    /// Text that is not valid markdown shows as it is.
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }
 
-/// One reply of Claude's in the app font, with selectable text.
 struct ReaderReply: View {
     let text: String
 
@@ -127,7 +119,6 @@ struct ReaderReply: View {
     }
 }
 
-/// Mono text that keeps its lines. It scrolls sideways, so a long line does not wrap into noise.
 struct ReaderCode: View {
     let text: String
 

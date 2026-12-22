@@ -62,7 +62,6 @@ class Trial:
     def click(self, window, target, widget, ref, double=False):
         location = self.locate(window, target, window.mapFromGlobal(widget.mapToGlobal(ref)))
         pos = widget.mapFromGlobal(window.mapToGlobal(location))
-        # No snapping, synthesized fallback, system pointer or shortcut to another app.
         if not widget.isVisible() or not widget.isEnabled() or not widget.rect().contains(pos):
             self.block("outside permitted control")
         if not widget.visibleRegion().contains(pos):
@@ -94,7 +93,6 @@ def word_rect(editor, word):
 
 
 def dispose(window):
-    # Release the preview converter before Python stops its worker at exit.
     if hasattr(window, "currentTab"):
         del window.currentTab.converterProcess
     window.hide()

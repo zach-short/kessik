@@ -33,7 +33,6 @@ final class StartCommandTests: XCTestCase {
                        Tmux.newClaudeCommand(name: "app", path: "/Users/me/app"))
     }
 
-    /// A Mac as builds before start commands saved it, with no `startCommand` key.
     func testOldHostJSONDecodesWithoutStartCommand() throws {
         let json = """
         {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Mac","hostname":"mac.local",

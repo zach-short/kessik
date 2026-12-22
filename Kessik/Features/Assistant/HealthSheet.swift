@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Server health at a glance: the two local models, the last mail run, load and disk.
 struct HealthSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -50,7 +49,6 @@ struct HealthSheet: View {
             .navigationTitle("Server health")
             .modifier(PageBack())
             .navigationBarTitleDisplayMode(.inline)
-            // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
             .task { await load() }
         }
         .presentationDragIndicator(.visible)

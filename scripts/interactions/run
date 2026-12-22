@@ -1,5 +1,4 @@
 #!/bin/bash
-# Run from the private assignment directory. Supply a prepared project and a fresh run name.
 set -euo pipefail
 umask 077
 tools=$(cd "$(dirname "$0")" && pwd)

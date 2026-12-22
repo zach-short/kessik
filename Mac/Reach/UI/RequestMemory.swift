@@ -1,6 +1,5 @@
 import Foundation
 
-// Save intent, never a pin, browser consent, target field or recording operation.
 struct RequestMemory {
     private struct Plan {
         let question: String
@@ -85,7 +84,6 @@ struct RequestMemory {
     }
 
     private mutating func finish(_ plan: Plan, in turn: inout Conversation) {
-        // Review hold: a repeated destination question must not restore a superseded answer.
         if turn.awaitingDestination {
             self = RequestMemory()
             turn.stop("Destination needs a new request. Ask for a draft with one app name.")

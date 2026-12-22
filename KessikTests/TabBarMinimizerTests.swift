@@ -2,7 +2,6 @@ import Observation
 import XCTest
 @testable import Kessik
 
-/// The rule that moves the chat box beside the minimized tab bar and back.
 final class TabBarMinimizerTests: XCTestCase {
     func testContinuousScrollDoesNotInvalidateTheBar() {
         let bar = TabBarMinimizer()
@@ -99,7 +98,6 @@ final class TabBarMinimizerTests: XCTestCase {
     }
 
     func testTheBounceAtTheBottomDoesNotExpand() {
-        // 1000 points of content in a 600 point page with 100 points of bottom inset: the end is 500.
         func at(_ y: CGFloat) -> CGFloat {
             TabBarMinimizer.offset(y: y, content: 1000, container: 600, top: 0, bottom: 100)
         }
@@ -219,7 +217,6 @@ final class TabBarMinimizerTests: XCTestCase {
         #"{"y":2789,"content":3629,"container":874,"top":114,"bottom":34,"phase":"idle"}"#,
     ]
 
-    /// The `y`, `content`, `container`, `top` and `bottom` of each line.
     private static func frames(_ lines: [String]) throws -> [(y: CGFloat, content: CGFloat, container: CGFloat, top: CGFloat, bottom: CGFloat, phase: String)] {
         try lines.map { line in
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
@@ -239,7 +236,6 @@ final class TabBarMinimizerTests: XCTestCase {
         bar.scrolled(to: end)
         XCTAssertTrue(bar.minimized)
         for (number, frame) in frames.enumerated() {
-            // As a page that lets the finger change the bar reports it, whatever the shell says today.
             let offset = TabBarMinimizer.offset(y: frame.y, content: frame.content, container: frame.container,
                                                 top: frame.top, bottom: frame.bottom)
             bar.scrolled(to: offset, byUser: true)
@@ -247,8 +243,6 @@ final class TabBarMinimizerTests: XCTestCase {
         }
     }
 
-    /// The same frames without the hold at the end, as before the fix of 2026-12-11: the bounce back
-    /// reads as a scroll up, so the bar expands. Proves the recording can tell a wrong rule.
     func testTheSameReplayWithoutTheHoldExpandsTheBar() throws {
         let bar = TabBarMinimizer()
         let frames = try Self.frames(Self.pullPastTheEnd)

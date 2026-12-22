@@ -65,7 +65,6 @@ final class LanAddressMessageTests: XCTestCase {
                        "100.107.82.118 did not answer. The Mac can be asleep, offline, or off Tailscale.")
     }
 
-    /// Through a jump host, the jump host reaches the LAN name, so the hint about this phone's network does not apply.
     func testALanNameBehindAJumpHostKeepsTheOldHint() {
         var host = Host(name: "Mac", hostname: "192.168.1.20", username: "me")
         host.jump = JumpHost(hostname: "bastion.example.com", username: "ops")

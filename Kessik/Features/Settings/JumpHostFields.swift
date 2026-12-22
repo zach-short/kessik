@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// The Mac form's jump host fields, folded away until opened. Empty fields mean no jump host.
 struct JumpHostFields: View {
     @Binding var draft: JumpHostDraft
-    /// True when the Keychain already holds a password for the jump host as typed.
     var hasSavedPassword: Bool
     @State private var expanded = false
 

@@ -4,17 +4,12 @@ import Citadel
 import NIOCore
 import NIOSSH
 
-/// The Remote tab's line to Kessik Remote on the Mac. Kessik Remote listens on the Mac's loopback
-/// address only, so this opens one channel to it through the SSH connection the Sessions tab
-/// keeps open. The SSH login is what lets the phone in: it reads the token file over that login
-/// and sends the token first.
 @MainActor
 @Observable
 final class RemoteLink {
     enum State: Equatable {
         case idle
         case connecting
-        /// `trusted` is false until the Mac allows Kessik Remote under Accessibility.
         case connected(trusted: Bool)
         case failed(String)
     }
@@ -29,7 +24,6 @@ final class RemoteLink {
     static let denied = "Kessik Remote refused the token. Quit Kessik Remote on the Mac, open it again, then tap Retry."
     static let closed = "The connection to Kessik Remote closed."
 
-    /// Prints the token Kessik Remote saved. The quotes keep the space in the folder name.
     static let tokenCommand = "cat \"$HOME/\(RemoteWire.tokenPath)\""
 
     private(set) var state: State = .idle
@@ -41,7 +35,6 @@ final class RemoteLink {
         return false
     }
 
-    /// The token is 64 hex characters on a line of its own. A shell may print other lines first.
     nonisolated static func token(from output: String) -> String? {
         output.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -86,7 +79,6 @@ final class RemoteLink {
             self.channel = channel
             write(.auth(token))
 
-            // Kessik Remote answers the token at once. No answer means something else has the port.
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, gen == self.generation, self.state == .connecting else { return }
@@ -107,7 +99,6 @@ final class RemoteLink {
         state = .idle
     }
 
-    /// Sends one command. Nothing goes out until the Mac has accepted the token.
     func send(_ command: RemoteCommand) {
         guard isConnected else { return }
         write(command)
@@ -118,7 +109,6 @@ final class RemoteLink {
         do {
             output = try await link.run(Self.tokenCommand)
         } catch {
-            // `cat` fails when the file is not there. A lost connection is a different message.
             if link.state == .connected, !(error is TimedOut) { throw Problem(message: Self.notInstalled) }
             throw error
         }
@@ -159,7 +149,6 @@ final class RemoteLink {
     }
 }
 
-/// Reads the lines Kessik Remote sends back.
 private final class ReplyReader: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
 

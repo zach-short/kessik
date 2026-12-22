@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The grouping, the sentence and the lines of the Sessions sheet (item 62). Synthetic Macs and
-/// sessions only.
 final class SessionsSheetTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 

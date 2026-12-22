@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// Picks the login key: the key in the Keychain, or the Secure Enclave key that needs Face ID.
-/// Without a Secure Enclave, as in the simulator, the picker is off and says why.
 struct KeyKindPicker: View {
     @Binding var kind: LoginKeyKind
-    /// The type of the key in the Keychain, such as "Ed25519" or "ECDSA P-384". It names the `.ed25519` option.
     var keychainLabel: String
 
     var body: some View {

@@ -1,8 +1,5 @@
 import Foundation
 
-/// Starting an approved assistant job, over the admin login. The assistant only sends plain fields;
-/// this file checks each one and builds the command itself, so the assistant's user can never make
-/// the admin login run a command of its choosing.
 enum JobStart {
     struct Rejected: LocalizedError {
         var reason: String
@@ -11,9 +8,6 @@ enum JobStart {
 
     static let models: Set<String> = ["haiku", "sonnet", "opus", "fable"]
 
-    /// Item 199: when the card names an effort, the job must carry the same one, so a level the owner saw (or chose)
-    /// is never dropped for the default between the card and the signed start. A level the owner chose on the card
-    /// and the home agent confirmed wins over the chat's older copy of the card.
     static func reviewed(_ job: Assistant.JobSpec, card: Assistant.Card, edits: [String: Any]?) -> Bool {
         let tier = edits?["tier"] as? String ?? card.tier
         let text = edits?["task"] as? String ?? card.task
@@ -25,7 +19,6 @@ enum JobStart {
             (effort == nil || job.effort == effort)
     }
 
-    /// The hook every job runs. scripts/16-assistant.sh installs it; it writes an event file with no content.
     static let hook = "/Users/Shared/home-agent/bin/job-event"
 
     /// The arguments after `claude --remote-control <session>`: model, hooks, permission mode, then the task as the first prompt.
@@ -73,11 +66,6 @@ enum JobStart {
         return try jobOptions(for: spec, home: home) + (id.isEmpty ? [] : ["--resume", id])
     }
 
-    /// What a job is told about its sandbox (item 134). Build output stays in the repo (`-derivedDataPath`), package
-    /// caches go to `$TMPDIR`, and the simulator gates stay outside the job. The proof of item 134 showed that
-    /// `xcodebuild` and `swift build` still fail in the sandbox (they write to the per-user folder in
-    /// `/private/var/folders`), so the job reports a refused build instead of trying other ways around it. pip checks
-    /// certificates with the macOS trust store, which the sandbox closes; its legacy certificate bundle works (proof).
     static let instructions = "This job runs in a sandbox. It can write only inside this repo and $TMPDIR. The network "
         + "is closed except the npm and PyPI registries (registry.npmjs.org, pypi.org, files.pythonhosted.org). "
         + "Keep build output in the repo: xcodebuild -derivedDataPath .build/DerivedData. Keep package caches in "
@@ -90,8 +78,6 @@ enum JobStart {
         + "what changed, which checks passed and what is next. Start the final line with Result: or Blocked: "
         + "and state the evidence or what you need. Keep private data out of updates."
 
-    /// A first prompt that starts with `-` could be read as a flag, `/` runs a slash command and `!` runs
-    /// bash. The assistant refuses these too; this is the check on the side that runs the command.
     static func startsUnsafe(_ task: String) -> Bool {
         guard let first = task.trimmingCharacters(in: .whitespacesAndNewlines).first else { return true }
         return first == "-" || first == "/" || first == "!"
@@ -111,7 +97,6 @@ enum JobStart {
         guard path.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]{}\\")) == nil else {
             throw Rejected(reason: "the folder name holds a glob character")
         }
-        // `path == job.path` above means the path is in standard form, so no part is empty (item 134, N9).
         let parts = path.dropFirst(home.count + 1).split(separator: "/", omittingEmptySubsequences: false)
         let shaped = (parts.first == "Developer" && (2...3).contains(parts.count)) || (parts.first == "Projects" && parts.count == 2)
         guard shaped, parts.last?.lowercased() != "library" else {
@@ -184,9 +169,6 @@ enum JobStart {
     /// install its dependencies. They take no credential the job can read (`~/.npmrc` and `~/.pypirc` are in the
     /// closed home folder). Not `github.com`: git credentials are not closed yet, and the starter fetches before a job.
     static let registryDomains = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
-    /// The per-user folders in `/private/var/folders` hold other apps' temporary files and caches; the sandbox left
-    /// them readable (item 123, N4). The job's own temporary folder is `$TMPDIR` under `/private/tmp`, so closing them
-    /// costs nothing that works today (proof of item 134).
     static let systemTempFolders = ["/private/var/folders"]
 
     static func sandbox(for job: Assistant.JobSpec, home: String) -> [String: Any] {
@@ -271,8 +253,6 @@ enum JobStart {
         guard !lines.isEmpty else { return nil }
         let home = lines.removeFirst()
         var seen = Set<String>()
-        // A repo inside another listed repo (a nested clone or a repo that is also an org folder) is the outer repo's
-        // content, so it is not a job folder of its own (item 134, N8).
         let nested = { (path: String) in lines.contains { $0 != path && path.hasPrefix($0 + "/") } }
         let repos = lines.compactMap { path -> [String: String]? in
             let name = (path as NSString).lastPathComponent
@@ -284,9 +264,6 @@ enum JobStart {
         return (home, repos)
     }
 
-    /// The repo folders `parseRepos` last listed, per home folder, for the check that a job folder is one of them
-    /// (fix round 2). Every place that learns the Mac's home folder learns it from `parseRepos`, so the list is there
-    /// before a job starts. An empty list refuses every job, which fails closed.
     nonisolated(unsafe) private static var repoLists: [String: Set<String>] = [:]
     private static let repoListsLock = NSLock()
 
@@ -304,31 +281,22 @@ enum JobStart {
 
 // MARK: - The start of an approved job (item 195)
 
-/// The calls one start makes on the admin login. `ChatView` passes the open link and the approval key
-/// (`LinkStartCalls`); tests pass a recorder, so the calls of each path are pinned.
 @MainActor
 protocol JobStartCalls {
     func connect() async throws
     func run(_ command: String) async throws -> String
-    /// The approval for a bridge start: the target signed with the Face ID key (the app unlock context, item 144).
     func sign(target: String, level: Int, job: Int) async throws -> [String: Any]
 }
 
 extension JobStart {
-    /// What a start left: the session, the folder the job works in, whether Claude Code asks to trust the folder
-    /// (only a person answers that), and the Mac's clock after the start (item 191).
     struct Launched: Equatable {
         var session: String
-        /// The main checkout for a start in tmux; the clone the bridge returned for a bridge start.
         var folder: String
         var clone: String?
         var needsTrust: Bool
         var clock: String?
     }
 
-    /// The one choice of path for an approved job: the bridge when the owner's setting is on, else tmux. Either path's
-    /// failure is the start's failure; nothing here retries on the other path. `checks` hears the start time and, for a
-    /// bridge job, its clone (items 191 and 195), also when the start fails after the bridge may have started it.
     @MainActor static func launch(_ job: Assistant.JobSpec, throughBridge: Bool, home: String?, testDigest: String?,
                                   calls: JobStartCalls, checks: JobGitCheck?, current: () -> Bool,
                                   learned: (String) -> Void) async throws -> Launched {
@@ -339,9 +307,6 @@ extension JobStart {
                                      current: current, learned: learned)
     }
 
-    /// The start in tmux, as Kessik did it before item 195, call for call: the repo list when the home folder is
-    /// not known yet, the tmux command, then the clock. `current` is the caller's active-Mac check; `learned` hears
-    /// the home folder as soon as it is read.
     @MainActor static func startDirect(_ job: Assistant.JobSpec, home: String?, testDigest: String?, calls: JobStartCalls,
                                        checks: JobGitCheck? = nil, current: () -> Bool,
                                        learned: (String) -> Void) async throws -> Launched {
@@ -423,12 +388,10 @@ extension JobStart {
         return Launched(session: reply.session, folder: clone, clone: clone, needsTrust: reply.state == "needs-trust", clock: clock)
     }
 
-    /// A failure after `start` was sent: the job may be running, so the owner looks first.
     static func mayRun(_ job: Int, _ lead: String) -> String {
         "\(lead); job \(job) may be running on the Mac in session job-\(job). Look before you do anything else"
     }
 
-    /// The bridge's own reason, short enough that the card's note (200 characters) keeps all of it.
     static func refusal(_ refused: Bridge.Refused, home: String?) -> String {
         let line = Bridge.startRefusalLine(refused.detail, home: home)
         return line.isEmpty ? "the bridge refused the start" : "the bridge refused: " + String(line.prefix(140))
@@ -449,7 +412,6 @@ struct TaskRules {
     enum Review: String, CaseIterable { case inherit, always, exceptions }
     let defaults: UserDefaults
     let scope: String
-    /// The Mac and login, for the git check's hold (item 193).
     private let host: Host
     private let login: String
 
@@ -492,7 +454,6 @@ struct TaskRules {
     }
 }
 
-/// A fresh read on the admin connection. No chat text or task fields go to this command.
 struct WeeklyUsage: Decodable, Equatable {
     let weeklyAll: Int
     let weeklyFable: Int
@@ -555,8 +516,6 @@ enum ReadmeTest {
         job.tier == card.tier && job.session == "job-\(card.id)" && JobStart.models.contains(job.model)
     }
 
-    /// Compare the expected bytes with the actual file. No file text returns
-    /// from this command. Refuse links, unusual files and duplicate test lines.
     private static let readFile = #"""
 import os, sys, hashlib, stat
 root = os.path.expanduser("~")
@@ -583,8 +542,6 @@ if marker:
 print(hashlib.sha256(data).hexdigest())
 """#
 
-    /// The checked recipe grants only a read or the one edit that produces
-    /// the precomputed README. A second edit and every other tool are denied.
     private static let editCheck = readFile + "\n" + #"""
 expected = argument
 import json
@@ -659,7 +616,6 @@ extension TaskRules {
         copy.title = "README test"
         if Self.canVerify(job), check.verifiedVersion == job.updatedAt {
             copy.verified = true
-            // Item 193: a job whose git check holds its review is never closed as done here.
             if !requiresReview(job.path, verified: true), !gitHolds(job) {
                 copy.look = TaskLook(state: .done)
             } else if copy.look.state != .done {
@@ -671,25 +627,17 @@ extension TaskRules {
 }
 
 extension TaskRules {
-    /// The stored git checks for this Mac and login (item 191).
     var gitChecks: JobGitCheck { JobGitCheck(mac: host, user: login, defaults: defaults) }
 
-    /// Item 193: true while the job's git check holds its review (`GitHold.of`).
     func gitHolds(_ job: Assistant.Job) -> Bool { GitHold.of(job, checks: gitChecks) != nil }
 }
 
 // MARK: Item 193, the git check's hold outside the chat
 
-/// The one gate every screen outside the chat asks before it marks a job done, closes it as done, opens its review or
-/// draws it as ready: the Tasks tab's rows, swipe and digest, Home, the task page's Mark done and "Open task" in a
-/// discussion. It reuses `JobGitCheck.heldJob`, the chat's gate, and shows the chat's words.
 struct GitHold: Equatable {
     let job: Int
-    /// The chat's words for this job: the check's warning, or while it runs, the line saying so and
-    /// `JobGitCheck.lookedNote`.
     let words: String
 
-    /// The word a held line shows instead of Ready for review, Finished or Done.
     static let word = "Look at the git check"
 
     static func refused(_ job: Int) -> String {
@@ -700,9 +648,6 @@ struct GitHold: Equatable {
         "Look at the git check for task #\(job) first. Nothing was archived."
     }
 
-    /// Nil when the job is free: not held, warn only, "I have looked" for this end, or no job or checks. Also nil
-    /// before the check's first run on this phone for this Mac (no snapshot yet): that run puts every job already
-    /// ended into the snapshot, which is never checked or held, so holding them until then would only flicker.
     static func of(_ job: Assistant.Job?, checks: JobGitCheck?, reach: JobGitCheck.Reach = .ready) -> GitHold? {
         guard let checks, checks.snapshot != nil, let id = JobGitCheck.heldJob(job, checks: checks), let job else {
             return nil
@@ -714,8 +659,6 @@ struct GitHold: Equatable {
         }
     }
 
-    /// The line a screen draws. A held result is never Done, Ready for review or Finished: it waits for the owner,
-    /// so it sorts first and has no Done. Other states keep their own words.
     static func line(_ item: TaskItem, hold: GitHold?) -> TaskItem {
         guard let hold, item.jobID == hold.job, [.ready, .finished, .done].contains(item.look.state) else { return item }
         var copy = item
@@ -723,7 +666,6 @@ struct GitHold: Equatable {
         return copy
     }
 
-    /// The state word of a line: the held word while held.
     static func word(_ item: TaskItem, hold: GitHold?) -> String? {
         hold.map { $0.job == item.jobID } == true ? word : item.stateWord
     }
@@ -732,7 +674,6 @@ struct GitHold: Equatable {
         hold == nil && item.look.canMarkDone
     }
 
-    /// Every Mark done outside the chat: marks the job seen at `updatedAt` only when it is free. False when held.
     @discardableResult
     static func markDone(_ item: TaskItem, hold: GitHold?, mac: UUID?, defaults: UserDefaults = .standard) -> Bool {
         guard hold == nil, let job = item.jobID, item.updatedAt != nil else { return false }
@@ -740,17 +681,11 @@ struct GitHold: Equatable {
         return true
     }
 
-    /// Every open of a job's review outside the chat: the task page from a row, Home or a discussion.
     static func opens(_ item: TaskItem, hold: GitHold?) -> Bool { hold.map { $0.job != item.jobID } ?? true }
 
-    /// Every archive outside the chat (the Tasks swipe and menu, the Jobs list): a held job is not archived, so it
-    /// cannot leave the lists that show its warning.
     static func archives(_ job: Int, hold: GitHold?) -> Bool { hold.map { $0.job != job } ?? true }
 }
 
-/// The newest job list read for each account (Mac and login, `TaskRules.scope`), for the screens that draw a task
-/// without its job (Home and the task page). Another login's job with the same number never stands in. In memory
-/// only; filled from Shell's job poll (`TideFocus.pick`), the Tasks tab and a discussion's "Open task".
 enum GitHoldJobs {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var lists: [String: [Int: Assistant.Job]] = [:]

@@ -260,7 +260,6 @@ def challenge(app):
                     };
                 }""")
                 correction(page, "other project")
-                # The offline page forbids eval. Poll the same condition with a bounded wait.
                 deadline = time.monotonic() + 5
                 while not page.evaluate("typeof window.release === 'function'"):
                     if time.monotonic() >= deadline:

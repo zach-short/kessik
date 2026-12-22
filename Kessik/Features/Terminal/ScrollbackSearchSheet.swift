@@ -3,9 +3,6 @@ import UIKit
 import Citadel
 import NIOCore
 
-/// Reads the tmux history of the open session and searches it. With an empty search field the
-/// whole history shows; with text, only the matching lines, each with the lines around it.
-/// A tap copies a line.
 struct ScrollbackSearchSheet: View {
     let client: SSHClient
     let session: String
@@ -13,10 +10,8 @@ struct ScrollbackSearchSheet: View {
     @State private var loadError: String?
     @State private var query = ""
     @State private var hits: [Scrollback.Hit] = []
-    /// The query that `hits` belongs to. It trails `query` while a search runs.
     @State private var searched = ""
     @State private var copied = false
-    /// Counts finished reads, so a search runs again on new history.
     @State private var reads = 0
 
     var body: some View {
@@ -76,7 +71,6 @@ struct ScrollbackSearchSheet: View {
         }
     }
 
-    /// The newest line is at the bottom, as in the terminal, and the list opens there.
     private func lineList(_ scrollback: Scrollback) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -106,7 +100,6 @@ struct ScrollbackSearchSheet: View {
             .padding(Theme.Space.m)
         }
         .defaultScrollAnchor(.bottom)
-        // A new search opens at its newest match.
         .id(searched)
     }
 
@@ -182,7 +175,6 @@ struct ScrollbackSearchSheet: View {
             let output = try await withTimeout(20) {
                 try await client.executeCommand(command, maxResponseSize: Scrollback.maxBytes)
             }
-            // Splitting 10,000 lines takes a moment, so it runs off the main thread.
             scrollback = await Task.detached { Scrollback(output: String(buffer: output)) }.value
             reads += 1
         } catch {
@@ -190,7 +182,6 @@ struct ScrollbackSearchSheet: View {
         }
     }
 
-    /// Runs after a short pause, so typing a word does not search once per letter.
     private func search() async {
         guard let scrollback, !query.isEmpty else {
             hits = []

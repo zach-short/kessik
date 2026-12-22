@@ -1,9 +1,6 @@
 import Lottie
 import SwiftUI
 
-/// Shown once over the app at launch: the >_ mark from the icon draws in, then the view fades
-/// out. The launch screen has the same background color, so the hand-off does not flash. A tap
-/// skips it, and with Reduce Motion on, Lottie jumps to the end at once.
 struct SplashView: View {
     var onFinish: () -> Void
     @State private var showName = false

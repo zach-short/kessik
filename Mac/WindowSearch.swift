@@ -2,7 +2,6 @@ import AppKit
 import Vision
 import os
 
-/// One immutable image. Coordinates use the same bottom-left origin as Vision.
 final class WindowSnapshot: Sendable {
     fileprivate let index = OSAllocatedUnfairLock<[WindowLine]?>(initialState: nil)
     let image: CGImage

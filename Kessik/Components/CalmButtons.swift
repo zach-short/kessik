@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Draws a `CalmAction` as a button in the style its role asks for: `.calmPrimary` for the one
-/// filled button, `.calmPlain` for the rest. The styles live in `Theme`.
 struct CalmActionButton: View {
     var action: CalmAction
 

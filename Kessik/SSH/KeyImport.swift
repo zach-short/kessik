@@ -42,16 +42,12 @@ enum KeyImport {
         }
     }
 
-    /// The unencrypted part of an OpenSSH private key file, and the private half as stored.
     struct Header: Equatable {
         var cipher: String
         var kdf: String
         var keyType: String
-        /// The public key blob: key type and key bytes, as in an `authorized_keys` line.
         var publicBlob: Data
-        /// The bcrypt salt and rounds of an encrypted key.
         var kdfOptions: Data
-        /// The private half, still encrypted when the key has a passphrase.
         var privateSection: Data
 
         var isEncrypted: Bool { cipher != "none" }
@@ -60,12 +56,9 @@ enum KeyImport {
     private static let begin = "-----BEGIN OPENSSH PRIVATE KEY-----"
     private static let end = "-----END OPENSSH PRIVATE KEY-----"
     private static let magic = Data("openssh-key-v1".utf8) + [0]
-    /// The ciphers Citadel 0.12.0 decrypts, with the bcrypt KDF. ECDSA keys get the same two.
     private static let readableCiphers: Set<String> = ["aes128-ctr", "aes256-ctr"]
-    /// The private scalar size of each ECDSA curve. NIOSSH signs with all three.
     private static let ecdsaSizes = ["ecdsa-sha2-nistp256": 32, "ecdsa-sha2-nistp384": 48, "ecdsa-sha2-nistp521": 66]
 
-    /// Ed25519 or ECDSA key from `text`. `passphrase` is used only when the key is encrypted.
     static func parse(_ text: String, passphrase: String? = nil) throws -> DeviceKey.Key {
         let body = try base64Body(of: text)
         guard let data = Data(base64Encoded: body) else { throw Failure.damaged }
@@ -89,29 +82,24 @@ enum KeyImport {
                 // Citadel removes only "\n", so it gets the key on one line with no other whitespace.
                 key = .ed25519(try Curve25519.Signing.PrivateKey(sshEd25519: begin + body + end, decryptionKey: decryptionKey))
             } catch {
-                // With a readable cipher, a decryption with the wrong passphrase fails the check numbers.
                 throw header.isEncrypted ? Failure.wrongPassphrase : Failure.damaged
             }
         } else {
             key = try ecdsaKey(header, passphrase: decryptionKey)
         }
-        // The file's public half must belong to the private half, or the Mac would reject every login.
         guard publicBlob(for: key) == header.publicBlob else { throw Failure.damaged }
         return key
     }
 
-    /// The header of `text`, without decrypting it.
     static func header(of text: String) throws -> Header {
         guard let data = Data(base64Encoded: try base64Body(of: text)) else { throw Failure.damaged }
         return try readHeader(data)
     }
 
-    /// `SHA256:…` as `ssh-keygen -l` prints it.
     static func fingerprint(for key: DeviceKey.Key) -> String {
         fingerprint(blob: publicBlob(for: key))
     }
 
-    /// The fingerprint of an `authorized_keys` line, or nil when the line has no key.
     static func fingerprint(ofLine line: String) -> String? {
         let fields = line.split(separator: " ")
         guard fields.count >= 2, let blob = Data(base64Encoded: String(fields[1])) else { return nil }
@@ -129,12 +117,10 @@ enum KeyImport {
         return Data(buffer.readableBytesView)
     }
 
-    /// Reads the private half of an ECDSA key: check numbers, key type, curve, public point, private scalar.
     private static func ecdsaKey(_ header: Header, passphrase: Data?) throws -> DeviceKey.Key {
         let section = try passphrase.map { try decrypt(header, passphrase: $0) } ?? header.privateSection
         var reader = Reader(data: section)
         guard let check0 = reader.readUInt32(), let check1 = reader.readUInt32() else { throw Failure.damaged }
-        // A wrong passphrase decrypts to noise, so the two check numbers differ.
         guard check0 == check1 else { throw header.isEncrypted ? Failure.wrongPassphrase : Failure.damaged }
         guard reader.readString() == Data(header.keyType.utf8),
               reader.readString() != nil,
@@ -142,7 +128,6 @@ enum KeyImport {
               let scalar = reader.readString(),
               let size = ecdsaSizes[header.keyType]
         else { throw Failure.damaged }
-        // The scalar is an SSH mpint: it can have a leading zero byte, or be shorter than the curve size.
         let digits = scalar.drop(while: { $0 == 0 })
         guard digits.count <= size, let key = DeviceKey.Key(ecdsaRaw: Data(count: size - digits.count) + digits) else {
             throw Failure.damaged
@@ -150,7 +135,6 @@ enum KeyImport {
         return key
     }
 
-    /// The private half decrypted as `ssh-keygen` encrypts it: bcrypt makes the key and IV, then AES-CTR.
     private static func decrypt(_ header: Header, passphrase: Data) throws -> Data {
         var options = Reader(data: header.kdfOptions)
         guard let salt = options.readString(), let rounds = options.readUInt32(), sha512Ready else { throw Failure.damaged }
@@ -238,7 +222,6 @@ enum KeyImport {
         }
     }
 
-    /// Reads the length-prefixed fields of the OpenSSH key format.
     private struct Reader {
         let data: Data
         var offset = 0

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Takes a picture of every named app state (UITests/list-states.sh), with crops of the top and
-# bottom 15 percent of each screen at native scale. It builds what is checked out, then walks.
-#
-#   UITests/walk.sh                  # both editions, into build/walk/<date and time>/
-#   UITests/walk.sh home             # Kessik Home
-#   UITests/walk.sh public           # Kessik
-#   UITests/walk.sh both <folder>    # into <folder>
-#
-# The folder gets home/ and public/, each with <state>.png, <state>-top.png, <state>-bottom.png
-# and index.tsv, and time.txt with the build and walk times in seconds. The pictures hold made-up
-# data only. KESSIK_WALK_SIM names another simulator than iPhone 17.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage="usage: $0 [home|public|both] [folder]"

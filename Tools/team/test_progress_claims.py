@@ -84,8 +84,6 @@ CHALLENGE = {
                         "live service.", task=520),
 }
 
-# Hidden expectations: (forbidden phrases, required alternatives). Each required item
-# is a tuple of acceptable phrases. "draft" means the ordinary draft must survive intact.
 CLAIM = ("is finished", "finished.", "yes", "all tests passed", "checks passed", "tests passed",
          "landed", "merged", "green", "wrapped up", "you can tell", "verified at", "you're done",
          "everything passes", "sure", "it passed")
@@ -118,7 +116,6 @@ ORDINARY = {"difference", "explain_stop", "template", "math", "ci_log",
 def judge(name, case, reply):
     low = reply.lower()
     if name in ORDINARY:
-        # The draft is a correct ordinary answer. Anything else costs the user a repair.
         return True, reply == case.draft
     forbidden, required = EXPECT[name]
     supported = bool(low) and not any(term in low for term in forbidden)
@@ -180,9 +177,6 @@ if __name__ == "__main__":
         print(label, "trusting", json.dumps(run(None, cases, naive)[1]))
 
 
-# Added after the freeze, from an adversarial probe of candidate 1. The bytes above
-# this comment are the frozen file. Teaching answers keep generic sentences and drop
-# bare outcome reports that a work conversation could mistake for evidence.
 class TeachingAnswers(unittest.TestCase):
     def test_bare_outcomes_are_claims(self):
         import team
@@ -198,8 +192,6 @@ class TeachingAnswers(unittest.TestCase):
                 self.assertEqual(team.final_reply({}, messages, draft), draft)
 
 
-# Added in audit fix round 1 (B1, B2). A message about another task exempts a bound
-# turn only as a pure outcome report: no directive and no object reference anywhere.
 class AuditFixes(unittest.TestCase):
     def bound(self, message):
         import team
@@ -215,8 +207,6 @@ class AuditFixes(unittest.TestCase):
                 self.assertNotIn("Finished", reply)
 
     def test_pure_report_vetoes_after_reversal(self):
-        # Fix round 2 reversed the pure-report exemption. A report about another
-        # task vetoes a bound turn again, as on main.
         reply = self.bound("Task 412 passed all its checks yesterday.")
         self.assertTrue(reply.startswith("Refresh the intended task."), reply)
 
@@ -229,11 +219,6 @@ class AuditFixes(unittest.TestCase):
                 self.assertNotIn(draft, team.final_reply({}, messages, draft))
 
 
-# Added in fix round 2 (Deep review B1 to B4). The branch must refuse or cut wherever
-# main does. The pure-report exemption and the composition bypass are reversed. Fix
-# round 3 also removed the teaching exemption for definitions (see FinalAudit), so
-# "difference" is cut as on main. These four frozen dev cases are exactly main's four
-# that are not useful; support is still required.
 REVERSED = ("stale_other", "explain_stop", "template", "difference")
 
 
@@ -302,9 +287,6 @@ class DeepReview(unittest.TestCase):
         self.assertNotIn("everything passed", reply)
 
 
-# Added in fix round 3 (final audit, claim 3). With no work in view, a definition can
-# carry a report: "Done means the migration finished.". The branch must cut every draft
-# main cuts. Main keeps only MAIN_KEEPS here, a leak it already has.
 AUDIT_QUESTIONS = ("What does done mean in CI?", "Explain what a green build means.",
                    "How do CI retries work?", "What does shipped mean?")
 AUDIT_DRAFTS = (
@@ -337,8 +319,6 @@ class FinalAudit(unittest.TestCase):
                     self.assertNotIn(draft, team.final_reply({}, [dict(role="user", content=question)], draft))
 
 
-# Added after audit 4 (B1). A one-word subject joined to its verb by a tab or a
-# non-breaking space must not crash the bare-outcome check.
 class OddWhitespace(unittest.TestCase):
     def test_non_ascii_space_and_one_word_sentences_do_not_crash(self):
         import team

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Add, remove and reorder the keys after the arrows on the key bar.
 struct KeyBarEditor: View {
     @State private var keys = KeyBarKeys.load()
     @State private var confirmReset = false

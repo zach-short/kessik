@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Send only synthetic examples. Never request access to another app.
 @main @MainActor struct LocalChecks {
     static func main() {
         let app = NSApplication.shared

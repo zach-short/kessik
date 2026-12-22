@@ -2,40 +2,26 @@ import SwiftUI
 
 enum SettingsKey {
     static let terminalFontSize = "terminalFontSize"
-    /// Family name of the mono font. See `MonoFont`.
     static let monoFont = "monoFont"
     static let hapticsEnabled = "hapticsEnabled"
-    /// Read once to move an address typed before Settings had a Mac section. See `SavedMac`.
     static let sessionsAddress = "sessionsAddress"
     static let rememberPasswords = "rememberPasswords"
     static let appearance = "appearance"
-    /// The last port opened with Preview a port.
     static let previewPort = "previewPort"
-    /// Id of the terminal palette. See `TerminalPalette`.
     static let terminalPalette = "terminalPalette"
-    /// Raw value of the cursor shape. See `CursorShape`.
     static let cursorShape = "cursorShape"
     static let cursorBlink = "cursorBlink"
-    /// Shows the Assistant tab. Off by default: it needs the home assistant on the Mac.
     static let assistantEnabled = "assistantEnabled"
     static let pinSessions = "pinSessions"
     static let chatTabs = "chat.showTabBar"
-    /// The Mac user whose key is forced to the assistant command. See `AssistantLink`.
     static let assistantUser = "assistantUser"
-    /// Shows the Remote tab. Off by default: it needs Kessik Remote on the Mac.
     static let remoteEnabled = "remoteEnabled"
-    /// Raw value of the pad mode in the Remote tab. See `RemotePad`.
     static let remotePad = "remotePad"
-    /// Set once the launch splash has played on this phone. A cold install sees it once. See `KessikApp`.
     static let hasSeenSplash = "hasSeenSplash"
-    /// Item 195: Approve starts the job through the bridge on the Mac (`JobStart.startThroughBridge`) in place of
-    /// tmux. Off by default; only the owner turns it on, here. The agent registry marks it deny (`AgentDenied`).
     static let bridgeStart = "jobs.startThroughBridge"
     static let bridgeStartDefault = false
 }
 
-/// The pages of Settings, so code can open one (item 105): `SettingsView` takes a path of them,
-/// and the agent's place cards name them in `AgentSurface`.
 enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
     case macs, appearance, keybar, snippets, tabs, security, about, changelog
 
@@ -67,7 +53,6 @@ enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
-    /// The page this one is pushed from, nil for a page of the first list.
     var parent: SettingsPage? {
         switch self {
         case .keybar, .snippets: .appearance
@@ -76,7 +61,6 @@ enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
-    /// The path that shows this page: its parents first.
     var chain: [SettingsPage] { (parent?.chain ?? []) + [self] }
 }
 
@@ -95,7 +79,6 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
     @AppStorage(SettingsKey.bridgeStart) private var bridgeStart = SettingsKey.bridgeStartDefault
     @State private var setup: TabSetup?
-    /// The pages pushed over the first list. A place card can start Settings on a page.
     @State private var path: [SettingsPage] = []
     /// The pages to show when the sheet opens. A stack drops a path it holds before it appears,
     /// so the path is set once the list is on screen, with no push animation.
@@ -107,7 +90,6 @@ struct SettingsView: View {
         _setup = State(initialValue: setup)
     }
 
-    /// The edition named in the footer. The Home build sets KESSIK_HOME.
     private var edition: String {
         #if KESSIK_HOME
         "Kessik Home"
@@ -118,7 +100,6 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            // The five pages in one card. The footer names the edition and the version.
             CalmPage("Settings", inline: false) {
                 CalmCard {
                     link(.macs, value: store.activeMac?.name ?? "None")
@@ -169,7 +150,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// One page of Settings. Every page has a value, so a path can open any of them.
     @ViewBuilder
     private func page(_ page: SettingsPage) -> some View {
         switch page {
@@ -250,7 +230,6 @@ struct SettingsView: View {
                 CalmLinkLabel("Remote", value: remoteEnabled ? "On" : "Off")
             }
             .buttonStyle(.plain)
-            // The Assistant is Kessik Home only; the public edition does not compile it.
             #if KESSIK_HOME
             CalmRow { Toggle("Move navigation to the bottom", isOn: $chatTabs) }
             CalmRow { Toggle("Pin Sessions at the bottom", isOn: $pinSessions) }
@@ -309,8 +288,6 @@ struct SettingsView: View {
     }
 }
 
-/// The setup flows for the optional parts (design 7). Settings > Tabs, About > Guides and the
-/// Remote tab open them. The Assistant flow is Kessik Home only.
 enum TabSetup: String, Identifiable, CaseIterable {
     #if KESSIK_HOME
     case remote, assistant, tailscale
@@ -342,7 +319,6 @@ enum TabSetup: String, Identifiable, CaseIterable {
 }
 
 extension View {
-    /// Shows the setup flow in `setup` over the whole screen, and clears it when the flow closes.
     func tabSetupCover(_ setup: Binding<TabSetup?>) -> some View {
         fullScreenCover(item: setup) { flow in
             TabSetupFlow(setup: flow) { setup.wrappedValue = nil }
@@ -350,7 +326,6 @@ extension View {
     }
 }
 
-/// The flow for one `TabSetup`.
 struct TabSetupFlow: View {
     var setup: TabSetup
     var onClose: () -> Void
@@ -360,7 +335,6 @@ struct TabSetupFlow: View {
     var body: some View {
         switch setup {
         case .remote:
-            // The check leaves the remote connected. The Remote tab connects it again when it shows.
             RemoteSetupFlow {
                 remote.disconnect()
                 onClose()
@@ -373,8 +347,6 @@ struct TabSetupFlow: View {
     }
 }
 
-/// A Settings row that opens a setup flow: a title, an optional icon (as the other rows of its
-/// list have) and a chevron.
 struct SetupRow: View {
     var title: String
     var icon: String? = nil
@@ -388,7 +360,6 @@ struct SetupRow: View {
     }
 }
 
-/// A tab's switch and its setup text on their own screen. The sections belong to the tab's feature.
 private struct TabSettings<Content: View>: View {
     var title: String
     @ViewBuilder var content: Content
@@ -398,8 +369,6 @@ private struct TabSettings<Content: View>: View {
     }
 }
 
-/// Settings > Guides: every guide, then the setup flows for the optional parts. The Sessions help
-/// buttons open the same guides in a sheet.
 private struct GuideList: View {
     @State private var setup: TabSetup?
 
@@ -426,7 +395,6 @@ private struct GuideList: View {
     }
 }
 
-/// The palette's background with its text color and six ANSI colors on it.
 private struct PaletteSwatch: View {
     let colors: TerminalPalette.Colors
 
@@ -470,7 +438,6 @@ private extension Bundle {
 
 // MARK: - Agent surface (item 105)
 
-/// The Settings pages, so code can open one (`SettingsView` takes a path of them).
 extension SettingsPage {
     var agentSource: AgentSurfaceSource {
         let summary: String = switch self {
@@ -505,8 +472,6 @@ extension TabSetup {
 
 
 #if KESSIK_HOME
-/// Settings for the active login only. The same display name on another Mac
-/// or a checkout moved to a new folder does not inherit a project override.
 struct TaskRuleSettings: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link

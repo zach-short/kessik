@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The bytes that put `text` into the shell in one piece. With bracketed paste on (Claude Code
-/// turns it on), the program reads it as one paste, so a new line in a dictated prompt does not send it.
 enum PasteText {
     static func bytes(_ text: String, bracketed: Bool) -> [UInt8] {
         // A terminal sends Return as CR, so a pasted new line does too. ESC is dropped, so the text
@@ -13,13 +11,10 @@ enum PasteText {
     }
 }
 
-/// A text box for a long or dictated prompt. iOS dictation types into it word by word, and the
-/// terminal gets the result in one paste when the user taps Insert or Send.
 struct ComposeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @FocusState private var focused: Bool
-    /// `send` true means Return follows the paste.
     let onDone: (_ text: String, _ send: Bool) -> Void
 
     var body: some View {

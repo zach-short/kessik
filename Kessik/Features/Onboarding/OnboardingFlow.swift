@@ -2,33 +2,24 @@ import SwiftUI
 import Citadel
 
 extension SettingsKey {
-    /// True once the first-run flow ended, by Done, by Skip or by Close. A phone that already has
-    /// a Mac counts as done, so an update never shows the flow.
     static let onboardingDone = "onboardingDone"
 }
 
-/// When the first-run flow shows (design 7).
 enum OnboardingGate {
     static func shouldShow(done: Bool, hasMacs: Bool) -> Bool { !done && !hasMacs }
 }
 
-/// The four first-run steps, in order (design 7).
 enum OnboardingStep: Int, CaseIterable {
     case welcome, findMac, logIn, done
 }
 
-/// The Mac a flow is adding, before it is saved. A Mac found on this Wi-Fi fills the name,
-/// hostname and port; a typed address fills what it holds. A plain value, so the rules test
-/// without the app.
 struct MacDraft: Equatable {
     var name = ""
     var hostname = ""
     var port = 22
     var username = ""
-    /// The name of the found Mac that is picked, if one is.
     var pickedName: String?
 
-    /// Uses a Mac from the Bonjour list. Its hostname is empty until Bonjour resolves it.
     mutating func pick(_ found: MacFinder.Found) {
         pickedName = found.name
         name = found.name
@@ -36,8 +27,6 @@ struct MacDraft: Equatable {
         port = found.port
     }
 
-    /// Reads a typed address: a hostname, `user@host`, `user@host:port` or a pasted `ssh` line.
-    /// A user in the line fills the user name; otherwise the user name stays as typed.
     mutating func enter(address text: String) {
         pickedName = nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -54,7 +43,6 @@ struct MacDraft: Equatable {
 
     var hasAddress: Bool { !hostname.isEmpty }
 
-    /// The Mac to save, or nil while the address or the user name is missing.
     var host: Host? {
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hasAddress, !user.isEmpty else { return nil }
@@ -62,14 +50,10 @@ struct MacDraft: Equatable {
                     hostname: hostname, port: port, username: user)
     }
 
-    /// The Mac to save for `host`. A saved Mac with the same login (hostname, port and user name)
-    /// and no jump host is used again, so running setup again does not add a second Mac.
     static func reusing(_ host: Host, from saved: [Host]) -> Host {
         saved.first { $0.jump == nil && $0.sameLogin(as: host) } ?? host
     }
 
-    /// The first label of a hostname, such as "mac-mini" for `mac-mini.local`. An IP address
-    /// gives the plain word "Mac", so a list never shows an address as a name.
     static func shortName(for hostname: String) -> String {
         let first = hostname.split(separator: ".").first.map(String.init) ?? ""
         if first.isEmpty || first.allSatisfy(\.isNumber) || hostname.contains(":") { return "Mac" }
@@ -77,8 +61,6 @@ struct MacDraft: Equatable {
     }
 }
 
-/// The one sentence for the search for Macs on this Wi-Fi. It is one state at a time, and it
-/// never shows the raw error of the search.
 enum MacSearch {
     static let blockedText = "Kessik cannot see this Wi-Fi. Turn on Local Network for Kessik in iOS Settings."
 
@@ -93,31 +75,18 @@ enum MacSearch {
     }
 }
 
-/// The result of a login in the "Log in with a key" step, as one calm sentence. It never holds
-/// a raw error, a hostname or an address.
 enum KeyCheck: Equatable {
-    /// The Mac took the key alone.
     case works
-    /// The Mac answered and refused the key: it is not in `authorized_keys` yet.
     case keyMissing
-    /// The Mac refused the user name and password.
     case refused
-    /// The Mac does not take password logins at all, so the key goes on by hand.
     case passwordsOff
-    /// Face ID did not unlock the key.
     case unlockFailed
-    /// The Mac sent a different host key than the one saved for it.
     case hostKeyChanged
-    /// The phone could not make its key, for example Face ID is not set up.
     case keyNotMade
-    /// The Mac took the password, but the command that adds the key failed.
     case installFailed
-    /// Any other failure, as the calm sentence Sessions shows for it (no hostname, no raw error).
     case other(String)
 
-    /// Thrown when the phone cannot make its key.
     struct KeyNotMade: Error {}
-    /// Thrown when the command that adds the key exits with an error.
     struct InstallFailed: Error {}
 
     var sentence: String {
@@ -134,8 +103,6 @@ enum KeyCheck: Equatable {
         }
     }
 
-    /// Maps a login error. `keyOnly` is true for the live check, where a refused login means the
-    /// key is not on the Mac; with a password it means the user name or password is wrong.
     @MainActor static func classify(_ error: Error, host: Host, keyOnly: Bool) -> KeyCheck {
         if case SSHClientError.allAuthenticationOptionsFailed = error { return keyOnly ? .keyMissing : .refused }
         if error is LoginMethods.PasswordsOff { return keyOnly ? .keyMissing : .passwordsOff }
@@ -147,13 +114,8 @@ enum KeyCheck: Equatable {
     }
 }
 
-/// First run, four steps, one question each, and Close on every step (design 7):
-/// 1. what Kessik does, 2. find the Mac, 3. log in with a key, 4. done, which opens Sessions.
 struct OnboardingFlow: View {
-    /// Called when the flow ends, by Done or by Close.
     var onFinish: () -> Void
-    /// Called instead of `onFinish` by "Open Sessions" on Done, when the flow opens over a page
-    /// that is not Sessions (About > Guides). Nil means the Sessions tab is already under the flow.
     var onOpenSessions: (() -> Void)? = nil
 
     @Environment(AppStore.self) private var store
@@ -164,12 +126,9 @@ struct OnboardingFlow: View {
     @State private var password = ""
     @State private var busy = false
     @State private var check: KeyCheck?
-    /// True when the key goes on the Mac by hand: the Mac takes no password, or the user chose it.
     @State private var byHand = false
-    /// This phone's public key line, made when the by-hand steps show.
     @State private var keyLine: String?
     @State private var copied = false
-    /// The Mac this flow saved, if it saved one.
     @State private var saved: Host?
 
     private let eyebrow = "Set up Kessik"
@@ -260,7 +219,6 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// The by-hand steps: copy one command, run it in Terminal on the Mac, come back.
     private var byHandFields: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             TextField("Mac user name", text: $draft.username)
@@ -314,14 +272,12 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// The by-hand steps, in order. Copy on the phone pastes on a Mac signed in to the same Apple ID.
     static let byHandSteps = [
         "Tap Copy command.",
         "On the Mac, open Terminal, paste, and press Return.",
         "Come back here and tap Check key.",
     ]
 
-    /// The by-hand step says what to do next; the password step's "Tap Add key" does not fit here.
     static func byHandSentence(_ check: KeyCheck) -> String {
         switch check {
         case .keyMissing: "The Mac does not have the key yet. Run the command on the Mac, then tap Check key again."
@@ -339,8 +295,6 @@ struct OnboardingFlow: View {
         withAnimation(.snappy) { index = step.rawValue }
     }
 
-    /// Makes the key if the phone has none, logs in once with the typed password, adds the key,
-    /// then logs in again with the key alone to prove it works.
     private func logIn() async {
         guard let host = draft.host, !busy else { return }
         busy = true
@@ -360,9 +314,6 @@ struct OnboardingFlow: View {
         go(.done)
     }
 
-    /// Adds the phone's key to the Mac with one password login, then checks a login with the key
-    /// alone. The password is used once and never saved: the key replaces it (design 7).
-    /// `install` and `check` are seams for tests.
     static func addKey(to host: Host, typed: String?,
                        install: (Host, String?) async throws -> Void = { try await installKey(on: $0, typed: $1) },
                        check: (Host) async -> KeyCheck = checkKey) async -> KeyCheck {
@@ -374,8 +325,6 @@ struct OnboardingFlow: View {
         return await check(host)
     }
 
-    /// Makes the key if the phone has none, logs in with the typed password and adds the key.
-    /// `send` logs in with the typed password and runs the command; it is a seam for tests.
     static func installKey(on host: Host, typed: String?,
                            send: (Host, String?, String) async throws -> Void = sendCommand) async throws {
         let kind = LoginKeyKind.current
@@ -388,8 +337,6 @@ struct OnboardingFlow: View {
         try await send(host, typed, DeviceKey.installCommand(for: line))
     }
 
-    /// Logs in with the typed password and runs one command. A command that exits with an error
-    /// throws `KeyCheck.InstallFailed`.
     static func sendCommand(to host: Host, typed: String?, command: String) async throws {
         let client = try await SSHClient.connect(to: host, typed: typed)
         defer { Task { try? await client.close() } }
@@ -400,12 +347,10 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// Skipping the key forgets the typed password, so it stays in memory no longer than needed.
     static func forgetPassword(_ password: inout String) {
         password = ""
     }
 
-    /// One login with the key alone: no typed and no saved password.
     static func checkKey(on host: Host) async -> KeyCheck {
         var gate = LoginGate.live
         gate.readSavedPassword = { _ in nil }
@@ -418,7 +363,6 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// Shows the by-hand steps and makes the phone's key if it has none.
     private func showByHand() {
         copied = false
         byHand = true
@@ -429,7 +373,6 @@ struct OnboardingFlow: View {
         if keyLine == nil { check = .keyNotMade }
     }
 
-    /// One login with the key alone, after the user added it on the Mac.
     private func checkByHand() async {
         guard let host = draft.host, !busy else { return }
         busy = true
@@ -441,7 +384,6 @@ struct OnboardingFlow: View {
         go(.done)
     }
 
-    /// Saves the Mac without a key, when it has an address and a user name, and goes to Done.
     private func skipKey() {
         Self.forgetPassword(&password)
         if let host = draft.host { save(host) }
@@ -461,9 +403,6 @@ struct OnboardingFlow: View {
     }
 }
 
-/// The connect guide as a step flow (design 6.2): Is the Mac on, Turn on Remote Login, Find the
-/// Mac, Your Mac user name. The last step saves the Mac and makes it the one Sessions uses, so
-/// Add Mac on the empty Sessions page opens this flow too.
 struct ConnectFlow: View {
     var onClose: () -> Void
 
@@ -553,8 +492,6 @@ struct ConnectFlow: View {
     }
 }
 
-/// The Macs on this Wi-Fi as choice cards, or a field for an address. The search state is one
-/// calm sentence; a found Mac shows its name only, never its hostname.
 struct MacPicker: View {
     @Binding var draft: MacDraft
     var enteringAddress: Bool
@@ -594,7 +531,6 @@ struct MacPicker: View {
         .onChange(of: enteringAddress) { _, typing in
             if typing { draft.enter(address: address) } else { draft = MacDraft(username: draft.username) }
         }
-        // A picked Mac gets its hostname when Bonjour resolves it, after the tap.
         .onChange(of: finder.found) { _, found in
             if let name = draft.pickedName, let mac = found.first(where: { $0.name == name }) { draft.pick(mac) }
         }

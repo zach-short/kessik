@@ -13,7 +13,6 @@ def parse(answer, goal):
     verb, first, second = match.groups()
     if (verb in {"replace", "mark"}) != (second is not None):
         return None
-    # Only literal edit operands and labels explicitly present in the request.
     terms = re.findall("[A-Za-z]+", goal)
     if first not in terms or (verb == "replace" and second not in terms):
         return None

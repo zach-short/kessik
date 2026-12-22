@@ -39,7 +39,6 @@ final class ListAccountTests: XCTestCase {
         func label(_ text: String) -> XCUIElement {
             let predicate = NSPredicate(format: "label CONTAINS %@ AND identifier != 'debug.state'", text)
             let matches = app.descendants(matching: .any).matching(predicate)
-            // A draft button can combine its subject with the sender and body.
             if text == "Fixture reply" {
                 return matches.matching(NSPredicate(
                     format: "NOT (label CONTAINS %@) AND NOT (label CONTAINS %@)",

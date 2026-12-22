@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    // Older tab shells keep hidden pages mounted.
     @Entry var chatVisible = true
 }
 
@@ -54,8 +53,6 @@ final class ChatDelivery {
         status = receipt == nil ? "Thinking" : "Received by the Mac"
     }
 
-    /// Space the first few snapshots across the start of the turn. The
-    /// confirmed owner bubble needs no round trip. Keep the old steady rate.
     static func delay(step: Int, failures: Int) -> Duration {
         if failures > 0 { return .seconds(min(30, 1 << min(failures - 1, 5))) }
         return .milliseconds(300 * min(step, 5))
@@ -64,7 +61,6 @@ final class ChatDelivery {
     static func label(_ turn: Assistant.Turn?) -> String {
         guard let turn, turn.isRunning else { return "Waiting for a reply" }
         if turn.status == "queued" { return "Queued on the Mac" }
-        // Only fixed server activity codes. Never display a generated status.
         switch turn.activity {
         case "reading": return "Reading"
         case "checking": return "Checking"

@@ -16,7 +16,6 @@ final class CursorShapeTests: XCTestCase {
         XCTAssertEqual(Set(expected.map { "\($0.2)" }).count, CursorStyle.allCases.count)
     }
 
-    /// The default must look as the terminal did before the setting: SwiftTerm's own default.
     func testDefaultIsSwiftTermDefault() {
         XCTAssertEqual(CursorShape.block.style(blink: CursorShape.defaultBlink), TerminalOptions.default.cursorStyle)
     }

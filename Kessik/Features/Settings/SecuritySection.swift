@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings > Security: the SSH key and the saved passwords each open their own screen, and the
-/// app lock switch stays here (item 132). Turning the lock on or off asks for Face ID first, so the
 /// check works before the app depends on it, and so someone else holding the phone cannot turn it off.
 struct SecuritySection: View {
     @State private var lockOn = AppLock.isEnabled()
@@ -41,11 +39,9 @@ struct SecuritySection: View {
                 }
             }
         }
-        // A Face ID problem shows here, in place of the note.
         CalmFootnote(status ?? Self.note(lockOn: lockOn, home: Edition.current.hasAssistant, pageOn: pageOn))
     }
 
-    /// The note under the switch. About me and approvals are in Kessik Home only.
     static func note(lockOn: Bool, home: Bool, pageOn: Bool = false) -> String {
         let app = lockOn ? "Kessik locks at launch and after five minutes away."
             : "Kessik opens without a check. Keys and approvals can still require Face ID."
@@ -53,7 +49,6 @@ struct SecuritySection: View {
         return app + (pageOn ? " About me asks every time you open it." : " About me opens without a separate check.")
     }
 
-    /// The type of the key in use, or "None" when there is no key yet.
     private static func currentKeySummary() -> String {
         let kind = LoginKeyKind.current
         guard PhoneKey.publicLine(kind) != nil else { return "None" }
@@ -74,7 +69,6 @@ struct SecuritySection: View {
                     return
                 }
                 if on {
-                    // The prompt that turns the lock on is also its unlock, so the next login asks nothing.
                     try await lock.turnOn(reason: "Lock Kessik with Face ID")
                     UserDefaults.standard.set(true, forKey: SettingsKey.requireFaceID)
                     lockOn = true
@@ -85,7 +79,6 @@ struct SecuritySection: View {
                     lock.turnedOff()
                 }
             } catch LoginGate.Failure.canceled {
-                // The toggle stays as it was.
             } catch {
                 status = error.localizedDescription
             }
@@ -93,9 +86,6 @@ struct SecuritySection: View {
     }
 }
 
-/// Settings > Security > SSH key: the phone's ed25519 or Secure Enclave key. The key type, the key, its
-/// fingerprint and "Add to" stay in view. Copy, share, replace, import and delete are in the
-/// "Manage key" menu. An imported key, ed25519 or ECDSA, takes the ed25519 kind's place.
 private struct SSHKeyView: View {
     @Environment(MacLink.self) private var link
     @State private var kind = LoginKeyKind.current
@@ -228,7 +218,6 @@ private struct SSHKeyView: View {
     }
 }
 
-/// Settings > Passwords: the Keychain switch and the button that forgets every saved password.
 private struct PasswordsView: View {
     @AppStorage(SettingsKey.rememberPasswords) private var remember = true
     @State private var count = SavedPassword.count

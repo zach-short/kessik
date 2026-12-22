@@ -1,8 +1,6 @@
 import XCTest
 
 extension XCUIApplication {
-    /// One finger drag between two heights of the window, as fractions of it. A drag to a smaller
-    /// fraction scrolls the page down.
     func drag(fromY: CGFloat, toY: CGFloat) {
         let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: fromY))
         let end = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: toY))

@@ -4,7 +4,6 @@ import SafariServices
 import SwiftTerm
 import UniformTypeIdentifiers
 
-/// Full-screen terminal for one host: password prompt, live shell, and clear error states.
 struct TerminalScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -29,10 +28,8 @@ struct TerminalScreen: View {
     @State private var portText = ""
     @State private var forward: PortForward?
     @State private var showPreview = false
-    /// Shown in place of the state label while an upload or a forward starts.
     @State private var busy: String?
     @State private var toolError: String?
-    /// A Claude Code session opens as the reader. The choice stays for the next session.
     @AppStorage(SettingsKey.readerView) private var prefersReader = true
     @State private var feed = ReaderFeed()
     @State private var openInReader = false
@@ -47,9 +44,6 @@ struct TerminalScreen: View {
         tmuxName = nil
     }
 
-    /// Opens a shell on the Sessions tab's connection and types `command` into it. A tmux command
-    /// closes the terminal when tmux detaches, and after a drop Reconnect attaches to `tmuxName`
-    /// again. `title` goes in the status line.
     init(link: MacLink, command: String, title: String, tmuxName: String?, openInReader: Bool = false) {
         _openInReader = State(initialValue: openInReader)
         let session = SSHSession(link: link, startCommand: command, tmuxName: tmuxName)
@@ -62,11 +56,8 @@ struct TerminalScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             statusLine
-            // While Claude Code asks a question, its options take the replies' place.
             if showsReader {
-                // The reader draws the menu and the replies itself.
             } else if watch.showingSetup {
-                // Keep the full panel visible. Reply shortcuts can activate the wrong control.
             } else if let menu = watch.menu, session.state == .connected {
                 MenuOptionBar(menu: menu) { watch.choose($0) }
             } else if !store.snippets(.reply).isEmpty, session.state == .connected {
@@ -74,7 +65,6 @@ struct TerminalScreen: View {
             }
             ZStack {
                 Theme.background
-                // The terminal stays live under the reader: it keeps the session and reads the menu.
                 TerminalHostView(session: session, fontSize: fontSize, watch: watch) { composing = true }
                     .opacity(showsReader ? 0 : terminalOpacity)
                     .allowsHitTesting(!showsReader)
@@ -131,10 +121,7 @@ struct TerminalScreen: View {
             }
         }
         .onChange(of: session.state) { _, state in
-            // tmux detached or exited: go back to the session list.
             if state == .disconnected, !session.ownsClient { dismiss() }
-            // The terminal takes the keyboard only when it is live, so it never competes with
-            // the password field.
             if state == .connected { refocusTerminal() }
         }
         .sheet(isPresented: $composing, onDismiss: refocusTerminal) {
@@ -207,7 +194,6 @@ struct TerminalScreen: View {
             }
             Spacer(minLength: 0)
             if canRead { viewPicker }
-            // The tools need a live shell, so the menu shows only then.
             if session.state == .connected { toolsMenu }
         }
         .padding(.horizontal, Theme.Space.s)
@@ -216,7 +202,6 @@ struct TerminalScreen: View {
 
     // MARK: Reader
 
-    /// The reader needs a tmux session that runs Claude Code. A plain shell has no conversation.
     private var canRead: Bool {
         tmuxName != nil && session.state == .connected && feed.phase != .notClaude
     }
@@ -228,8 +213,6 @@ struct TerminalScreen: View {
         prefersReader = active
     }
 
-    /// Reader or Terminal, as two words side by side. At large text sizes one button names the
-    /// other view, so the title keeps its room.
     @ViewBuilder
     private var viewPicker: some View {
         if typeSize.isAccessibilitySize {
@@ -267,7 +250,6 @@ struct TerminalScreen: View {
     private var toolsMenu: some View {
         Menu {
             Button("Write a prompt", systemImage: "square.and.pencil") { composing = true }
-            // tmux holds the history, so search needs a tmux session.
             if tmuxName != nil {
                 Button("Search the scrollback", systemImage: "magnifyingglass") { searching = true }
             }
@@ -296,7 +278,6 @@ struct TerminalScreen: View {
         .disabled(session.state != .connected || busy != nil)
     }
 
-    /// The text goes in as one paste. Return, when asked for, follows after a pause, as for replies.
     private func paste(_ text: String, send: Bool) {
         watch.leaveHistory()
         let bracketed = watch.terminal?.getTerminal().bracketedPasteMode ?? false
@@ -308,7 +289,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Puts the image on the Mac and types its path, so it can go into the prompt.
     private func upload(_ item: PhotosPickerItem) {
         guard let client = session.sshClient else { return }
         busy = "Uploading…"
@@ -326,7 +306,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Puts a file from Files on the Mac as it is and types its path, like an image.
     private func upload(_ url: URL) {
         guard let client = session.sshClient else { return }
         busy = "Uploading…"
@@ -351,7 +330,6 @@ struct TerminalScreen: View {
         }
         guard let client = session.sshClient else { return }
         previewPort = port
-        // One forward at a time: the same port opens the browser again on the open forward.
         if let forward, forward.remotePort == port {
             showPreview = true
             return
@@ -370,7 +348,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// The reader has its own text field, so the terminal takes the keyboard only when it shows.
     private func refocusTerminal() {
         guard !showsReader else { return }
         DispatchQueue.main.async { _ = watch.terminal?.becomeFirstResponder() }
@@ -378,7 +355,6 @@ struct TerminalScreen: View {
 
     // MARK: Replies
 
-    /// One tap types a saved reply, such as "continue", into the shell or Claude session.
     private var replyBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.s) {
@@ -403,7 +379,6 @@ struct TerminalScreen: View {
     }
 
     private func type(_ snippet: Snippet) {
-        // A double tap would type the text twice before either Return.
         guard !typingReply else { return }
         typingReply = true
         watch.leaveHistory()
@@ -418,8 +393,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// One short line under the title. Nil when connected, and when the card in the middle
-    /// already says what went wrong.
     private var stateLabel: String? {
         switch session.state {
         case .needsPassword: "Enter the password to open the session."
@@ -429,7 +402,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// The last screen stays visible, dimmed, behind the reconnect card.
     private var terminalOpacity: Double {
         switch session.state {
         case .connected, .disconnected: 1
@@ -471,8 +443,6 @@ struct TerminalScreen: View {
         }
     }
 
-    /// The password card: the field, one filled button and a plain "Remember" switch. The
-    /// status line above it carries the sentence, and no user name or address shows.
     private var passwordCard: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -497,8 +467,6 @@ struct TerminalScreen: View {
         .onAppear { passwordFocused = true }
     }
 
-    /// One calm sentence, one filled button and one plain button. The sentence never holds a
-    /// hostname, an address or a raw error.
     private func messageCard(message: String, retry: String) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -528,7 +496,6 @@ struct TerminalScreen: View {
     }
 }
 
-/// The "Remember" switch under a password field: it saves the password in the Keychain.
 struct PasswordSaveToggle: View {
     @Binding var remember: Bool
 
@@ -541,7 +508,6 @@ struct PasswordSaveToggle: View {
     }
 }
 
-/// Safari inside the app. The app stays in the foreground, so iOS keeps the port forward open.
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 

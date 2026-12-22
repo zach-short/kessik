@@ -11,7 +11,6 @@ import NIOPosix
 /// tunnel's route carries. Every other host keeps the resolver: a public IPv4 address on such a
 /// network needs the NAT64 address.
 enum TailscaleSocket {
-    /// The address to connect to without the resolver, or nil to resolve `host` as usual.
     static func address(for host: String, port: Int) -> SocketAddress? {
         guard TailscaleAddress.isTailscale(host) else { return nil }
         return try? SocketAddress(ipAddress: host, port: port)
@@ -19,12 +18,10 @@ enum TailscaleSocket {
 }
 
 extension SSHClient {
-    /// `connect(to:)`, except that a Tailscale address skips the resolver. See `TailscaleSocket`.
     static func open(_ settings: SSHClientSettings) async throws -> SSHClient {
         guard let address = TailscaleSocket.address(for: settings.host, port: settings.port) else {
             return try await connect(to: settings)
         }
-        // Citadel's own bootstrap sets TCP_NODELAY too, so each keystroke goes out at once.
         let channel = try await ClientBootstrap(group: settings.group)
             .connectTimeout(settings.connectTimeout)
             .channelOption(ChannelOptions.socket(SocketOptionLevel(IPPROTO_TCP), TCP_NODELAY), value: 1)

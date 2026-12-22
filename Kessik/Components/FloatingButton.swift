@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// A small mark on a floating button or a tab: a dot, or a count.
 enum FloatingBadge: Equatable {
     case dot
     case count(Int)
 
-    /// The text in the badge. A dot has none, and a count over 99 shows as "99+".
     var text: String? {
         switch self {
         case .dot: nil
@@ -13,7 +11,6 @@ enum FloatingBadge: Equatable {
         }
     }
 
-    /// What VoiceOver reads after the button's own label.
     var accessibilityText: String {
         switch self {
         case .dot: "New"
@@ -21,12 +18,9 @@ enum FloatingBadge: Equatable {
         }
     }
 
-    /// A count of zero or less draws nothing, so a caller can pass its count as it is.
     static func from(count: Int) -> FloatingBadge? { count > 0 ? .count(count) : nil }
 }
 
-/// The floating surface under the round buttons, the pill tab bar and the pill composer: the
-/// system glass on iOS 26 and later, the regular system material before it. Colors come from `Theme`.
 struct FloatingSurface<S: Shape>: ViewModifier {
     var shape: S
 
@@ -43,19 +37,13 @@ struct FloatingSurface<S: Shape>: ViewModifier {
 }
 
 extension View {
-    /// Puts the view on the floating surface, clipped to `shape`.
     func floatingSurface<S: Shape>(in shape: S) -> some View { modifier(FloatingSurface(shape: shape)) }
 }
 
-/// A round floating button: a 44 pt circle on the floating surface with an SF Symbol or a custom
-/// view, an optional badge, and an accessibility label that the caller must supply. It knows
-/// nothing of the feature it opens.
 struct FloatingButton<Label: View>: View {
-    /// What VoiceOver reads. Required, because the button shows only an icon.
     let accessibilityLabel: String
     var tint: Color = Theme.textPrimary
     var badge: FloatingBadge?
-    /// True inside a `FloatingCapsule`, which draws the one surface for the whole group.
     var inCapsule = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
@@ -70,7 +58,6 @@ struct FloatingButton<Label: View>: View {
         self.label = label
     }
 
-    /// The circle grows a little with the text size, up to a limit, so the icon never clips.
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = FloatingButtonMetrics.diameter
 
     var body: some View {
@@ -90,13 +77,11 @@ struct FloatingButton<Label: View>: View {
         }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(badge?.accessibilityText ?? "")
-        // The icon keeps a capped size, so a long press shows the label large.
         .accessibilityShowsLargeContentViewer { Text(accessibilityLabel) }
     }
 }
 
 extension FloatingButton where Label == Image {
-    /// A round button with an SF Symbol.
     init(systemImage: String, accessibilityLabel: String, tint: Color = Theme.textPrimary,
          badge: FloatingBadge? = nil, inCapsule: Bool = false, action: @escaping () -> Void) {
         self.init(accessibilityLabel: accessibilityLabel, tint: tint, badge: badge, inCapsule: inCapsule,
@@ -104,8 +89,6 @@ extension FloatingButton where Label == Image {
     }
 }
 
-/// Several round buttons on one floating capsule, such as the Macs button and the avatar at the
-/// top right. Build the buttons inside it with `inCapsule: true`.
 struct FloatingCapsule<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -120,16 +103,12 @@ struct FloatingCapsule<Content: View>: View {
 }
 
 enum FloatingButtonMetrics {
-    /// The smallest hit area, and the size at the default text size.
     static let diameter: CGFloat = 44
-    /// The largest the circle grows at accessibility text sizes.
     static let maxDiameter: CGFloat = 60
 
     static func diameter(scaled: CGFloat) -> CGFloat { min(max(scaled, diameter), maxDiameter) }
 }
 
-/// The badge: a small neutral capsule, not the accent, which belongs to the one primary action
-/// and the selected tab.
 struct BadgeView: View {
     var badge: FloatingBadge
 
@@ -155,8 +134,6 @@ struct BadgeView: View {
     }
 }
 
-/// The press and the surface of a round button. On iOS 26 the system glass is interactive, so it
-/// gives the press and the shimmer itself; before that the button scales on the shared spring.
 private struct RoundButtonChrome: ViewModifier {
     var surface: Bool
 

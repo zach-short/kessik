@@ -1,8 +1,6 @@
 import Lottie
 import SwiftUI
 
-/// A key and a padlock with coral packets moving between them. Show it only while a login is in
-/// progress; it loops for as long as it is on screen.
 struct ConnectingAnimation: View {
     var body: some View {
         LottieView(animation: .named("connecting"))

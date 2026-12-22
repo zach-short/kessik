@@ -1,17 +1,5 @@
 import SwiftUI
 
-/// Earlier chats (item 130, scope section 3.3 (a)): the old plain chats, newest first, with a
-/// search. It opens from More in the drawer. The list comes from `earlier-convs`
-/// (home-server item 218), so Everything and the channels are never in it; a mini older than that
-/// refuses the verb, and the list is then the drawer's chats, as item 130 built it. A tap pushes the
-/// chat over Everything, read only (item 127). A swipe or the context menu deletes one chat through
-/// `ChatList.delete`, so the guards of item 110 (`beginDelete`, `endDelete`, and a chat being
-/// deleted never takes a send) still hold.
-///
-/// Item 176: the search reads the titles and, once a word is typed, the messages of each listed
-/// chat, newest chat first, through the same `conv` pages the chat itself reads. Each result shows
-/// the line that matched, its date and any spelling it matched loosely. Everything the page holds
-/// belongs to one Mac and login (`EarlierChatsModel`), so a switch clears it.
 struct EarlierChatsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -19,7 +7,6 @@ struct EarlierChatsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
-    /// Shows the chat with this id in the Chat tab, read only.
     var onOpen: (Int) -> Void
 
     @State private var query = ""
@@ -33,7 +20,6 @@ struct EarlierChatsView: View {
     }
     private var searching: Bool { !ChatRecall.terms(query).isEmpty }
 
-    /// What the message reader waits on: it reads one chat, and the next one starts it again.
     private struct ReadKey: Hashable {
         var account: AssistantListAccount
         var searching: Bool
@@ -112,15 +98,12 @@ struct EarlierChatsView: View {
             .font(.appFootnote).foregroundStyle(Theme.textSecondary).plainRow()
     }
 
-    /// The line under the results: how much of the history the search has read.
     nonisolated static func searchStatus(chats: Int, read: Int, pending: Int, unreadable: Int) -> String {
         if pending > 0 { return "Reading messages: \(read) of \(chats) chats so far. Titles of all \(chats) are searched." }
         if unreadable > 0 { return "Searched the messages of \(read) chats. \(unreadable) could not be read; their titles were searched." }
         return "Searched the titles and messages of \(chats) chats."
     }
 
-    /// Reads the earlier chats. A refusal (a mini older than home-server item 218) keeps the
-    /// drawer's chats; any other failure keeps what is shown.
     private func readEarlier() async {
         let account = account, user = user
         reading = true
@@ -141,7 +124,6 @@ struct EarlierChatsView: View {
         }
     }
 
-    /// Reads one chat's messages for the search: the newest pages, as the chat reads them.
     private func readMessages(of conv: Assistant.Conversation) async {
         let account = account, user = user
         guard let mac = store.activeMac else { return }
@@ -221,7 +203,6 @@ struct EarlierChatsView: View {
         return parts.joined(separator: ", ")
     }
 
-    /// The row leaves at once. Only a delete the mini confirmed keeps it out; a failed one comes back.
     private func delete(_ id: Int) {
         let account = account
         withAnimation { model.beginDelete(id, from: account) }
@@ -242,8 +223,6 @@ struct EarlierChatsView: View {
     }
 }
 
-/// One search result (item 176): the title and date, then the line that matched with the found
-/// words in bold, where it was said, and any word matched by a near spelling or not found.
 struct RecallRow: View {
     var hit: ChatRecall.Hit
 
@@ -278,7 +257,6 @@ struct RecallRow: View {
         .contentShape(Rectangle())
     }
 
-    /// Where the words were found.
     nonisolated static func place(_ place: ChatRecall.Place) -> String {
         switch place {
         case .title: "Found in the title"
@@ -288,14 +266,12 @@ struct RecallRow: View {
         }
     }
 
-    /// Near spellings and missing words, said plainly.
     nonisolated static func note(_ hit: ChatRecall.Hit) -> String? {
         var parts = hit.near.map { "\"\($0.typed)\" matched \"\($0.found)\"" }
         if !hit.missing.isEmpty { parts.append("Not found: " + hit.missing.joined(separator: ", ")) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
 
-    /// The excerpt with each matched word in bold.
     nonisolated static func marked(_ text: String, words: [String]) -> AttributedString {
         var out = AttributedString(text)
         for word in words {
@@ -312,19 +288,9 @@ struct RecallRow: View {
 
 // MARK: - Finding an earlier chat (item 176)
 
-/// The search of Earlier chats (item 176). The owner remembers a few words of a decision, perhaps
-/// misspelled, and not the title. Every typed word that is not a filler word must appear in the
-/// chat's title or messages, as typed, as the start of a word or, for a word of five letters or
-/// more, within one slip (two from eight letters). With three or more words, one may be missing.
-/// The chat whose single message holds the most of the words comes first, so duplicated titles
-/// and shared opening words do not decide the order. Each hit carries the line that matched.
-/// A typed number (item 190) matches the same number written as digits or as words, cardinal or
-/// ordinal, as a whole word only: 4 is "four", never the 4 in "v4.2", "24" or "fourteen".
 enum ChatRecall {
-    /// The most pages of one chat the search reads: 4 pages of 150, the newest 600 messages.
     static let pageLimit = 4
 
-    /// One message, as the search reads it. Its words are folded once, when it is read.
     struct Line: Equatable {
         var id: Int
         var mine: Bool
@@ -345,15 +311,12 @@ enum ChatRecall {
         }
     }
 
-    /// Where the words matched.
     enum Place: Equatable {
         case title
-        /// The last message, as the list gives it, before the messages are read.
         case preview
         case message(id: Int, mine: Bool, at: String)
     }
 
-    /// A typed word that matched a different spelling in the chat.
     struct Near: Equatable {
         var typed: String
         var found: String
@@ -362,12 +325,9 @@ enum ChatRecall {
     struct Hit: Identifiable, Equatable {
         var conv: Assistant.Conversation
         var place: Place
-        /// The matching line, cut to the part around the words.
         var excerpt: String
-        /// The chat's own words that matched, folded, to mark in the excerpt.
         var words: [String]
         var near: [Near]
-        /// Typed words the chat does not hold.
         var missing: [String]
         var id: Int { conv.id }
     }
@@ -379,9 +339,6 @@ enum ChatRecall {
         "talk", "talked",
     ]
 
-    /// Lowercased, accents removed, split at anything that is not a letter or a digit.
-    /// A point, comma or colon between two digits stays inside the word ("4.2", "1,200", "15:30"), so a
-    /// version, a decimal or a time is one token and its digits are not numbers of their own. "twenty one" is one word.
     static func words(_ text: String) -> [String] {
         let chars = Array(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased())
         var out: [String] = []
@@ -402,10 +359,6 @@ enum ChatRecall {
 
     // MARK: Numbers (item 190)
 
-    /// Every spelling of the numbers a remembered word can stand for: cardinals 0 to 100 and the
-    /// ordinals first to thirty-first, as words, as digits and as "1st" forms. The key tells the
-    /// number and whether it is a cardinal ("c4") or an ordinal ("o4"), so "4" meets "four" and
-    /// "4th" meets "fourth", and "4" never meets "fourth".
     private static let numberKeys: [String: String] = {
         let units = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                      "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
@@ -429,7 +382,6 @@ enum ChatRecall {
         return table
     }()
 
-    /// Words that may be the first half of a two-word number.
     private static let numberStarts: Set<String> = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "one"]
 
     private static func joinNumbers(_ words: [String]) -> [String] {
@@ -448,8 +400,6 @@ enum ChatRecall {
         return out
     }
 
-    /// The number a whole word stands for, or nil. "4", "four", "4th" and "fourth" are numbers;
-    /// "v4.2", "2026", "24" (as 2 or 4), "fourteen" (as 4) and "007" are not what they contain.
     static func numberKey(_ word: String) -> String? {
         if let key = numberKeys[word] { return key }
         guard let first = word.first, first.isASCII, first.isNumber else { return nil }
@@ -462,9 +412,6 @@ enum ChatRecall {
         return rest == suffix ? "o\(n)" : nil
     }
 
-    /// What a typed word means as a number: itself, or one near spelling of one number word
-    /// ("fouth" is fourth). A word of under five letters is never read as a near number, so "for"
-    /// stays "for".
     private enum Number: Equatable {
         case exact(String)
         case near(String)
@@ -484,7 +431,6 @@ enum ChatRecall {
         return nearest.count == 1 ? nearest.first.map { .near($0) } : nil
     }
 
-    /// The typed words the search looks for: filler words dropped, unless nothing else was typed.
     static func terms(_ query: String) -> [String] {
         var seen = Set<String>()
         let all = words(query).filter { seen.insert($0).inserted }
@@ -504,7 +450,6 @@ enum ChatRecall {
     private static func kind(_ term: String, _ word: String, _ number: Number?) -> Kind? {
         switch number {
         case .exact(let key)?:
-            // A number matches the whole number, written either way, and nothing longer.
             return word == term || numberKey(word) == key ? .exact : nil
         case .near(let key)?:
             if numberKey(word) == key { return .near }
@@ -522,7 +467,6 @@ enum ChatRecall {
         return distance(Array(term), Array(word), limit: budget) <= budget ? .near : nil
     }
 
-    /// Edit distance with swaps of neighbors counted once; stops early past `limit`.
     static func distance(_ a: [Character], _ b: [Character], limit: Int) -> Int {
         if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
         var before = [Int](repeating: 0, count: b.count + 1)
@@ -544,7 +488,6 @@ enum ChatRecall {
         return previous[b.count]
     }
 
-    /// One place's match: per term, the best kind and the word it matched.
     private struct Unit {
         var place: Place
         var text: String
@@ -565,8 +508,6 @@ enum ChatRecall {
         return Unit(place: place, text: text, found: found)
     }
 
-    /// The chats that hold the typed words, best first. `bodies` holds the messages read so far, by
-    /// chat; a chat without them is searched by its title and last message.
     static func search(_ convs: [Assistant.Conversation], bodies: [Int: [Line]], query: String) -> [Hit] {
         let terms = terms(query)
         guard !terms.isEmpty else { return [] }
@@ -587,8 +528,6 @@ enum ChatRecall {
             }
             let covered = best.count
             guard covered == terms.count || (terms.count >= 3 && covered >= terms.count - 1) else { continue }
-            // The single place holding the most words, then the best spelled; a message wins a tie
-            // with the title, since titles repeat; the newer message wins among messages.
             let lead = units.enumerated().max { a, b in
                 (a.element.found.count, a.element.quality, a.offset) < (b.element.found.count, b.element.quality, b.offset)
             }!.element
@@ -614,7 +553,6 @@ enum ChatRecall {
         return ranked.map(\.hit)
     }
 
-    /// The part of a line around its first matched word: up to 40 characters before and 160 in all.
     static func excerpt(_ text: String, around words: [String]) -> String {
         let flat = text.replacingOccurrences(of: "\n", with: " ")
         let first = words.compactMap { flat.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }
@@ -629,10 +567,6 @@ enum ChatRecall {
     }
 }
 
-/// What Earlier chats holds for one account (item 176). The list, the messages read for the
-/// search and the chats being deleted all belong to the account they were read for: a reply that
-/// arrives after a switch is dropped, a deleted chat never shows again, and a chat whose messages
-/// changed since they were read is searched by its title and last message until it is read again.
 struct EarlierChatsModel {
     private struct Body {
         var updatedAt: String
@@ -640,7 +574,6 @@ struct EarlierChatsModel {
     }
 
     private(set) var account: AssistantListAccount
-    /// The list `earlier-convs` gave. Nil until it came, or from a mini older than item 218.
     private(set) var earlier: [Assistant.Conversation]?
     private var deleting: Set<Int> = []
     private var gone: Set<Int> = []
@@ -649,13 +582,11 @@ struct EarlierChatsModel {
 
     init(account: AssistantListAccount) { self.account = account }
 
-    /// A different Mac or login: nothing of the last one is kept.
     mutating func switchTo(_ account: AssistantListAccount) {
         guard account != self.account else { return }
         self = EarlierChatsModel(account: account)
     }
 
-    /// The list for `account`; nil when the mini refused the verb.
     mutating func accept(list: [Assistant.Conversation]?, from account: AssistantListAccount) {
         guard account == self.account else { return }
         earlier = list
@@ -677,7 +608,6 @@ struct EarlierChatsModel {
         deleting.insert(id)
     }
 
-    /// The mini answered: a deleted chat stays out of view until Undo; a failed one comes back.
     mutating func endDelete(_ id: Int, deleted: Bool, from account: AssistantListAccount) {
         guard account == self.account else { return }
         deleting.remove(id)
@@ -692,14 +622,11 @@ struct EarlierChatsModel {
         gone.subtract(ids)
     }
 
-    /// The chats on screen, newest first. `fallback` is the drawer's list, used only from a mini that
-    /// refused `earlier-convs`, and only when it was read for this account.
     func list(fallback: [Assistant.Conversation], fallbackAccount: AssistantListAccount?) -> [Assistant.Conversation] {
         let source = earlier ?? (fallbackAccount == account ? fallback : [])
         return ChatRecall.newestFirst(source.filter { $0.deletedAt == nil && !deleting.contains($0.id) && !gone.contains($0.id) })
     }
 
-    /// The messages read for each listed chat that has not changed since.
     func fresh(_ convs: [Assistant.Conversation]) -> [Int: [ChatRecall.Line]] {
         var out: [Int: [ChatRecall.Line]] = [:]
         for conv in convs {
@@ -708,7 +635,6 @@ struct EarlierChatsModel {
         return out
     }
 
-    /// The next listed chat whose messages the search still needs, newest first.
     func nextToRead(_ convs: [Assistant.Conversation]) -> Assistant.Conversation? {
         convs.first { bodies[$0.id]?.updatedAt != $0.updatedAt && !unreadable.contains($0.id) }
     }
@@ -719,7 +645,6 @@ struct EarlierChatsModel {
 }
 
 extension ChatRecall {
-    /// Newest first, each date read once (`ChatList.recents` reads the dates at every comparison).
     static func newestFirst(_ convs: [Assistant.Conversation]) -> [Assistant.Conversation] {
         let f = ISO8601DateFormatter()
         return convs.map { ($0, f.date(from: $0.updatedAt)) }.sorted { a, b in

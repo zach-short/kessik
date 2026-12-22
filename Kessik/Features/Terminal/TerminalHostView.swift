@@ -2,9 +2,7 @@ import SwiftUI
 import SwiftTerm
 import UIKit
 
-/// SwiftTerm's UIKit view, wired to an `SSHSession`.
 struct TerminalHostView: UIViewRepresentable {
-    /// Text sizes in points that pinch allows. The Settings stepper uses the same range.
     static let fontSizes: ClosedRange<CGFloat> = 9...24
 
     let session: SSHSession
@@ -13,16 +11,12 @@ struct TerminalHostView: UIViewRepresentable {
     let onCompose: () -> Void
     @AppStorage(SettingsKey.monoFont) private var fontFamily = MonoFont.defaultFamily
     @AppStorage(SettingsKey.terminalPalette) private var paletteID = TerminalPalette.defaultID
-    /// Read so the colors update when an imported palette is deleted.
     @AppStorage(CustomPalettes.key) private var customPalettes = Data()
     @AppStorage(SettingsKey.cursorShape) private var cursorShape = CursorShape.block.rawValue
     @AppStorage(SettingsKey.cursorBlink) private var cursorBlink = CursorShape.defaultBlink
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppStore.self) private var store
 
-    /// The palette's colors for the app theme in use. Only Default changes with the theme. The
-    /// Mac's own palette wins over the one in Settings. The Mac is read from the store, so an edit
-    /// in Settings reaches a terminal that is open.
     private var paletteColors: TerminalPalette.Colors {
         let host = store.hosts.first { $0.id == session.host.id } ?? session.host
         let available = TerminalPalette.all + CustomPalettes.decode(customPalettes)
@@ -59,7 +53,6 @@ struct TerminalHostView: UIViewRepresentable {
             view?.feed(byteArray: bytes)
             watch?.screenChanged()
         }
-        // TerminalScreen focuses the view when the session connects.
         return view
     }
 
@@ -83,12 +76,9 @@ struct TerminalHostView: UIViewRepresentable {
         let session: SSHSession
         let watch: ScreenWatch
         var scroller: WheelScroller?
-        /// The family the view draws with now, as stored in Settings.
         private(set) var family = ""
         private var pinchStartSize: CGFloat = 0
-        /// The colors the view draws with now.
         private(set) var palette: TerminalPalette.Colors?
-        /// The cursor style picked in Settings when the view last took it.
         private(set) var cursorStyle: CursorStyle?
 
         init(session: SSHSession, watch: ScreenWatch) {
@@ -96,7 +86,6 @@ struct TerminalHostView: UIViewRepresentable {
             self.watch = watch
         }
 
-        /// Gives SwiftTerm all four faces, so bold and italic text use the same family.
         func setFont(on view: TerminalView, family: String, size: CGFloat) {
             let font = MonoFont.named(family)
             view.setFonts(normal: font.uiFont(size: size),
@@ -119,7 +108,6 @@ struct TerminalHostView: UIViewRepresentable {
                 SwiftTerm.Color(red8: UInt16($0.red), green8: UInt16($0.green), blue8: UInt16($0.blue))
             })
             if colors.cursor == colors.foreground {
-                // SwiftTerm's default cursor is the text color and swaps with it in reverse video.
                 view.setCursorColor(source: view.getTerminal(), color: nil, textColor: nil)
             } else {
                 view.caretColor = UIColor(hex: colors.cursor)
@@ -134,8 +122,6 @@ struct TerminalHostView: UIViewRepresentable {
             cursorStyle = style
         }
 
-        /// Steps the text size in whole points, so the shell gets a resize only when the size
-        /// changes, not on every frame of the pinch. Saves it for Settings and the next terminal.
         @objc func pinch(_ gesture: UIPinchGestureRecognizer) {
             guard let view = gesture.view as? TerminalView else { return }
             switch gesture.state {
@@ -154,7 +140,6 @@ struct TerminalHostView: UIViewRepresentable {
 
         func send(source: TerminalView, data: ArraySlice<UInt8>) {
             MainActor.assumeIsolated {
-                // A typed key while tmux shows its history goes to the program, not to tmux.
                 if scroller?.isSending != true { watch.leaveHistory() }
                 session.send(Array(data))
             }
@@ -195,7 +180,6 @@ struct TerminalHostView: UIViewRepresentable {
 final class AltScreenTerminalView: TerminalView {
     override func bufferActivated(source: Terminal) {
         if source.isCurrentBufferAlternate {
-            // Sets the limit back to the row count. The cursor and scroll region stay as they are.
             source.buffer.changeHistorySize(nil)
         }
         super.bufferActivated(source: source)
@@ -203,7 +187,6 @@ final class AltScreenTerminalView: TerminalView {
 }
 
 private extension UIColor {
-    /// A palette hex string. The palette tests check that every one parses.
     convenience init(hex: String) {
         let rgb = RGB8(hex: hex) ?? RGB8(red: 0, green: 0, blue: 0)
         self.init(red: CGFloat(rgb.red) / 255, green: CGFloat(rgb.green) / 255,

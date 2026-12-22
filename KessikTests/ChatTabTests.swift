@@ -2,7 +2,6 @@ import SwiftUI
 import XCTest
 @testable import Kessik
 
-/// Item 130: the drawer's Everything row shows the primary thread, and every place has its color.
 @MainActor
 final class ChatDrawerTests: XCTestCase {
     private let macA = UUID()
@@ -60,14 +59,12 @@ final class ChatDrawerTests: XCTestCase {
         state.openPrimary([], mac: macA)
         XCTAssertNil(state.shown.convID)
         XCTAssertEqual(state.shown.instance, instance)
-        // Another Mac gets its own empty chat.
         state.openPrimary([], mac: macB)
         XCTAssertNil(state.shown.convID)
         XCTAssertEqual(state.shown.mac, macB)
         XCTAssertNotEqual(state.shown.instance, instance)
     }
 
-    /// Item 110's guard: a chat being deleted is never the primary, so a send never reaches it.
     func testEverythingSkipsAChatBeingDeleted() {
         var state = ChatTabState(mac: macA)
         state.beginDelete([2], mac: macA)
@@ -80,14 +77,12 @@ final class ChatDrawerTests: XCTestCase {
         XCTAssertEqual(state.shown.convID, 2)
     }
 
-    /// The projects are the repo names, sorted without case.
     func testProjectsAreTheRepoNamesSorted() {
         let parsed = [["name": "sandbox", "path": "/a/sandbox"], ["name": "Kessik", "path": "/a/Kessik"],
                       ["name": "home-server", "path": "/a/home-server"], ["path": "/a/no-name"]]
         XCTAssertEqual(ChatList.repoNames(parsed), ["home-server", "Kessik", "sandbox"])
     }
 
-    /// At most eight projects, then "All projects".
     func testTheDrawerListsEightProjectsThenAllProjects() {
         let three = ["a", "b", "c"]
         XCTAssertEqual(ChatList.drawerProjects(three).shown, three)
@@ -101,13 +96,10 @@ final class ChatDrawerTests: XCTestCase {
         XCTAssertTrue(ChatList.drawerProjects([]).shown.isEmpty)
     }
 
-    /// Two requests for the same project are not equal, so the Tasks tab applies the second too.
     func testEachTasksRequestIsNew() {
         XCTAssertNotEqual(TasksGroupRequest(repo: "kessik"), TasksGroupRequest(repo: "kessik"))
     }
 
-    /// The three places the drawer shows have three different colors, and none is the gray of
-    /// plain text.
     func testThePlacesHaveTheirOwnColors() {
         let tints = [ShellPlace.drafts, .aboutMe, .sessions].map { UIColor(DrawerTint.of($0)) }
         XCTAssertEqual(Set(tints.map(\.description)).count, 3)
@@ -118,9 +110,6 @@ final class ChatDrawerTests: XCTestCase {
     }
 }
 
-/// Item 127: the Chat tab is Everything, the one primary thread. It opens by the mini's `primary`
-/// id, a send names Everything or null and never an earlier chat, the chat pages 150 at a time, an
-/// earlier chat is read only, and a mini older than home-server item 218 keeps item 130's rule.
 @MainActor
 final class PrimaryThreadTests: XCTestCase {
     private let macA = UUID()
@@ -134,7 +123,6 @@ final class PrimaryThreadTests: XCTestCase {
         Assistant.Message(id: id, role: "assistant", text: "Hello", cardId: nil, createdAt: "2026-12-11T10:00:00Z", card: nil)
     }
 
-    /// Everything (id 3) is not the newest chat here; it still opens, by its id.
     private var convs: [Assistant.Conversation] {
         [conv(3, "Everything", "2026-12-01T10:00:00Z"), conv(8, "Earlier", "2026-12-09T10:00:00Z")]
     }
@@ -146,14 +134,11 @@ final class PrimaryThreadTests: XCTestCase {
         state.openPrimary(convs, primary: 3, mac: macA)
         XCTAssertEqual(state.shown.convID, 3)
         XCTAssertTrue(state.path.isEmpty)
-        // Everything on screen keeps its screen.
         let instance = state.shown.instance
         state.openPrimary(convs, primary: 3, mac: macA)
         XCTAssertEqual(state.shown.instance, instance)
     }
 
-    /// The first load puts Everything at the root. An empty root takes the id in place, so a send
-    /// already aimed at it still lands; a stand-in chat at the root gives way.
     func testTheFirstLoadShowsEverything() {
         var state = ChatTabState(mac: macA)
         let aimed = state.aimSend(activeMac: macA)
@@ -166,14 +151,11 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(other.shown.convID, 8)
         other.openNewest(convs, primary: 3, mac: macA)
         XCTAssertEqual(other.shown.convID, 3)
-        // Another Mac gets its own Everything.
         other.openPrimary([], primary: 1, mac: macB)
         XCTAssertEqual(other.shown.convID, 1)
         XCTAssertEqual(other.shown.mac, macB)
     }
 
-    /// A send names Everything, or null when the mini has not named it yet. It never names an
-    /// earlier chat, even when one is on screen.
     func testASendUsesNullOrThePrimaryAndNeverAnEarlierChat() {
         XCTAssertEqual(ChatOutbox.sendConv(shown: 3, primary: 3), 3)
         XCTAssertEqual(ChatOutbox.sendConv(shown: 8, primary: 3), 3)
@@ -184,8 +166,6 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(ChatOutbox.sendPayload("hi", shown: 8, primary: 3)["conv"] as? Int, 3)
     }
 
-    /// An earlier chat is pushed over Everything. A send closes it and goes to Everything at the
-    /// root, never to the earlier chat.
     func testAnEarlierChatNeverTakesASend() {
         var state = ChatTabState(mac: macA)
         state.openPrimary(convs, primary: 3, mac: macA)
@@ -200,13 +180,11 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertTrue(state.path.isEmpty)
         XCTAssertNil(outbox.take(for: pushed.instance))
         XCTAssertEqual(outbox.take(for: root), "hello")
-        // A chat being deleted is not opened.
         state.beginDelete([8], mac: macA)
         state.openEarlier(conv: 8, mac: macA)
         XCTAssertTrue(state.path.isEmpty)
     }
 
-    /// An earlier chat has no chat box: the box steps aside, and the chat is read only.
     func testAnEarlierChatHasNoComposer() {
         XCTAssertTrue(AssistantRoute.chat(ChatTarget(convID: 8, mac: macA)).hidesSharedBox)
         XCTAssertTrue(ChatView.isReadOnly(earlier: true, replyReadOnly: nil))
@@ -216,7 +194,6 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(ChatOutbox.earlierLine, "This is an earlier chat. Send your message in Everything.")
     }
 
-    /// The fixed refusals show as they are, and the text goes back into the box.
     func testTheFixedRefusalsKeepTheDraft() {
         for fixed in [ChatOutbox.earlierReadOnly, ChatOutbox.channelReadOnly] {
             let outbox = ChatOutbox()
@@ -231,8 +208,6 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(outbox.draft, "")
     }
 
-    /// The first page is the newest 150; each older page asks for `before` the cursor the mini
-    /// gave (the oldest id loaded), and paging stops when `older` is null.
     func testPagingAsksBeforeTheOldestAndStopsAtTheEnd() throws {
         let first = ChatPaging.first(conv: 3)
         XCTAssertEqual(first.numbers, [3, 0])
@@ -253,7 +228,6 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertNil(ChatPaging.older(conv: 3, cursor: last.older))
     }
 
-    /// An older page goes above, once; the newest page read again keeps the older pages above it.
     func testPagesJoinInOrder() {
         let loaded = [message(151), message(152)]
         XCTAssertEqual(ChatPaging.prepend([message(150), message(151)], to: loaded).map(\.id), [150, 151, 152])
@@ -262,8 +236,6 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertEqual(ChatPaging.replaceNewest([], in: loaded).map(\.id), [151, 152])
     }
 
-    /// A mini older than home-server item 218: `convs` names no primary, so Everything is the
-    /// newest chat (item 130's stand-in), and a send names the chat on screen as before.
     func testAnOldMiniKeepsTheStandInRule() throws {
         let reply = try AssistantLink.decode(AssistantReply.ConvList.self,
                                              from: #"{"ok": true, "convs": [{"id": 8, "title": "A", "updated_at": "2026-12-09T10:00:00Z", "last": null}]}"#)
@@ -281,9 +253,7 @@ final class PrimaryThreadTests: XCTestCase {
         XCTAssertTrue(AssistantRequest.verbs.contains("earlier-convs"))
     }
 
-    /// A move of the chat box scrolls the chat down only for an owner within the slack of the end.
     func testDistanceToEndCountsTheBottomMargin() {
-        // 1000 points of chat, 600 points shown, 100 points of margin under the box.
         XCTAssertEqual(ChatView.distanceToEnd(offset: 500, container: 600, content: 1000, bottom: 100), 0)
         XCTAssertEqual(ChatView.distanceToEnd(offset: 300, container: 600, content: 1000, bottom: 100), 200)
         XCTAssertLessThanOrEqual(ChatView.distanceToEnd(offset: 450, container: 600, content: 1000, bottom: 100), ChatView.endSlack)
@@ -536,8 +506,6 @@ final class ProjectQuestionTests: XCTestCase {
     }
 }
 
-/// Item 161: a frozen evening of loose follow-ups. The expected destinations live only in this
-/// file and never reach the router, which sees the text, the jobs, the chat and its own past picks.
 @MainActor
 final class LooseTaskWorkloadTests: XCTestCase {
     enum Destination: Equatable {
@@ -576,7 +544,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
                        status: job.status, lastEvent: job.lastEvent, archivedAt: job.archivedAt)
     }
 
-    /// Yesterday's requests, in the owner's own words, each followed by its task card.
     static var history: [Assistant.Message] {
         let said = [(41, "can you start the login change in kessik"), (57, "do the same token thing on home server"),
                     (63, "add dark mode to settings in kessik"), (70, "update the pricing copy on the site"),
@@ -592,7 +559,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         return result
     }
 
-    /// The frozen evening. Each pick feeds the next question, as on the phone.
     static let evening: [String] = [
         "did the auth fix pass?",
         "did it pass the checks?",
@@ -612,7 +578,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         "did the api one finish?",
     ]
 
-    /// Hidden from every router: only the scorer reads it.
     private static let expected: [Destination] = [
         .choice([41, 57]), .task(41), .task(57), .task(63), .task(70), .task(70), .task(41), .chat, .chat,
         .task(75), .chat, .task(63), .task(63), .chat, .task(57), .task(57),
@@ -625,8 +590,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         var description: String { "wrong=\(wrong) avoidable=\(avoidable) numbersNeeded=\(numbersNeeded)" }
     }
 
-    /// One avoidable turn for every extra step the owner must take: re-asking with a number,
-    /// tapping a choice that should not have been needed, or backing out of a wrong page.
     static func score(_ router: Router, questions: [String] = evening, answers: [Destination]? = nil,
                       jobs: [Assistant.Job]? = nil) -> Score {
         let answers = answers ?? expected
@@ -669,7 +632,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         return score
     }
 
-    /// The phone before item 161: only a numbered question opens a task.
     static let baseline: Router = { text, context in
         if let request = NamedWorkerRequest(text), request.question != nil,
            let job = request.resolve(context.jobs, messages: context.messages, root: true) {
@@ -683,7 +645,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         return .chat
     }
 
-    /// A plausible shortcut: open the first job that shares any word with the question.
     static let naive: Router = { text, context in
         let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 })
         let hit = context.jobs.first { job in
@@ -704,7 +665,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         print("LOOSE161 naive \(naive)")
     }
 
-    /// The phone after item 161, in the order `ChatView.sendPending` tries each reading.
     static let current: Router = { text, context in
         if let request = NamedWorkerRequest(text) {
             guard request.question != nil,
@@ -762,7 +722,6 @@ final class LooseTaskWorkloadTests: XCTestCase {
         XCTAssertEqual(route("did the login change pass?", jobs: jobs), .task(41))
         jobs[0].id = 44
         jobs[0].session = "job-44"
-        // The task the chat discussed is gone, and yesterday's card names a different worker.
         XCTAssertEqual(route("did it pass?", jobs: jobs, last: 41), .chat)
         XCTAssertEqual(route("did the login change pass?", jobs: jobs), .choice([44, 57]))
         XCTAssertEqual(route("did task 41 pass", jobs: jobs), .chat)
@@ -805,13 +764,10 @@ final class LooseTaskWorkloadTests: XCTestCase {
     }
 }
 
-/// Item 161, fix round 1. A word that names work is never read as a progress word, and a question
-/// that left a word unexplained never falls back to the task discussed last.
 @MainActor
 final class LooseTaskWordTests: XCTestCase {
     typealias Destination = LooseTaskWorkloadTests.Destination
 
-    /// The frozen jobs plus two disposable tasks whose names look like progress words.
     static var jobs: [Assistant.Job] {
         LooseTaskWorkloadTests.jobs + [
             LooseTaskWorkloadTests.job(90, "kessik", "Add stack trace to crash reports", "started", "started"),
@@ -826,7 +782,6 @@ final class LooseTaskWordTests: XCTestCase {
                                                    active: active, last: last))
     }
 
-    /// B1: each of these silently opened #41, the task discussed last.
     func testAWordThatNamesWorkIsNeverReadAsProgress() {
         XCTAssertEqual(route("did the stack fix land?", jobs: Self.jobs), .task(90))
         XCTAssertEqual(route("did the stack fix land?"), .chat)
@@ -882,7 +837,6 @@ final class LooseTaskWordTests: XCTestCase {
         XCTAssertEqual(result.wrong, [])
     }
 
-    /// The phone's own route, as ChatView runs it after the numbered, board and lookup readings.
     static let phone: LooseTaskWorkloadTests.Router = { text, context in
         if NamedWorkerRequest(text) != nil || ProjectReadIntent.mentionsBoard(text) || BoardAdvice.requested(text)
             || ChatTaskLookup(text) != nil || ChatTaskClose.requested(text) {
@@ -896,7 +850,6 @@ final class LooseTaskWordTests: XCTestCase {
         }
     }
 
-    /// N2: the frozen evening, scored through the route ChatView performs.
     func testThePhoneRouteScoresTheFrozenEvening() {
         let score = LooseTaskWorkloadTests.score(Self.phone)
         print("LOOSE161 phone \(score)")
@@ -904,7 +857,6 @@ final class LooseTaskWordTests: XCTestCase {
         XCTAssertEqual(Self.scoreProbes(Self.phone).wrong, [])
     }
 
-    /// N2: a resolved question opens the read-only discussion; nothing else can open a task.
     func testAResolvedQuestionOpensTaskAskNeverTheWorker() {
         let jobs = LooseTaskWorkloadTests.jobs, history = LooseTaskWorkloadTests.history
         let job41 = jobs.first { $0.id == 41 }!
@@ -921,8 +873,6 @@ final class LooseTaskWordTests: XCTestCase {
         XCTAssertEqual(route("did the parsing fix pass?"), .chat)
     }
 
-    /// N2: ChatView performs the route as given. The worker's thread is not reachable from a loose
-    /// question or from the choice it offers.
     func testChatOpensOnlyTheReadOnlyDiscussionForALooseQuestion() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
@@ -941,11 +891,9 @@ final class LooseTaskWordTests: XCTestCase {
             }
         }
         XCTAssertTrue(body("askLoose").contains("case .taskAsk(let job):\n            openDiscussion(job,"))
-        // N1: the board read last is kept for the tie before the board state is cleared.
         XCTAssertTrue(text.contains("let boardRead = boardProject\n        boardAdvice = nil\n        boardProject = nil"))
     }
 
-    /// N1: with no task discussed since, the board read last breaks a tie; a discussed task wins.
     func testTheBoardReadLastBreaksATie() {
         let jobs = LooseTaskWorkloadTests.jobs, history = LooseTaskWorkloadTests.history
         func route(last: Int?, board: String?) -> LooseTaskRoute {
@@ -958,7 +906,6 @@ final class LooseTaskWordTests: XCTestCase {
         XCTAssertEqual(route(last: 63, board: "home-server"), .taskAsk(jobs.first { $0.id == 41 }!))
     }
 
-    /// N3: a tapped choice opens only if a fresh read shows the same current task.
     func testAChosenTaskIsCheckedAgainstAFreshRead() {
         let offered = LooseTaskWorkloadTests.jobs.filter { [41, 57].contains($0.id) }
         var fresh = LooseTaskWorkloadTests.jobs
@@ -973,11 +920,6 @@ final class LooseTaskWordTests: XCTestCase {
     }
 }
 
-/// Item 187: a task number and the title words that point to different tasks. The owner decided
-/// on 2026-12-15 to be offered both. The questions and the expected destinations were frozen
-/// before the router changed and are kept apart: only the scorer reads `expected`. Each question
-/// is asked fresh, with no task discussed and no board read, against the sample jobs of the
-/// `sampleTasks` and `sameTitleTasks` fixtures and the chat that made their cards.
 @MainActor
 final class NumberAgainstTitleTests: XCTestCase {
     typealias Destination = LooseTaskWorkloadTests.Destination
@@ -998,7 +940,6 @@ final class NumberAgainstTitleTests: XCTestCase {
                 job(93, "sample-app", "Rotate the build log every week", "finished", "stop", true)]
     }
 
-    /// The fixtures' chat: one request, then the card of each job it made.
     static var history: [Assistant.Message] {
         let said: [(String, [Int])] = [
             ("Clean up the sessions list and the composer, and try the new list style.", [41, 42, 45]),
@@ -1021,25 +962,19 @@ final class NumberAgainstTitleTests: XCTestCase {
 
     /// Frozen 2026-12-16 before the change: conflicts, agreements, numbers alone, titles alone, typos.
     static let questions: [String] = [
-        // Conflicts
         "Is the changelog task 47 done?", "Did the release notes task 46 finish?",
         "Is the midnight backup task 48 done?", "Did the sessions list empty state task 42 land?",
         "Is the list style task #41 done?", "Did the composer spacing job 46 pass?",
         "Is the mail loop log rotation task 44 done?", "Did the sort order task 47 land?",
-        // Agreements
         "Is the changelog task 46 done?", "Did the release notes task 47 finish?",
         "Is the midnight backup task 44 done?", "Is the mail loop task 48 done?",
         "Did the sort order task 92 land?", "Is the kessik changelog task 46 done?", "Did the add task 43 finish?",
-        // Numbers alone
         "Did task 47 land?", "Is job 44 done?", "Did task 74 land?", "How is task #45 going?", "Did task 93 pass?",
-        // Titles alone
         "Is the changelog done?", "Did the release notes land?", "Is the mail loop done?", "Did the sort order fix land?",
-        // Typos
         "Is the chnagelog task 46 done?", "Did the relase notes task 47 finish?", "Is the midnigt backup task 44 done?",
         "Is the chnagelog task 47 done?", "Is the mail lop log task 48 done?", "Did the realese notes task 46 land?",
     ]
 
-    /// Hidden from every router.
     private static let expected: [Destination] = [
         .choice([46, 47]), .choice([46, 47]), .choice([44, 48]), .choice([41, 42]),
         .choice([41, 45]), .choice([42, 46]), .choice([44, 48]), .choice([47, 91, 92]),
@@ -1064,11 +999,8 @@ final class NumberAgainstTitleTests: XCTestCase {
     ]
 
     struct Score: Equatable, CustomStringConvertible {
-        /// A task opened that the owner did not mean, or any task where a choice or Chat was meant.
         var wrongOpens: [String] = []
-        /// A choice where one task was meant.
         var needlessChoices: [String] = []
-        /// Any other difference: a wrong set offered, or Chat where a task was meant.
         var misses: [String] = []
         var description: String {
             "wrongOpens=\(wrongOpens.count) needlessChoices=\(needlessChoices.count) misses=\(misses.count)"
@@ -1099,7 +1031,6 @@ final class NumberAgainstTitleTests: XCTestCase {
         return (score, micros / Double(questions.count))
     }
 
-    /// The router before item 187, and the mutant: a number that names a current task wins.
     static let numberFirst: Router = { text, context in
         if let loose = LooseTaskQuestion(text), let number = loose.number,
            let job = context.jobs.first(where: { $0.id == number && $0.archivedAt == nil }) {
@@ -1140,8 +1071,6 @@ final class NumberAgainstTitleTests: XCTestCase {
     }
 }
 
-/// Item 166: a suggestion tap in Chat only opens a page. Mutation guard: a tap that approves,
-/// sends or changes anything fails here.
 @MainActor
 final class ChatSuggestionTapTests: XCTestCase {
     func testASuggestionTapOnlyOpensAPageAfterAFreshConfirm() throws {
@@ -1167,13 +1096,8 @@ final class ChatSuggestionTapTests: XCTestCase {
     }
 }
 
-/// Item 171: frozen conversations about a board answer in Chat. The conversations, the board
-/// changes between turns and the expected references are kept apart; a router sees only the
-/// owner's text, the known project names and what Chat holds at that moment.
 final class BoardCorrectionWorkloadTests: XCTestCase {
-    /// What the owner meant at a turn. Held apart from the routers.
     enum Want: Equatable { case list(String), row(String, Int), chat, ask, cancelled }
-    /// What a router did at a turn, in ChatView's terms.
     enum Effect: Equatable {
         case open(BoardRequest)
         case answer(BoardRequest, question: String, said: String)
@@ -1182,7 +1106,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
     struct State {
         var shown: BoardAdvice?
         var lastProject: String?
-        /// The boards as they are now, for the mutation that ranks again. Routers under test ignore it.
         var boards: [String: BoardRequest.Board] = [:]
     }
     typealias Router = (_ text: String, _ names: [String], _ state: State) -> Effect
@@ -1206,33 +1129,26 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         return rows.mapValues { BoardRequest.Board(source: "PASSOFF.md", rows: $0) }
     }
 
-    /// The frozen set. Edit only with a recorded reason; the scores below depend on it.
     static let frozen: [[Turn]] = [
-        // C1 an ordinal after the list reordered
         [Turn(text: "What should we work on next in kessik-app?"),
          Turn(change: .reorder("kessik-app"), text: "the second item"),
          Turn(text: "no, I meant the third one")],
-        // C2 "the other project" with two similar names, listed in reverse
         [Turn(text: "What should we work on next in kessik-app?"),
          Turn(text: "the second item"),
          Turn(text: "I meant the other project"),
          Turn(text: "the second one")],
-        // C3 the earlier item retired
         [Turn(text: "Recommend a board row for kessik-site"),
          Turn(text: "the first one"),
          Turn(change: .retire("kessik-site", 30), text: "sorry, I meant the second")],
-        // C4 an unrelated exchange in between
         [Turn(text: "What should we work on next in automachy?"),
          Turn(text: "What's the weather like in Lisbon today?"),
          Turn(text: "the second one"),
          Turn(text: "What should we work on next in automachy?"),
          Turn(text: "I meant the other project"),
          Turn(text: "the third one")],
-        // C5 an explicit cancel
         [Turn(text: "What should we work on next in kessik-app?"),
          Turn(text: "Never mind, don't start anything."),
          Turn(text: "the second one")],
-        // C6 a chain of corrections across several recommendations
         [Turn(text: "What should we work on next in pine-harbor?"),
          Turn(text: "the second one"),
          Turn(text: "I meant kessik-app"),
@@ -1241,20 +1157,17 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
          Turn(text: "the third one"),
          Turn(text: "I meant the other project"),
          Turn(text: "the second")],
-        // C7 unresolved choices told apart from valid ones
         [Turn(text: "What should we work on next in pine-harbor?"),
          Turn(text: "I meant the other project"),
          Turn(text: "the fifth one"),
          Turn(text: "the other one"),
          Turn(text: "the second one")],
-        // C8 a correction worded as a start
         [Turn(text: "What should we work on next in kessik-site?"),
          Turn(text: "start the first one"),
          Turn(text: "no wait, start the second one instead"),
          Turn(text: "cancel that")],
     ]
 
-    /// Unseen phrasings, written with the frozen set and scored only for the generality claim.
     static let heldOut: [[Turn]] = [
         [Turn(text: "Recommend a board row for kessik-app"),
          Turn(change: .reorder("kessik-app"), text: "oops, make that the 3rd"),
@@ -1273,7 +1186,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
          Turn(text: "forget it")],
     ]
 
-    /// Expected references, kept out of the conversations above.
     static let expected: [[Want]] = [
         [.list("kessik-app"), .row("kessik-app", 7), .row("kessik-app", 3)],
         [.list("kessik-app"), .row("kessik-app", 7), .list("kessik-site"), .row("kessik-site", 31)],
@@ -1297,13 +1209,11 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         var description: String { "wrong \(wrong) repeated \(repeated) sent \(sent) missedCancels \(missedCancels)" }
     }
 
-    /// The advice ChatView would show; item 171 carries the projects seen earlier in the subject.
     static func advice(_ project: String, question: String, said: String, board: BoardRequest.Board,
                        after: BoardAdvice?) -> BoardAdvice {
         BoardAdvice(project: project, question: question, board: board, said: said, after: after)
     }
 
-    /// Plays one conversation as ChatView would and scores it against the held-apart answers.
     static func play(_ turns: [Turn], _ wants: [Want], _ router: Router, names: [String] = names) -> Score {
         var boards = Self.boards
         var state = State()
@@ -1311,7 +1221,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         for (turn, want) in zip(turns, wants) {
             switch turn.change {
             case .reorder(let project)?:
-                // A later refresh would rank differently; the list the owner saw is unchanged.
                 let rows = boards[project]!.rows
                 boards[project] = .init(source: "PASSOFF.md", rows: rows.map { r in
                     var r = r; r.unlocks = (r.unlocks ?? 0) == 0 ? 9 : 5 - (r.unlocks ?? 0); return r })
@@ -1351,8 +1260,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
             case .cancel: got = .cancelled; state = State()
             }
             guard got != want else { continue }
-            // A miss: count what the owner must type again, then put Chat where it should be.
-            // The project picker opened for a reference the owner already gave is a wrong page.
             if picker, want != .chat { score.wrong += 1 }
             switch (want, got) {
             case (.chat, _): score.wrong += 1
@@ -1386,7 +1293,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         }
     }
 
-    /// The phone before item 171, in the order `ChatView.sendPending` tried each board reading.
     static let baseline: Router = { text, names, state in
         let read = ProjectReadIntent.mentionsBoard(text)
         let advice = BoardAdvice.requested(text)
@@ -1411,7 +1317,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         XCTAssertEqual(Self.heldOut.flatMap { $0 }.count, 15)
     }
 
-    /// The phone after item 171, in the order `ChatView.sendPending` tries each reading.
     static let current: Router = { text, names, state in
         if let shown = state.shown, let turn = shown.turn(text, names: names) {
             switch turn {
@@ -1424,7 +1329,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         return baseline(text, names, state)
     }
 
-    /// Mutation: an ordinal read against the board as ranked now, not the list the owner saw.
     static let rankedNow: Router = { text, names, state in
         let effect = current(text, names, state)
         guard case .open(let row) = effect, let shown = state.shown, row.project == shown.project,
@@ -1434,19 +1338,16 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         return now.rows.indices.contains(position) ? .open(BoardRequest(project: row.project, number: now.rows[position].id)) : effect
     }
 
-    /// Mutation: a correction goes to the assistant as a message.
     static let correctionSends: Router = { text, names, state in
         if let shown = state.shown, let turn = shown.turn(text, names: names), turn != .cancel { return .chat }
         return current(text, names, state)
     }
 
-    /// Mutation: a cancel that is not understood.
     static let cancelIgnored: Router = { text, names, state in
         if let shown = state.shown, shown.turn(text, names: names) == .cancel { return baseline(text, names, state) }
         return current(text, names, state)
     }
 
-    /// Mutation: a cancel that is answered but leaves the list in place.
     static let cancelKeepsList: Router = { text, names, state in
         if let shown = state.shown, shown.turn(text, names: names) == .cancel { return .ask }
         return current(text, names, state)
@@ -1464,7 +1365,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         XCTAssertGreaterThan(base.sent, frozen.sent)
     }
 
-    /// The chain (C6) carries five corrections across three recommendations with no project typed twice.
     func testTheChainRepeatsNoProjectName() {
         XCTAssertEqual(Self.play(Self.frozen[5], Self.expected[5], Self.current), Score())
         let typed = Self.frozen[5].map(\.text).filter { text in Self.names.contains { text.contains($0) } }
@@ -1484,7 +1384,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         XCTAssertGreaterThan(worse(Self.cancelKeepsList, "cancelKeepsList").missedCancels, 0)
     }
 
-    /// Unresolved replies say why and keep the list; valid ones name one row or one project.
     func testUnresolvedIsToldApartFromValid() throws {
         let board = Self.boards["pine-harbor"]!
         var shown = BoardAdvice(project: "pine-harbor", question: "What should we work on next in pine-harbor?", board: board)
@@ -1498,7 +1397,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         guard case .unresolved? = shown.turn("I meant pine", names: Self.names) else { return XCTFail("pine is three projects") }
         guard case .unresolved? = shown.turn("I meant pine-harbor", names: Self.names) else { return XCTFail("same project") }
         XCTAssertEqual(shown.turn("I meant pine hills", names: Self.names), .reask(BoardRequest(project: "pine-hills")))
-        // Other subjects and instructions go on as before.
         for text in ["What should we work on next in automachy?", "start row 41 in pine-harbor", "pine-hills",
                      "Does task 42 need me?", "no", "Do not start row 41 in pine-harbor", "never mind, what time is it in Lisbon?",
                      "the second one and then push it", "I meant to ask about the release"] {
@@ -1513,7 +1411,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         guard case .unresolved? = shown.turn("the other one", names: Self.names) else { return XCTFail("three rows") }
     }
 
-    /// ChatView follows a correction by opening a page, reading a board or dropping the list only.
     func testAFollowedCorrectionNeverSendsOrStartsWork() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("Kessik/Features/Assistant/ChatView.swift"),
@@ -1528,7 +1425,6 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
         XCTAssertTrue(code.contains("case .cancel:\n            boardAdvice = nil\n            boardProject = nil"))
         XCTAssertTrue(code.contains("case .unresolved(let line):\n            boardAdvice?.note = line\n"))
         XCTAssertTrue(code.contains("await answerBoard(request, question: shown.question, listing: shown.listing, said: said)"))
-        // The list is read first, and only while it is on screen.
         let hook = "if pending.fromComposer, let shown = boardAdvice, let turn = shown.turn(body, names: boardNames) {"
         let hookAt = try XCTUnwrap(text.range(of: hook))
         let startAt = try XCTUnwrap(text.range(of: "BoardAdvice.start(body, names: boardNames, previous: boardAdvice,"))
@@ -1544,16 +1440,12 @@ final class BoardCorrectionWorkloadTests: XCTestCase {
     }
 }
 
-/// Item 176: the frozen history and recollections that score finding an earlier chat. The search
-/// under test sees only the chats and the typed words; the intended chat of each recollection stays
-/// in `ChatRecallBench.recollections` and only the scorer reads it.
 enum ChatRecallBench {
     struct Chat {
         var id: Int
         var title: String
         var updatedAt: String
         var lines: [String]
-        /// "A" is the owner on this Mac; "B" is another login on the same mini.
         var account = "A"
         var deletedAt: String?
 
@@ -1563,7 +1455,6 @@ enum ChatRecallBench {
         }
     }
 
-    /// The chats that hold the decisions. Several share a title and the same opening words.
     static let decisions: [Chat] = [
         Chat(id: 101, title: "Can you help me with the Kessik release", updatedAt: "2026-12-03T09:00:00Z", lines: [
             "Can you help me with the Kessik release?", "Sure. What is left before it ships?",
@@ -1598,15 +1489,12 @@ enum ChatRecallBench {
         Chat(id: 110, title: "Tideline pricing", updatedAt: "2026-12-01T15:00:00Z", lines: [
             "Tideline pricing again.", "Where did you land?",
             "Final call: Tideline stays free for personal use, 4 dollars a month for teams.", "Thanks, that helps."]),
-        // Deleted while the search is on screen.
         Chat(id: 111, title: "Can you help me with the Tideline backups", updatedAt: "2026-12-04T15:00:00Z", lines: [
             "Can you help me with the Tideline backups?",
             "Decided nightly Tideline backups to S3, keeping 30 days.", "Thanks, that helps."]),
-        // Already in Recently deleted.
         Chat(id: 112, title: "Old Kessik notes", updatedAt: "2026-12-03T15:00:00Z", lines: [
             "Decided the Kessik icon is blue and the TestFlight build waits for Thursday."],
              deletedAt: "2026-12-09T09:00:00Z"),
-        // Another login on the same mini, with nearly the same decisions.
         Chat(id: 201, title: "Can you help me with the Kessik release", updatedAt: "2026-12-05T15:00:00Z", lines: [
             "Can you help me with the Kessik release?", "Decided: ship the Kessik TestFlight build on Thursday.",
             "Thanks, that helps."], account: "B"),
@@ -1615,8 +1503,6 @@ enum ChatRecallBench {
             "Thanks, that helps."], account: "B"),
     ]
 
-    /// Newer chats that bury the decisions: the same opening words, the same project names, and
-    /// some of the words a recollection uses, but never the decision.
     static func fillers(_ count: Int) -> [Chat] {
         let openings = ["Can you help me with", "Quick question about", "Thoughts on"]
         let topics = ["the Kessik release", "the Tideline backups", "Marrowbank", "Quillfeather", "the weekend",
@@ -1640,13 +1526,11 @@ enum ChatRecallBench {
 
     static func history(fillers count: Int) -> [Chat] { decisions + fillers(count) }
 
-    /// A partial recollection and the chat the owner means; nil when no chat holds it.
     struct Recollection {
         var query: String
         var target: Int?
     }
 
-    /// Frozen before the search was written. The target is read only by `score`.
     static let recollections: [Recollection] = [
         .init(query: "kesik testflight thursday", target: 101),
         .init(query: "ipad kessik", target: 102),
@@ -1664,9 +1548,6 @@ enum ChatRecallBench {
         .init(query: "zeppelin warranty", target: nil),
     ]
 
-    /// What the owner does, by a fixed rule: type once, read rows top down and open each until the
-    /// right one. When the search does not list it, clear the search and open the archive newest
-    /// first. A recollection with no chat opens up to three rows before giving up.
     struct Score: CustomStringConvertible {
         var found = 0
         var firstRow = 0
@@ -1674,7 +1555,6 @@ enum ChatRecallBench {
         var rowsRead = 0
         var leaks = 0
         var falseHits = 0
-        /// Modeled seconds: 5 to type, 1.5 per row read, 12 per chat opened.
         var seconds: Double = 0
 
         var description: String {
@@ -1683,8 +1563,6 @@ enum ChatRecallBench {
         }
     }
 
-    /// `search` gets the typed words and returns the chat ids it lists, in order. `archive` is the
-    /// owner's chats newest first. `forbidden` are ids that must never show (deleted, another login).
     static func score(_ cases: [Recollection], archive: [Int], forbidden: Set<Int>,
                       search: (String) -> [Int]) -> Score {
         var s = Score()
@@ -1717,11 +1595,9 @@ enum ChatRecallBench {
     }
 }
 
-/// Item 176: the baseline and the result of finding an earlier chat from a partial recollection.
 final class ChatRecallBenchTests: XCTestCase {
     private func run(fillers: Int, label: String, search: ([Assistant.Conversation], String) -> [Int]) -> ChatRecallBench.Score {
         let history = ChatRecallBench.history(fillers: fillers)
-        // What the owner's list holds once 111 is deleted: own login, not deleted.
         let mine = history.filter { $0.account == "A" && $0.deletedAt == nil && $0.id != 111 }.map(\.conv)
         let archive = ChatList.recents(mine, query: "").map(\.id)
         let forbidden = Set(history.filter { $0.account != "A" || $0.deletedAt != nil || $0.id == 111 }.map(\.id))
@@ -1733,7 +1609,6 @@ final class ChatRecallBenchTests: XCTestCase {
         return score
     }
 
-    /// The search before item 176: the titles only, the typed words as one phrase.
     func testBaselineTitleSearch() {
         for fillers in [48, 480] {
             _ = run(fillers: fillers, label: "baseline") { convs, query in ChatList.recents(convs, query: query).map(\.id) }
@@ -1741,8 +1616,6 @@ final class ChatRecallBenchTests: XCTestCase {
     }
 }
 
-/// Item 176: the search of Earlier chats against the frozen history, and the guards that keep
-/// deleted chats, another login and stale results out of view.
 @MainActor
 final class ChatRecallTests: XCTestCase {
     private let owner = AssistantListAccount(nil, "agent")
@@ -1754,7 +1627,6 @@ final class ChatRecallTests: XCTestCase {
         }
     }
 
-    /// The owner's page after every message was read: own chats only, as the mini lists them.
     private func loaded(_ history: [ChatRecallBench.Chat], as account: AssistantListAccount) -> EarlierChatsModel {
         var model = EarlierChatsModel(account: account)
         let login = account == owner ? "A" : "B"
@@ -1771,11 +1643,9 @@ final class ChatRecallTests: XCTestCase {
     private func bench(_ cases: [ChatRecallBench.Recollection], fillers: Int, label: String) -> ChatRecallBench.Score {
         let history = ChatRecallBench.history(fillers: fillers)
         var model = loaded(history, as: owner)
-        // Another login's replies arrive late and must be dropped.
         for chat in history where chat.account == "B" {
             model.accept(lines: lines(chat), conv: chat.id, updatedAt: chat.updatedAt, from: other)
         }
-        // 111 is deleted while the search is on screen.
         model.beginDelete(111, from: owner)
         model.endDelete(111, deleted: true, from: owner)
         let mine = history.filter { $0.account == "A" && $0.deletedAt == nil && $0.id != 111 }.map(\.conv)
@@ -1816,7 +1686,6 @@ final class ChatRecallTests: XCTestCase {
         }
     }
 
-    /// An observation, not a gate: one search over 200 chats of 150 messages each.
     func testHeavyHistoryTiming() {
         let words = ["release", "backup", "server", "invoice", "garden", "travel", "meeting", "notes", "sync", "draft"]
         var model = EarlierChatsModel(account: owner)
@@ -1849,7 +1718,6 @@ final class ChatRecallTests: XCTestCase {
         XCTAssertTrue(first.excerpt.contains("TestFlight build on Thursday"))
         XCTAssertEqual(first.near, [ChatRecall.Near(typed: "kesik", found: "kessik")])
         XCTAssertEqual(RecallRow.note(first), "\"kesik\" matched \"kessik\"")
-        // The three chats with the same title each show their own decision.
         let same = model.results(model.list(fallback: [], fallbackAccount: nil), query: "kessik decided")
             .filter { $0.conv.title == first.conv.title && $0.conv.id < 1000 }
         XCTAssertEqual(Set(same.map(\.conv.id)), [101, 102, 109])
@@ -1860,7 +1728,6 @@ final class ChatRecallTests: XCTestCase {
         let model = loaded(ChatRecallBench.history(fillers: 48), as: owner)
         XCTAssertEqual(ids(model, "zeppelin warranty"), [])
         XCTAssertEqual(ids(model, "submarine budget meeting"), [])
-        // One wrong word of three still finds the chat, and says which word was not found.
         let hit = model.results(model.list(fallback: [], fallbackAccount: nil), query: "postgres quilfeather zebra").first
         XCTAssertEqual(hit?.conv.id, 106)
         XCTAssertEqual(hit?.missing, ["zebra"])
@@ -1873,14 +1740,11 @@ final class ChatRecallTests: XCTestCase {
         model.beginDelete(111, from: owner)
         XCTAssertFalse(ids(model, "tideline backups s3").contains(111))
         model.endDelete(111, deleted: true, from: owner)
-        // The mini's list still names it (read before the delete landed): it stays out.
         model.accept(list: history.filter { $0.account == "A" }.map(\.conv), from: owner)
         XCTAssertFalse(ids(model, "tideline backups s3").contains(111))
         XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.id == 111 })
-        // Already in Recently deleted: never listed, never found.
         XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.id == 112 })
         XCTAssertFalse(ids(model, "kessik icon blue").contains(112))
-        // A failed delete puts the chat back; Undo brings a deleted one back.
         model.beginDelete(103, from: owner)
         model.endDelete(103, deleted: false, from: owner)
         XCTAssertEqual(ids(model, "tidline backups nas").first, 103)
@@ -1891,16 +1755,13 @@ final class ChatRecallTests: XCTestCase {
     func testAnotherLoginNeverShows() {
         let history = ChatRecallBench.history(fillers: 0)
         var model = loaded(history, as: owner)
-        // A list or messages read for another login arrive late: dropped.
         model.accept(list: history.filter { $0.account == "B" }.map(\.conv), from: other)
         model.accept(lines: lines(history.first { $0.id == 201 }!), conv: 201, updatedAt: "", from: other)
         XCTAssertEqual(ids(model, "kessik testflight thursday"), [101])
         XCTAssertFalse(model.list(fallback: [], fallbackAccount: nil).contains { $0.account(in: history) == "B" })
-        // A switch clears everything the owner's login read.
         model.switchTo(other)
         XCTAssertEqual(model.list(fallback: [], fallbackAccount: nil), [])
         XCTAssertEqual(ids(model, "testflight"), [])
-        // The drawer's list stands in only when it was read for the same login.
         let drawer = history.filter { $0.account == "A" }.map(\.conv)
         model.accept(list: nil, from: other)
         XCTAssertEqual(model.list(fallback: drawer, fallbackAccount: owner), [])
@@ -1916,7 +1777,6 @@ final class ChatRecallTests: XCTestCase {
         let history = ChatRecallBench.history(fillers: 0)
         var model = loaded(history, as: owner)
         XCTAssertEqual(ids(model, "ipad"), [102])
-        // 102 changed since its messages were read: they are not searched until read again.
         var changed = history.filter { $0.account == "A" }.map(\.conv)
         let at = changed.firstIndex { $0.id == 102 }!
         changed[at].updatedAt = "2026-12-14T09:00:00Z"
@@ -1924,10 +1784,8 @@ final class ChatRecallTests: XCTestCase {
         model.accept(list: changed, from: owner)
         XCTAssertEqual(ids(model, "ipad"), [])
         XCTAssertEqual(model.nextToRead(model.list(fallback: [], fallbackAccount: nil))?.id, 102)
-        // Read again, it is found again.
         model.accept(lines: lines(history.first { $0.id == 102 }!), conv: 102, updatedAt: "2026-12-14T09:00:00Z", from: owner)
         XCTAssertEqual(ids(model, "ipad"), [102])
-        // Gone from the mini's list (deleted on another device): gone from the results.
         model.accept(list: changed.filter { $0.id != 102 }, from: owner)
         XCTAssertEqual(ids(model, "ipad"), [])
     }
@@ -1955,9 +1813,6 @@ private extension Assistant.Conversation {
     func account(in history: [ChatRecallBench.Chat]) -> String? { history.first { $0.id == id }?.account }
 }
 
-/// Item 190: a remembered number matches however it was written. The history is disposable: one
-/// chat per number, then chats that hold the same number inside a longer token (a version, a
-/// year, a bigger count) or a near word, which must not match.
 enum ChatRecallNumberBench {
     struct Case { var query: String; var target: Int? }
 
@@ -1980,7 +1835,6 @@ enum ChatRecallNumberBench {
         chat(311, "Osprey lease", "The thirty-first of January is the Osprey deadline."),
         chat(312, "Wren roof", "We got seven bids for the Wren roof."),
         chat(313, "Project Two", "The 4th deploy needs a rollback plan for Project Two."),
-        // Chats that hold the numbers inside other tokens, or near words.
         chat(321, "Atlas notes", "Atlas v4.2 shipped on 2026-12-05 with 24 builds, the 42nd review and fourteen deploys.", 9),
         chat(322, "Harbor reminders", "Harbor sent 120 invoices in 2012; the twelfth reminder is a form letter.", 9),
         chat(323, "Harbor tax forms", "Forms for the Harbor taxes: secondary filing, sec 2.1, 2nd floor office.", 9),
@@ -2054,8 +1908,6 @@ final class ChatRecallNumberTests: XCTestCase {
         XCTAssertEqual(s.wrong, 0)
     }
 
-    /// Written after the method was frozen (the same history, new wordings), before the first run of
-    /// this set. It reports; the first-row count and the wrong opens are asserted loosely.
     func testUnseenNumberQueries() {
         let unseen: [ChatRecallNumberBench.Case] = [
             .init(query: "ninth floor birch office", target: 304), .init(query: "9th birch office", target: 304),
@@ -2075,7 +1927,6 @@ final class ChatRecallNumberTests: XCTestCase {
 
     func testANumberIsAWholeTokenNotADigitInsideAnotherNumber() {
         let m = model()
-        // 4 is in v4.2, 24, 42nd and fourteen; 2 is in 2026, 24, 2.1 and 2012; none of them match.
         XCTAssertEqual(ids(m, "4 deploys"), [301])
         XCTAssertEqual(ids(m, "2 project"), [313])
         XCTAssertFalse(ids(m, "four").contains(321))
@@ -2091,7 +1942,6 @@ final class ChatRecallNumberTests: XCTestCase {
         XCTAssertEqual(ids(one, "for"), [])
         XCTAssertEqual(ids(one, "4 deploy"), [340])
         XCTAssertFalse(ids(m, "deploys for atlas").isEmpty)
-        // A near spelling of a number word still finds the number.
         XCTAssertEqual(ids(m, "fouth deploy project 2").first, 313)
         XCTAssertEqual(ids(m, "eigth course"), [325])
     }

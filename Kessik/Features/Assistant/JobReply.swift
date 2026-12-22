@@ -24,9 +24,7 @@ enum JobReply {
     enum TextProblem: Error, Equatable {
         case empty
         case tooLong
-        /// A line break: a reply is one line.
         case twoLines
-        /// A control, format, separator, surrogate, private use or unassigned character.
         case badCharacter
         /// A leading `/`, `!`, `#`, `&` or `?`: a slash command, bash mode, memory, background or
         /// the shortcuts panel (a lone `?` in the empty box opens it and types nothing).
@@ -60,7 +58,6 @@ enum JobReply {
     /// combining mark is one grapheme that is not `/`, but its first scalar is (item 140, N1).
     static let leadingRefused: Set<Unicode.Scalar> = ["/", "!", "#", "&", "?"]
 
-    /// The text to send, trimmed, or why it cannot go.
     static func check(_ raw: String) -> Result<String, TextProblem> {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return .failure(.empty) }
@@ -76,15 +73,11 @@ enum JobReply {
         return .success(text)
     }
 
-    /// Why the text cannot go, or nil when it can.
     static func problem(_ raw: String) -> TextProblem? {
         if case .failure(let problem) = check(raw) { return problem }
         return nil
     }
 
-    /// Splits the output of `Tmux.styledPaneCommand`: the version on its first line (nil when the
-    /// line is missing or empty) and the capture after it. The line holds the executable path under
-    /// the versions folder, which `version(fromPath:)` reads; a path it cannot read gives nil.
     static func paneRead(_ output: String) -> (version: String?, capture: String) {
         let head = Tmux.paneVersionMarker + " "
         guard output.hasPrefix(head) else { return (nil, output) }
@@ -98,20 +91,10 @@ enum JobReply {
 
     // MARK: Classifier
 
-    /// The one line under the input box. Only the plain mode lines are allowed: a background
-    /// task, a vim mode, a notice or any other word there makes the screen `unknown`.
     static let footerPattern = #"^\s*(?:(?:⏸ manual mode on|⏵⏵ auto mode on)(?: \(shift\+tab to cycle\))?)?(?:(?: · )?\? for shortcuts)?\s*$"#
-    /// Words of a dialog, a menu, a spinner, a survey, a limit, an update, a queue or a background
-    /// task. On any line outside the input box, one of them makes the screen `unknown`, even in
-    /// the job's own output. The box lines are the owner's text and are left out of every scan:
-    /// the echo check compares them exactly (fix round 1, B1).
     static let markerPattern = #"(?i)(?:do you want to (?:proceed|make this edit|create|allow)|enter to select|to navigate|esc to cancel|esc to interrupt|tab to amend|ctrl\+c to|press enter|background|for agents|local agent|update installed|update available|/restart|usage limit|limit reached|rate limit|how is claude doing|[0-9]: dismiss|queued|send or clear your message|to stash)"#
-    /// A spinner line: a spinner glyph, then a word, then an ellipsis.
     static let spinnerPattern = #"^\s*[·✢✳✶✻✽∗*●]\s+\S.*…"#
-    /// A status line at the left edge that is not the "✻ Worked for 3s" line of a finished turn.
     static let statusPattern = #"^[·✢✳✶✻✽∗*●] (?!\S+ for [0-9])"#
-    /// A menu option under the cursor, as in " ❯ 1. Yes", or any indented cursor. A past prompt in
-    /// the transcript starts at the left edge.
     static let optionPattern = #"^(?:\s+❯|\s*❯\s*[0-9０-９]+\.)"#
     /// The Claude Code versions whose dialogs and keys proof P11 recorded (2.1.345 in item 113,
     /// 2.1.341 in its fix round 1, 2.1.346 in fix round 2, 2.1.348 by
@@ -119,8 +102,6 @@ enum JobReply {
     /// gets no reply: the script refuses it, and the sheet shows no field.
     static let claudeVersions = ["2.1.341", "2.1.345", "2.1.346", "2.1.348"]
 
-    /// Whether a version read from the pane's process is one that P11 checked. No version, or
-    /// one not on the list, is not.
     static func versionChecked(_ version: String?) -> Bool {
         guard let version else { return false }
         return claudeVersions.contains(version)
@@ -132,8 +113,6 @@ enum JobReply {
     /// version is group 1 or group 2. Anything else, a longer name included, is no version.
     static let versionPathPattern = #"^(?:([0-9]+\.[0-9]+\.[0-9]+)|bundles/([0-9]+\.[0-9]+\.[0-9]+)@[0-9a-f]+\.[0-9a-f]+/claude\.app/Contents/MacOS/claude)\z"#
 
-    /// The version that an executable path under the versions folder runs, read as the send
-    /// script reads it, or nil.
     static func version(fromPath path: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: versionPathPattern),
               let match = regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) else { return nil }
@@ -142,40 +121,25 @@ enum JobReply {
         }
         return nil
     }
-    /// A full rule line, as above and below the input box.
     static let rulePattern = #"^\s*─{20,}\s*$"#
-    /// The first line of the input box: the prompt and a no-break space. A past prompt in the
-    /// transcript has a plain space.
     static let boxPrefix = "❯\u{00A0}"
-    /// At most this many lines of input box.
     static let maxBoxLines = 60
 
     enum State: String, Equatable {
-        /// The idle input box, empty, and nothing else that waits on the screen.
         case idleEmpty = "idle-empty"
-        /// The idle input box with text in it, and nothing else that waits.
         case idleText = "idle-text"
-        /// Anything else. Fails closed.
         case unknown
     }
 
-    /// One read of the pane.
     struct Screen: Equatable {
         var state: State
-        /// The bright text in the input box, its lines joined with a space. A dim suggestion is
-        /// not text.
         var boxText = ""
-        /// Every character in the input box, dim or not, joined the same way.
         var boxPlain = ""
-        /// The lines above the input box, right trimmed, with the trailing blank lines dropped.
         var above: [String] = []
 
         static let unknown = Screen(state: .unknown)
     }
 
-    /// The pane's lines, with escapes removed: `plain` keeps every character, `bright` drops the
-    /// dim ones, and `dimAtStart` says whether a line starts dim. Dim lasts across lines, as tmux
-    /// writes it.
     static func lines(of capture: String) -> (plain: [String], bright: [String], dimAtStart: [Bool]) {
         var text = capture
         if text.hasSuffix("\n") { text.removeLast() }
@@ -200,7 +164,6 @@ enum JobReply {
                 i += 1
                 guard i < scalars.count else { break }
                 if scalars[i] == "[" {
-                    // CSI: parameters, intermediates, one final byte.
                     var j = i + 1
                     while j < scalars.count, (0x30...0x3F).contains(scalars[j].value) { j += 1 }
                     let params = String(String.UnicodeScalarView(scalars[(i + 1)..<j]))
@@ -209,7 +172,6 @@ enum JobReply {
                     if scalars[j] == "m" { dim = sgrDim(params, dim: dim) }
                     i = j + 1
                 } else if scalars[i] == "]" {
-                    // OSC, such as a hyperlink: up to BEL or ESC backslash.
                     var j = i + 1
                     while j < scalars.count, scalars[j] != "\u{07}", scalars[j] != "\u{1B}" { j += 1 }
                     if j < scalars.count, scalars[j] == "\u{1B}" { j += 1 }
@@ -224,8 +186,6 @@ enum JobReply {
         return (plain, bright, dimAtStart)
     }
 
-    /// The dim state after one SGR sequence. 38, 48 and 58 take a colour, whose numbers are not
-    /// attributes.
     static func sgrDim(_ params: String, dim: Bool) -> Bool {
         var dim = dim
         var values = params.split(omittingEmptySubsequences: false, whereSeparator: { $0 == ";" || $0 == ":" })
@@ -250,10 +210,6 @@ enum JobReply {
         text.range(of: pattern, options: .regularExpression) != nil
     }
 
-    /// Classifies one capture of the pane, taken with `capture-pane -p -e -J`. Strict: only the
-    /// idle input box at the bottom, with only the mode line under it; outside the box, exactly
-    /// two rules, no other box prompt, and no dialog, menu, spinner, status or other marker. The
-    /// box lines are the owner's text, so no scan reads them (fix round 1, B1).
     static func classify(_ capture: String) -> Screen {
         var (plain, bright, dimAtStart) = lines(of: capture)
         while let last = plain.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -263,8 +219,6 @@ enum JobReply {
         }
         let n = plain.count
         guard n >= 4, matches(footerPattern, plain[n - 1]), matches(rulePattern, plain[n - 2]) else { return .unknown }
-        // The box: the lowest line that starts with the prompt, with a rule right above it. Its next
-        // lines are indented two spaces, so none of them can start with the prompt.
         var start = -1
         var i = n - 3
         while i >= 1, i >= n - 3 - maxBoxLines {
@@ -292,8 +246,6 @@ enum JobReply {
 
     private static let edgeSpace = CharacterSet(charactersIn: " \t\u{00A0}")
 
-    /// The box lines as one text: the prompt off the first, the two-space indent off the others,
-    /// joined with a space, trimmed.
     static func boxText(_ lines: [String]) -> String {
         var parts = lines
         guard !parts.isEmpty else { return "" }
@@ -302,35 +254,24 @@ enum JobReply {
         return parts.joined(separator: " ").trimmingCharacters(in: edgeSpace)
     }
 
-    /// The text with all whitespace removed. Claude Code wraps the box at word boundaries and
-    /// indents each next line, so the echo is compared without whitespace.
     static func squashed(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { !$0.properties.isWhitespace }))
     }
 
-    /// Step 5: the screen after the typing is still the idle box, nothing new is above it (the
-    /// `@` file picker draws there), and the box holds exactly the sent text, in its bright text
-    /// and in all its text (fix round 1, N5).
     static func echoHolds(before: Screen, after: Screen, text: String) -> Bool {
         after.state == .idleText && stillAbove(before: before, after: after)
             && squashed(after.boxText) == squashed(text) && squashed(after.boxPlain) == squashed(text)
     }
 
-    /// The lines above the box after the typing are the lines before, less the top ones that a
-    /// taller box pushed off the screen.
     static func stillAbove(before: Screen, after: Screen) -> Bool {
         after.above.count <= before.above.count && Array(before.above.suffix(after.above.count)) == after.above
     }
 
-    /// The clear rule after a missed deadline: only the idle box holding text that is a prefix of
-    /// the sent text may be cleared.
     static func mayClear(before: Screen, now: Screen, text: String) -> Bool {
         now.state == .idleText && stillAbove(before: before, after: now)
             && squashed(text).hasPrefix(squashed(now.boxPlain))
     }
 
-    /// The job's last message, from the lines above the box: from the last "⏺ " line up to the
-    /// "✻ ... for 3s" line, paragraphs kept. Nil when there is none. Shown as plain text only.
     static func lastMessage(_ screen: Screen, max: Int = 1200) -> String? {
         guard let start = screen.above.lastIndex(where: { $0.hasPrefix("⏺ ") }) else { return nil }
         var paragraphs: [String] = []
@@ -354,18 +295,11 @@ enum JobReply {
 
     // MARK: The send
 
-    /// What came of one send.
     enum Outcome: Equatable {
-        /// The job got the line and Enter, and a read after the Enter saw the box let go of it.
         case sent
-        /// No Enter went and no key was typed: the script stopped before the typing, or it never
-        /// ran.
         case notSent
-        /// No Enter went; the typed text was cleared, and a read after the clear saw the empty box.
         case cleared
-        /// No Enter went, and the typed text may still be in the job's input box.
         case textLeft
-        /// The result is not known: the link dropped, or a read after the Enter still saw the text.
         case notConfirmed
 
         var line: String {
@@ -381,8 +315,6 @@ enum JobReply {
 
     static let marker = "__KESSIK_REPLY__"
 
-    /// Step 1: the script runs only while the Mac's newest event for the job is `stop`. A `needs`
-    /// event is a permission prompt, which only the terminal answers.
     static func mayRun(lastEvent: String?) -> Bool { lastEvent == "stop" }
 
     /// Reads the script's output: its one marker line, then the state word. `not-sent` comes only
@@ -408,14 +340,11 @@ enum JobReply {
         error is MacLink.NotConnected ? .notSent : .notConfirmed
     }
 
-    /// The test switch of proof P11: seconds to pause between steps 3 and 4 and between steps 5
-    /// and 6. The app never sets it.
     struct Pauses: Equatable {
         var beforeTyping: Double = 0
         var beforeEnter: Double = 0
     }
 
-    /// The command for `link.run`. The session name and the text are the only variables; both are
     /// checked again in the script, and the text travels as base64.
     static func command(session: String, text: String, pauses: Pauses = Pauses()) -> String {
         let b64 = Data(text.utf8).base64EncodedString()
@@ -425,8 +354,6 @@ enum JobReply {
             + args.map(Tmux.quote).joined(separator: " ")
     }
 
-    /// The script's own classifier, for comparing it with `classify` on the same screen: it reads
-    /// a capture on standard input and prints the state, then the box text.
     static let classifyCommand = "/usr/bin/perl -e " + Tmux.quote(script) + " -- classify"
 
     /// The Mac side, in Perl (5 ms to start, with a monotonic clock in microseconds). The same
@@ -600,7 +527,6 @@ enum JobReply {
 }
 
 
-/// Display only. A worker report never authorizes another action or proves a test.
 enum WorkerUpdate {
     static func reports(_ capture: String) -> [String] {
         var notes = [String]()

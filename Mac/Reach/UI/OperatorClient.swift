@@ -1,8 +1,5 @@
 import Foundation
 
-// The bar's link to the general operator (General/operator_loop.py serve).
-// The operator owns observe, plan, act and verify. The bar shows its state and
-// target, sends requests, corrections, Stop and approvals, and nothing else.
 @MainActor
 final class OperatorClient: ObservableObject {
     enum Phase: String { case idle, listening, thinking, acting, waiting, stopped, suspended, done, unavailable }
@@ -41,7 +38,6 @@ final class OperatorClient: ObservableObject {
 
     var busy: Bool { [.thinking, .acting, .waiting].contains(phase) }
 
-    /// Start the service early, so its planner is warm when the person speaks.
     func prepare() {
         guard process == nil else { return }
         guard let script = Self.script else {

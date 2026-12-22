@@ -1,7 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import Foundation
 
-/// The app resolves the request. This fixture supplies only project names, past messages and board data.
 @MainActor
 enum BoardChatFixture: String {
     case request, legacy

@@ -1,33 +1,22 @@
 import SwiftUI
 
-/// A terminal to open from this tab: the command it types, the status line title, and the tmux
-/// session a reconnect attaches to. A snippet command has no tmux session.
 struct SessionLaunch: Identifiable {
     let id = UUID()
     var command: String
     var title: String
     var tmuxName: String?
-    /// The row it opened from, for the zoom. Nil opens it with the plain cover.
     var sourceID: String?
 }
 
-/// A Claude session that is running on the Mac, waiting for the user to pick the Claude app or the terminal.
 struct ReadySession: Identifiable {
     let id = UUID()
     var name: String
-    /// True when the session was already there, so nothing new started.
     var alreadyRunning: Bool
 }
 
-/// The three groups the Sessions sheet draws (item 138): Working, Your turn, then Earlier, each
-/// newest first. A session that asks a question is the person's turn, so it joins Your turn. A
-/// session whose state no hook reported (`unknown`) and a plain shell go to Earlier. A session
-/// this phone is starting stays at the top of Working until a check finds it. Pure, so a test
-/// drives it.
 struct SessionSections: Equatable {
     var working: [SessionEntry] = []
     var yourTurn: [SessionEntry] = []
-    /// The live sessions of Earlier. The archived and unreachable rows stay in `SessionGroups.earlier`.
     var earlier: [SessionEntry] = []
 
     init(working: [SessionEntry] = [], yourTurn: [SessionEntry] = [], earlier: [SessionEntry] = []) {
@@ -43,12 +32,10 @@ struct SessionSections: Equatable {
         earlier = Self.newestFirst(groups.yourTurn.filter { $0.state == .unknown } + groups.shells)
     }
 
-    /// The time a row sorts by: the last state change its hook wrote, else the start of the session.
     static func time(of entry: SessionEntry) -> Date {
         entry.session.status.changed ?? entry.session.created
     }
 
-    /// Newest first. Rows with the same time keep their order (the order of the saved Macs).
     static func newestFirst(_ entries: [SessionEntry]) -> [SessionEntry] {
         entries.enumerated()
             .sorted { lhs, rhs in
@@ -60,15 +47,11 @@ struct SessionSections: Equatable {
 }
 
 #if DEBUG
-/// Made-up sessions on two made-up Macs, for screenshots of the grouped list. Only with the
-/// `-KessikSampleSessions` launch argument; it reads no Mac and runs no action. Debug builds only.
 @MainActor
 enum SessionsSample {
     static var on: Bool { SampleFlag.on("-KessikSampleSessions") }
 
-    /// One made-up session: its name, state and the minutes since its last change.
     typealias Row = (name: String, state: SessionState, minutes: Double)
-    /// The sessions of the two Macs that a UI test fixture sets, in place of the usual six.
     static var fixture: [[Row]]?
 
     static var sheet: some View {
@@ -106,9 +89,6 @@ enum SessionsSample {
 }
 #endif
 
-/// The host of the Sessions sheet: the public Sessions tab and the Kessik Home sheet both show
-/// this. It owns the actions (start, attach, archive, restore, the terminals and the step flow
-/// that adds a Mac) and hands the drawing to `SessionsSheet`.
 struct SessionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -117,35 +97,23 @@ struct SessionsView: View {
     @State private var showPicker = false
     @State private var launch: SessionLaunch?
     @State private var ready: ReadySession?
-    /// A session that opened in the terminal to answer Claude Code's trust question. The card for it
-    /// shows when the terminal closes, if the session is still running.
     @State private var readyAfterTerminal: ReadySession?
     @State private var showArchived = false
-    /// The toast at the bottom: a done action (archive with Undo, restore) or a failed one.
     @State private var toast: ToastMessage?
-    /// Goes up when a pull to refresh ends, for the haptic.
     @State private var refreshes = 0
     @Namespace private var zoomSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingSnippet: Snippet?
-    /// A plain shell without tmux, on the active Mac or on a host typed in Connect to another host.
     @State private var shellHost: Host?
     @State private var quickConnect = false
-    /// The host typed in Connect to another host. Its shell opens after the sheet closes.
     @State private var quickHost: Host?
-    /// The connect step flow, opened by Add a Mac (the same flow as Settings and the empty page).
     @State private var addingMac = false
-    /// A Claude session opens in the reader, the chat view of the terminal screen (item 138). The
-    /// terminal screen reads the same setting, and its Reader and Terminal picker stays one tap away.
     @AppStorage(SettingsKey.readerView) private var opensReader = true
     #if KESSIK_HOME
-    /// The assistant's login, for the job record a `job-N` restore needs (item 143). Optional, so a
-    /// view without it refuses a job restore instead of failing.
     @Environment(AssistantLink.self) private var assistant: AssistantLink?
     @AppStorage(SettingsKey.assistantUser) private var assistantUser = "agent"
     #endif
 
-    /// Item 63's channel filter. Nil lists every session.
     var channel: ((TmuxSession) -> Bool)?
 
     init(channel: ((TmuxSession) -> Bool)? = nil) {
@@ -175,7 +143,6 @@ struct SessionsView: View {
             .background(Theme.background)
             .modifier(SessionPageHeader())
             .sheet(isPresented: $showTmuxHelp) {
-                // No Done button: a swipe down closes the sheet.
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     Text("Mac needs one more tool")
                         .font(.appTitle2.weight(.bold))
@@ -197,8 +164,6 @@ struct SessionsView: View {
                 .presentationDragIndicator(.visible)
             }
             .task(id: link.state) {
-                // A change of the link state reads every Mac only once the active Mac is logged in.
-                // Otherwise it only sets the active Mac's own state. It never starts a login.
                 await model.refresh(store: store, link: link, full: link.state == .connected)
             }
             .sheet(isPresented: $showPicker) {
@@ -206,8 +171,6 @@ struct SessionsView: View {
                     showPicker = false
                     let name = Tmux.sessionName(for: path)
                     if let startCommand = link.host.customStartCommand {
-                        // A Mac's own start command may not have Remote Control, so there is nothing to open in
-                        // the Claude app. It goes straight to the terminal.
                         launch = SessionLaunch(command: Tmux.newClaudeCommand(name: name, path: path, startCommand: startCommand),
                                                title: name, tmuxName: name)
                     } else {
@@ -283,15 +246,12 @@ struct SessionsView: View {
             preview: { await screen(of: $0) })
     }
 
-    /// The zoom from a row into its terminal. Reduce Motion keeps the plain cover.
     private var zoom: Namespace.ID? { reduceMotion ? nil : zoomSpace }
 
     private func refresh() async {
         await model.refresh(store: store, link: link)
     }
 
-    /// A failed action: the toast in its error tone, with the error haptic. The text starts with
-    /// the action, such as "Could not archive the session."
     private func fail(_ text: String) {
         toast = ToastMessage(text: text, tone: .error, duration: 6)
     }
@@ -300,8 +260,6 @@ struct SessionsView: View {
         "Could not \(action). \(name) did not answer. Open it in Computers and log in, then try again."
     }
 
-    /// The last lines of a session's screen, for the menu preview. Only the active Mac over a
-    /// link that is up: the preview never starts a login.
     private func screen(of entry: SessionEntry) async -> String? {
         guard entry.macID == link.host.id, link.state == .connected else { return nil }
         let target = Tmux.quote("=" + entry.session.name + ":")
@@ -311,8 +269,6 @@ struct SessionsView: View {
         return text.isEmpty ? nil : text
     }
 
-    /// Makes a saved Mac the active one and logs in, because attach, archive and the folder list
-    /// run over the one shared link. False when the Mac does not answer.
     private func activate(_ id: UUID) async -> Bool {
         if link.host.id != id {
             guard let host = store.hosts.first(where: { $0.id == id }) else { return false }
@@ -323,7 +279,6 @@ struct SessionsView: View {
         return true
     }
 
-    /// Opens the folder picker. A Mac that is not the active one becomes it first.
     private func newSession(on host: Host?) async {
         if let host {
             guard await activate(host.id) else { fail(notReached("start a session", host.name)); return }
@@ -336,16 +291,10 @@ struct SessionsView: View {
     private func attach(_ entry: SessionEntry) async {
         guard await activate(entry.macID) else { fail(notReached("open the session", entry.macName)); return }
         let name = entry.session.name
-        // A tap on a row opens the reader, not the raw terminal. A shell has no conversation, so
-        // the terminal screen shows its terminal whatever this says.
         opensReader = true
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name, sourceID: entry.id)
     }
 
-    /// Starts Claude in a tmux session on the Mac without attaching to it, then offers the Claude app or
-    /// the terminal. A folder that already has a session starts nothing and offers the same two.
-    /// The row shows in Working at once with "Starting"; the list stays usable. A failed start
-    /// takes the row away and shows the error toast. The check after the start replaces the row.
     private func start(name: String, path: String) async {
         let row = withAnimation(Theme.Motion.standard) { model.beginStart(name: name, path: path, on: link.host) }
         var failed = false
@@ -360,8 +309,6 @@ struct SessionsView: View {
                 live = true
                 ready = ReadySession(name: name, alreadyRunning: true)
             case .needsTrust:
-                // Claude Code is waiting for a person to trust the folder, so the Claude app has nothing to
-                // show yet. Open the terminal to answer it, then offer the card when the terminal closes.
                 readyAfterTerminal = ReadySession(name: name, alreadyRunning: false)
                 launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
             case .exitedAtOnce:
@@ -380,16 +327,11 @@ struct SessionsView: View {
         }
         if failed { withAnimation(Theme.Motion.standard) { model.endStart(row.id) } }
         await refresh()
-        // A check that already ran takes this one as one more pass; wait for it to end.
         while model.refreshing { try? await Task.sleep(for: .milliseconds(250)) }
-        // The Mac said the session runs (started, or already running), but no check settled the
-        // row: the success haptic still plays once.
         if live, model.starting.contains(where: { $0.id == row.id }) { model.startedLive += 1 }
         withAnimation(Theme.Motion.standard) { model.endStart(row.id) }
     }
 
-    /// Refreshes the list when a terminal closes. A session that opened to answer the trust question then
-    /// gets its card, unless the answer was No and Claude Code ended the session.
     private func terminalClosed() async {
         await refresh()
         guard let pending = readyAfterTerminal else { return }
@@ -397,8 +339,6 @@ struct SessionsView: View {
         if store.sessions.contains(where: { $0.name == pending.name }) { ready = pending }
     }
 
-    /// Archives at once, with no question: the Mac saves the folder and Claude's session id, then
-    /// ends the session. The toast can undo it, and Archived sessions can bring it back later.
     private func archive(_ entry: SessionEntry) async {
         let session = entry.session
         withAnimation {
@@ -424,9 +364,6 @@ struct SessionsView: View {
         }
     }
 
-    /// Starts the session again in its folder under its name, resuming the same Claude conversation,
-    /// then takes it out of the archive. A name that is running already is left as it is. A `job-N`
-    /// session restores with its job options or not at all (item 143); see `SessionRestore`.
     private func restore(_ session: ArchivedSession) async {
         toast = nil
         let arguments: [String]
@@ -455,13 +392,9 @@ struct SessionsView: View {
         await refresh()
     }
 
-    /// The arguments a restore runs with. A plain session needs nothing from the Mac. A `job-N` session
-    /// needs its job record from the assistant and the Mac's repo list, as the Jobs page reads them;
-    /// anything missing refuses it.
     private func restorePlan(for session: ArchivedSession) async -> SessionRestore.Plan {
         guard SessionRestore.isJob(session.name) else { return SessionRestore.plan(for: session) }
         #if KESSIK_HOME
-        // The assistant answers for the active Mac, so the job record is only this Mac's when the page is on it.
         guard let assistant, let mac = store.activeMac, mac.sameLogin(as: link.host) else {
             return SessionRestore.plan(for: session, jobs: nil, home: nil)
         }
@@ -490,28 +423,23 @@ enum SessionRestore {
         case refuse(String)
     }
 
-    /// `job-` and digits: the name the assistant gives a job's tmux session.
     static func isJob(_ name: String) -> Bool {
         name.range(of: #"^job-[0-9]+$"#, options: .regularExpression) != nil
     }
 
-    /// A plain session: resume the saved conversation, or start a new one when there is none.
     static func plainArguments(_ session: ArchivedSession) -> [String] {
         session.sessionId.isEmpty ? [] : ["--resume", session.sessionId]
     }
 
-    /// The line a refused job restore shows.
     static func refusal(_ name: String, _ reason: String) -> String {
         "Could not restore \(name) here: \(reason). Restore it from Jobs, Archived jobs, so it keeps its job rules."
     }
 
-    /// The plan with no job record to read (the public app has no assistant): a job session is refused.
     static func plan(for session: ArchivedSession) -> Plan {
         isJob(session.name) ? .refuse(refusal(session.name, "this app cannot read the job")) : .run(plainArguments(session))
     }
 
     #if KESSIK_HOME
-    /// The plan with the assistant's jobs and the Mac's home folder. Nil for either means it could not be read.
     static func plan(for session: ArchivedSession, jobs: [Assistant.Job]?, home: String?) -> Plan {
         guard isJob(session.name) else { return .run(plainArguments(session)) }
         guard let jobs else { return .refuse(refusal(session.name, "the assistant's job list could not be read")) }
@@ -528,11 +456,6 @@ enum SessionRestore {
     #endif
 }
 
-/// Password prompt for the Sessions tab's connection. The Mac itself is set in Settings, and so is
-/// the switch that saves passwords in the Keychain. The sentence about the connection lives in the
-/// page header, so this card holds only the password, one filled button and a plain help button.
-/// With no Mac saved, the page header says so and the card has one button, Add Mac, which opens
-/// the connect step flow.
 struct ConnectCard: View {
     var link: MacLink
     var onAddMac: () -> Void = {}
@@ -560,7 +483,6 @@ struct ConnectCard: View {
             .card()
     }
 
-    /// One card: the password, the one filled button and a plain help button. No address.
     private var loginForm: some View {
         VStack(alignment: .leading, spacing: 0) {
             SecureField("Password", text: $password)
@@ -593,7 +515,6 @@ struct ConnectCard: View {
         return false
     }
 
-    /// An empty password still connects when the key or a saved password can log in.
     private var canConnect: Bool {
         guard link.host.isSet, link.state != .connecting else { return false }
         return !password.isEmpty || Credentials.available(for: link.host)
@@ -606,7 +527,6 @@ struct ConnectCard: View {
     }
 }
 
-/// A saved command. A command is code, so its subtitle keeps the mono font (design 6.3). Tapping it asks first, then runs it in a new terminal on the Mac.
 struct SnippetRow: View {
     var snippet: Snippet
     var onRun: () -> Void
@@ -633,9 +553,6 @@ private struct ArchiveFailure: LocalizedError {
     var errorDescription: String? { "The Mac did not confirm the archive." }
 }
 
-/// Archived sessions, in two groups: the ones the assistant started and the ones Zach started.
-/// A tap or a right swipe restores one; a left swipe removes the record. Removing asks nothing,
-/// because Claude Code keeps the conversation itself, and `claude --resume` can still open it.
 struct ArchivedSessionsView: View {
     var link: MacLink
     let loading: Bool

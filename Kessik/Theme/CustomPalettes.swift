@@ -1,15 +1,10 @@
 import Foundation
 
-/// Terminal palettes the user imports from iTerm2 `.itermcolors` files, kept in UserDefaults.
-///
-/// Imported palettes have one look on every app theme, as the fixed built-ins do. Their ids start
-/// with `custom-`, so they never match a built-in id, and the built-ins always win a lookup.
 struct CustomPalettes {
     static let key = "customPalettes"
     static let idPrefix = "custom-"
     static let maxCount = 50
     static let maxNameLength = 40
-    /// Real `.itermcolors` files are under 20 KB. The cap bounds the work a hostile file can cause.
     static let maxFileSize = 256 * 1024
 
     enum ImportError: Error, Equatable, LocalizedError {
@@ -40,12 +35,10 @@ struct CustomPalettes {
         self.defaults = defaults
     }
 
-    /// The saved palettes, oldest first. Stored entries that fail validation are left out.
     var palettes: [TerminalPalette] {
         Self.decode(defaults.data(forKey: Self.key) ?? Data())
     }
 
-    /// Validates the name and the theme, then saves it as a new palette.
     @discardableResult
     func add(name: String, data: Data) throws -> TerminalPalette {
         let name = try Self.validName(name)
@@ -59,7 +52,6 @@ struct CustomPalettes {
         return record.palette
     }
 
-    /// Removes the palette. When it was the selected one, the selection goes back to Default.
     func delete(id: String) {
         let records = Self.records(defaults.data(forKey: Self.key) ?? Data())
         save(records.filter { $0.id != id })
@@ -83,7 +75,6 @@ struct CustomPalettes {
         return Array(records.filter(\.isValid).prefix(maxCount))
     }
 
-    /// The trimmed name, or an error when it is empty, too long or has control characters.
     static func validName(_ name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
@@ -93,11 +84,6 @@ struct CustomPalettes {
         return trimmed
     }
 
-    /// Reads an iTerm2 color preset, in XML or binary plist form.
-    ///
-    /// Ansi 0 to 15, Background and Foreground are required. Cursor is optional and falls back to
-    /// the text color. Components are taken as sRGB; iTerm2's older Calibrated color space differs
-    /// from it by a few steps at most. Selection Color has no place in a palette, so it is ignored.
     static func parse(_ data: Data) throws -> TerminalPalette.Colors {
         guard data.count <= maxFileSize else { throw ImportError.tooLarge }
         guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
@@ -123,7 +109,6 @@ struct CustomPalettes {
         return TerminalPalette.Colors(foreground: foreground, background: background, cursor: cursor, ansi: ansi)
     }
 
-    /// A component from 0 to 1 as an 8-bit value. Booleans, strings and NaN are not numbers here.
     private static func component(_ value: Any?) -> UInt8? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         let double = number.doubleValue

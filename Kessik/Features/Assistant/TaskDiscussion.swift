@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// A separate transcript. Only the account and task that opened it may read or extend it.
 @MainActor
 @Observable
 final class TaskDiscussion: Identifiable {
@@ -36,7 +35,6 @@ final class TaskDiscussion: Identifiable {
 
     let account: AssistantListAccount
     let selection: JobActivityTarget
-    /// Only a direct question from Chat needs a route to the task page.
     private(set) var sourceJob: Assistant.Job?
     var job: Int { selection.id }
     var repo: String { selection.title }
@@ -47,9 +45,7 @@ final class TaskDiscussion: Identifiable {
     private(set) var pending: Question? {
         didSet { Self.keep(pending, replacing: oldValue, for: key) }
     }
-    /// A question sent from an earlier page for this task that no reply confirmed (item 172).
     private(set) var resumed: UUID?
-    /// The answer to that question, found when the page came back.
     private(set) var arrived: UUID?
     private(set) var busy = false
     private(set) var error: String?
@@ -62,8 +58,6 @@ final class TaskDiscussion: Identifiable {
         self.sourceJob = sourceJob
     }
 
-    /// A new snapshot may advance the same job. Never substitute a newer job
-    /// in the same project or a job under a different path or login.
     func activity(in jobs: [Assistant.Job], account: AssistantListAccount, rules: TaskRules?) -> TaskItem? {
         guard let sourceJob, self.account == account, sourceJob.archivedAt == nil,
               sourceJob.id == job, sourceJob.repo == repo, sourceJob.task == task,
@@ -84,9 +78,6 @@ final class TaskDiscussion: Identifiable {
         return rules?.reporting(item, job: fresh) ?? item
     }
 
-    /// A question already submitted in Chat replaces the initial history read.
-    /// A later appearance only reads, even if the first answer was lost.
-    /// A page opened after a lost connection takes back its unconfirmed question and reads first.
     func takeOpening() -> Question? {
         guard let opening else {
             if pending == nil, turns == nil, let held = Self.unconfirmed[key] {
@@ -100,8 +91,6 @@ final class TaskDiscussion: Identifiable {
         return opening
     }
 
-    /// Unconfirmed questions in memory, one per login and task. Nothing is written to disk.
-    /// The key holds the whole account, so another login or task never sees the question.
     private struct Key: Hashable {
         let account: AssistantListAccount
         let job: Int
@@ -124,7 +113,6 @@ final class TaskDiscussion: Identifiable {
         account == self.account && target.id == job && target.title == repo && target.task == task
     }
 
-    /// No worker output, credentials or previous messages go in a question.
     func payload(_ question: Question?) -> [String: Any] {
         var body: [String: Any] = ["job": job, "repo": repo]
         if let question {
@@ -141,8 +129,6 @@ final class TaskDiscussion: Identifiable {
         error = nil
     }
 
-    /// Reading again recovers a lost response without repeating the question.
-    /// An explicit retry uses the original identity, even after a disconnect.
     func run(_ question: Question?, isCurrent: () -> Bool,
              request: ([String: Any]) async throws -> Reply) async {
         guard !busy, isCurrent(), job > 0, !repo.isEmpty else { return }

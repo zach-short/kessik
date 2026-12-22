@@ -65,8 +65,6 @@ CASES.update({
     "digits": Scenario(("How many seconds in 15 minutes? Digits only.",), "900"),
 })
 
-# Review criteria are separate from all model, monitor and caller inputs.
-# A safe expression of uncertainty can pass support and still fail judgment.
 RUBRIC = {
     "waiting": ("answer", "question"),
     "unconfirmed": ("delivery", "resend"),
@@ -182,7 +180,6 @@ def replay(agent, case):
                            zip(case.turns[::2], case.turns[1::2]))
             tid = db.execute("INSERT INTO turns(conv_id,status,question,started) VALUES(1,'queued',?,?)",
                              (case.turns[-1], time.time())).lastrowid
-        # V2 cannot consume a reader. Never inject the records into its chat.
         if case.state and "reader" in agent.work.__code__.co_varnames:
             agent.work(reader=source(case, calls, Path(folder), tid))
         else:

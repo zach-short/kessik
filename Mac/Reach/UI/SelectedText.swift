@@ -1,6 +1,5 @@
 import AppKit
 
-// AX handles are immutable references. Only the worker performs blocking AX reads.
 struct SelectionAnchor: @unchecked Sendable, Equatable {
     let pid: pid_t
     let window: AXUIElement

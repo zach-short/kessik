@@ -1,21 +1,13 @@
 import SwiftUI
 import Darwin
 
-// The Computers part of the Sessions sheet (design 5.6): one row per saved Mac with its name, when
-// it was checked and one state line, then Check again, a Remote row and the Add a Mac button.
-// A Mac shows by its short name only, never by an address.
-
-/// What the last check found about one Mac.
 enum MacReach: Equatable {
     case reachable
     case asleepOrOff
     case tailscaleOffOnPhone
-    /// The active Mac has no login now. The sheet does not start one.
     case notLoggedIn
-    /// Face ID is on, so a background check would show a Face ID prompt.
     case needsFaceID
 
-    /// The one state line of a Computers row.
     var line: String {
         switch self {
         case .reachable: "Reachable"
@@ -26,8 +18,6 @@ enum MacReach: Equatable {
         }
     }
 
-    /// A Mac that did not answer is Tailscale-off only when it is saved by a tailnet name or a
-    /// tailnet address and this phone has no Tailscale address now. Any other miss is the Mac.
     static func of(answered: Bool, host: Host, phoneTailscaleUp: Bool) -> MacReach {
         if answered { return .reachable }
         if TailnetName.matches(host.hostname), !phoneTailscaleUp { return .tailscaleOffOnPhone }
@@ -35,7 +25,6 @@ enum MacReach: Equatable {
     }
 }
 
-/// Tells a tailnet name or address from a Wi-Fi one, and whether this phone has a tailnet address.
 enum TailnetName {
     static func matches(_ hostname: String) -> Bool {
         let name = hostname.lowercased()
@@ -43,15 +32,12 @@ enum TailnetName {
         return isTailnetAddress(name)
     }
 
-    /// 100.64.0.0/10, the range Tailscale hands out.
     static func isTailnetAddress(_ text: String) -> Bool {
         let parts = text.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
         guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
         return parts[0] == 100 && (64...127).contains(parts[1])
     }
 
-    /// True when a `utun` interface of this phone holds an address in the tailnet range, which is
-    /// where Tailscale puts its own. A VPN of another kind has other addresses.
     static var phoneHasTailscale: Bool {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0, let first = list else { return false }
@@ -69,7 +55,6 @@ enum TailnetName {
     }
 }
 
-/// A pill button: a capsule with a label. `filled` uses the accent.
 struct SessionPillButton: View {
     var title: String
     var systemImage: String?
@@ -114,9 +99,6 @@ struct ComputersCard: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Two sections of the Sessions list: the Macs and their tools, then the check line and Add a
-    /// Mac on the page. Each Mac is one row with its state as the subtitle; a Mac that did not
-    /// answer, is not logged in or waits for Face ID says so there, not in a line of its own.
     var body: some View {
         Group {
             Section {

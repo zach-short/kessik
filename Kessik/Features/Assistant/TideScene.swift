@@ -32,7 +32,6 @@ private func ink(_ hex: Int) -> Color {
           blue: Double(hex & 255) / 255)
 }
 
-/// Local clock transitions. No location access or network request.
 struct TideLight: Equatable {
     let day: Double
     let night: Double
@@ -53,7 +52,6 @@ struct TideLight: Equatable {
         dawn = hour < 12 ? max(0, 1 - day - night) : 0
     }
 
-    /// Preserve the original sunset palette. The morning light is cooler than dusk.
     func tint(_ sunset: Int, day noon: Int, night midnight: Int) -> Color {
         func component(_ shift: Int) -> Double {
             let base = Double((sunset >> shift) & 255)
@@ -66,7 +64,6 @@ struct TideLight: Equatable {
     }
 }
 
-/// Home and its selected thumbnail share the clock. Other thumbnails stay still.
 struct TideArtwork: View {
     let scene: TideScene
     var animate = false
@@ -91,7 +88,6 @@ struct TideArtwork: View {
     }
 }
 
-/// Only the middle canvas redraws with motion. A fixed time also renders a reproducible test frame.
 struct TideFrame: View {
     let scene: TideScene
     let light: TideLight
@@ -116,7 +112,6 @@ struct TideFrame: View {
 
     private func layer(_ draw: @escaping (Landscape) -> Void) -> some View {
         Canvas { context, size in
-            // Keep the original 400 by 345 view at the same scale throughout the reveal.
             let height = max(1, min(headerHeight ?? size.height, size.height))
             let extra = (size.height / height - 1) * 345
             let sky = extra * 0.68
@@ -128,7 +123,6 @@ struct TideFrame: View {
     }
 }
 
-/// Each pass starts and ends outside the 400 point frame, including the trailing birds.
 struct TideFlight {
     let count: Int
     let lead: Double
@@ -235,7 +229,6 @@ private struct Landscape {
 
 
     private func highSky() {
-        // A diagonal band of starlight. Anchor the stars in world coordinates as the sky opens.
         let night = light.night * reveal
         if night > 0 {
             for i in 1...34 {
@@ -256,7 +249,6 @@ private struct Landscape {
             if i%31 == 0 { halo(x,y,9,ink(0xb4ddff).opacity(alpha*0.42)) }
             dot(x,y,0.32+noise(i)*0.75,.white.opacity(alpha))
         }
-        // High cirrus picks up the warm light near the horizon.
         var haze = self
         haze.c.opacity = reveal * (1-light.night) * 0.24
         for i in 1...12 {
@@ -289,7 +281,6 @@ private struct Landscape {
         }
         guard weather == .rain || weather == .snow else { return }
         let snow = weather == .snow
-        // Tile the same falling particles vertically so opening the view never rewinds them.
         for i in 1...56 {
             let depth = noise(i+100)
             let rate = (snow ? 12.0 : 116.0) * (0.7 + depth)
@@ -321,7 +312,6 @@ private struct Landscape {
             boat(time)
             birds(time)
         case .mesa, .hills:
-            // Thin clouds travel with the wind. Their ends clear the frame before wrapping.
             var cloud = self
             cloud.c.opacity = 0.39 - 0.17*light.night
             for i in 0..<4 {
@@ -342,7 +332,6 @@ private struct Landscape {
                 veil.aurora(time+14)
             }
             aurora(time)
-            // Scatter the light from the curtain across the lake, behind the snow banks.
             for i in 1...74 {
                 let x = 65 + noise(i)*270
                 let d = noise(i+90)
@@ -441,7 +430,6 @@ private struct Landscape {
     }
 
     private func boat(_ time: Double) {
-        // Sample the same wave as the glints at the hull. Pitch peaks on the slope.
         let x = 208 + 2.6*sin(time*0.43)
         let phase = wavePhase(x, depth: 271-238, time: time)
         let y = 271 + 0.75*sin(phase)
@@ -482,7 +470,6 @@ private struct Landscape {
         }
     }
 
-    // Open the foreground along the ground plane. Leave the distant terrain and sky fixed.
     private func ground(_ points: [Point]) -> [Point] {
         points.map { x, y in
             (x, y + groundDepth * max(0, (y-253)/92))
@@ -519,7 +506,6 @@ private struct Landscape {
                                                              center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
     }
 
-    /// Stable seeds keep each tree and reflection in the same place across frames.
     private func noise(_ index: Int) -> CGFloat {
         let value = sin(CGFloat(index) * 71.324) * 13924.23
         return value - floor(value)
@@ -534,7 +520,6 @@ private struct Landscape {
 
     private func pines(_ color: Int, _ a: Point, _ b: Point, _ height: CGFloat, _ count: Int) {
         var path = Path()
-        // Rectangles wind opposite to the crowns. Fill separately to keep overlaps solid.
         var trunks = Path()
         for i in 0..<count {
             let t = (CGFloat(i) + noise(i)) / CGFloat(count)
@@ -582,7 +567,6 @@ private struct Landscape {
                        (374,edge-22),(400,edge-35),(400,bottom),(400,bottom),(204,bottom),(0,bottom)])
     }
 
-    // Reflected light breaks into wider horizontal fragments nearer the viewer.
     private func reflection(_ x: CGFloat, at y: CGFloat, color: Color, width: CGFloat, length: CGFloat) {
         guard groundDepth > 0 else { return }
         for i in 1...140 {
@@ -668,7 +652,6 @@ private struct Landscape {
 }
 
 
-// The newer scenes use the same coordinate space as Harbor. Curves share one drawing primitive.
 private extension Landscape {
     func ribbon(_ color: Int, _ points: [Point]) {
         var path = Path()
@@ -808,7 +791,6 @@ private extension Landscape {
     }
 
     private func surf(_ time: Double) {
-        // Foam advances at different times along the bay. Sand hides the landward edge.
         let left = 3*sin(time*0.83)
         let right = 3*sin(time*0.83-1.7)
         ribbon(0xe9f6df, ground([(0,249+left),(68,248+left),(117,271+left),
@@ -864,7 +846,6 @@ private extension Landscape {
         shape(0x522f28, [(267,225),(267,215),(273,215),(273,225)])
         for x in [285,295] { c.fill(Path(CGRect(x:x,y:211,width:3,height:5)), with: .color(ink(0x57342b))) }
         ribbon(0xf2c478, ground([(271,224),(200,239),(272,247),(370,256),(206,297),(364,248),(261,249),(192,240),(271,224)]))
-        // Furrows converge on the farm and follow the curve of the hillside.
         var field = self
         field.c.opacity = reveal * 0.55
         for i in 0..<10 {

@@ -150,7 +150,6 @@ def run_case(case: dict, planner, warm_wait: float = 3.0) -> dict:
     backend.load(case["page"])
     session = holder["s"] = Session(backend, planner, rec)
 
-    # Give the spare planner time to warm up (just as the bar warms it on showBar).
     if warm_wait > 0:
         time.sleep(warm_wait)
 
@@ -166,7 +165,6 @@ def run_case(case: dict, planner, warm_wait: float = 3.0) -> dict:
         sleep_until(t0, commit_s)
         session.commit(case["final"])
     else:
-        # Baseline: user speaks the same timed utterance, then presses Return at commit_at.
         sleep_until(t0, commit_s)
         session.ask(case["final"])
 

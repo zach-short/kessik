@@ -2,7 +2,6 @@ import XCTest
 import SwiftUI
 @testable import Kessik
 
-/// The agent page (item 131): the rows, the source icons, the fixed rows and the status line.
 final class CapabilitiesTests: XCTestCase {
     private func row(_ id: String, state: String = "available", line: String = "A line.",
                      accounts: [String] = [], drift: [String] = []) -> Assistant.Capability {
@@ -59,7 +58,6 @@ final class CapabilitiesTests: XCTestCase {
 
     func testTheTasksBadgeCountsOnlyJobsThatWaitAndOnlyOnTasks() {
         let jobs = TaskSamples.jobs
-        // A waiting job that only finished its turn (last event stop) does not need the owner.
         let waiting = jobs.filter { $0.status == "waiting" && $0.lastEvent != "stop" }.count
         XCTAssertLessThan(waiting, jobs.filter { $0.status == "waiting" }.count)
         XCTAssertGreaterThan(waiting, 0)
@@ -161,7 +159,6 @@ final class TideSceneTests: XCTestCase {
     }
 
     func testHarborSailStaysInFrontOfBank() throws {
-        // At the left end of the drift the bank crosses the middle of the mainsail.
         for time in [10.0, 11.0, 12.0] {
             let view = TideFrame(scene: .harbor, light: TideLight(hour: 22), time: time)
                 .frame(width: 400, height: 345)
@@ -191,7 +188,6 @@ final class TideSceneTests: XCTestCase {
             XCTAssertLessThan(current.lead, 300)
             XCTAssertGreaterThan(TideFlight(time: time+1).lead, current.lead)
             let departing = TideFlight(time: time+17.99)
-            // Allow 25 points per row and 10 for wing span and drift.
             let tail = departing.lead - Double(departing.count/2)*25 - 10
             XCTAssertGreaterThan(tail, 400)
             let arriving = TideFlight(time: time+18)

@@ -119,7 +119,6 @@ enum FindChecks {
     }
 
     private static func checkCapture() async throws {
-        // Only this process and this window. Never enumerate other applications for the check.
         let rect = NSRect(x: 80, y: 80, width: 600, height: 210)
         let window = NSWindow(contentRect: rect, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Quick-connect / command field at the top of a screen.
 struct CommandBar: View {
     @Binding var text: String
     var prompt: String = "Connect or run a command…"

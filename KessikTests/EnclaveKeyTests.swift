@@ -4,7 +4,6 @@ import NIOSSH
 @testable import Kessik
 
 final class EnclaveKeyTests: XCTestCase {
-    /// A throwaway P-256 key made with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`.
     private let pem = """
     -----BEGIN PRIVATE KEY-----
     MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZh7YIa0QRT+OMj9U
@@ -88,9 +87,6 @@ final class EnclaveKeyTests: XCTestCase {
         XCTAssertEqual(counter.unlocks, 0)
     }
 
-    /// With the Secure Enclave key in use, its own Face ID check is the gate: one prompt, not two.
-    /// The gate's authenticator here would throw `.canceled`, so `.failed` shows it never ran, and a
-    /// failed check reads no password.
     func testEnclaveCheckStandsInForTheGate() async {
         let counter = Counter()
         do {
@@ -103,7 +99,6 @@ final class EnclaveKeyTests: XCTestCase {
         XCTAssertEqual(counter.unlocks, 1)
     }
 
-    /// Without the gate, a canceled Face ID check falls back to the saved password.
     func testCanceledEnclaveCheckFallsBackToSavedPassword() async throws {
         let counter = Counter()
         let secrets = try await gate(Passing(), counter, required: false, usesEnclave: true,
@@ -112,7 +107,6 @@ final class EnclaveKeyTests: XCTestCase {
         XCTAssertEqual(secrets.password, "saved")
     }
 
-    /// With no password to fall back to, the Face ID reason is the error, not "the Mac refused the login".
     func testCanceledEnclaveCheckWithoutPasswordSaysWhy() async {
         let counter = Counter()
         do {

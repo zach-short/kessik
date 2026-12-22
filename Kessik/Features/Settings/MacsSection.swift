@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The saved Macs. A tap on a Mac makes the Sessions tab use it, the info button edits it, and a
-/// swipe deletes it. With no Mac saved yet, the form for the first one shows here.
 struct MacsSection: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -94,7 +92,6 @@ struct MacsSection: View {
     }
 }
 
-/// Adds or edits one Mac on its own screen.
 struct MacFormSheet: View {
     var editing: Host?
     @Environment(\.dismiss) private var dismiss
@@ -121,16 +118,10 @@ struct MacFormSheet: View {
     }
 }
 
-/// Where the app logs in: name, hostname, port and username. Edits apply on Save, so typing
-/// does not drop the connection on each key. A new Mac becomes the active one; an edit keeps
-/// the active Mac as it was.
-/// The Mac's terminal colors are here too, and override the colors in Settings > Appearance.
 private struct MacForm: View {
     var editing: Host?
-    /// True where the form sits in Settings with no Mac saved; a sheet has Save in its toolbar.
     var inlineSave = true
     @Binding var canSave: Bool
-    /// A sheet bumps this number to ask the form to save.
     var saveSignal = 0
     var onSaved: () -> Void = {}
 
@@ -151,18 +142,15 @@ private struct MacForm: View {
     @State private var username = ""
     @State private var jump = JumpHostDraft()
     @State private var jumpPasswordSaved = false
-    /// Nil is "Same as app".
     @State private var paletteID: String?
     @State private var startCommand = ""
     @State private var kind: Host.Kind = .bridge
     @State private var deskProgram = ""
-    /// Read so the colors picker lists newly imported palettes.
     @AppStorage(CustomPalettes.key) private var customPalettes = Data()
     @State private var finding = false
     @State private var advanced = false
     @State private var foundNote = false
     @State private var loaded = false
-    /// The id a new Mac gets, so each new Mac has its own.
     @State private var newID = UUID()
 
     var body: some View {
@@ -175,8 +163,6 @@ private struct MacForm: View {
                     .sheet(isPresented: $finding) { MacFinderSheet(onPick: fill) }
                 CalmFieldRow(label: "Name", prompt: "Mac", text: $name)
                 CalmFieldRow(label: "Address", prompt: "mac.tailnet.ts.net", text: $hostname, keyboard: .URL)
-                    // Not on a single key typed or deleted, or the field would be cut to the host while
-                    // the line is still being typed. A paste, even over a longer selection, or Return parses.
                     .onChange(of: hostname) { old, new in
                         if abs(new.count - old.count) != 1 { paste(SSHLine.parse(new)) }
                     }
@@ -218,7 +204,6 @@ private struct MacForm: View {
 
     private var saveable: Bool { draft != nil && changed }
 
-    /// Bonjour gives the name, hostname and port. The username stays as typed.
     private func fill(_ mac: MacFinder.Found) {
         guard let found = mac.hostname else { return }
         name = mac.name
@@ -227,7 +212,6 @@ private struct MacForm: View {
         foundNote = true
     }
 
-    /// A pasted `ssh user@host` line fills the fields it names, and the hostname keeps only the host.
     private func paste(_ line: SSHLine?) {
         guard let line else { return }
         hostname = line.hostname
@@ -238,7 +222,6 @@ private struct MacForm: View {
 
     private var palettes: [TerminalPalette] { TerminalPalette.all + CustomPalettes.decode(customPalettes) }
 
-    /// The id when its palette still exists. A deleted imported palette reads as "Same as app".
     private func existing(_ id: String?) -> String? {
         id.flatMap { id in palettes.contains { $0.id == id } ? id : nil }
     }
@@ -258,10 +241,8 @@ private struct MacForm: View {
         return nil
     }
 
-    /// Saving a new Mac or the active one changes the Mac the Sessions tab uses.
     private var activates: Bool { editing == nil || editing?.id == store.activeMac?.id }
 
-    /// The host to save, or nil while a field is empty or not valid.
     private var draft: Host? {
         guard !trimmedHostname.isEmpty, !trimmedUsername.isEmpty, hostnameProblem == nil,
               !trimmedUsername.contains(where: \.isWhitespace), let portNumber, jump.problem == nil else { return nil }

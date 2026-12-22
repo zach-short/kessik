@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Detail screen for a single Kessik Desk task followed through `kessik-phone`.
-/// Keeps reads strictly read-only, shows record age (`now - read_at + age_s`), separates observed
-/// ledger facts from verification, enforces once-only replies, and makes Steer vs Ask visibly distinct.
 struct DeskTaskView: View {
     @State var session: DeskTaskSession
     @Environment(\.dismiss) private var dismiss
@@ -14,9 +11,7 @@ struct DeskTaskView: View {
     @State private var sendKind: DeskPhone.SendKind = .steer
     @State private var draft = ""
     @State private var confirmStop = false
-    /// Local selections per `question_id` -> `part_id` -> set of option submission values.
     @State private var questionPicks: [String: [String: Set<String>]] = [:]
-    /// Custom free-text answers per `question_id` -> `part_id` -> text.
     @State private var customAnswers: [String: [String: String]] = [:]
 
     private var accent: Color {
@@ -834,7 +829,6 @@ struct DeskTaskView: View {
                 .foregroundStyle(Theme.warning)
             }
 
-            // Visibly distinct mode toggle: Steer (accent, changes assignment) vs Ask (neutral, question only).
             HStack(spacing: Theme.Space.s) {
                 modeChip(.steer, icon: "arrow.turn.up.right")
                 modeChip(.ask, icon: "questionmark.bubble")

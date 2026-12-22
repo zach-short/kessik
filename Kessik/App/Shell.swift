@@ -1,23 +1,6 @@
 import Combine
 import SwiftUI
 
-// The floating shell (design 5.1, answer 1, item 60). Round top buttons, the tab bar and a
-// drawer, drawn over the pages with the parts of item 59. iOS 26 and later use the system tab
-// bar (items 81 and 82); iOS 17 and 18 keep the floating `PillTabBar`.
-//
-// Item 84: the top buttons are one layer over the pages, so content scrolls under them and fades
-// at the top edge. A tab change moves (fade and a small scale), the bottom bar follows the
-// keyboard's own curve, and the shell sheets use system detents and a Close button.
-//
-// Item 96: on iOS 26 `SystemTabShell` holds the pages, and each tab's page carries the top layer
-// and the chat box. The top layer gives every navigation stack its room under the buttons.
-
-/// The tabs of the pill bar, per edition.
-///
-/// - Kessik Home: Chat and Tasks share a switch in the header or an optional tab bar.
-/// - Kessik: Chat, Sessions and Remote (the owner's call of item 60). Remote shows only while
-///   Settings turns it on. Chat is the agent chat of item 75 (AgentChatView), which shows a
-///   setup card until an agent passes the capability check.
 enum ShellTab: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
     case chat, tasks
@@ -51,8 +34,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The tab the app opens on. The public edition opens on Sessions, so a fresh install looks
-    /// as it did before the new shell; its Chat shows a setup card until an agent is added.
     static var start: ShellTab {
         #if KESSIK_HOME
         .chat
@@ -63,7 +44,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
 
     var showsComposer: Bool { self == .chat }
 
-    /// Whether the shell itself draws the chat box (Kessik Home), rather than the Chat page.
     static var shellOwnsComposer: Bool {
         #if KESSIK_HOME
         true
@@ -72,9 +52,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// Whether this tab's page can push a page of its own. The drawer's edge swipe stays off on a
-    /// tab that can push until the page reports that it is at its root (`shellPagePushed`), so the
-    /// left edge keeps its swipe to go back.
     var pushesPages: Bool {
         switch self {
         #if KESSIK_HOME
@@ -85,7 +62,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The tabs to show. Remote is a tab only in the public edition, and only while it is on.
     static func visible(remote: Bool) -> [ShellTab] {
         #if KESSIK_HOME
         allCases
@@ -95,9 +71,6 @@ enum ShellTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// The places in the drawer that are not tabs. Item 63 adds the Channels section above them.
-/// Kessik Home (item 110): the places the old Assistant page held are here, and Send digest is an
-/// action. Tasks has its own tab.
 enum ShellPlace: String, CaseIterable, Identifiable {
     #if KESSIK_HOME
     case remote, drafts, aboutMe, health, sessions, digest
@@ -141,8 +114,6 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The places to show. In Kessik Home, Remote needs its Settings switch and the assistant
-    /// places need the assistant switch. The public edition shows all three.
     static func visible(remote: Bool, assistant: Bool) -> [ShellPlace] {
         #if KESSIK_HOME
         allCases.filter { place in
@@ -157,8 +128,6 @@ enum ShellPlace: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// The less used places, which the Kessik Home drawer folds under More so its place group
-    /// stays short. The public drawer shows every place.
     var folded: Bool {
         switch self {
         #if KESSIK_HOME
@@ -171,8 +140,6 @@ enum ShellPlace: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where the shell sends the parts that later rows replace. Each later row changes one line.
-/// The Kessik Home routes are not compiled into the public edition.
 enum ShellRoute: Equatable {
     #if KESSIK_HOME
     case tasksList
@@ -184,19 +151,13 @@ enum ShellRoute: Equatable {
 
     #if KESSIK_HOME
     static let tasks = ShellRoute.tasksList
-    /// The optional shortcut opens the same Sessions page as the drawer.
     static let sessionsButton = ShellRoute.sessionsSheet
-    /// The Macs button: today's Mac menu, until item 62 opens the Computers part.
     static let macsButton = ShellRoute.sessionsSheet
-    /// The middle status button: "What the assistant can do" (item 71).
     static let statusButton = ShellRoute.capabilities
     #else
-    /// The middle status button: the connection detail.
     static let statusButton = ShellRoute.connectionDetail
     #endif
 
-    /// The sheet that a button with this route opens. `nil` for a tab page or a menu, which the
-    /// shell draws in place.
     var opens: ShellSheet? {
         switch self {
         case .connectionDetail: .connection
@@ -209,7 +170,6 @@ enum ShellRoute: Equatable {
     }
 }
 
-/// The sheets the shell opens.
 enum ShellSheet: String, CaseIterable, Identifiable {
     case sessions, settings, remote, connection, macs, guides, quickConnect
     #if KESSIK_HOME
@@ -229,9 +189,6 @@ enum ShellSheet: String, CaseIterable, Identifiable {
         #endif
     }
 
-    /// The heights the sheet stops at (item 84, finding T6). Sessions opens half way and lets the
-    /// page behind take touches; Health and Connection open short; the rest open full height.
-    /// Quick connect keeps the detents of its own view.
     var detents: Set<PresentationDetent> {
         switch self {
         case .sessions: [.medium, .large]
@@ -244,16 +201,10 @@ enum ShellSheet: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Every sheet shows the system drag indicator: a swipe down closes it, and no sheet has a
-    /// Done or Close button (the owner's feedback, 2026-12-10).
     var dragIndicator: Visibility { .visible }
 
-    /// Whether the page behind takes touches while the sheet is at its medium height.
     var allowsBackgroundInteraction: Bool { self == .sessions }
 
-    /// Whether the shell draws the sheet's navigation bar, with its title and the Close button.
-    /// The other sheets own a `NavigationStack` (Settings, Sessions, Capabilities, Health) or a
-    /// sheet layout (Connection, Quick connect) of their own.
     var shellOwnsNavigation: Bool {
         switch self {
         case .remote, .macs, .guides: true
@@ -265,16 +216,13 @@ enum ShellSheet: String, CaseIterable, Identifiable {
     }
 }
 
-/// What a link to an old place opens in the new shell: a tab or a sheet.
 enum ShellDestination: Equatable {
     case tab(ShellTab)
     case sheet(ShellSheet)
     #if KESSIK_HOME
-    /// Send digest: the drawer asks first, then sends.
     case confirmDigest
     #endif
 
-    /// Every old route (`showTab` from Guides, Remote and the Assistant) still lands on its place.
     static func of(_ place: AppTab, remoteOn: Bool) -> ShellDestination {
         switch place {
         case .settings: return .sheet(.settings)
@@ -289,11 +237,9 @@ enum ShellDestination: Equatable {
         }
     }
 
-    /// What a drawer place opens.
     static func of(_ place: ShellPlace) -> ShellDestination {
         switch place {
         #if KESSIK_HOME
-        // All sessions one level down (item 95): the Sessions sheet, with Archived inside it.
         case .sessions: return .sheet(ShellRoute.sessionsSheet.opens ?? .sessions)
         case .remote: return .sheet(.remote)
         case .drafts: return .sheet(.drafts)
@@ -301,7 +247,6 @@ enum ShellDestination: Equatable {
         case .health: return .sheet(.health)
         case .digest: return .confirmDigest
         #else
-        // The archived list is inside the Sessions screen until item 62.
         case .archived: return of(.sessions, remoteOn: false)
         case .macs: return .sheet(.macs)
         case .guides: return .sheet(.guides)
@@ -311,9 +256,6 @@ enum ShellDestination: Equatable {
 }
 
 // MARK: - Agent surface (item 105)
-
-// Each shell type describes itself to the agent here, in an exhaustive switch: a new tab, place
-// or sheet does not compile without an entry or the id of the entry that covers it.
 
 extension ShellTab {
     var agentSource: AgentSurfaceSource {
@@ -358,7 +300,6 @@ extension ShellPlace {
             .entry(.place("sessions", title, "Terminal sessions on your Macs, with archived sessions inside",
                           symbol: symbol, path: "Menu > Sessions", target: .place(self)))
         case .digest:
-            // It sends: an action, which item 107's cards will draw. Not published before then.
             .entry(AgentSurfaceEntry(id: "digest", kind: .action, title: title,
                                      summary: "Sends the digest to Telegram, with counts only",
                                      safety: .act, symbol: symbol, path: "Menu > More > Send digest",
@@ -428,7 +369,6 @@ final class ShellSheetStart {
     }
 }
 
-/// The tint of the status button: the one shared connection state in three words.
 enum ShellStatusTone: Equatable {
     case online, waitsForYou, offline
 
@@ -448,7 +388,6 @@ enum ShellStatusTone: Equatable {
         }
     }
 
-    /// The state label (item 84, finding C1).
     var spoken: String {
         switch self {
         case .online: "Connected to your Mac"
@@ -457,8 +396,6 @@ enum ShellStatusTone: Equatable {
         }
     }
 
-    /// The label of the centre button. Kessik Home names the agent, whose page it opens; the
-    /// public edition names the connection. Both keep the connection state.
     static func centreLabel(_ status: ConnectionStatus) -> String {
         #if KESSIK_HOME
         "Kessik, \(spoken(status))"
@@ -467,8 +404,6 @@ enum ShellStatusTone: Equatable {
         #endif
     }
 
-    /// What VoiceOver reads on the status button: the connection in words. A login is named, so
-    /// the owner knows what the Mac needs.
     static func spoken(_ status: ConnectionStatus) -> String {
         switch status {
         case .needsLogin: "Your Mac needs a login"
@@ -478,13 +413,9 @@ enum ShellStatusTone: Equatable {
     }
 }
 
-/// What the always visible chrome holds, per edition. Item 95 makes Kessik Home chat-first: it
-/// sets the two Kessik Home values to false and opens Sessions from a drawer place instead.
 enum ShellChrome {
     #if KESSIK_HOME
-    /// The round Sessions button beside the tab bar (iOS 17 and 18; the system bar has none).
     static let sessionsButton = false
-    /// The Macs button in the top right capsule.
     static let macsButton = false
     #else
     static let sessionsButton = false
@@ -492,10 +423,7 @@ enum ShellChrome {
     #endif
 }
 
-/// How a tab change moves on iOS 17 and 18 (item 84, finding M1). iOS 26 and later use the system
-/// tab bar, which moves on its own.
 enum ShellTabMotion {
-    /// The scale of a page that is not selected. Reduce Motion keeps every page at 1.
     static let hiddenScale: CGFloat = 0.985
 
     static func scale(selected: Bool, reduceMotion: Bool) -> CGFloat {
@@ -509,12 +437,7 @@ enum ShellTabMotion {
     }
 }
 
-/// The keyboard's own motion, read from its notification (item 84, finding N8), so the bottom bar
-/// leaves and comes back with the keyboard and not a frame after it.
 enum KeyboardMotion {
-    /// The animation for a keyboard that moves for `duration` seconds with the `UIView`
-    /// animation curve `curve`. The keyboard uses a private curve (7); a timing curve close to it
-    /// stands in for it. Nil when the keyboard does not animate.
     static func animation(duration: Double, curve: Int?) -> Animation? {
         guard duration > 0 else { return nil }
         switch curve {
@@ -534,8 +457,6 @@ enum KeyboardMotion {
     }
 }
 
-/// The app's shell: the pages of the tabs, the floating top and bottom chrome, the drawer and the
-/// sheets for the places that are not tabs.
 struct Shell: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -543,50 +464,35 @@ struct Shell: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var assistantEnabled: Bool
     var remoteEnabled: Bool
-    /// True when any channel has unread messages: the menu button carries a dot. Item 63 brings
-    /// the channels and passes this in.
     var unreadChannels = false
 
     @State private var tab = ShellTab.start
-    /// Tabs opened once stay alive, so a tab keeps its scroll and navigation when the user comes back.
     @State private var opened: Set<ShellTab> = [ShellTab.start]
     @State private var drawerOpen = false
     #if !KESSIK_HOME
     @State private var drawerProgress: CGFloat = 0
     #endif
-    /// Per tab, whether its page shows a pushed page, as the page reports it.
     @State private var pushed: [ShellTab: Bool] = [:]
     #if KESSIK_HOME
-    /// The Tasks tab's stack path, owned by the shell so a push is read from the path (a cover
-    /// over the page cannot fake one).
     @State private var workPath = NavigationPath()
     #endif
     @State private var sheet: ShellSheet?
-    /// A sheet asked for while another one is open. It opens when the first one is gone.
     @State private var nextSheet: ShellSheet?
-    /// Where an agent place card starts Settings and Guides (item 105). Cleared when the sheet closes.
-    @State private var start = ShellSheetStart()  // one object for the life of the shell
+    @State private var start = ShellSheetStart()
     @State private var keyboardShown = false
-    /// iOS 26: a tap on the resting chat box swaps it for the focused box in the same place (same
-    /// draft, so no text is lost).
     @State private var typing = false
     @State private var typingFocus = false
-    /// A plain shell from the Mac menu, and the host typed in Use another Mac.
     @State private var shellHost: Host?
     @State private var quickHost: Host?
     #if KESSIK_HOME
-    /// The one chat box of Kessik Home and the message it hands to the open chat.
     @State private var outbox = ChatOutbox()
-    /// The chats of the drawer and the chat the Chat tab shows (item 110).
     @State private var chats = ChatList()
     @State private var profiles = ChatProfiles()
     @State private var completions = CompletionTracker()
-    /// The tasks that need input: the Tasks tab's badge (item 131).
     @State private var tasksWaiting = 0
     @AppStorage(SettingsKey.pinSessions) private var pinSessions = false
     @AppStorage(SettingsKey.chatTabs) private var chatTabs = false
     @State private var showsHome = TideFocus.startsAtHome
-    /// What Home shows, kept across reads (item 189).
     @State private var feed = HomeFeed()
     private var account: AssistantListAccount { AssistantListAccount(store.activeMac, assistantUser) }
     private var atHome: Bool {
@@ -600,16 +506,11 @@ struct Shell: View {
 
     private var tabs: [ShellTab] { ShellTab.visible(remote: remoteEnabled) }
 
-    /// True while the page asks for the bottom of the screen (`ShellBottomBarsHidden`), iOS 17 and 18.
     @State private var bottomHidden = false
-    /// Last measured top of the chat box. Keep it through tab changes.
     @State private var composerTop: CGFloat?
 
-    /// True when the selected tab shows its root page. A tab that can push and has not reported
-    /// counts as pushed, so the left edge keeps its swipe to go back.
     private var isRootPage: Bool { !(pushed[tab] ?? tab.pushesPages) }
 
-    /// On iOS 26 and later the tabs are the system tab bar (item 82); before that, `PillTabBar`.
     private var usesSystemTabBar: Bool {
         if #available(iOS 26.0, *) { true } else { false }
     }
@@ -618,7 +519,6 @@ struct Shell: View {
     private var showsComposer: Bool { assistantEnabled && tab.showsComposer && !outbox.boxHidden }
     #endif
 
-    /// Keep both roots in the same navigation mode. The public app always uses tabs.
     private var headerNavigation: Bool {
         #if KESSIK_HOME
         assistantEnabled && !chatTabs
@@ -627,9 +527,6 @@ struct Shell: View {
         #endif
     }
 
-    /// The pages of the tabs. iOS 26 and later: `SystemTabShell`, the system tab bar with each
-    /// page carrying the round buttons and the chat box itself (item 96). Before that: the pages
-    /// stacked under one top layer, with `PillTabBar` in the bottom layer.
     @ViewBuilder
     private var pages: some View {
         if #available(iOS 26.0, *) {
@@ -669,14 +566,7 @@ struct Shell: View {
             }
             .animation(ShellTabMotion.animation(reduceMotion: reduceMotion), value: tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // One top layer: the round buttons float over the pages, which scroll under them and
-            // fade at the top edge (item 84, finding L1). The pages sit in this view's own safe
-            // area, so each one starts below the buttons.
-            // A pushed page shows only its back button: no round buttons and no bottom bars.
             .modifier(ShellTopLayer(hidden: pushed[tab] == true) { topBar })
-            // The bar steps aside while the keyboard is up. In Kessik Home the chat box stays and
-            // rides the keyboard; it steps aside only on a page pushed from Chat that has its own
-            // text field (Drafts, About me), so two fields never stack.
             .onPreferenceChange(ShellBottomBarsHidden.self) { hidden in withAnimation { bottomHidden = hidden } }
             .modifier(ShellBottomLayer { if !bottomHidden && pushed[tab] != true { bottomLayer } })
         }
@@ -715,7 +605,6 @@ struct Shell: View {
             .onChange(of: outbox.pending) { _, pending in
                 if pending != nil { showsHome = false }
             }
-            // The composer and messages share this space. Only the sidebar moves.
             .coordinateSpace(name: "KessikPage")
             #else
             .scaleEffect(Drawer<ShellPlace, EmptyView>.pageScale(progress: drawerProgress, reduceMotion: reduceMotion),
@@ -723,7 +612,6 @@ struct Shell: View {
             #endif
             .background(Theme.background.ignoresSafeArea())
             .overlay {
-                // The drawer passes touches through itself while it is closed, except the edge strip.
                 #if KESSIK_HOME
                 ChatDrawer(isOpen: $drawerOpen, title: profiles.name(nil),
                            places: ShellPlace.visible(remote: remoteEnabled, assistant: assistantEnabled),
@@ -788,7 +676,6 @@ struct Shell: View {
             }
             .environment(\.channelAccent, profiles.profile().accent)
             .tint(profiles.profile().accent)
-            // The badge reads the jobs again when the connection, the tab or the app's phase changes.
             .task(id: BadgeRead(account: account, tab: tab, phase: scenePhase,
                                 enabled: assistantEnabled, home: atHome, connected: assistant.state == .connected,
                                 review: chats.reviewRevision, projects: atHome ? chats.repos : [],
@@ -805,14 +692,12 @@ struct Shell: View {
             .onChange(of: tab) { _, now in
                 opened.insert(now)
                 #if KESSIK_HOME
-                // Home covers Chat. Leaving Home for Tasks must also uncover Chat for a tab tap.
                 if now == .tasks { showsHome = false }
                 #endif
             }
             .onChange(of: remoteEnabled) { _, _ in
                 if let fixed = PillTabBar<ShellTab, EmptyView>.resolve(tab, in: pillTabs), fixed != tab { tab = ShellTab.start }
             }
-            // The bar leaves and comes back on the keyboard's own curve and duration.
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
                 withAnimation(KeyboardMotion.animation(note)) { keyboardShown = true }
             }
@@ -821,8 +706,6 @@ struct Shell: View {
             }
     }
 
-    /// What sits at the bottom on iOS 17 and 18: the chat box and the pill bar. The bar steps
-    /// aside while the keyboard is up.
     private var bottomLayer: some View {
         VStack(spacing: Theme.Space.xs) {
             #if KESSIK_HOME
@@ -840,7 +723,6 @@ struct Shell: View {
         }
     }
 
-    /// A tab's page, which reports whether it shows a pushed page.
     private func trackedPage(_ item: ShellTab) -> some View {
         page(item)
             .onPreferenceChange(ShellPagePushedKey.self) { value in
@@ -933,7 +815,6 @@ struct Shell: View {
         }
     }
 
-    /// Opens a sheet. A sheet that is already open closes first; the new one opens after it.
     private func present(_ item: ShellSheet) {
         if sheet == nil {
             sheet = item
@@ -962,8 +843,6 @@ struct Shell: View {
         }
     }
 
-    /// Opens a sheet fresh: one already open closes first, even the same one, so a new start page
-    /// takes effect.
     private func reopen(_ item: ShellSheet) {
         if sheet == nil {
             sheet = item
@@ -973,8 +852,6 @@ struct Shell: View {
         }
     }
 
-    /// What an agent place card opens (item 105): the drawer closes, then the tab, sheet or page.
-    /// A page pushed in a tab closes any sheet first.
     private func go(_ target: AgentTarget) {
         drawerOpen = false
         switch target {
@@ -1012,7 +889,6 @@ struct Shell: View {
             tab = .tasks
             workPath = NavigationPath([ArchivedJobsRoute()])
         case .job:
-            // The chat opens a job's activity itself; it holds the sheet.
             break
         #endif
         }
@@ -1034,13 +910,11 @@ struct Shell: View {
         }
     }
 
-    /// What a button with a route does: open its sheet.
     private func perform(_ route: ShellRoute) {
         if let item = route.opens { present(item) }
     }
 
     #if KESSIK_HOME
-    /// The page or the control that a route draws in place.
     @ViewBuilder
     private func route(_ route: ShellRoute) -> some View {
         switch route {
@@ -1064,8 +938,6 @@ struct Shell: View {
     #endif
 
     #if KESSIK_HOME
-    /// The Settings switch still turns the assistant on or off. While it is off, both tabs
-    /// say so and link to the switch.
     @ViewBuilder
     private func assistantGate<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if assistantEnabled {
@@ -1087,7 +959,6 @@ struct Shell: View {
         }
     }
 
-    /// The badge of a tab: in Kessik Home, the tasks that need input on Tasks. Zero shows none.
     private func badgeCount(_ item: ShellTab) -> Int {
         #if KESSIK_HOME
         ShellTaskBadge.count(for: item, waiting: tasksWaiting)
@@ -1124,8 +995,6 @@ struct Shell: View {
         return watch
     }
 
-    /// Item 191: the read-only git check, once for each job end, on the admin login for this Mac. It runs beside
-    /// the poll, never in its way; its words are stored on the phone and the chat shows them.
     private func checkGit(_ jobs: [Assistant.Job], mac: Host) {
         JobGitCheck.poll(jobs, mac: mac, user: assistantUser, link: link) { chats.reviewRevision += 1 }
     }
@@ -1133,7 +1002,6 @@ struct Shell: View {
     private func loadTaskBadge() async {
         let source = account
         let watch = chatWatch
-        // Item 189: the last known state stays on Home while the read runs.
         if source != feed.account || !assistantEnabled { tasksWaiting = 0 }
         feed.begin(source, enabled: assistantEnabled)
         guard assistantEnabled else { return }
@@ -1280,7 +1148,6 @@ struct Shell: View {
     private var topBar: some View {
         let tone = ShellStatusTone(connection.status)
         return ShellGlassGroup {
-            // Leave the page visible between the glass controls.
             ZStack {
                 HStack {
                     FloatingButton(systemImage: "line.3.horizontal", accessibilityLabel: "Open the menu",
@@ -1379,7 +1246,6 @@ struct Shell: View {
     }
 
     #if KESSIK_HOME
-    /// With tabs hidden, the optional Sessions shortcut stays in the same corner on Tasks.
     @ViewBuilder private var pinnedTaskSessions: some View {
         if headerNavigation, tab == .tasks, let sessionsCorner {
             SessionsCornerButton(action: sessionsCorner)
@@ -1389,7 +1255,6 @@ struct Shell: View {
         }
     }
 
-    /// Only Chat owns a message field. Personal notes use a separate editor.
     private var sharedComposer: some View {
         VStack(spacing: Theme.Space.xs) {
             composerNotice
@@ -1399,10 +1264,6 @@ struct Shell: View {
         .padding(.bottom, keyboardShown ? Theme.Space.xs : 0)
     }
 
-    /// iOS 26: the chat box at the bottom of the selected tab, above the system tab bar. At rest a
-    /// tap starts typing; while typing, the focused box takes its place in the same inset, so it
-    /// rides the on-screen keyboard and, with a hardware keyboard, stays above the tab bar (item
-    /// 95, finding F3). Item 40's notice that notifications are off goes in `notificationsSlot`.
     private func tabComposer(drop: CGFloat) -> some View {
         VStack(spacing: Theme.Space.xs) {
             notificationsSlot
@@ -1412,8 +1273,6 @@ struct Shell: View {
                     composerBox(inAccessory: false)
                         .onChange(of: typingFocus) { _, now in if !now { typing = false } }
                         .task { typingFocus = true }
-                        // The box is drawn again on a new tab; show it at rest there, so a typing
-                        // box never stands without focus (item 96 audit, finding B).
                         .onChange(of: tab) { _, _ in typing = false }
                 } else {
                     composerBox(inAccessory: false, atRest: true)
@@ -1422,14 +1281,10 @@ struct Shell: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.bottom, Theme.Space.xs)
-        // Measure before the visible drop. An old field can disappear after its
-        // replacement reports its frame, so only a new measurement changes this value.
         .visualEffect { content, _ in content.offset(y: drop) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).minY } action: { composerTop = $0 }
     }
 
-    /// The slot for item 40's `NotificationsNotice` (notifications are off, while a reply is
-    /// pending). Empty until item 40 lands.
     private var notificationsSlot: some View { EmptyView() }
 
     private func composerBox(inAccessory: Bool, atRest: Bool = false) -> some View {
@@ -1449,8 +1304,6 @@ struct Shell: View {
         .environment(\.channelAccent, profiles.profile(outbox.draftProject).accent)
     }
 
-    /// The line that says a send waited or failed. On iOS 26 it floats above the accessory, so the
-    /// accessory stays one line high.
     @ViewBuilder
     private var composerNotice: some View {
         if let notice = outbox.notice {
@@ -1467,8 +1320,6 @@ struct Shell: View {
     }
     #endif
 
-    /// The Sessions corner button at the trailing end of the tab bar's line (item 138). Kessik Home
-    /// only: the public edition has a Sessions tab.
     private var sessionsCorner: (() -> Void)? {
         #if KESSIK_HOME
         #if DEBUG
@@ -1494,13 +1345,10 @@ struct Shell: View {
 
     // MARK: Sheets
 
-    /// A sheet's page. The shell draws the system navigation bar and the title for the pages that
-    /// have no stack of their own. Full pages return through the leading Back button.
     @ViewBuilder
     private func sheetContent(_ item: ShellSheet) -> some View {
         switch item {
         case .sessions:
-            // Remote is a drawer place, so the sheet needs no Remote button of its own.
             SessionsView()
                 .environment(\.pageHeaderTitle, item.fullPage ? .hidden : .inline)
         case .settings:
@@ -1540,8 +1388,6 @@ struct Shell: View {
 
 // MARK: - Parts
 
-/// Groups neighboring floating parts so iOS 26 draws their glass as one layer and blends the
-/// shapes, instead of one glass sampling the other (item 59, finding 3).
 private struct ShellGlassGroup<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -1554,7 +1400,6 @@ private struct ShellGlassGroup<Content: View>: View {
     }
 }
 
-/// What a tab's page reports: true while it shows a pushed page. Nil when the page does not say.
 struct ShellPagePushedKey: PreferenceKey {
     static var defaultValue: Bool? { nil }
 
@@ -1568,8 +1413,6 @@ private struct ShellComposerTopKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The last measured top edge of the chat box in screen coordinates.
-    /// A scrolling page that the box floats over uses it to keep its last row above the box (item 124).
     var shellComposerTop: CGFloat? {
         get { self[ShellComposerTopKey.self] }
         set { self[ShellComposerTopKey.self] = newValue }
@@ -1577,9 +1420,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Tells the shell whether this tab page shows a pushed page, so the drawer's edge swipe is on
-    /// only at the root and the left edge keeps its swipe to go back on a pushed page. A page with
-    /// its own `NavigationStack(path:)` puts `.shellPagePushed(!path.isEmpty)` on the stack.
     func shellPagePushed(_ pushed: Bool) -> some View {
         preference(key: ShellPagePushedKey.self, value: pushed)
     }
@@ -1594,7 +1434,6 @@ extension View {
 /// it). So the layer measures where the buttons end and `ShellNavigationInset` gives each stack
 /// of the page the part of that room its own safe area does not already hold (item 96).
 struct ShellTopLayer<Bar: View>: ViewModifier {
-    /// True on a pushed page: no round buttons, only the page's own back button (owner, 2026-12-11).
     var hidden = false
     @ViewBuilder var bar: () -> Bar
     @State private var safeTop: CGFloat = 0
@@ -1624,9 +1463,6 @@ struct ShellTopLayer<Bar: View>: ViewModifier {
     }
 }
 
-/// The room a page's navigation stack needs at the top, so its bar and its content start below
-/// the shell's buttons: what the buttons need (`edge`, measured from the top of the screen) less
-/// what the stack's own safe area already holds. Never negative, so the gap is never doubled.
 enum ShellTopInset {
     static func extra(edge: CGFloat, stackSafeTop: CGFloat) -> CGFloat { max(0, edge - stackSafeTop) }
 }
@@ -1647,7 +1483,6 @@ private struct ShellNavigationInset: UIViewControllerRepresentable {
 
     final class Finder: UIViewController {
         var edge: CGFloat = 0
-        /// The swipe delegates, held while their stack lives (a gesture holds its delegate weakly).
         private let backSwipes = NSMapTable<UINavigationController, BackSwipe>.weakToStrongObjects()
 
         override func loadView() {
@@ -1667,13 +1502,9 @@ private struct ShellNavigationInset: UIViewControllerRepresentable {
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
-            // A tab's stack can arrive after this view: look again on the next turn.
             DispatchQueue.main.async { [weak self] in self?.apply() }
         }
 
-        /// The stacks inside the page: the navigation controllers among the children of the view
-        /// controller that hosts the page. A sheet or a cover is presented, not a child, so it is
-        /// never touched.
         private var stacks: [UINavigationController] {
             guard let host = parent else { return [] }
             var found: [UINavigationController] = []
@@ -1721,8 +1552,6 @@ private struct ShellNavigationInset: UIViewControllerRepresentable {
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let stack else { return false }
             let shellYes = stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
-            // With UIKit's own delegate gone, only the shell's rule answers: never yes on a root
-            // page or while a transition runs (item 96 audit, finding A).
             guard let original else { return shellYes }
             if original.gestureRecognizerShouldBegin?(gesture) ?? true { return true }
             return shellYes
@@ -1730,8 +1559,6 @@ private struct ShellNavigationInset: UIViewControllerRepresentable {
     }
 }
 
-/// The bottom layer of iOS 17 and 18: a safe area inset with a 24 pt fade above the pill bar,
-/// so the last row does not rest under the pill. iOS 26 puts the chat box in each tab's page.
 private struct ShellBottomLayer<Bar: View>: ViewModifier {
     @ViewBuilder var bar: () -> Bar
 
@@ -1743,7 +1570,6 @@ private struct ShellBottomLayer<Bar: View>: ViewModifier {
     }
 }
 
-/// The page color behind a bar, fading to clear over 24 pt on the side of the page (iOS 17 and 18).
 private struct EdgeFade: View {
     var edge: VerticalEdge
     static let height: CGFloat = 24
@@ -1765,14 +1591,9 @@ private struct EdgeFade: View {
     }
 }
 
-/// The presentation of every shell sheet (item 84, finding T6, and the owner's feedback of
-/// 2026-12-10): its detents, the visible drag indicator (a swipe down closes every sheet, and no
-/// sheet has a Done or Close button), the page color and the sheet radius. VoiceOver closes the
-/// sheet with the escape gesture.
 private struct ShellSheetPresentation: ViewModifier {
     var sheet: ShellSheet
     var close: () -> Void
-    /// The height of the Sessions sheet, which opens at the large size (item 138).
     @State private var detent: PresentationDetent = .large
 
     func body(content: Content) -> some View {
@@ -1794,8 +1615,6 @@ private struct ShellSheetPresentation: ViewModifier {
     }
 }
 
-/// A sheet page in the system navigation bar with an inline title (item 84, finding N3). No
-/// Close or Done: a swipe down closes the sheet.
 private struct ShellSheetStack<Content: View>: View {
     var title: String?
     @ViewBuilder var content: () -> Content
@@ -1821,7 +1640,6 @@ private struct ShellSheetStack<Content: View>: View {
     }
 }
 
-/// The dot on the menu button while a channel has unread messages.
 private struct UnreadDot: View {
     static let size: CGFloat = 8
 
@@ -1835,7 +1653,6 @@ private struct UnreadDot: View {
     }
 }
 
-/// The dot always reports the Mac connection, independent of the chosen appearance.
 private struct StatusMark: View {
     #if KESSIK_HOME
     @Environment(ChatProfiles.self) private var profiles
@@ -1872,7 +1689,6 @@ private struct StatusMark: View {
 }
 
 #if KESSIK_HOME
-/// The Tasks tab's badge: the jobs that wait for the owner, read the way the chat reads them.
 enum ShellTaskBadge {
     static func waiting(_ jobs: [Assistant.Job]) -> Int {
         jobs.compactMap(TaskItem.init(job:)).filter { $0.look.state == .needsInput }.count
@@ -1884,13 +1700,10 @@ enum ShellTaskBadge {
 }
 #endif
 
-/// The middle status button opens this until item 71: the one connection sentence, and a way to
-/// the Sessions screen when the Mac does not answer. No Done button: a swipe down closes it.
 struct ConnectionDetail: View {
     @Environment(ConnectionState.self) private var connection
     var onOpenSessions: () -> Void
 
-    /// The sentence of the sheet (item 84, finding C3).
     static func sentence(_ status: ConnectionStatus) -> String {
         status.sentence ?? "Connected to your Mac"
     }
@@ -1920,8 +1733,6 @@ struct ConnectionDetail: View {
     }
 }
 
-/// Every guide, for the drawer. Settings keeps its own list. The sheet's stack holds the bar.
-/// A place card can open it on one guide (`start`, a guide id).
 private struct GuidesList: View {
     @State private var opened: Guide?
     private let start: String?
@@ -1934,8 +1745,6 @@ private struct GuidesList: View {
     var body: some View {
         List(Guide.all) { guide in
             NavigationLink {
-                // No guide step opens Remote, so every "Open Sessions" and "Open Settings"
-                // button shows here.
                 GuideView(guide: guide, from: .remote)
             } label: {
                 Label(guide.title, systemImage: guide.symbol)
@@ -1957,7 +1766,6 @@ private struct GuidesList: View {
 }
 
 #if KESSIK_HOME
-/// The Macs button: today's Mac menu, until item 62 opens the Computers part of the Sessions sheet.
 private struct ShellMacsMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -2004,7 +1812,6 @@ private struct ShellMacsMenu: View {
         .accessibilityShowsLargeContentViewer { Text("Macs") }
     }
 
-    /// Picking a Mac makes Sessions use it, as the Mac menu on the Sessions page does.
     private var activeID: Binding<UUID?> {
         Binding {
             store.activeMac?.id
@@ -2021,7 +1828,6 @@ extension EnvironmentValues {
     @Entry var pageBack: (() -> Void)? = nil
 }
 
-/// Only the root of a full page gets this control. Deeper links use the native stack.
 struct PageBack: ViewModifier {
     @Environment(\.pageBack) private var back
 

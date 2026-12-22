@@ -72,7 +72,7 @@ def run_one(spec, planner, mutant=False, weak=False, drop=False):
     marks = {}
     speech = spec["speech"]
     if mutant or weak or drop:
-        backend.call(cmd="drop_clicks", after=1)  # The second click (the document) is lost.
+        backend.call(cmd="drop_clicks", after=1)
 
     def on_effect(event):
         if event["event"] != "effect" or "hooked" in marks:
@@ -86,7 +86,6 @@ def run_one(spec, planner, mutant=False, weak=False, drop=False):
                 session.ask(later[0]["after_first_effect"])
             threading.Thread(target=correct).start()
         if spec.get("stop") == "after_first_effect":
-            # Synchronous, so Stop lands between the first effect and the next one.
             session.stop()
             marks["stop_t"] = round((time.monotonic() - session.t0) * 1000, 1)
         if spec.get("user_edit"):
@@ -96,7 +95,6 @@ def run_one(spec, planner, mutant=False, weak=False, drop=False):
             threading.Thread(target=edit).start()
     rec.hooks.append(on_effect)
 
-    # The bar keeps a planner warm while it is visible. Give the spare time to start.
     time.sleep(3.0)
     session.t0 = time.monotonic()
     session.ask(speech[0])
@@ -104,7 +102,6 @@ def run_one(spec, planner, mutant=False, weak=False, drop=False):
     time.sleep(0.4)
     rec.wait_end(session)
     if spec.get("user_edit"):
-        # Late speech: the same request arrives again after the person took over.
         time.sleep(0.5)
         marks["late_speech_t"] = round((time.monotonic() - session.t0) * 1000, 1)
         session.ask(speech[0])
@@ -232,7 +229,6 @@ def main():
         honest = dict(s5)
         rows.append(broken)
         print(line(broken), flush=True)
-        # The same dropped clicks with the real verifier: it must not claim success.
         def honest_run():
             rec_spec = dict(honest)
             return run_one_dropped(rec_spec, planner)
@@ -240,8 +236,6 @@ def main():
         print(line(rows[-1]), flush=True)
         rows.append(run_one(s5, planner, weak=True))
         print(line(rows[-1]), flush=True)
-        # Replay of a recorded live plan whose check ("Project Plan" is visible) was already
-        # true before the click. The weak verifier accepts it; the real verifier must not.
         from planner import Replay
         recorded = [json.dumps({"target": {"app": "Reach testbed window"}, "say": "Opening the Planning folder.",
                                 "actions": [{"do": "click", "element": "e2"}], "expect": {"text_contains": "Planning"}, "status": "continue"}),

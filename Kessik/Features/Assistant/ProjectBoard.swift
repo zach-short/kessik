@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Board text stays on the Mac connection. Only a reviewed worker reads its own prompt.
 struct BoardRequest: Identifiable, Hashable {
     let project: String
     let number: Int?
@@ -22,14 +21,11 @@ struct BoardRequest: Identifiable, Hashable {
             guard !project.isEmpty else { return nil }
             let matches = names.filter { key($0) == project }
             if matches.count == 1 { return matches[0] }
-            // Before the first sync a simple, explicit project can still open the picker.
             return canPick && phrase.range(of: #"^[a-z0-9][a-z0-9._-]*$"#, options: .regularExpression) != nil ? "" : nil
         }
     }
 
-    /// Share the board grammar without applying chat spelling corrections to start requests.
     static func parse(_ text: String, unnamed: String, match: (String, Bool) -> String?) -> Self? {
-        // Normalize a pasted list item only for matching. Keep the original message for other intents.
         let query = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: #"^(?:[-*\x{2022}]|\d+[.)]) +"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #" (?:now|please)[.!?]*$"#, with: "", options: .regularExpression)

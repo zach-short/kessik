@@ -2,8 +2,6 @@ import AppKit
 import ApplicationServices
 import RemoteWire
 
-/// The menu bar item. It shows whether the Mac allows input from Kessik Remote and how many
-/// phones are connected.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var server: Server?
@@ -18,7 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         statusItem = item
 
-        // The first launch shows the system prompt that adds Kessik Remote to the Accessibility list.
         let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(prompt)
 
@@ -83,8 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-/// A random secret in a file only this user can read. The phone reads it over SSH, so a login to
-/// the Mac is what proves the phone may use the remote.
 enum Token {
     static func load() throws -> String {
         let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(RemoteWire.tokenPath)

@@ -1,11 +1,5 @@
 import SwiftUI
 
-// The Claude Code settings of a chat channel (item 76): choose the Mac and the repository folder,
-// see the permission mode in plain words, check that Claude Code answers on the Mac, see where the
-// data goes, and turn on Chat. Editing is off by default (see `ClaudeCodeDefaults.mode`) and turns
-// on for this channel only after a plain confirmation of what it allows. There is no setting that
-// skips permission checks and no approve button.
-
 struct ClaudeCodeSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var activeLink
@@ -22,7 +16,6 @@ struct ClaudeCodeSettingsView: View {
     @State private var checking = false
     @State private var result: Result<AgentHello, AgentCheckFailure>?
     @State private var client: AgentClient?
-    /// The channel the shown result is for. Turn on Chat saves this, never the fields.
     @State private var checked: ClaudeCodeChannel?
     @State private var confirmLeaves = false
 
@@ -251,7 +244,6 @@ struct ClaudeCodeSettingsView: View {
         picking = true
     }
 
-    /// The channel the fields describe, or nil while one is missing.
     private var candidate: ClaudeCodeChannel? {
         guard let mac, let folder, ClaudeCodeChannel.validFolder(folder) else { return nil }
         return ClaudeCodeChannel(macID: mac.id, user: mac.username, folder: folder, mode: mode)
@@ -266,7 +258,6 @@ struct ClaudeCodeSettingsView: View {
         self.client = client
         let outcome = await client.check()
         checking = false
-        // The fields changed while the check ran: this result is for other values, so drop it.
         guard self.client === client, candidate == channel else {
             client.close()
             return
@@ -280,7 +271,6 @@ struct ClaudeCodeSettingsView: View {
         channels.save(checked)
         let config = AgentConfig(macID: checked.macID, user: checked.user, seenNote: data.note,
                                  confirmedLeaves: data.leavesMachine && confirmLeaves)
-        // The model owns the client from here, so the sheet must not close it.
         self.client = nil
         await model.adopt(config, client: client, hello: hello)
         dismiss()

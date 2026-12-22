@@ -1,10 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
 
-/// Row 149: the motion trace (docs/design/ui-verification-2026-12-11.md section 1b). A run of
-/// scrolls in `longChat` leaves a trace file with one line per display frame, the fields of 1b and
-/// a `scrollTo` event with its caller tag. The trace is read from the app's container through the
-/// `debug.trace` element, and kept as an attachment.
 @MainActor
 final class MotionTraceTests: XCTestCase {
     private var app: XCUIApplication!
@@ -25,7 +21,6 @@ final class MotionTraceTests: XCTestCase {
         var phase: String { values["phase"] as? String ?? "" }
     }
 
-    /// The trace file of the launched case, as frames.
     private func readTrace() throws -> [Frame] {
         let element = app.otherElements["debug.trace"]
         XCTAssertTrue(element.waitForExistence(timeout: 20), "No debug.trace element")
@@ -49,7 +44,6 @@ final class MotionTraceTests: XCTestCase {
         app.launch()
         _ = try debugState(app)
         Thread.sleep(forTimeInterval: 2)
-        // Up through the history, back down to the end, then a pull past the end and its release.
         app.scrollPageUp()
         app.scrollPageUp()
         Thread.sleep(forTimeInterval: 1)
@@ -67,8 +61,6 @@ final class MotionTraceTests: XCTestCase {
                     "minimized", "drop", "keyboard", "selection", "scrollToCount"] {
             XCTAssertTrue(frames.allSatisfy { $0.values[key] != nil }, "A frame has no \(key)")
         }
-        // One line per frame: time goes forward, and the gaps are frame-sized (a gap over 250 ms is
-        // a stall of the main thread, reported here, not a failure of the trace).
         let times = frames.map(\.t)
         XCTAssertEqual(times, times.sorted())
         let gaps = zip(times.dropFirst(), times).map { $0 - $1 }
@@ -84,7 +76,6 @@ final class MotionTraceTests: XCTestCase {
         XCTAssertEqual(frames.last?.values["scrollToCount"] as? Int, scrollTos.count,
                        "The state's count and the trace's events agree")
         report("TRACE scrollTo callers \(scrollTos.compactMap { $0["caller"] as? String })", in: self)
-        // The scrolls of the person move the page, and no code scrolls it meanwhile.
         let moved = frames.filter { $0.phase == "interacting" }
         XCTAssertFalse(moved.isEmpty, "No frame while a finger scrolled")
         for frame in frames where frame.phase == "interacting" || frame.phase == "decelerating" {
@@ -93,8 +84,6 @@ final class MotionTraceTests: XCTestCase {
         }
     }
 
-    /// A scroll to the end of a long page and a pull past it, recorded so that the replay test of
-    /// `TabBarMinimizer` can use real numbers. The Tasks page lets a finger change the bar.
     func testPullPastTheEndOfLongTasks() throws {
         app = XCUIApplication.kessik(["-KessikFixture", "longTasks"])
         app.launchEnvironment["KESSIK_UI_CASE"] = "motion-longtasks-pull"

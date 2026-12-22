@@ -64,7 +64,7 @@ ALLOWED_TAILNETS='^(tailnet|tailnet-name|example)\.ts\.net$'
 # Exact strings that third-party packages compile in. They name their authors' machines, not the
 # owner's. Each entry says where it comes from.
 KNOWN_THIRD_PARTY=(
-  '/Users/miguel'   # SwiftTerm: a debug dump folder in its terminal code
+  '/Users/miguel'
 )
 
 # Type names from the Kessik Home only code. One of them in the public binary means the source
@@ -121,9 +121,6 @@ load_words() {
     die2 "$file is not git-ignored. Add \"Config/personal-words.txt\" to .gitignore first."
   fi
   [[ -f "$file" && -r "$file" ]] || die2 "cannot read the personal words file $file"
-  # A NUL byte (UTF-16 has one in every ASCII character) or bytes that are not UTF-8 would make
-  # every word silently miss. Refuse them. A UTF-8 byte order mark is dropped, or it would glue
-  # itself to the first word.
   local nuls
   nuls="$(LC_ALL=C tr -cd '\000' < "$file" | wc -c | tr -d ' ')" || die2 "cannot read the personal words file $file"
   (( nuls == 0 )) || die2 "the personal words file $file holds NUL bytes (UTF-16?). Save it as UTF-8."
@@ -148,7 +145,6 @@ load_words() {
   printf '    %d personal words\n' "${#WORDS[@]}"
 }
 
-# The public source files, one per line.
 public_sources() {
   local prune=() p
   for p in "${HOME_ONLY[@]}"; do prune+=(-path "$ROOT/$p" -prune -o); done
@@ -157,16 +153,12 @@ public_sources() {
   printf '%s\n' "$ROOT/release-notes.json"
 }
 
-# Symlinks are refused: find -type f skips them, so a linked file would never be read.
 no_symlinks() {
   local where="$1" links; shift
   links="$(find "$@" -type l -print 2>/dev/null || true)"
   [[ -z "$links" ]] || { printf '    SYMLINK  %s\n' $links >&2; die2 "symlinks in $where; the scan cannot follow them"; }
 }
 
-# Image and font files are the only binary files a public source folder may hold; the source scan
-# skips them (the app scan skips them too, see scan_app). Any other file that grep calls binary,
-# such as a UTF-16 source file, cannot be scanned as text and is refused.
 check_source_files() {
   local file bad=0
   no_symlinks "the public sources" "$ROOT/Kessik" "$ROOT/Remote/Sources/RemoteWire" "$ROOT/release-notes.json"
@@ -209,7 +201,6 @@ scan_lines() {
       [[ -n "$match" ]] || continue
       if [[ "$pattern" == '/Users/'* && "$match" =~ $ALLOWED_USERS ]]; then continue; fi
       if [[ "$label" == app ]] && known_third_party "$match"; then continue; fi
-      # The pattern takes only the label before .ts.net, the tailnet's own name.
       if [[ "$pattern" == *'ts\.net' && "$match" =~ $ALLOWED_TAILNETS ]]; then continue; fi
       report "$label: '$match' in: $(context "$all" "$n")"
     done < "$hits"
@@ -228,13 +219,10 @@ scan_lines() {
   return 0
 }
 
-# The first 160 characters of line $2 of file $1, for a report.
 context() {
   awk -v n="$2" 'NR == n { print substr($0, 1, 160); exit }' "$1" | LC_ALL=C tr -cd '[:print:]'
 }
 
-# Prints "file:line:text" for every text file named on stdin. -I skips binary files here; the
-# --app scan reads binaries with strings.
 text_lines() {
   local file
   while IFS= read -r file; do
@@ -243,8 +231,6 @@ text_lines() {
   done
 }
 
-# Reads the strings of a built app into $TMPD/strings, one "file: string" per line. Every file must
-# be readable, and the main executable must be there.
 read_app() {
   local app="$1" exe file rel list out bad=0
   [[ -d "$app" ]] || die2 "no app at $app"
@@ -255,9 +241,6 @@ read_app() {
   [[ -n "$exe" && -f "$app/$exe" && -r "$app/$exe" ]] || die2 "the main executable $app/$exe is missing or unreadable"
 
   no_symlinks "the app" "$app"
-  # Every file is read, Frameworks/ included. Fonts and raster images (png, jpg) are skipped:
-  # they are compressed pixel or glyph data, so their bytes make chance words (a font held "ZACh")
-  # and cannot carry readable text; the source scan reads the same files' names and the code.
   list="$TMPD/files" out="$TMPD/strings"
   find "$app" -type f \
     ! -iname '*.ttf' ! -iname '*.otf' ! -iname '*.png' ! -iname '*.jpg' ! -iname '*.jpeg' \
@@ -276,7 +259,6 @@ read_app() {
   return 0
 }
 
-# Reports each of the strings "$2..." that the app holds, as a $1.
 scan_app_for() {
   local what="$1" word found; shift
   for word in "$@"; do
@@ -286,7 +268,6 @@ scan_app_for() {
   return 0
 }
 
-# Scans a built public app.
 scan_app() {
   read_app "$1"
   scan_lines "app" < "$TMPD/strings"
@@ -325,7 +306,6 @@ run_check() {
   printf 'check-public: clean. The public build holds none of the deny list.\n'
 }
 
-# Makes a minimal app bundle at $1 whose executable holds the text $2.
 fake_app() {
   mkdir -p "$1"
   plutil -create xml1 "$1/Info.plist"
@@ -333,8 +313,6 @@ fake_app() {
   printf '%s\n' "$2" > "$1/Fake"
 }
 
-# Runs the check under test (this script, or CHECK_PUBLIC_UNDER_TEST to prove an older copy
-# fails these cases) and compares its exit code with the one it must give.
 SELF_FAILS=0
 expect() {
   local want="$1" what="$2" rc; shift 2
@@ -350,12 +328,10 @@ expect() {
   fi
 }
 
-# Builds synthetic source trees and apps in a temporary folder and checks every case.
 self_test() {
   local check="${CHECK_PUBLIC_UNDER_TEST:-$0}" tmp="$TMPD/self" words plant
   mkdir -p "$tmp/Kessik/App" "$tmp/Kessik/Features/Assistant" "$tmp/Remote/Sources/RemoteWire"
   printf 'let name = "Kessik"\n' > "$tmp/Kessik/App/Clean.swift"
-  # Kessik Home only code may hold anything; the check must not read it.
   printf 'let path = "/Users/Shared/home-agent"\nlet who = "plantedperson"\n' \
     > "$tmp/Kessik/Features/Assistant/Home.swift"
   printf 'enum Wire {}\n' > "$tmp/Remote/Sources/RemoteWire/Wire.swift"
@@ -374,7 +350,6 @@ self_test() {
   done
   rm -f "$tmp/Kessik/App/Planted.swift"
 
-  # Personal words must not fail open.
   expect 2 "--require-words with no words file" \
     env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/missing.txt" "$check" --require-words
   printf '# only a comment\n\n' > "$tmp/empty.txt"
@@ -386,7 +361,6 @@ self_test() {
     env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/locked.txt" "$check"
   chmod 600 "$tmp/locked.txt"
 
-  # The app scan must not fail open either.
   fake_app "$tmp/Clean.app" 'nothing personal here'
   expect 0 "a clean app passes" "${run[@]}" --require-words --app "$tmp/Clean.app"
   fake_app "$tmp/Planted.app" 'studio.tail9f2c.ts.net plantedperson'
@@ -399,7 +373,6 @@ self_test() {
   expect 2 "an app with an unreadable file" "${run[@]}" --app "$tmp/Locked.app"
   chmod 600 "$tmp/Locked.app/data.bin"
 
-  # Test-only strings: the public app scan and the scan of either edition on its own.
   fake_app "$tmp/TestMode.app" '-KessikUITest'
   expect 1 "fails on a test-only string in the app" "${run[@]}" --app "$tmp/TestMode.app"
   expect 1 "--test-strings-only fails on a test-only string" "$check" --test-strings-only --app "$tmp/TestMode.app"
@@ -407,7 +380,6 @@ self_test() {
   expect 0 "--test-strings-only reads no personal or generic words" "$check" --test-strings-only --app "$tmp/Words.app"
   expect 2 "--test-strings-only with no app" "$check" --test-strings-only
 
-  # Encodings of the words file (audit 2, N7).
   printf '\357\273\277plantedperson\n' > "$tmp/bom.txt"
   printf 'let who = "PlantedPerson"\n' > "$tmp/Kessik/App/Planted.swift"
   expect 1 "a words file with a UTF-8 byte order mark still catches its first word" \
@@ -420,7 +392,6 @@ self_test() {
   expect 2 "a words file that is not valid UTF-8" \
     env KESSIK_ROOT="$tmp" KESSIK_PERSONAL_WORDS="$tmp/latin.txt" "$check" --require-words
 
-  # Symlinks (N8).
   printf 'let who = "plantedperson"\n' > "$tmp/outside.swift"
   ln -s "$tmp/outside.swift" "$tmp/Kessik/App/Linked.swift"
   expect 2 "a symlink in the public sources" "${run[@]}"
@@ -430,7 +401,6 @@ self_test() {
   ln -s "$tmp/Linked.bin" "$tmp/Linked.app/Fake"
   expect 2 "a symlinked main executable in the app" "${run[@]}" --app "$tmp/Linked.app"
 
-  # Short words (N9) and Frameworks/ (N10).
   printf 'qzxw\n' > "$tmp/short.txt"
   fake_app "$tmp/Short.app" 'qzxw'
   expect 1 "a four-letter word in the app" \
@@ -440,7 +410,6 @@ self_test() {
   printf 'built by plantedperson\n' > "$tmp/Fw.app/Frameworks/Dep.framework/Dep"
   expect 1 "a plant in Frameworks/" "${run[@]}" --app "$tmp/Fw.app"
 
-  # A source file that is not UTF-8 text (N10).
   printf 'let who = "plantedperson"\n' | iconv -f UTF-8 -t UTF-16 > "$tmp/Kessik/App/Wide.swift"
   expect 2 "a UTF-16 source file" "${run[@]}"
   rm -f "$tmp/Kessik/App/Wide.swift"
@@ -452,8 +421,6 @@ self_test() {
   printf 'check-public: self test passed.\n'
 }
 
-# The run-script phase of the Kessik target. Xcode sets CONFIGURATION, TARGET_BUILD_DIR and
-# WRAPPER_NAME.
 build_phase() {
   local started=$SECONDS
   if [[ "${CONFIGURATION:-}" == Release ]]; then

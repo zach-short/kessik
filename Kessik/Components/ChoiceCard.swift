@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// One choice of a few, drawn as a card: an optional icon, a title, a muted subtitle and a ring
-/// that fills when the choice is selected. The one choice component for the tier picker,
-/// question choices and the repository pick. At accessibility sizes the icon moves above the
-/// text.
 struct ChoiceCard: View {
     var title: String
     var subtitle: String?

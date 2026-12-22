@@ -23,7 +23,6 @@ final class Voice: ObservableObject {
     private var startOriginal = ""
     private var startGeneration = UUID()
 
-    // A transcript can only produce a label. No calls to Desk.submit, capture, or a helper.
     static func interpretation(_ text: String, desk: Desk) -> String? {
         guard !text.trimmed.isEmpty, text.utf8.count <= 512,
               !Conversation.movieRequest(text.key), !RequestMemory.interrupt(text),
@@ -41,7 +40,6 @@ final class Voice: ObservableObject {
 
     private func revise(_ text: String, desk: Desk) {
         if let expected = expectedInput, desk.input != expected {
-            // The person manually edited the text field; late speech must never overwrite it.
             cancelForManualEdit()
             return
         }
@@ -106,7 +104,6 @@ final class Voice: ObservableObject {
         return finalText.isEmpty ? nil : finalText
     }
 
-    /// Scripted partial injection for deterministic tests without mic/speech prompts.
     func startScripted(_ desk: Desk) {
         stop()
         guard focused(), desk.movie == nil, !desk.busy, desk.selection == nil, desk.pendingSnapshot == nil else { return }

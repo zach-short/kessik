@@ -1,49 +1,31 @@
 import Foundation
 
-// The capability check of the open agent protocol (docs/agent-protocol.md, item 74, section
-// "What a client must check before it enables Chat"). Item 75. This file holds the wire constants,
-// the hello reply, the check and its calm reasons. It has no network code, so it tests alone.
-
 /// Every fixed value of the protocol that the client uses, in one place.
 ///
 /// PENDING RATIFICATION: the item 74 sign-off leaves these open for the owner: the wire value
 /// `kessik-agent`, the size caps (request, reply, text), the activity label set and the error
 /// codes. Change them here only, and only after the protocol document changes.
 enum AgentWire {
-    /// The fixed `protocol` value of a hello reply. Pending ratification.
     static let protocolName = "kessik-agent"
-    /// The protocol versions this client speaks. Version 1 is docs/agent-protocol.md.
     static let knownVersions: Set<Int> = [1]
-    /// The verbs of the required chat group. Pending ratification with the document.
     static let chatVerbs = ["hello", "convs", "conv", "send", "turn", "health"]
-    /// The group every agent must list.
     static let chatGroup = "chat"
 
-    /// The longest request line, in bytes. Pending ratification.
     static let requestCap = 16_384
-    /// The longest reply, in bytes. A longer reply is refused, never cut. Pending ratification.
     static let replyCap = 1_048_576
-    /// The longest message text, in characters. Pending ratification.
     static let textCap = 8_000
-    /// The smallest reply limit an agent may set that this client can work with (check 5).
     static let smallestReplyLimit = 65_536
 
-    /// Quick-reply choices in one turn, and the length of each. Pending ratification.
     static let choiceCount = 4
     static let choiceLength = 30
-    /// Text lengths from the document. A longer value makes the reply malformed.
     static let nameLength = 60
     static let noteLength = 200
     static let titleLength = 80
     static let healthDetailLength = 120
     static let errorLength = 300
-    /// The most messages one `conv` reply may hold.
     static let messagesPerPage = 200
-    /// The largest number a request line may carry (1 to 9 digits).
     static let largestNumber = 999_999_999
 
-    /// The activity labels of version 1, with the client's own words. Pending ratification. A
-    /// label not in this list is ignored, as the document says.
     static let activityWords: [String: String] = [
         "thinking": "Thinking",
         "working": "Working",
@@ -53,20 +35,16 @@ enum AgentWire {
         "saving": "Saving",
     ]
 
-    /// The error codes of version 1. Pending ratification. The client shows its own words for a
-    /// refusal and never shows the agent's error text.
     static let errorCodes: Set<String> = [
         "unknown-verb", "bad-request", "too-large", "not-found", "unsupported", "approval-refused", "busy", "internal",
     ]
 }
 
-/// The `limits` of a hello reply. A missing value means the protocol cap.
 struct AgentLimits: Decodable, Equatable {
     var request: Int?
     var text: Int?
     var reply: Int?
 
-    /// The lower of the client's cap and the agent's cap, for each item.
     var requestCap: Int { min(AgentWire.requestCap, max(request ?? AgentWire.requestCap, 0)) }
     var textCap: Int { min(AgentWire.textCap, max(text ?? AgentWire.textCap, 0)) }
     var replyCap: Int { min(AgentWire.replyCap, max(reply ?? AgentWire.replyCap, 0)) }
@@ -74,14 +52,11 @@ struct AgentLimits: Decodable, Equatable {
     static let protocolCaps = AgentLimits(request: AgentWire.requestCap, text: AgentWire.textCap, reply: AgentWire.replyCap)
 }
 
-/// The data statement of a hello reply: whether the agent sends content off the machine.
 struct AgentDataStatement: Decodable, Equatable {
     var leavesMachine: Bool
     var note: String
 }
 
-/// A hello reply. Fields the client does not know are ignored. Optional fields stay optional
-/// here, so the check can name the one that is missing.
 struct AgentHello: Decodable, Equatable {
     var `protocol`: String?
     var version: Int?
@@ -91,13 +66,11 @@ struct AgentHello: Decodable, Equatable {
     var limits: AgentLimits?
     var data: AgentDataStatement?
 
-    /// The name to show: the agent's own name, else a plain word.
     var shownName: String {
         let trimmed = AgentText.shown(name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Agent" : trimmed
     }
 
-    /// The caps that apply to this agent.
     var caps: AgentLimits { limits ?? .protocolCaps }
 }
 
@@ -106,8 +79,6 @@ extension AgentHello {
         case `protocol`, version, name, groups, verbs, limits, data
     }
 
-    /// A `data` object without a true or false `leaves_machine` or without a text `note` reads as
-    /// no data statement, so the check gives the data statement reason, not "not an agent".
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(protocol: try container.decodeIfPresent(String.self, forKey: .protocol),
@@ -120,8 +91,6 @@ extension AgentHello {
     }
 }
 
-/// Text from the agent, made safe to show: format characters (bidi overrides and isolates,
-/// invisible marks) are taken out, except the zero width joiner that emoji need.
 enum AgentText {
     static func isFormat(_ scalar: Unicode.Scalar) -> Bool {
         scalar.properties.generalCategory == .format
@@ -134,7 +103,6 @@ enum AgentText {
     }
 }
 
-/// The health line of the `health` verb.
 struct AgentHealth: Decodable, Equatable {
     enum Status: String, Decodable {
         case ok, degraded, down
@@ -144,7 +112,6 @@ struct AgentHealth: Decodable, Equatable {
     var detail: String?
 }
 
-/// Why the check failed, with one calm line for the user. The order follows the document.
 enum AgentCheckFailure: Error, Equatable {
     /// Check 1: SSH did not connect, or the host key did not match.
     case noConnection(String)
@@ -187,7 +154,6 @@ enum AgentCapability {
     static func check(hello: AgentHello) -> Result<AgentHello, AgentCheckFailure> {
         guard hello.protocol == AgentWire.protocolName else { return .failure(.notAnAgent) }
         guard let version = hello.version else { return .failure(.notAnAgent) }
-        // Text over its length is a malformed reply. It is refused, not cut.
         if (hello.name?.count ?? 0) > AgentWire.nameLength || (hello.data?.note.count ?? 0) > AgentWire.noteLength {
             return .failure(.notAnAgent)
         }
@@ -200,7 +166,6 @@ enum AgentCapability {
         if !(hello.groups ?? []).contains(AgentWire.chatGroup) { missing.insert(AgentWire.chatGroup, at: 0) }
         guard missing.isEmpty else { return .failure(.missingVerbs(missing)) }
         if let limits = hello.limits {
-            // A missing value means the protocol cap. A value the client cannot work with fails.
             if let reply = limits.reply, reply < AgentWire.smallestReplyLimit { return .failure(.limitsTooSmall) }
             if let request = limits.request, request < 1_024 { return .failure(.limitsTooSmall) }
             if let text = limits.text, text < 1 { return .failure(.limitsTooSmall) }
@@ -217,15 +182,10 @@ enum AgentCapability {
     }
 }
 
-/// What the user agreed to in the agent's settings. Chat turns on only with this saved.
 struct AgentConfig: Codable, Equatable {
-    /// The saved Mac the agent runs on.
     var macID: UUID
-    /// The agent's own login user on that Mac (its key is forced to the entry point).
     var user: String
-    /// The data note the user saw before Chat turned on.
     var seenNote: String
-    /// True when the user confirmed an agent that sends data off the machine.
     var confirmedLeaves: Bool
 
     static let defaultsKey = "agent.config"
@@ -244,13 +204,10 @@ struct AgentConfig: Codable, Equatable {
     }
 }
 
-/// Whether Chat is on, from the check and what the user agreed to.
 enum AgentGate: Equatable {
     case on(AgentHello)
     case off(String)
 
-    /// Chat is on only when the check passed, the user saw the data statement, and, when data
-    /// leaves the machine, the user confirmed it.
     static func decide(check: Result<AgentHello, AgentCheckFailure>, config: AgentConfig?) -> AgentGate {
         guard let config else { return .off("No agent is connected.") }
         switch check {

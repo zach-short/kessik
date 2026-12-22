@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The three groups of the Sessions sheet (item 138): Working, Your turn, then Earlier, newest
-/// first in each. Synthetic Macs and sessions only.
 final class SessionSectionsTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 

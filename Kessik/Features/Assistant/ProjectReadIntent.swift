@@ -1,6 +1,5 @@
 import Foundation
 
-/// Chat reads only. A missing project can use the last board, but a failed match opens the picker.
 enum ProjectReadIntent {
     static func mentionsBoard(_ text: String) -> Bool {
         resolve(text, names: [], previous: nil) != nil
@@ -15,7 +14,6 @@ enum ProjectReadIntent {
             .replacingOccurrences(of: #"^what (?:work is open|open work is there)\b"#, with: "open work", options: .regularExpression)
         var words = query.split(separator: " ").map(String.init)
         guard let first = words.first else { return nil }
-        // Limit corrections to the verb and subject. Never edit row digits or the user's message.
         let verbs = ["show", "open", "read", "list", "view", "check"]
         if words.count > 1, first.allSatisfy(\.isLetter), !verbs.contains(first),
            !names.contains(where: { $0.lowercased() == first }),
@@ -38,7 +36,6 @@ enum ProjectReadIntent {
         }
         let context = previous.flatMap { names.contains($0) ? $0 : nil } ?? ""
         return BoardRequest.parse(words.joined(separator: " "), unnamed: context) { phrase, _ in
-            // Only a project phrase can fill this slot. Leave quotes, instructions and lists in chat.
             let name = #"^[\p{L}0-9][\p{L}0-9._-]*(?: [\p{L}0-9][\p{L}0-9._-]*)*$"#
             let other: Set<Substring> = [
                 "and", "then", "or", "but", "not", "never", "no", "dont", "do", "without", "except",
@@ -52,8 +49,6 @@ enum ProjectReadIntent {
         }
     }
 
-    /// Use only a listed project. Ignore spaces and separators after checking the literal spelling.
-    /// Empty when no single listed project matches.
     static func project(_ phrase: String, names: [String]) -> String {
         func key(_ name: String) -> String {
             name.lowercased().filter { $0.isLetter || $0.isNumber }
@@ -74,7 +69,6 @@ enum ProjectReadIntent {
         return candidates.count == 1 ? candidates[0] : ""
     }
 
-    /// One insertion, deletion, substitution or adjacent key swap.
     private static func oneEdit(_ lhs: String, _ rhs: String) -> Bool {
         guard abs(lhs.count - rhs.count) <= 1 else { return false }
         let first = zip(lhs, rhs).prefix { $0 == $1 }.count

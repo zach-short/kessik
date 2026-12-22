@@ -1,6 +1,3 @@
-// A disposable test window for the general operator. It shows one local page in
-// its own WKWebView and takes JSON-line commands on stdin. Clicks are real AppKit
-// mouse events sent into this window. It never touches another app.
 import AppKit
 import WebKit
 
@@ -36,7 +33,7 @@ let observeJS = """
 final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     var window: NSWindow!
     var web: WKWebView!
-    var dropAfter = -1  // Test fault: clicks after this many are dropped.
+    var dropAfter = -1
     var clicks = 0
     var loading: ((Bool) -> Void)?
 
@@ -50,7 +47,6 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
         window.title = "Reach testbed (disposable)"
         window.contentView = web
         window.isReleasedWhenClosed = false
-        // Show without activating, so the owner's front app keeps focus.
         window.orderFrontRegardless()
         emit(["event": "ready"])
         Thread.detachNewThread { [weak self] in
@@ -125,14 +121,12 @@ final class Testbed: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WK
                 self?.reply(id, ["ok": (r as? Bool) ?? false, "error": e.map { "\($0)" } ?? NSNull()])
             }
         case "human_type":
-            // Test harness only: simulate the person typing into a field.
             let sel = json["selector"] as? String ?? "textarea"
             let text = String(data: try! JSONSerialization.data(withJSONObject: [json["text"] as? String ?? ""]), encoding: .utf8)!
             web.evaluateJavaScript("(() => { const el = document.querySelector('\(sel)'); el.focus(); el.value = \(text)[0]; el.dispatchEvent(new Event('input', {bubbles: true})); return true })()") { [weak self] _, _ in
                 self?.reply(id, ["ok": true])
             }
         case "probe":
-            // Test harness only: read ground truth from the page, independent of the operator.
             web.evaluateJavaScript("JSON.stringify(\(json["expr"] as? String ?? "null"))") { [weak self] r, _ in
                 self?.reply(id, ["ok": true, "value": r as? String ?? "null"])
             }

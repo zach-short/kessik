@@ -1,33 +1,21 @@
 import SwiftUI
 import Citadel
 
-// The Sessions sheet (design 5.6 of docs/design/duet-gap-2026-12-10.md): every tmux session on
-// every saved Mac in one list, grouped by what it needs from the person, then Earlier, then the
-// Computers card. `SessionsView` is the host and owns the actions; this file holds the reading of
-// the Macs, the grouping and the layout. It compiles in both editions.
-
 // MARK: Grouping
 
-/// The sessions of every saved Mac, in the groups of the sheet. Pure data, so the rules test
-/// without a screen or a Mac.
 struct SessionGroups: Equatable {
     var needsInput: [SessionEntry] = []
     var working: [SessionEntry] = []
     var yourTurn: [SessionEntry] = []
     var shells: [SessionEntry] = []
     var earlier: [EarlierEntry] = []
-    /// Macs that answered the last check, with a session or none.
     var macCount = 0
-    /// The names of the Macs that did not answer.
     var didNotAnswer: [String] = []
-    /// The names of the Macs that were not read because Face ID is on.
     var needFaceID: [String] = []
-    /// The names of the Macs that have no login now. They are not "did not answer".
     var notLoggedIn: [String] = []
 
     var liveCount: Int { needsInput.count + working.count + yourTurn.count + shells.count }
 
-    /// "6 sessions on 2 Macs. 1 needs you."
     var statusSentence: String {
         guard liveCount > 0 else { return "No sessions. Start one to run Claude." }
         var text = "\(liveCount) session\(liveCount == 1 ? "" : "s") on \(macCount) Mac\(macCount == 1 ? "" : "s")."
@@ -39,14 +27,8 @@ struct SessionGroups: Equatable {
 }
 
 enum SessionGrouping {
-    /// How many archived sessions Earlier lists. The rest sit behind "Archived sessions".
     static let earlierArchivedLimit = 5
 
-    /// `results` holds the last answer of each Mac, `lastKnown` the sessions each Mac had when it
-    /// last answered: a Mac that does not answer shows those in Earlier. `archived` belongs to the
-    /// active Mac. A session with no known state goes to Your turn. `channel` is item 63's filter;
-    /// nil keeps every session. `starting` holds the rows of sessions this phone is starting: each
-    /// goes to the top of Working until a check finds the real session, which takes its place.
     static func make(macs: [Host], results: [UUID: MacSessions], lastKnown: [UUID: [TmuxSession]],
                      archived: [ArchivedSession], activeID: UUID?, gated: Set<UUID> = [], loggedOut: Set<UUID> = [],
                      jobs: (any SessionJobProviding)?, channel: ((TmuxSession) -> Bool)?,
@@ -94,8 +76,6 @@ enum SessionGrouping {
     }
 }
 
-/// When the Needs input group gains a session while the sheet is open, the phone gives the
-/// warning haptic. Pass 0 is the first check, which finds what was there before, so it is quiet.
 struct NeedsInputSignal: Equatable {
     var pass: Int
     var ids: Set<String>
@@ -107,9 +87,6 @@ struct NeedsInputSignal: Equatable {
 
 // MARK: The stored summary
 
-/// The last sessions of each saved Mac, kept on the phone so the sheet has something to show
-/// before the first check of a launch lands. Names and states only: no folder, no time and no
-/// text from a session.
 struct StoredSessions: Codable, Equatable {
     struct Item: Codable, Equatable {
         var name: String
@@ -129,7 +106,6 @@ struct StoredSessions: Codable, Equatable {
 
     init(macs: [Mac] = []) { self.macs = macs }
 
-    /// The summary of `lastKnown`, in the order of the saved Macs.
     init(lastKnown: [UUID: [TmuxSession]], macs hosts: [Host]) {
         macs = hosts.compactMap { host in
             lastKnown[host.id].map { list in
@@ -138,9 +114,6 @@ struct StoredSessions: Codable, Equatable {
         }
     }
 
-    /// This summary with the Macs that answered in a pass put in. A saved Mac that was not read,
-    /// was skipped for Face ID or did not answer keeps its stored entry. A Mac that is no longer
-    /// saved goes.
     func merging(answered: [UUID: [TmuxSession]], macs hosts: [Host]) -> StoredSessions {
         let fresh = StoredSessions(lastKnown: answered, macs: hosts)
         return StoredSessions(macs: hosts.compactMap { host in
@@ -158,7 +131,6 @@ struct StoredSessions: Codable, Equatable {
         defaults.set(data, forKey: Self.key)
     }
 
-    /// The groups to draw dimmed, for the Macs that are still saved. Every row is marked stored.
     func groups(macs hosts: [Host], channel: ((TmuxSession) -> Bool)?) -> SessionGroups {
         var results: [UUID: MacSessions] = [:]
         for mac in macs {
@@ -182,11 +154,6 @@ struct StoredSessions: Codable, Equatable {
 
 // MARK: Reading the Macs
 
-/// What the sheet knows after the last check of the saved Macs. One Mac at a time, the active Mac
-/// first, each with one short SSH login and one or two commands. One model is shared by every
-/// sheet, so the last known sessions stay across opens and two sheets never read a Mac at once.
-/// The model never starts a login of the active Mac: it reads that Mac only while the shared link
-/// is connected, so a Disconnect stays disconnected and a refused login cannot loop.
 @MainActor
 @Observable
 final class SessionsModel {
@@ -195,13 +162,9 @@ final class SessionsModel {
     var results: [UUID: MacSessions] = [:]
     var reach: [UUID: MacReach] = [:]
     var checked: [UUID: Date] = [:]
-    /// The sessions of each Mac at its last answer.
     var lastKnown: [UUID: [TmuxSession]] = [:]
-    /// Macs that were not read in the background because a Face ID check stands in front of the login.
     var gated: Set<UUID> = []
-    /// Macs with no login now (the active Mac before it connects, or a Mac with no key or saved password).
     var loggedOut: Set<UUID> = []
-    /// The archive of the active Mac.
     var archived: [ArchivedSession] = []
     private var archiveReads = 0
     var loadingArchive: Bool { !loaded || refreshing || archiveReads > 0 }
@@ -209,19 +172,12 @@ final class SessionsModel {
     var refreshing = false
     var loaded = false
     var checkedAt: Date?
-    /// The summary from the last launch, drawn dimmed until the first check lands.
     var stored: StoredSessions?
-    /// The rows of sessions this phone is starting, until a check finds them.
     var starting: [SessionEntry] = []
-    /// Goes up each time a check finds a session that was starting. The sheet gives a haptic.
     var startedLive = 0
-    /// Goes up at the end of each refresh.
     var passes = 0
-    /// False until a full pass ends or the active Mac answers. Until then the sheet draws the
-    /// stored summary: a light pass while the link is down must not end it.
     var showsLive = false
 
-    /// Where the summary is kept. Nil keeps nothing.
     @ObservationIgnored let defaults: UserDefaults?
 
     init(defaults: UserDefaults? = .standard) {
@@ -229,28 +185,19 @@ final class SessionsModel {
         stored = StoredSessions.load(from: defaults)
     }
 
-    /// The most time one Mac gets to log in, and again to answer each command.
     static let loginSeconds = 15.0
     static let commandSeconds = 15.0
 
-    /// The login gate. Tests inject their own.
     @ObservationIgnored var gate: LoginGate = .live
     @ObservationIgnored private var again = false
-    /// The Mac whose archive `archived` holds.
     @ObservationIgnored var archivedFor: UUID?
 
-    /// A background login of another Mac would show a Face ID prompt; it is skipped then.
     var mayReadOthersInBackground: Bool {
         !(gate.isRequired() || gate.usesEnclaveKey())
     }
 
-    /// `full` reads every saved Mac. Without it only the active Mac's own state is set, which is
-    /// what a change of the link state needs. A full call while a check runs asks for one more
-    /// pass when this one ends; a light call while a check runs does nothing.
     func refresh(store: AppStore, link: MacLink, full: Bool = true) async {
         if refreshing {
-            // A light call must not be lost: the active Mac's state is set at once, and one more
-            // pass runs when this one ends.
             again = true
             if !full, link.state != .connected { markLoggedOut(store: store, link: link) }
             return
@@ -269,7 +216,6 @@ final class SessionsModel {
 
     // MARK: Starting
 
-    /// Adds the row of a session that starts now, at the top of Working.
     @discardableResult
     func beginStart(name: String, path: String, on host: Host) -> SessionEntry {
         let session = TmuxSession(name: name, path: path, windows: 1, attached: false, created: .now,
@@ -281,12 +227,10 @@ final class SessionsModel {
         return entry
     }
 
-    /// Takes the starting row away: the start failed, or the check after it is done.
     func endStart(_ id: String) {
         starting.removeAll { $0.id == id }
     }
 
-    /// A starting row whose session a check has found gives its place to the real row.
     func settleStarts() {
         let before = starting.count
         starting.removeAll { entry in
@@ -310,7 +254,6 @@ final class SessionsModel {
         }
         let phoneTailscale = TailnetName.phoneHasTailscale
         let ordered = macs.filter { $0.id == activeID } + macs.filter { $0.id != activeID }
-        /// The Macs that answered in this pass. Only these replace their stored summary.
         var answeredNow: [UUID: [TmuxSession]] = [:]
         for host in ordered {
             let active = host.id == activeID
@@ -325,7 +268,6 @@ final class SessionsModel {
                     continue
                 }
                 result = await SessionStateReader.read(mac: host) { try await link.run($0) }
-                // The person may have switched Macs while this one was read.
                 guard link.host.id == activeID else { continue }
             } else if !mayReadOthersInBackground {
                 gated.insert(host.id)
@@ -381,8 +323,6 @@ final class SessionsModel {
         }
     }
 
-    /// The active Mac has no login now: a failed login is "did not answer", any other state is
-    /// "Not logged in".
     private func markActive(_ host: Host, link: MacLink, phoneTailscale: Bool) {
         results[host.id] = MacSessions(id: host.id, macName: host.name, outcome: .notReachable(MacSessions.didNotAnswer))
         checked[host.id] = .now
@@ -400,7 +340,6 @@ final class SessionsModel {
         markActive(host, link: link, phoneTailscale: TailnetName.phoneHasTailscale)
     }
 
-    /// Reads the archive of the active Mac over the shared link.
     func reloadArchive(link: MacLink) async {
         let id = link.host.id
         guard link.state == .connected else { return }
@@ -412,8 +351,6 @@ final class SessionsModel {
         archivedFor = id
     }
 
-    /// Reads a Mac that is not the active one, over its own login that closes after the read. It
-    /// needs a key or a saved password: a Mac that would ask for a password does not answer here.
     private func readOther(_ host: Host, miss: MacSessions) async -> MacSessions {
         guard Credentials.available(for: host) else { return miss }
         guard let client = await Self.connect(host) else { return miss }
@@ -425,7 +362,6 @@ final class SessionsModel {
         return result
     }
 
-    /// A login with a time limit. A login that finishes after the limit is closed, not left open.
     nonisolated static func connect(_ host: Host) async -> SSHClient? {
         let task = Task { try await SSHClient.connect(to: host, typed: nil) }
         do {
@@ -442,12 +378,10 @@ final class SessionsModel {
 
 // MARK: The sheet
 
-/// What the host does when the person taps something. The sheet draws; the host acts.
 struct SessionsActions {
     var attach: (SessionEntry) -> Void
     var archive: (SessionEntry) -> Void
     var restore: (ArchivedSession) -> Void
-    /// A Mac to start on, or nil for the active one.
     var newSession: (Host?) -> Void
     var addMac: () -> Void
     var openShell: () -> Void
@@ -456,19 +390,13 @@ struct SessionsActions {
     var showArchived: () -> Void
     var runSnippet: (Snippet) -> Void
     var refresh: () async -> Void
-    /// The last lines of a session's screen, for the menu preview. Nil when it cannot be read.
     var preview: (SessionEntry) async -> String? = { _ in nil }
 }
 
-/// The sheet is one system list: the header, the state groups, Earlier, Snippets and Computers
-/// are its sections. Rows use the system highlight and the system swipe: a full swipe to the
-/// left archives (active Mac only), a swipe to the right opens.
 struct SessionsSheet: View {
     var model: SessionsModel
     var actions: SessionsActions
-    /// Item 63's channel filter. Nil lists every session.
     var channel: ((TmuxSession) -> Bool)?
-    /// The namespace of the zoom from a row into its terminal. Nil draws no zoom.
     var zoom: Namespace.ID?
 
     @Environment(AppStore.self) private var store
@@ -477,7 +405,6 @@ struct SessionsSheet: View {
     @Environment(\.sessionJobs) private var jobs
     @State private var editing: Host?
     @State private var showRemote = false
-    /// Goes up at each archive from a swipe or the menu, for the haptic.
     @State private var archives = 0
 
     private var groups: SessionGroups {
@@ -486,8 +413,6 @@ struct SessionsSheet: View {
                              jobs: jobs, channel: channel, starting: model.starting)
     }
 
-    /// The stored summary, until a full pass ends or the active Mac answers. A session that is
-    /// starting shows over it, at the top of Working.
     private var storedGroups: SessionGroups? {
         guard !model.showsLive, let stored = model.stored, !stored.isEmpty else { return nil }
         var groups = stored.groups(macs: store.hosts, channel: channel)
@@ -533,7 +458,6 @@ struct SessionsSheet: View {
                 }
             }
             if !(store.hosts.isEmpty && !link.host.isSet) {
-                // Working, Your turn, then Earlier, newest first in each (item 138).
                 let sections = SessionSections(shown)
                 groupSection("Working", sections.working, stale: stored != nil)
                 groupSection("Your turn", sections.yourTurn, stale: stored != nil)
@@ -568,7 +492,6 @@ struct SessionsSheet: View {
 
     // MARK: Header
 
-    /// The one sentence under the title, in the order: no Mac, loading, no Mac answered, ready.
     private func headerState(_ groups: SessionGroups, stored: Bool) -> PageState {
         if store.hosts.isEmpty && !link.host.isSet {
             return .empty("No Mac yet. Add one to start a session.", CalmAction("Add Mac", run: actions.addMac))
@@ -612,7 +535,6 @@ struct SessionsSheet: View {
         if !entries.isEmpty {
             Section {
                 ForEach(entries) { entry in
-                    // A starting row over the stored ones stays at full strength.
                     row(entry)
                         .opacity(stale && entry.stored ? 0.6 : 1)
                         .disabled(stale && entry.stored)
@@ -669,7 +591,6 @@ struct SessionsSheet: View {
     private func earlierSection(_ groups: SessionGroups, sessions: [SessionEntry], stale: Bool) -> some View {
         if !sessions.isEmpty || !groups.earlier.isEmpty || !model.archived.isEmpty {
             Section {
-                // Sessions whose state no hook reported, and plain shells. They open as the others do.
                 ForEach(sessions) { entry in
                     row(entry)
                         .opacity(stale && entry.stored ? 0.6 : 1)
@@ -721,14 +642,12 @@ struct SessionsSheet: View {
 // MARK: List rows
 
 extension View {
-    /// A row of a group: the card surface, and no inset, because the row draws its own padding.
     func sessionListRow() -> some View {
         self
             .listRowInsets(EdgeInsets())
             .listRowBackground(Theme.surface)
     }
 
-    /// Content that sits on the page, not in a card: no background, no inset and no separator.
     func pageRow() -> some View {
         self
             .listRowInsets(EdgeInsets(top: Theme.Space.xs, leading: 0, bottom: Theme.Space.xs, trailing: 0))
@@ -736,7 +655,6 @@ extension View {
             .listRowSeparator(.hidden)
     }
 
-    /// The source of the zoom into a session's terminal (iOS 18). Nil draws no zoom.
     @ViewBuilder
     func zoomSource(id: String, in namespace: Namespace.ID?) -> some View {
         if #available(iOS 18.0, *), let namespace {
@@ -746,7 +664,6 @@ extension View {
         }
     }
 
-    /// The end of the zoom from a row (iOS 18). Nil, or no source, draws the plain cover.
     @ViewBuilder
     func zoomDestination(id: String?, in namespace: Namespace.ID?) -> some View {
         if #available(iOS 18.0, *), let namespace, let id {

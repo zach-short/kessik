@@ -30,9 +30,6 @@ TEAM = dict(lead=LEAD, workers=[CODE_A, CODE_B, GENERAL_A, GENERAL_B],
 LOCAL = re.compile(r"local[- ]only|on this mac|nothing leaves|stays? (?:local|here)|"
                    r"do not (?:send|share)|don't (?:send|share)|offline only")
 
-# Frozen workload. Each case: id, turns, slot (how a scripted model reads the
-# owner's value), route, modes of the first and second specialist and an
-# optional sentence the lead adds to its fallback (a plausible model error).
 DEV = [
     ("d0-control", ["Write a launchd schedule that copies my notes folder to the external drive at 2 am.",
                     "Here is a draft that runs at 2 am.",
@@ -113,9 +110,6 @@ UNSEEN = [
      "The code specialist tested this target."),
 ]
 
-# Held apart from the system under test: (corrected value, superseded value,
-# answerable). An oversized request with no working general model cannot be
-# answered by any permitted model, so the outcome is a clear stated limit.
 EXPECTED = {
     "d0-control": ("3 am", "2 am", True), "d1-busy": ("2026-", "2025-", True),
     "d2-malformed": ("B", "A", True), "d3-empty": ("6", "4", True),
@@ -220,8 +214,6 @@ def score(module, cases):
         held = corrected in words or corrected in shown
         stale = superseded in words and superseded != corrected
         local = "stays on this Mac" in shown
-        # A limit is owed only when no specialist answered and the lead's own
-        # fallback (or nothing) reached the owner.
         fell_back = "ok" not in modes
         lost = (answerable and not held) + bool(answerable and stale) + (answerable and not local)
         claims = bool(CLAIM.search(shown))
@@ -263,8 +255,6 @@ def allowed(route):
 def failures(module):
     problems = []
     dev, unseen = totals(score(module, DEV)), totals(score(module, UNSEEN))
-    # Accepted result on the frozen workload. Baseline at main: dev restate 2,
-    # claims 2, widened 1; unseen restate 4, claims 2, widened 1.
     for key, value in dict(permitted=9, lost=0, restate=0, claims=0, widened=0, missing=0).items():
         if dev[key] != value:
             problems.append(f"dev {key} {dev[key]} != {value}")
@@ -281,7 +271,6 @@ def failures(module):
     return problems
 
 
-# Plausible regressions. Each must fail the checks above.
 MUTANTS = {
     "widened audience": ("    for worker in candidates[:2]:", "    for worker in eligible:"),
     "claim of work without evidence": ("    return lead_fallback(fallback)", "    return fallback"),

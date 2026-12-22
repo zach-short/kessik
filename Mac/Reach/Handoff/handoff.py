@@ -149,7 +149,6 @@ def run():
         raise ValueError("Unknown launch mode.")
     with sync_playwright() as pw:
         if standby:
-            # A single bounded pipe message. Leave any subsequent Stop byte unread.
             if not select.select([sys.stdin], [], [], 35)[0]:
                 return
             line = bytearray()
@@ -202,8 +201,6 @@ def show(pw, profile, headless, row, args):
                     break
                 enabled = False
                 if row:
-                    # A canceled reference must not retain a clickable review.
-                    # Keep any filled field so a manual edit is never discarded.
                     if page.url == URL and page.evaluate("window.reachCanClose?.() === true"):
                         break
                 if page.url == URL:

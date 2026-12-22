@@ -40,14 +40,12 @@ final class AgentMarkTests: XCTestCase {
             $0.errorAt = self.now.addingTimeInterval(-5)
             $0.working = true
         }, .working)
-        // An error stamped later than now (a clock step) does not show.
         XCTAssertEqual(mood { $0.errorAt = self.now.addingTimeInterval(1) }, .idle)
     }
 
     // MARK: AgentMood.resolve, the priority order
 
     func testPriorityOrderWhenTwoApply() {
-        // voice, not connected, error, waiting for you, working, connecting, warming up, idle
         let steps: [(AgentMood, (inout AgentSignals) -> Void)] = [
             (.speaking, { $0.voice = .speaking }),
             (.notConnected, { $0.link = .offline }),
@@ -57,7 +55,6 @@ final class AgentMarkTests: XCTestCase {
             (.connecting, { $0.link = .connecting }),
             (.warmingUp, { $0.primaryModelReady = false }),
         ]
-        // Each state wins over every state after it in the order.
         for (i, winner) in steps.enumerated() {
             for loser in steps[(i + 1)...] {
                 var signals = AgentSignals(now: now)
@@ -103,7 +100,6 @@ final class AgentMarkTests: XCTestCase {
         XCTAssertEqual(AgentMood.allCases.filter(\.announces), [.waiting, .error])
     }
 
-    /// Plays a run of states through `AgentMark.buzz`, as the view does, and returns each haptic.
     private func buzzes(_ moods: [AgentMood]) -> [AgentMark.Buzz?] {
         var lostLink = moods.first == .notConnected
         var out: [AgentMark.Buzz?] = []
@@ -125,12 +121,9 @@ final class AgentMarkTests: XCTestCase {
     }
 
     func testReconnectHapticFiresThroughConnecting() {
-        // Not connected, then connecting, then connected: the success comes on connected, once.
         XCTAssertEqual(buzzes([.notConnected, .connecting, .idle, .working, .idle]), [nil, .success, nil, nil])
         XCTAssertEqual(buzzes([.idle, .notConnected, .connecting, .connecting, .warmingUp]), [nil, nil, nil, .success])
-        // A needed login between keeps the lost link; the success waits for connected.
         XCTAssertEqual(buzzes([.notConnected, .waiting, .connecting, .idle]), [.warning, nil, .success])
-        // Connecting alone, with no lost link before it, is quiet.
         XCTAssertEqual(buzzes([.connecting, .idle]), [nil])
     }
 
@@ -139,9 +132,7 @@ final class AgentMarkTests: XCTestCase {
         XCTAssertEqual(AgentMark.resolve(signals, clock: now), .error)
         let end = AgentMark.errorHoldEnds(signals)
         XCTAssertEqual(end, now.addingTimeInterval(4))
-        // At the moment the view's task wakes, the same signals resolve to the next state.
         XCTAssertEqual(AgentMark.resolve(signals, clock: now.addingTimeInterval(4.05)), .working)
-        // The clock never moves the signals back in time.
         XCTAssertEqual(AgentMark.resolve(signals, clock: now.addingTimeInterval(-10)), .error)
         XCTAssertNil(AgentMark.errorHoldEnds(AgentSignals(now: now)))
         XCTAssertNil(AgentMark.errorHoldEnds(nil))
@@ -193,7 +184,6 @@ final class AgentMarkTests: XCTestCase {
     }
 
     func testPixelLooksWhileConnecting() throws {
-        // The look cycle is 1.2 s: at 0.3 s the eyes are right, at 0.9 s left, at 0 s centered.
         func image(at time: TimeInterval) throws -> Data {
             let frame = AgentMarkFrame(style: .pixel, mood: .connecting,
                                        vector: AgentPoseVector(.connecting, color: .white, in: EnvironmentValues()),
@@ -209,8 +199,6 @@ final class AgentMarkTests: XCTestCase {
     }
 
     func testStateColorsResolveFromTheColorSchemeAlone() {
-        // The mark builds an environment that holds only the color scheme; the adaptive colors
-        // must still differ between dark and light in it.
         var dark = EnvironmentValues()
         dark.colorScheme = .dark
         var light = EnvironmentValues()
@@ -231,7 +219,6 @@ final class AgentMarkTests: XCTestCase {
         AgentMarkStore.set(.orbit, for: "channel-7", defaults: first)
         AgentMarkStore.set(.pixel, for: nil, defaults: first)
 
-        // A new defaults object for the same suite reads what the store wrote, as a relaunch does.
         let second = try XCTUnwrap(UserDefaults(suiteName: suite))
         XCTAssertEqual(second.string(forKey: "agentMark.channel-7"), "orbit")
         XCTAssertEqual(second.string(forKey: "agentMark:everything"), "pixel")
@@ -244,17 +231,14 @@ final class AgentMarkTests: XCTestCase {
         let suite = "AgentMarkTests.\(UUID().uuidString)"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        // A channel whose id is "default" or "everything" cannot take Everything's key.
         XCTAssertNotEqual(AgentMarkStore.key(for: "default"), AgentMarkStore.key(for: nil))
         XCTAssertNotEqual(AgentMarkStore.key(for: "everything"), AgentMarkStore.key(for: nil))
         XCTAssertNotEqual(AgentMarkStore.key(for: ":everything"), AgentMarkStore.key(for: nil))
 
-        // A choice stored under the first key moves to the new key on the first read.
         defaults.set("orbit", forKey: "agentMark.default")
         XCTAssertEqual(AgentMarkStore.style(for: nil, defaults: defaults), .orbit)
         XCTAssertEqual(defaults.string(forKey: "agentMark:everything"), "orbit")
         XCTAssertNil(defaults.string(forKey: "agentMark.default"))
-        // A later choice wins, and the old key is not read again.
         AgentMarkStore.set(.pulse, for: nil, defaults: defaults)
         defaults.set("orb", forKey: "agentMark.default")
         XCTAssertEqual(AgentMarkStore.style(for: nil, defaults: defaults), .pulse)
@@ -268,17 +252,14 @@ final class AgentMarkTests: XCTestCase {
         XCTAssertEqual(AgentMarkStore.style(for: "channel-1", defaults: defaults), .prompt)
         XCTAssertEqual(AgentMarkStore.style(for: "channel-1", repo: "sample-repo", defaults: defaults),
                        .forRepo("sample-repo"))
-        // A stored choice wins over the repo hash.
         AgentMarkStore.set(.orb, for: "channel-1", defaults: defaults)
         XCTAssertEqual(AgentMarkStore.style(for: "channel-1", repo: "sample-repo", defaults: defaults), .orb)
-        // A value that is not a mark falls back.
         defaults.set("spark", forKey: "agentMark.channel-2")
         XCTAssertEqual(AgentMarkStore.style(for: "channel-2", defaults: defaults), .prompt)
     }
 
     func testRepoMarkIsStableAndSpread() {
         XCTAssertEqual(AgentMarkStyle.forRepo("Sample-Repo"), AgentMarkStyle.forRepo("sample-repo"))
-        // The same hash as RepoLook: 31 * sum of scalars, masked to 16 bits.
         let name = "abc"
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         let original: [AgentMarkStyle] = [.prompt, .orb, .pulse, .orbit, .pixel]
@@ -367,9 +348,6 @@ final class AgentMarkTests: XCTestCase {
 
     // MARK: Render
 
-    /// Draws every mark in every state, in dark and light, moving (a frame of its loop) and still
-    /// (Reduce Motion), at 20, 28 and 160 pt, and the picker at the default text size and at AX5.
-    /// It checks each render is not blank.
     func testRenderEveryMarkInEveryState() throws {
         let dir = ProcessInfo.processInfo.environment["KESSIK_SHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 }
         for scheme in [ColorScheme.dark, .light] {
@@ -397,7 +375,6 @@ final class AgentMarkTests: XCTestCase {
         }
     }
 
-    /// A grid: one row per state, one column per mark, then the sizes.
     private func sheetView(scheme: ColorScheme, still: Bool) -> AnyView {
         AnyView(SheetView(still: still))
     }
@@ -407,7 +384,6 @@ final class AgentMarkTests: XCTestCase {
         @Environment(\.self) private var environment
 
         private func frame(_ style: AgentMarkStyle, _ mood: AgentMood, size: CGFloat) -> some View {
-            // A moving frame at a time that shows each loop part way, with no blink.
             AgentMarkFrame(style: style, mood: mood,
                            vector: AgentPoseVector(mood, color: AgentMarkColor.color(for: mood, channel: Theme.accent),
                                                    in: environment),
@@ -453,8 +429,6 @@ final class AgentMarkTests: XCTestCase {
         }
     }
 
-    /// Draws in a real window of the app, as `CalmComponentTests` does, so the picker's scroll
-    /// row draws too.
     private func render(_ view: AnyView, scheme: ColorScheme, size: DynamicTypeSize) throws -> UIImage {
         let root = AnyView(view
             .background(Theme.background)

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One place in the drawer that is not a tab, given as data (Remote, Drafts, Archived sessions).
 struct DrawerPlace<ID: Hashable>: Identifiable {
     let id: ID
     var label: String
@@ -15,13 +14,6 @@ struct DrawerPlace<ID: Hashable>: Identifiable {
     }
 }
 
-/// The drawer: a raised panel that follows the finger. It opens with a swipe in from the left edge
-/// (on a root page only), closes with a swipe to the left or a tap on the dim backdrop, and settles
-/// on a spring. The backdrop dims in step with the panel, and `progress` (0 closed, 1 open) lets
-/// the page behind scale a little for depth. The app mark and name sit at the top, then a first
-/// section slot (Channels in Kessik Home), then a hairline and the places given as data. It is a
-/// container only: it knows no feature. Put it in an overlay over the whole screen. It passes
-/// touches through everywhere except its own edge strip while it is closed.
 struct Drawer<ID: Hashable, FirstSection: View>: View {
     @Binding var isOpen: Bool
     var title: String
@@ -29,9 +21,7 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
     var onSelect: (ID) -> Void
     var hasFirstSection: Bool
     @ViewBuilder var firstSection: () -> FirstSection
-    /// False on a pushed page, where the left edge belongs to the swipe-to-go-back gesture.
     var edgeSwipe: Bool
-    /// 0 closed to 1 open, written as the panel moves. The shell scales the page behind with it.
     @Binding var progress: CGFloat
 
     init(isOpen: Binding<Bool>, title: String = "Kessik", places: [DrawerPlace<ID>],
@@ -47,53 +37,40 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         _progress = progress
     }
 
-    /// How far open the panel is while a finger moves it (0 to 1). Nil when no drag is running.
     @State private var live: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    /// VoiceOver focus moves to the title when the drawer opens.
     @AccessibilityFocusState private var titleFocused: Bool
 
-    /// The widest the panel gets, and the share of a narrow screen it takes.
     static var maxWidth: CGFloat { 320 }
     static var widthShare: CGFloat { 0.84 }
-    /// The strip at the left edge that starts the open swipe.
     static var edgeWidth: CGFloat { 20 }
-    /// The scale of the page behind when the drawer is fully open. Reduce Motion keeps it at 1.
     static var pageScaleOpen: CGFloat { 0.97 }
 
     static func width(in container: CGFloat) -> CGFloat { min(maxWidth, container * widthShare) }
 
-    /// The scale of the page behind at `progress`.
     static func pageScale(progress: CGFloat, reduceMotion: Bool) -> CGFloat {
         reduceMotion ? 1 : 1 - (1 - pageScaleOpen) * min(max(progress, 0), 1)
     }
 
-    /// A swipe to the left closes the drawer when it travels, or is flung, past a third of the
-    /// panel. A swipe to the right does nothing.
     static func closes(translation: CGFloat, predictedEnd: CGFloat, width: CGFloat) -> Bool {
         let limit = -width / 3
         return translation < limit || predictedEnd < limit
     }
 
-    /// How far open the panel is, 0 to 1, for a drag that began at `start` (0 closed, 1 open) and
-    /// moved `translation` points.
     static func fraction(start: CGFloat, translation: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return start }
         return min(max(start + translation / width, 0), 1)
     }
 
-    /// Where the panel settles when the finger lifts: open when the predicted end is past half.
     static func settlesOpen(start: CGFloat, predictedEnd: CGFloat, width: CGFloat) -> Bool {
         fraction(start: start, translation: predictedEnd, width: width) > 0.5
     }
 
-    /// The drag acts only when it travels more across than down, so the panel still scrolls.
     static func isHorizontal(_ translation: CGSize) -> Bool { abs(translation.width) > abs(translation.height) }
 
     func close() { isOpen = false }
 
-    /// Picks a place: the drawer closes, then the caller acts.
     func select(_ id: ID) {
         isOpen = false
         onSelect(id)
@@ -162,8 +139,6 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
         .sensoryFeedback(.impact(flexibility: .soft), trigger: isOpen)
     }
 
-    /// One drag for both directions. `start` is how open the panel is where the drag begins: 1 on
-    /// the panel and the backdrop, 0 on the edge strip.
     private func drag(start: CGFloat, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
@@ -220,7 +195,6 @@ struct Drawer<ID: Hashable, FirstSection: View>: View {
 }
 
 extension Drawer where FirstSection == EmptyView {
-    /// A drawer with only the places, as in the public edition, which has no channels.
     init(isOpen: Binding<Bool>, title: String = "Kessik", places: [DrawerPlace<ID>],
          edgeSwipe: Bool = true, progress: Binding<CGFloat> = .constant(0),
          onSelect: @escaping (ID) -> Void) {
@@ -230,8 +204,6 @@ extension Drawer where FirstSection == EmptyView {
     }
 }
 
-/// The mark and the name sit at the top of the panel, so the iOS 26 scroll edge blur stays off
-/// there, as in `SheetScaffold`.
 private struct DrawerTopEdge: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

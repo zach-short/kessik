@@ -11,7 +11,6 @@ from planner import render
 
 
 def examples():
-    # Fictional concert programs. No screenshots, control coordinates or evaluation data.
     artists = "Iris Eli Zora Casey Jamie Violet Kai Nico".split()
     cities = "Dublin Seoul Cairo Paris Sydney Boston Tokyo Oslo".split()
     months = "January July April March August December June February".split()
@@ -101,7 +100,6 @@ def train(root, dest):
     optimizer = optim.AdamW(learning_rate=0.00015, weight_decay=0.0)
 
     def loss(net, ids, offset):
-        # Only completion tokens, including the end-of-turn token, receive loss.
         scores = net(ids[:, :-1]).logits[:, offset-1:, :].astype(mx.float32)
         return nn.losses.cross_entropy(scores, ids[:, offset:], reduction="mean")
 

@@ -163,7 +163,6 @@ final class CalmComponentTests: XCTestCase {
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
     }
 
-    /// Draws `view` in a real window of the app, dark, at `width` points and the given text size.
     private func render(_ view: AnyView, size: DynamicTypeSize, fixedHeight: CGFloat?) throws -> UIImage {
         let root = AnyView(view
             .padding(.vertical, fixedHeight == nil ? Theme.Space.l : 0)

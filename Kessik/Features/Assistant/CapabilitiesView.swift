@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// The agent page (item 131): the agent's mark and name, one status line, then one rounded group of
-/// what the agent has access to. Every "can" line is a fixed string from the capabilities verb on the
-/// Mac mini, shown as received. The levels are advisory: they come from the bridge's export of its
-/// policy, so the detail page labels them "as the bridge reports them" and never as a guarantee.
-/// Kessik Home only.
 struct CapabilitiesView: View {
     @Environment(ChatProfiles.self) private var profiles
     @State private var showAppearance = false
@@ -12,16 +7,13 @@ struct CapabilitiesView: View {
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @Environment(ConnectionState.self) private var connection
-    /// Opens the Sessions screen, the way out when the Mac does not answer.
     var onOpenSessions: () -> Void = {}
     @State private var table: Assistant.Capabilities?
     @State private var health: Assistant.Health?
     @State private var error: String?
     @State private var saving: Set<String> = []
-    /// The fixed row whose reason shows, after a tap.
     @State private var openReason: String?
 
-    /// The agent's name under the mark and in the section title.
     private var agentName: String { profiles.name(nil) }
 
     var body: some View {
@@ -52,9 +44,6 @@ struct CapabilitiesView: View {
                 .padding(Theme.Space.l)
             }
             .background(Theme.background)
-            // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
-            // The bar stays on this page too, with no title (the header names the agent). A hidden
-            // bar here and a shown bar on each detail page moved the top down on every push.
             .navigationTitle("")
             .modifier(PageBack())
             .navigationBarTitleDisplayMode(.inline)
@@ -64,7 +53,6 @@ struct CapabilitiesView: View {
 
     // MARK: Header
 
-    /// The agent mark large in a round surface, centred, and the name under it.
     private var header: some View {
         VStack(spacing: Theme.Space.s) {
             let profile = profiles.profile()
@@ -96,12 +84,10 @@ struct CapabilitiesView: View {
 
     // MARK: Status
 
-    /// The connection sentence. The status line starts with it, in every state.
     static func connectionText(_ status: ConnectionStatus) -> String {
         status.sentence ?? "The Mac answers."
     }
 
-    /// The two local models from the `health` verb in a few words. Never an address.
     static func modelsText(primary: Bool, router: Bool) -> String {
         switch (primary, router) {
         case (true, true): "Local models ready."
@@ -111,7 +97,6 @@ struct CapabilitiesView: View {
         }
     }
 
-    /// The one quiet line under the header: the connection, then the local models when known.
     static func statusText(_ status: ConnectionStatus, health: Assistant.Health?) -> String {
         let sentence = connectionText(status)
         guard let health else { return sentence }
@@ -165,9 +150,7 @@ struct CapabilitiesView: View {
         }
     }
 
-    /// A fixed phone row for what the agent never does. It cannot be connected.
     struct Never: Identifiable, Equatable {
-        /// The id of the matching row the mini sends.
         var id: String
         var title: String
         var line: String
@@ -179,14 +162,11 @@ struct CapabilitiesView: View {
         Never(id: "sign-in", title: "Passwords", line: "Never signs in for you", symbol: "key"),
     ]
 
-    /// The mini's rows minus the two the fixed rows stand for. A fixed row's mini row still shows
-    /// when it reports drift, so a change in the code is never hidden.
     static func visibleRows(_ rows: [Assistant.Capability]) -> [Assistant.Capability] {
         let fixed = Set(neverRows.map(\.id))
         return rows.filter { !fixed.contains($0.id) || !$0.drift.isEmpty }
     }
 
-    /// The one-line reason a fixed row shows after a tap: the mini's own line when it sends one.
     static func reason(for row: Never, in rows: [Assistant.Capability]) -> String {
         if let mini = rows.first(where: { $0.id == row.id }), !mini.line.isEmpty { return mini.line }
         return "No tool for this exists."
@@ -194,14 +174,12 @@ struct CapabilitiesView: View {
 
     // MARK: Sources
 
-    /// One small source icon at the trailing side of a row.
     struct Source: Equatable {
         var symbol: String
         var color: Color
         var name: String
     }
 
-    /// The ids of the rows whose accounts are projects.
     static let projectRows: Set<String> = ["boards", "code-jobs"]
 
     static func isProjects(_ item: Assistant.Capability) -> Bool {
@@ -212,8 +190,6 @@ struct CapabilitiesView: View {
         n == 1 ? "1 project" : "\(n) projects"
     }
 
-    /// The source icons of a row, at most three. Mail sources are envelopes, an iCloud account is a
-    /// cloud, the calendar is a calendar and code is a terminal. An unknown id gets a generic icon.
     static func sources(for item: Assistant.Capability) -> [Source] {
         let palette = RepoLook.palette
         func mail(_ account: Assistant.Capability.Account) -> Source {
@@ -247,14 +223,12 @@ struct CapabilitiesView: View {
         return Array(all.prefix(3))
     }
 
-    /// The icon of one account on the detail page: the same icon the row shows for it.
     static func source(of account: Assistant.Capability.Account, in item: Assistant.Capability) -> Source? {
         var one = item
         one.accounts = [account]
         return sources(for: one).first
     }
 
-    /// What VoiceOver reads on a row, in order: the title, the line, then the sources.
     static func spoken(_ item: Assistant.Capability) -> String {
         var parts = [item.title, item.line]
         if isProjects(item) {
@@ -299,7 +273,6 @@ struct CapabilitiesView: View {
 
     private func load() async {
         #if DEBUG
-        // A synthetic table for simulator screenshots, where no Mac answers. Debug builds only.
         if SampleFlag.on("-KessikSampleCapabilities") {
             table = try? Assistant.decoder().decode(Assistant.Capabilities.self, from: Data(Self.sample.utf8))
             error = nil
@@ -319,7 +292,6 @@ struct CapabilitiesView: View {
         health = try? await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health
     }
 
-    /// Stores one switch through the verb, then shows what the Mac stored, not what was asked.
     private func set(_ kind: String, on: Bool) async {
         guard let mac = store.activeMac else { return }
         saving.insert(kind)
@@ -335,7 +307,6 @@ struct CapabilitiesView: View {
     }
 
     #if DEBUG
-    /// The screenshot table. Generic names only.
     static let sample: String = {
         let repos = ["notes-app", "home-lab", "photo-tools", "sandbox", "web-site", "recipes", "garden-log",
                      "budget-sheet", "trail-map", "reading-list", "music-tags", "weather-bot", "chess-clock", "dotfiles"]
@@ -370,8 +341,6 @@ struct CapabilitiesView: View {
 
 // MARK: - Rows
 
-/// The shared row of the access group and the detail page: a title, one short line, trailing
-/// content and a chevron. At accessibility sizes the trailing content moves under the text.
 private struct AccessRowLayout<Trailing: View>: View {
     var title: String
     var line: String
@@ -402,7 +371,6 @@ private struct AccessRowLayout<Trailing: View>: View {
             if !typeSize.isAccessibilitySize {
                 trailing()
             }
-            // A row with no chevron keeps its slot, so the trailing icons line up in one column.
             Image(systemName: "chevron.right")
                 .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Theme.textTertiary)
@@ -416,7 +384,6 @@ private struct AccessRowLayout<Trailing: View>: View {
     }
 }
 
-/// One capability in the access group.
 private struct CapabilityRow: View {
     var item: Assistant.Capability
 
@@ -443,7 +410,6 @@ private struct CapabilityRow: View {
     }
 }
 
-/// A fixed row for what the agent never does. A tap shows the one-line reason; nothing connects.
 private struct NeverRow: View {
     var row: CapabilitiesView.Never
     var reason: String
@@ -476,7 +442,6 @@ private struct NeverRow: View {
     }
 }
 
-/// Up to three overlapping round source icons.
 private struct SourceStack: View {
     var sources: [CapabilitiesView.Source]
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 26
@@ -492,8 +457,6 @@ private struct SourceStack: View {
     }
 }
 
-/// One round source icon: an SF Symbol in white on its color, with a ring in the card color so
-/// overlapping icons stay apart.
 private struct SourceIcon: View {
     var source: CapabilitiesView.Source
     var size: CGFloat
@@ -509,7 +472,6 @@ private struct SourceIcon: View {
     }
 }
 
-/// The dashed circle with a plus: something the agent cannot do.
 private struct DashedPlus: View {
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 26
 
@@ -525,8 +487,6 @@ private struct DashedPlus: View {
 
 // MARK: - Detail
 
-/// The detail page of one capability: the accounts or projects, the level of each action and the
-/// code that sets the limit.
 private struct CapabilityDetail: View {
     var item: Assistant.Capability
     var policy: String
@@ -613,7 +573,6 @@ private struct CapabilityDetail: View {
         .modifier(ProjectSearch(on: isProjects, query: $query))
     }
 
-    /// One action line: its level as the bridge reports it, the floor, and the fixed note.
     static func detail(_ action: Assistant.Capability.Action, policy: String) -> String {
         var parts: [String] = []
         switch action.level {
@@ -629,7 +588,6 @@ private struct CapabilityDetail: View {
     }
 }
 
-/// The search field of the projects list. Other detail pages have none.
 private struct ProjectSearch: ViewModifier {
     var on: Bool
     @Binding var query: String
@@ -644,7 +602,6 @@ private struct ProjectSearch: ViewModifier {
     }
 }
 
-/// A project can have its own appearance before it has any tasks.
 private struct ProjectRow: View {
     @Environment(ChatProfiles.self) private var profiles
     @State private var showAppearance = false
@@ -678,8 +635,6 @@ private struct ProjectRow: View {
     }
 }
 
-/// A row of the detail page, in the style of the access group. The text wraps in full, so no line
-/// clips at any text size.
 private struct DetailRow: View {
     var title: String
     var subtitle: String?

@@ -13,9 +13,7 @@ struct TestJobStartSheet: View {
     @State private var effort = "low"
     @State private var cardText = ""
     @State private var task = Bridge.startTaskDefault
-    /// The Mac's path of the repo, read when a preview runs.
     @State private var path: String?
-    /// The fields a preview was made for, and what the bridge said. Any edit clears both.
     @State private var previewed: Bridge.StartFields?
     @State private var preview: Bridge.StartPreview?
     @State private var busy = false
@@ -24,7 +22,6 @@ struct TestJobStartSheet: View {
     @State private var line: String?
     @State private var started: Bridge.StartResult?
 
-    /// The Mac home, taken from the repo path, so it can be shown as "~".
     private var home: String? {
         guard let path, let folder = Bridge.startRepos.first(where: { $0.name == repo })?.folder else { return nil }
         let tail = "/Developer/" + folder
@@ -38,7 +35,6 @@ struct TestJobStartSheet: View {
         return Bridge.StartFields(card: card, repo: repo, path: path, model: model, effort: effort, task: task)
     }
 
-    /// Start needs a preview whose check passed and whose fields are the sheet's fields now.
     private var canStart: Bool {
         guard !busy, started == nil, let preview, let previewed, previewed == fields else { return false }
         return (try? Bridge.checkedStartTarget(previewed, preview: preview)) != nil
@@ -103,7 +99,6 @@ struct TestJobStartSheet: View {
         }
     }
 
-    /// An edit after a preview drops the preview.
     private func clear() {
         if preview != nil { preview = nil; previewed = nil }
     }
@@ -130,7 +125,6 @@ struct TestJobStartSheet: View {
             guard let fields else { return }
             let asked = fields
             let result = try await bridge.previewStart(fields)
-            // A reply for fields that changed while it was on the way is dropped.
             guard self.fields == asked else { return }
             _ = try Bridge.checkedStartTarget(asked, preview: result)
             previewed = asked

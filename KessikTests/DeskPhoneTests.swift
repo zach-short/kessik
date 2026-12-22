@@ -1,9 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Tests for `kessik-phone` protocol encoding/decoding, cursor resumption, offline outbox,
-/// duplicate-send recovery, once-only cross-device replies, and read-only guarantees using a
-/// fake transport that replays recorded JSON lines.
 @MainActor
 final class DeskPhoneTests: XCTestCase {
     private let deskHost = Host(
@@ -19,7 +16,6 @@ final class DeskPhoneTests: XCTestCase {
         case nonZeroExit
     }
 
-    /// Replays recorded JSON lines (or errors) and records every wire line sent by the phone.
     @MainActor
     private final class FakeDeskTransport: DeskTransport {
         var isOnline: Bool = true
@@ -65,7 +61,6 @@ final class DeskPhoneTests: XCTestCase {
         let encoded = String(parts[1])
         XCTAssertNil(encoded.rangeOfCharacter(from: CharacterSet(charactersIn: "+/=;&$ ")))
 
-        // Decode raw base64url bytes to confirm keys are sorted at every level.
         var b64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         let rem = b64.count % 4
         if rem != 0 { b64 += String(repeating: "=", count: 4 - rem) }
@@ -116,7 +111,7 @@ final class DeskPhoneTests: XCTestCase {
 
     func testEffectiveAgeAddsElapsedTimeSinceReadAtToAgeS() throws {
         let readAt = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:00:00Z"))
-        let now = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:02:30Z")) // +150s
+        let now = try XCTUnwrap(DeskPhone.parseDate("2026-12-16T12:02:30Z"))
         let age = try XCTUnwrap(DeskPhone.effectiveAgeSeconds(readAt: readAt, ageS: 90, now: now))
         XCTAssertEqual(age, 240, accuracy: 0.001)
         XCTAssertEqual(DeskPhone.formatAge(age), "4m ago")
@@ -130,7 +125,6 @@ final class DeskPhoneTests: XCTestCase {
         var ledgerEffects: [String: (seq: Int, text: String)] = [:]
         var nextSeq = 40
 
-        // Attempt 1: ledger executes the command, then the SSH connection drops before the phone reads stdout.
         transport.enqueue { line in
             let payload = try XCTUnwrap(DeskPhone.decodePayload(from: line))
             let reqID = try XCTUnwrap(payload["request_id"] as? String)
@@ -142,7 +136,6 @@ final class DeskPhoneTests: XCTestCase {
             throw FakeError.connectionDropped
         }
 
-        // Attempt 2: resend with the exact same request_id replays the ledger receipt with recovered: true.
         transport.enqueue { line in
             let payload = try XCTUnwrap(DeskPhone.decodePayload(from: line))
             let reqID = try XCTUnwrap(payload["request_id"] as? String)
@@ -173,10 +166,8 @@ final class DeskPhoneTests: XCTestCase {
         )
         XCTAssertEqual(retried.state.headline, "Accepted by task-1 (recovered)")
 
-        // Both attempts carried the exact same wire line (same request_id, same sorted payload).
         XCTAssertEqual(transport.recordedLines.count, 2)
         XCTAssertEqual(transport.recordedLines[0], transport.recordedLines[1])
-        // The ledger only executed one effect.
         XCTAssertEqual(ledgerEffects.count, 1)
         XCTAssertEqual(ledgerEffects["uuid-fixed-1"]?.seq, 41)
     }
@@ -213,13 +204,11 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(write.state.headline, "Answered on another device")
         XCTAssertEqual(recorded?.summary, "layout_b")
 
-        // Controls are now closed/disabled for q-42 and show the recorded choice from the other device.
         XCTAssertFalse(session.canAnswer(pendingQuestion))
         let resolution = try XCTUnwrap(session.resolutions["q-42"])
         XCTAssertTrue(resolution.alreadyAnsweredOnOtherDevice)
         XCTAssertEqual(resolution.summary, "layout_b")
 
-        // Attempting to answer a second time must be a complete no-op (no transport call).
         let callCountBefore = transport.recordedLines.count
         let secondAttempt = await session.replySingleQuestion(questionID: "q-42", answer: .single("layout_a"))
         XCTAssertNil(secondAttempt)
@@ -231,18 +220,15 @@ final class DeskPhoneTests: XCTestCase {
     func testStaleCursorFetchesMissedEventsAndHandlesResetOnTaskAndList() async throws {
         let transport = FakeDeskTransport()
 
-        // 1) DeskStore list: initial read -> incremental after -> reset.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"projects","read_at":"2026-12-16T12:00:00Z","cursor":5,"projects":[{"id":"p1","title":"Kessik","path":"/work/kessik","tasks":2}]}
         """)
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:00:00Z","cursor":10,"tasks":[{"id":"t1","project_id":"p1","title":"Task One","status":"running","working":true,"age_s":30},{"id":"t2","project_id":"p1","title":"Task Two","status":"idle","working":false,"age_s":60}]}
         """)
-        // Delta read with after: 10 -> updates t1, adds t3, removes t2.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T12:01:00Z","cursor":15,"tasks":[{"id":"t1","project_id":"p1","title":"Task One","status":"waiting","working":false,"waiting_on_you":{"question_id":"q1","kind":"question","since":"2026-12-16T12:00:45Z"},"age_s":15},{"id":"t3","project_id":"p1","title":"Task Three","status":"running","working":true,"age_s":5}],"removed":["t2"]}
         """)
-        // Stale cursor read with after: 15 -> reset: true replaces whole list.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"tasks","read_at":"2026-12-16T13:00:00Z","cursor":200,"reset":true,"tasks":[{"id":"t9","project_id":"p1","title":"Fresh Task","status":"completed","working":false,"age_s":10}]}
         """)
@@ -264,7 +250,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(store.tasks.map(\.id), ["t9"])
         XCTAssertEqual(store.tasksCursor, 200)
 
-        // 2) DeskTaskSession: initial recent -> after cursor fetches missed events -> reset + truncated.
         let taskTransport = FakeDeskTransport()
         taskTransport.enqueue("""
         {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":20,"task":{"id":"t1","project_id":"p1","title":"Task One","status":"running","age_s":5},"facts":{"run_status":{"status":"running"},"process_exit":{"command":"swift test","exit_code":0},"files_changed_in_latest_run":["Kessik/App.swift"],"worker_reply":{"text":"Running checks"}},"verification":{"verified":false,"message":"Not verified."},"pending":[],"recent":[{"seq":20,"type":"message","role":"assistant","text":"Started work","at":"2026-12-16T11:59:55Z"}]}
@@ -319,7 +304,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertTrue(saved.state.canCancel)
         XCTAssertTrue(transport.recordedLines.isEmpty, "Offline send must not touch transport")
 
-        // Reconnect and run a read-only refresh: it must NOT send the saved write!
         transport.isOnline = true
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:10:00Z","cursor":30,"task":{"id":"t-offline","project_id":"p1","title":"Module cleanup","status":"running","age_s":10},"facts":{},"verification":{"verified":false,"message":"Not verified."},"pending":[],"recent":[]}
@@ -329,7 +313,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertTrue(DeskPhone.isReadLine(transport.recordedLines[0]))
         XCTAssertEqual(session.writes.first?.state, .savedOnPhone, "Read must never dispatch saved writes")
 
-        // Explicit retry now sends the ask with the original request_id and distinct delivery.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"send","request_id":"req-offline-1","task_id":"t-offline","kind":"ask","message_id":"msg-9","command_id":"phone:send:req-offline-1","accepted_sequence":31,"recovered":false,"delivery":"queued_after_active_turn"}
         """)
@@ -375,7 +358,6 @@ final class DeskPhoneTests: XCTestCase {
             .accepted(workerName: "Long build", sequence: 11, delivery: "stop", recovered: false)
         )
 
-        // Subsequent failed refresh keeps cached task data and marks it stale.
         await session.refresh()
         XCTAssertNotNil(session.detail)
         XCTAssertTrue(session.isStale)
@@ -425,15 +407,12 @@ final class DeskPhoneTests: XCTestCase {
 
     func testArrayFactsApprovalReplyWaitingOnQuestionAndOfflineCreateTask() async throws {
         let transport = FakeDeskTransport()
-        // Array-shaped facts + approval pending item.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"task","read_at":"2026-12-16T12:00:00Z","cursor":7,"task":{"id":"t-app","project_id":"p1","title":"Deploy preview","status":"waiting","age_s":15},"facts":[{"kind":"run_status","status":"waiting"},{"kind":"process_exit","command":"npm test","exit_code":0},{"kind":"files_changed_in_latest_run","files":["src/a.ts","src/b.ts"]},{"kind":"worker_reply","text":"Ready to run build"}],"verification":"Not verified.","pending":[{"task_id":"t-app","question_id":"apr-1","kind":"approval","prompt":"Run deploy script?","reason":"Modifies preview environment","decisions":[{"decision":"accept","label":"Accept"},{"decision":"decline","label":"Decline"}],"age_s":15,"answerable":true}],"recent":[]}
         """)
-        // Steer refused with waiting_on_question.
         transport.enqueue("""
         {"ok":false,"protocol":1,"verb":"send","error":{"code":"waiting_on_question","message":"Answer the open approval first.","retryable":false,"detail":{"question_ids":["apr-1"]}}}
         """)
-        // Approval reply accepted once.
         transport.enqueue("""
         {"ok":true,"protocol":1,"verb":"reply","request_id":"req-apr-1","question_id":"apr-1","recovered":false,"already_answered":false,"recorded":{"status":"approved","decision":"accept"},"accepted_sequence":8}
         """)
@@ -467,7 +446,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(session.resolutions["apr-1"]?.summary, "Accepted")
         XCTAssertFalse(session.canAnswer(try XCTUnwrap(session.pending.first)))
 
-        // Offline createTask stays "Saved on this phone" and can be cancelled without hitting transport.
         let storeTransport = FakeDeskTransport()
         storeTransport.isOnline = false
         let store = DeskStore(transport: storeTransport, makeRequestID: { "req-new-1" })
@@ -492,7 +470,6 @@ final class DeskPhoneTests: XCTestCase {
             try data.write(to: url, options: options)
         }
 
-        // Launch 1: offline — user sends steer, ask, reply, and a new task.
         let offlineTransport = FakeDeskTransport()
         offlineTransport.isOnline = false
         var firstIDs = ["req-steer-1", "req-ask-1", "req-reply-1", "req-new-1"]
@@ -521,13 +498,11 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertFalse(recordedOptions.isEmpty)
         XCTAssertTrue(recordedOptions.allSatisfy { $0.contains(.atomic) && $0.contains(.completeFileProtection) })
 
-        // Duplicate reply to the same question while waiting to send is prevented.
         let pendingItem = DeskPhone.PendingItem(taskId: "t-persist", questionId: "q-7", kind: "question", answerable: true)
         XCTAssertFalse(session1.canAnswer(pendingItem))
         let duplicateReply = await session1.replySingleQuestion(questionID: "q-7", answer: .single("option_b"))
         XCTAssertNil(duplicateReply)
 
-        // Launch 2 (simulated app quit + relaunch): fresh store & session load persisted writes from disk.
         let reconnectTransport = FakeDeskTransport()
         reconnectTransport.isOnline = true
         let store2 = DeskStore(transport: reconnectTransport, outbox: outbox)
@@ -537,7 +512,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(store2.waitingWrites(for: "t-persist").map(\.id), ["req-reply-1", "req-ask-1", "req-steer-1"])
         XCTAssertEqual(store2.totalWaitingWriteCount, 4)
 
-        // Another host must never see deskHost's persisted writes.
         let otherHost = Host(name: "Other Mac", hostname: "other.ts.net", username: "owner", kind: .desk)
         XCTAssertTrue(outbox.load(hostID: otherHost.id).isEmpty)
 
@@ -546,7 +520,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertTrue(session2.writes.allSatisfy { $0.state.waitingLabel == "Waiting to send" })
         XCTAssertFalse(session2.canAnswer(pendingItem))
 
-        // Enqueue Mac confirmations for all 4 writes in chronological order: steer, ask, reply, newTask.
         reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-steer-1","task_id":"t-persist","kind":"steer","accepted_sequence":10,"recovered":false,"delivery":"steer"}"#)
         reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-ask-1","task_id":"t-persist","kind":"ask","accepted_sequence":11,"recovered":false,"delivery":"queued_after_active_turn"}"#)
         reconnectTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"reply","request_id":"req-reply-1","question_id":"q-7","recovered":false,"already_answered":false,"recorded":{"status":"answered","answers":{"q":"option_a"}},"accepted_sequence":12}"#)
@@ -556,17 +529,14 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(flushed.count, 4)
         XCTAssertTrue(flushed.allSatisfy { $0.state.isConfirmedByMac && $0.state.waitingLabel == nil })
 
-        // Verify exact original request_ids were sent once each.
         let sentRequestIDs = reconnectTransport.recordedLines.compactMap { DeskPhone.decodePayload(from: $0)?["request_id"] as? String }
         XCTAssertEqual(sentRequestIDs, ["req-steer-1", "req-ask-1", "req-reply-1", "req-new-1"])
 
-        // Open session received live updates and disk outbox is now empty.
         XCTAssertTrue(session2.writes.allSatisfy { $0.state.isConfirmedByMac && !$0.state.isWaitingToSend })
         XCTAssertNotNil(session2.resolutions["q-7"])
         XCTAssertEqual(store2.totalWaitingWriteCount, 0)
         XCTAssertTrue(outbox.load(hostID: deskHost.id).isEmpty)
 
-        // Flushing again or relaunching must never send any write a second time.
         let secondFlush = await store2.flushQueuedWrites(on: deskHost)
         XCTAssertTrue(secondFlush.isEmpty)
         XCTAssertEqual(reconnectTransport.recordedLines.count, 4)
@@ -598,7 +568,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(dropped.state.waitingLabel, "Waiting to send")
         let originalWireLine = dropped.wireLine
 
-        // Relaunch: still waiting to send with exact same request_id and wireLine.
         let recoverTransport = FakeDeskTransport()
         recoverTransport.enqueue(#"{"ok":true,"protocol":1,"verb":"send","request_id":"req-drop-keep","task_id":"t-drop","kind":"steer","accepted_sequence":55,"recovered":true,"delivery":"steer"}"#)
         let session2 = DeskTaskSession(host: deskHost, taskID: "t-drop", transport: recoverTransport, outbox: outbox)
@@ -641,14 +610,12 @@ final class DeskPhoneTests: XCTestCase {
             ageS: 120
         )
 
-        // Lead focus picks the newest decision needing the person first.
         let lead = try XCTUnwrap(TideFocus.pickDesk([completed, working, question, approval], projects: projects, readAt: now, now: now))
         XCTAssertEqual(lead.deskID, "t-apr")
         XCTAssertEqual(lead.repo, "Kessik")
         XCTAssertEqual(lead.look.state, .needsInput)
         XCTAssertEqual(lead.workerUpdate, "Approval needed")
 
-        // Remaining active tasks & decisions appear as Cove Home suggestions (even within same project).
         let suggestions = HomeSuggestion.rankedDesk(
             tasks: [completed, working, question, approval],
             projects: projects,
@@ -664,7 +631,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(suggestions[1].reason, "In progress")
         XCTAssertFalse(suggestions[1].urgent)
 
-        // With only a completed task, Home shows no active Desk focus.
         XCTAssertNil(TideFocus.pickDesk([completed], projects: projects, readAt: now, now: now))
         XCTAssertEqual(DeskTaskSelection.waitingCount([completed, working, question, approval]), 2)
     }
@@ -728,7 +694,6 @@ final class DeskPhoneTests: XCTestCase {
         var inForeground = true
         var recordedIntervals: [Duration] = []
 
-        // First foreground session: initial read (active -> 5s), then 1 tick (now idle -> 15s), then move to background.
         await session.runForegroundRefreshLoop(
             isForeground: { inForeground },
             sleep: { interval in
@@ -745,14 +710,12 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[1])?["after"] as? Int, 30)
         XCTAssertEqual(session.cursor, 32)
 
-        // While in background: zero refreshes occur.
         await session.runForegroundRefreshLoop(
             isForeground: { inForeground },
             sleep: { _ in XCTFail("Must not sleep or refresh in background") }
         )
         XCTAssertEqual(transport.recordedLines.count, 2)
 
-        // Return to foreground: immediately refreshes using the existing `after` cursor (32).
         inForeground = true
         await session.runForegroundRefreshLoop(
             isForeground: { inForeground },
@@ -796,7 +759,6 @@ final class DeskPhoneTests: XCTestCase {
         )
 
         XCTAssertEqual(recordedIntervals, [DeskRefreshPolicy.taskListActiveInterval, DeskRefreshPolicy.taskListIdleInterval])
-        // projects + tasks (initial) + tasks (after: 10)
         XCTAssertEqual(transport.recordedLines.count, 3)
         XCTAssertEqual(DeskPhone.verb(of: transport.recordedLines[0]), "projects")
         XCTAssertEqual(DeskPhone.verb(of: transport.recordedLines[1]), "tasks")
@@ -805,7 +767,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(DeskPhone.decodePayload(from: transport.recordedLines[2])?["after"] as? Int, 10)
         XCTAssertEqual(store.tasksCursor, 12)
 
-        // Background: zero calls.
         await store.runForegroundRefreshLoop(
             host: deskHost,
             isForeground: { inForeground },
@@ -813,7 +774,6 @@ final class DeskPhoneTests: XCTestCase {
         )
         XCTAssertEqual(transport.recordedLines.count, 3)
 
-        // Return to foreground: immediately uses `after: 12`.
         inForeground = true
         await store.runForegroundRefreshLoop(
             host: deskHost,
@@ -834,7 +794,6 @@ final class DeskPhoneTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let outbox = DeskWriteOutboxStore(directory: dir)
 
-        // 1) Specific read messages for each unreachability cause (never generic errors).
         let readTransport = FakeDeskTransport()
         readTransport.enqueueError(TimedOut())
         readTransport.enqueueError(MacLink.NeedsLogin())
@@ -861,7 +820,6 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(session.unreachableReason, .deskNotRunning)
         XCTAssertEqual(session.loadError, "Kessik Desk is not running on Studio Desk. Open Kessik Desk on your Mac to resume updates.")
 
-        // 2) Send fails before reaching Mac -> saved with specific reason and offers "Queue for reconnect" choice.
         readTransport.enqueueError(DeskTransportError.unreachableBeforeSend(.macUnreachable))
         let attemptedRaw = await session.send(kind: .steer, text: "Check mobile contrast")
         let attempted = try XCTUnwrap(attemptedRaw)
@@ -872,11 +830,9 @@ final class DeskPhoneTests: XCTestCase {
         XCTAssertEqual(attempted.unreachableReason?.headline(hostName: deskHost.name), "Studio Desk is unreachable")
         XCTAssertTrue(attempted.unreachableReason?.message(hostName: deskHost.name).contains("Queue this for reconnect") == true)
 
-        // Before the user taps "Queue for reconnect", flush does not auto-send it.
         let skipped = await session.flushQueuedWrites()
         XCTAssertTrue(skipped.isEmpty)
 
-        // User chooses "Queue for reconnect": now shows "Waiting to send" and flushes on reconnect with same request_id.
         session.queueForReconnect(id: attempted.id)
         let queued = try XCTUnwrap(session.writes.first(where: { $0.id == attempted.id }))
         XCTAssertFalse(queued.needsQueueChoice)
@@ -909,7 +865,6 @@ final class DeskPhoneTests: XCTestCase {
         let summary = DeskPhone.TaskSummary(id: "t-q", projectId: "p1", title: "Task", status: "running")
         let session = store.session(for: summary, on: deskHost)
 
-        // Direct "Queue for reconnect" persists without touching transport.
         let callsBefore = transport.recordedLines.count
         let queuedSteer = try XCTUnwrap(session.queueSendForReconnect(kind: .steer, text: "Keep tabs fixed"))
         let queuedTask = try XCTUnwrap(store.queueNewTaskForReconnect(on: deskHost, project: "p1", text: "Verify dark mode", title: "Dark mode"))

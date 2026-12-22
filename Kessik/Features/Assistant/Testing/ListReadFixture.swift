@@ -2,7 +2,6 @@
 import Foundation
 import notify
 
-/// A launch has one list scenario. The store never receives the test host.
 @MainActor
 final class ListReadFixture {
     private(set) static var active: ListReadFixture?
@@ -86,7 +85,6 @@ final class ListReadFixture {
         notify_cancel(tokens[number - 1])
     }
 
-    // A and B share a view in this stress test. Neither is saved in AppStore.
     func didLoad(_ line: String, read: @escaping @MainActor () async -> Void) async {
         guard command == line, step == 1 else { return }
         do {
@@ -107,7 +105,6 @@ final class ListReadFixture {
                 await read()
             }
         } catch {
-            // The UI driver fails if a required stage never arrives.
             return
         }
     }
@@ -126,7 +123,6 @@ final class ListReadFixture {
     func output(for line: String, to mac: Host) async throws -> String {
         precondition(mac.id == host.id)
         if scenario.hasPrefix("review") { return review(line) }
-        // The archive push can load its parent Jobs page first.
         if command == "archived-jobs", line == "jobs", let parent = Self.reply(named: "JobsEmpty") {
             return parent
         }

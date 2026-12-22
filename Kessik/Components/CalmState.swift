@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The body of a page that has no content to show: one calm sentence and at most one button,
-/// with no icon column. Loading shows a small spinner above the sentence. A `.ready` state draws
-/// nothing, because the page shows its content then.
 struct CalmState: View {
     var state: PageState
 

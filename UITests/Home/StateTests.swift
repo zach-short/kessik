@@ -1,6 +1,5 @@
 import XCTest
 
-/// Every named state of Kessik Home: each one loads, and two entries show the same screen.
 @MainActor
 final class StateTests: XCTestCase {
     static let states: [UIState] = [
@@ -43,12 +42,10 @@ final class StateTests: XCTestCase {
         UIState("chatSuggestions", shows: "Open task #91"),
         UIState("chatSuggestionDrafts", shows: "Open Drafts"),
         UIState("sameTitleTasks", shows: "Archived task #93"),
-        // Already fixtures at main (used by PreviewTests), listed so the names match.
         UIState("drawerPages", shows: "What is on my calendar tomorrow"),
         UIState("liveChatTask", shows: "Check the layout", varies: "the task changes state every 3 seconds"),
     ]
 
-    // Two identical pictures can still hide the last message behind the composer.
     func testLongChatEndsAboveComposer() throws {
         let state = try XCTUnwrap(Self.states.first { $0.name == "longChat" })
         let app = XCUIApplication.kessik(["-KessikFixture", state.name])
@@ -60,7 +57,6 @@ final class StateTests: XCTestCase {
         XCTAssertTrue(message.exists)
         XCTAssertTrue(send.exists)
         XCTAssertGreaterThan(message.frame.minY, app.frame.minY)
-        // The label frame excludes the eight points of padding inside the bubble.
         XCTAssertLessThan(message.frame.maxY + 8, send.frame.minY)
     }
 

@@ -1,5 +1,4 @@
 ({ url, lines, destination, body }) => {
-    // This function only runs in the disposable local document. It has no app bridge.
     const fields = () => [...document.querySelectorAll("main textarea")];
     const targets = fields().filter(field => field.dataset.app === destination);
     if (location.href !== url || targets.length !== 1 || !body || document.querySelector("#review")) {

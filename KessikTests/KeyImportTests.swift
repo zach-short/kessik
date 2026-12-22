@@ -10,7 +10,6 @@ final class KeyImportTests: XCTestCase {
         "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + body + "\n-----END " + "OPENSSH PRIVATE KEY-----\n"
     }
 
-    /// `ssh-keygen -t ed25519 -N "" -C kessik-test`
     private lazy var ed25519 = wrap("""
         b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
         QyNTUxOQAAACBAzZC3JuTE+fSyM1+sBGLAALnSvtaDA4v3ls3Hcx42+gAAAJBfjz25X489
@@ -21,7 +20,6 @@ final class KeyImportTests: XCTestCase {
     private let ed25519Pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEDNkLcm5MT59LIzX6wEYsAAudK+1oMDi/eWzcdzHjb6 kessik-test"
     private let ed25519Fingerprint = "SHA256:sEZNd1+kxuKG4jpbN+eikI/Q+LJeIKIGDOM5ouDE1qU"
 
-    /// `ssh-keygen -t ed25519 -N test-pass -C kessik-test-enc` (aes256-ctr with bcrypt, the default).
     private lazy var encrypted = wrap("""
         b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABCJQ2e3tA
         PGW3TpPlASGbcqAAAAGAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIN0JSqQs9iQTUbKz
@@ -42,7 +40,6 @@ final class KeyImportTests: XCTestCase {
         RIyMkDwdyAyfPOLuzdp2XKlvRf8Y4nQq2/9dcinJLtLzyDuZnLIjVbpug2PMdv
         """)
 
-    /// `ssh-keygen -t rsa -b 1024 -N ""`
     private lazy var rsa = wrap("""
         b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAlwAAAAdzc2gtcn
         NhAAAAAwEAAQAAAIEAylgb7W0v8RYLj+meP21HByuMtTCSTxSRbi8gqDzBInDFO5ACJMEq
@@ -60,7 +57,6 @@ final class KeyImportTests: XCTestCase {
         rRgJnHm0Ag9n6UEIkAAAAKa2Vzc2lrLXJzYQE=
         """)
 
-    /// An ECDSA fixture with its `ssh-keygen -y` line and `ssh-keygen -l` fingerprint.
     private struct ECDSAFixture {
         var text: String
         var pub: String
@@ -68,7 +64,6 @@ final class KeyImportTests: XCTestCase {
         var label: String
     }
 
-    /// `ssh-keygen -t ecdsa -b 256|384|521 -N "" -C kessik-test-p<bits>`
     private lazy var ecdsaKeys = [
         ECDSAFixture(text: wrap("""
             b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
@@ -129,7 +124,6 @@ final class KeyImportTests: XCTestCase {
         fingerprint: "SHA256:nqJd6LKT6kvsCJQ17oXS8rAaMVBfDLhyjIYKdTTR8Bg",
         label: "ECDSA P-521")
 
-    /// Key type and base64 of an `authorized_keys` line, without the comment.
     private func keyPart(_ line: String) -> String {
         line.split(separator: " ").prefix(2).joined(separator: " ")
     }
@@ -166,10 +160,8 @@ final class KeyImportTests: XCTestCase {
     }
 
     func testRejectsTruncatedKey() {
-        // Valid base64 that stops inside the public key.
         let body = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW"
         assertFails(wrap(body + "Qy"), with: .damaged)
-        // Lines lost from the middle, so the base64 no longer decodes.
         assertFails(wrap(body + "Q"), with: .damaged)
         assertFails(wrap("@@@ not base64 @@@"), with: .damaged)
     }
@@ -199,7 +191,6 @@ final class KeyImportTests: XCTestCase {
         }
     }
 
-    /// A login signs with `sshKey`, and the Mac checks the signature with the line in authorized_keys.
     func testECDSASignatureVerifiesWithPublicLine() throws {
         for fixture in ecdsaKeys + [encryptedECDSA] {
             let key = try KeyImport.parse(fixture.text, passphrase: "test-pass")
@@ -210,7 +201,6 @@ final class KeyImportTests: XCTestCase {
         }
     }
 
-    /// The Keychain holds an ECDSA key as its raw scalar, and the length picks the curve on load.
     func testECDSARawRepresentationRoundTrips() throws {
         for fixture in ecdsaKeys {
             let key = try KeyImport.parse(fixture.text)

@@ -1,20 +1,10 @@
 import SwiftUI
 
-// Item 196: the question card for a job the bridge started (item 195). It opens only from the owner's tap on
-// Answer (item 128's rule) and is built from `bridge pending`, never from the pane. A job started the old way
-// keeps item 113's pane path and item 128's pill: it never reads `pending` and never sends `reply`.
-
-/// Where the owner's tap on Answer goes.
 enum AnswerTapRoute: Equatable {
-    /// The bridge's question card for this job.
     case card(Int)
-    /// Item 128's pill, for item 113's checked send through the pane.
     case pill(Int)
     case none
 
-    /// `bridgeJobs`: the live jobs this phone started through the bridge. `bridgeWaiting`: those with an open
-    /// request in the last `pending` read. `paneAnswerable`: item 128's answerable jobs (a plain question read
-    /// from the pane). A bridge job never takes the pill, and an old-path job never opens the card.
     static func at(_ id: Int, bridgeJobs: Set<Int>, bridgeWaiting: Set<Int>, paneAnswerable: Set<Int>) -> Self {
         if bridgeJobs.contains(id) {
             return bridgeWaiting.contains(id) || paneAnswerable.contains(id) ? .card(id) : .none
@@ -22,18 +12,15 @@ enum AnswerTapRoute: Equatable {
         return paneAnswerable.contains(id) ? .pill(id) : .none
     }
 
-    /// The jobs whose line offers Answer.
     static func offers(bridgeJobs: Set<Int>, bridgeWaiting: Set<Int>, paneAnswerable: Set<Int>) -> Set<Int> {
         Set((paneAnswerable.union(bridgeWaiting)).filter {
             at($0, bridgeJobs: bridgeJobs, bridgeWaiting: bridgeWaiting, paneAnswerable: paneAnswerable) != .none
         })
     }
 
-    /// The chat reads `pending` only while it has a live bridge job. With only old-path jobs it never does.
     static func readsPending(bridgeJobs: Set<Int>) -> Bool { !bridgeJobs.isEmpty }
 }
 
-/// What the card sends, and the line it shows after. Every answer is sent once; nothing is retried.
 enum QuestionCardSend {
     enum Answer: Equatable {
         case choice([Int: Set<Int>])
@@ -41,16 +28,12 @@ enum QuestionCardSend {
         case release
         case allow
         case deny
-        /// A plain reply to a bridge job that stopped with a question in its text (no request id).
         case plain(String)
     }
 
-    /// `word` is the bridge's result in one word: Answered, Allowed, Denied, Released, Sent, Refused, Too late,
-    /// Not sent (nothing left the phone) or Not confirmed (the Mac's reply did not say). `line` says the rest.
     struct Outcome: Equatable {
         var word: String
         var line: String
-        /// True when the bridge confirmed the answer.
         var done: Bool
     }
 
@@ -66,8 +49,6 @@ enum QuestionCardSend {
         return nil
     }
 
-    /// Builds the payload for exactly the request on the card, signs a permission decision for that request only,
-    /// sends it once, and reads the bridge's reply.
     @MainActor
     static func send(_ answer: Answer, request: Bridge.PendingRequest?, job: Int, calls: any QuestionCalls) async -> Outcome {
         let payload: [String: Any]
@@ -130,8 +111,6 @@ enum QuestionCardSend {
         return outcome(answer, request: request, job: job, reply: reply)
     }
 
-    /// The line for the bridge's confirmed reply. A reply for another request or job, or with another decision
-    /// than the one sent, is not taken as done.
     static func outcome(_ answer: Answer, request: Bridge.PendingRequest?, job: Int, reply: Bridge.ReplyResult) -> Outcome {
         let unsure = Outcome(word: "Not confirmed", line: "The bridge's reply does not match this answer. Look at the task on the Mac.",
                              done: false)
@@ -184,12 +163,10 @@ enum QuestionCardSend {
 enum PermissionInputDrawing {
     static let space: Character = "\u{2423}"
 
-    /// The characters the card draws.
     static func text(_ input: String) -> String {
         String(Bridge.visibleInput(input).map { $0 == " " ? space : $0 })
     }
 
-    /// `text`, with each space mark dimmed so it reads as a mark and not as part of a word.
     static func attributed(_ drawn: String) -> AttributedString {
         var out = AttributedString()
         for (i, part) in drawn.split(separator: space, omittingEmptySubsequences: false).enumerated() {
@@ -203,7 +180,6 @@ enum PermissionInputDrawing {
         return out
     }
 
-    /// The card's monospaced font for a text style at a Dynamic Type size.
     static func font(_ style: UIFont.TextStyle, weight: UIFont.Weight = .regular, size: DynamicTypeSize) -> UIFont {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         return UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize,
@@ -216,12 +192,10 @@ enum PermissionInputDrawing {
         ["M", "W", "_", String(space)].map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? font.pointSize
     }
 
-    /// Characters per row for a width: at least 1.
     static func perRow(width: CGFloat, font: UIFont) -> Int {
         max(1, Int((width / advance(font)).rounded(.down)))
     }
 
-    /// The drawn text cut into rows of `perRow` characters; joined, they are the drawn text.
     static func rows(_ drawn: String, perRow: Int) -> [String] {
         let chars = Array(drawn), n = max(1, perRow)
         guard !chars.isEmpty else { return [""] }
@@ -229,8 +203,6 @@ enum PermissionInputDrawing {
     }
 }
 
-/// Drawn text (`PermissionInputDrawing.text`) in rows the card controls: each row one Text that never wraps,
-/// hyphenates or truncates, inside a sideways scroll so a row that does not fit scrolls rather than changes.
 struct PermissionRowsView: View {
     let drawn: String
     var style: UIFont.TextStyle = .footnote
@@ -265,20 +237,14 @@ struct PermissionRowsView: View {
     }
 }
 
-/// The task the card is for, from the tapped line.
 struct QuestionCardTarget: Identifiable, Equatable {
     var job: Int
     var title: String
-    /// Item 128's plain question read from the pane, when the job stopped with one. Shown only when the bridge
-    /// lists no request for the job, for a plain reply.
     var plainQuestion: String?
 
     var id: Int { job }
 }
 
-/// One card: the task, its oldest open request, and the controls for that request only.
-/// What the owner has picked or typed on the card, and the result of the last send. "Read again" (and the first
-/// read) clears all of it, so a reply typed for one request is never sent to the next.
 struct QuestionCardDraft: Equatable {
     var picks: [Int: Set<Int>] = [:]
     var text = ""

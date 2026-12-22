@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The Mac menu at the top right of the Sessions page: use another Mac, the saved Macs to switch
-/// to, Refresh and Disconnect, and under a divider a plain shell without tmux. The state of the
-/// connection is the page sentence, so the menu holds no dot and no name.
 struct MacMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -48,7 +45,6 @@ struct MacMenu: View {
         .accessibilityHint("Opens the Mac menu")
     }
 
-    /// Picking a Mac makes the Sessions tab use it, as a tap in Settings > Macs does.
     private var activeID: Binding<UUID?> {
         Binding {
             store.activeMac?.id

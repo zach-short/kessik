@@ -1,21 +1,14 @@
 import UIKit
 import SwiftTerm
 
-/// Turns a one-finger vertical swipe into scroll-wheel events while the program on screen reads
-/// the mouse, such as tmux with `mouse on`. tmux keeps its history to itself, so SwiftTerm has
-/// nothing to scroll there. In a plain shell this stays out of the way and SwiftTerm scrolls.
 @MainActor
 final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
-    /// tmux moves 5 lines for each wheel event, so 5 rows of finger travel keep the text under the finger.
     private static let rowsPerEvent: CGFloat = 5
 
-    /// True while a wheel event goes out, so the terminal delegate can tell it from typed keys.
     private(set) var isSending = false
     private weak var view: TerminalView?
     private let onWheelUp: () -> Void
-    /// Finger travel not yet sent as a wheel event.
     private var travel: CGFloat = 0
-    /// Where the swipe started. tmux scrolls the pane under it.
     private var cell = (col: 0, row: 0)
     private var velocity: CGFloat = 0
     private var coast: CADisplayLink?
@@ -25,7 +18,6 @@ final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
         self.onWheelUp = onWheelUp
         super.init()
         let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
-        // Two fingers are the text size pinch.
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
         view.addGestureRecognizer(pan)
@@ -48,7 +40,6 @@ final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
         true
     }
 
-    /// A finger on the screen stops a coasting scroll, as in any iOS scroll view.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         stopCoasting()
         return true
@@ -58,7 +49,6 @@ final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
         guard let view else { return }
         switch gesture.state {
         case .began:
-            // The first wheel event goes out after one row, not five, so a short swipe moves too.
             let direction: CGFloat = gesture.velocity(in: view).y >= 0 ? 1 : -1
             travel = direction * cellSize.height * (Self.rowsPerEvent - 1)
             let terminal = view.getTerminal()
@@ -83,7 +73,6 @@ final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
                       height: view.bounds.height / CGFloat(max(terminal.rows, 1)))
     }
 
-    /// A finger moving down pulls older lines into view, which is a wheel turn up.
     private func move(_ distance: CGFloat) {
         guard readsWheel else { return stopCoasting() }
         travel += distance
@@ -118,7 +107,6 @@ final class WheelScroller: NSObject, UIGestureRecognizerDelegate {
         coast = nil
     }
 
-    /// Slows down at the rate of a normal UIScrollView.
     @objc private func step(_ link: CADisplayLink) {
         guard view != nil else { return stopCoasting() }
         let seconds = link.targetTimestamp - link.timestamp

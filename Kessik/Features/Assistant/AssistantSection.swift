@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings > Tabs > Assistant: turns the tab on and checks the connection. The Mac user is under Advanced.
 struct AssistantSection: View {
     @Environment(AssistantLink.self) private var assistant
     @Environment(AppStore.self) private var store

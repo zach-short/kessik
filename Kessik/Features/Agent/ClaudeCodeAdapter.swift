@@ -20,10 +20,8 @@ import Foundation
 // here approves a permission request: one the mode refuses shows in the chat as Kessik's own words.
 // Kessik never reads Claude Code's credentials; it learns "not signed in" only from the run's result.
 
-/// Fixed lines the chat shows. The text of Claude Code's errors is never shown.
 enum ClaudeCodeLines {
     static let name = "Claude Code"
-    /// The data statement. Claude Code sends the chat and the files it reads to its model service.
     static let dataNote = "Claude Code runs on this Mac and sends your messages and the files it reads to Anthropic, under your own account. Kessik sends nothing anywhere else."
     static let notInstalled = "Claude Code is not installed on this Mac, or Kessik cannot find it. Install it at the Mac, then try again."
     static let notSignedIn = "Claude Code is not signed in on this Mac. Sign in at the Mac, then try again."
@@ -36,7 +34,6 @@ enum ClaudeCodeLines {
     static let timedOut = "Claude Code worked for 30 minutes without an answer, so Kessik stopped it. Try a smaller question."
     static let emptyAnswer = "Claude Code finished with no text."
 
-    /// A permission request that the mode refused, in Kessik's words. The chat has no approve button.
     static func refused(tool: String?) -> String {
         if tool == "ExitPlanMode" {
             return "Claude Code has a plan and asked to start on it. This chat is read only, so it did not start. To let it start, run Claude Code at the Mac or in a terminal session."
@@ -48,7 +45,6 @@ enum ClaudeCodeLines {
 
 // MARK: Commands
 
-/// The commands the adapter sends to the Mac, each a fixed form with quoted values.
 enum ClaudeCodeCommand {
     static let marker = "__KESSIK_CC_"
     static let noClaude = marker + "NO_CLAUDE__"
@@ -64,9 +60,7 @@ enum ClaudeCodeCommand {
     static let gone = marker + "GONE__"
     static let noTemp = marker + "NO_TEMP__"
 
-    /// The longest a run may work on the Mac, in seconds. A watchdog on the Mac stops it after this.
     static let runLimit = 30 * 60
-    /// Run folders older than this, in minutes, are removed by the next start.
     static let folderLife = 24 * 60
 
     /// Runs a script in the Mac's own login shell, as `Tmux.startDetachedCommand` does, so `claude`
@@ -76,7 +70,6 @@ enum ClaudeCodeCommand {
         #""${SHELL:-/bin/sh}" -ilc "# + Tmux.quote("exec /bin/sh -c " + Tmux.quote(script))
     }
 
-    /// The capability check of this agent kind: Claude Code answers `--version`, and the folder exists.
     static func check(folder: String) -> String {
         wrap("""
         command -v claude >/dev/null 2>&1 || { echo \(noClaude); exit 0; }
@@ -86,7 +79,6 @@ enum ClaudeCodeCommand {
         """)
     }
 
-    /// The fixed arguments of one run, in order, ending with `--`. The message follows as one argument.
     static func arguments(mode: ClaudeCodeMode, sessionID: String?) -> [String] {
         var args = ["-p", "--output-format", "stream-json", "--verbose",
                     "--permission-mode", mode.rawValue, "--permission-prompts", "none",
@@ -97,14 +89,10 @@ enum ClaudeCodeCommand {
         return args + ["--"]
     }
 
-    /// The message as base64: only letters, digits, `+`, `/` and `=`, so no length or character of the
-    /// text can break the command. The Mac decodes it into one argument.
     static func encoded(_ text: String) -> String {
         Data(text.utf8).base64EncodedString()
     }
 
-    /// The folders of runs on the Mac: the user's own private temporary folder, never the repository.
-    /// Without it the command stops: there is no fallback to a folder other users share.
     private static func runFolders(_ run: UUID, missing: String) -> String {
         """
         base=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
@@ -114,14 +102,10 @@ enum ClaudeCodeCommand {
         """
     }
 
-    /// Removes the folder of a run whose answer was read on an earlier poll.
     private static func forgetLine(_ forget: UUID?) -> String {
         forget.map { #"rm -rf "$root/"# + $0.uuidString.lowercased() + #"""# } ?? ":"
     }
 
-    /// What runs Claude Code on the Mac. It writes the stream to `out` and the exit status to
-    /// `status`. A watchdog checks every 5 seconds and stops a run after `runLimit` seconds, marking it
-    /// with `timeout`, and only when the process is still Claude Code. The watchdog ends with the run.
     static let child = """
     d="$1"; shift
     claude "$@" > "$d/out" 2> "$d/err" < /dev/null &
@@ -140,8 +124,6 @@ enum ClaudeCodeCommand {
     kill "$w" 2>/dev/null
     """
 
-    /// Starts one run in the background and returns at once. A run of the same session that still
-    /// works on the Mac makes it answer busy, so one session never has two runs.
     static func start(folder: String, run: UUID, mode: ClaudeCodeMode, sessionID: String?, text: String,
                       forget: UUID? = nil) -> String {
         let session = sessionID.flatMap(ClaudeCodeChannel.validSession)
@@ -173,10 +155,6 @@ enum ClaudeCodeCommand {
         """)
     }
 
-    /// Reads where a run is. While it runs: the newest tool name only. When it ended: the exit status,
-    /// a timeout mark, a count of sign-in words in its error stream (never the text), and the one
-    /// result line of the stream. The run folder stays, so a lost reply can be read again; a later
-    /// command removes it (`forget`).
     static func poll(run: UUID, forget: UUID? = nil) -> String {
         wrap("""
         \(runFolders(run, missing: gone))
@@ -198,26 +176,18 @@ enum ClaudeCodeCommand {
 
 // MARK: Outputs
 
-/// What one run came to.
 enum ClaudeCodeOutcome: Equatable {
-    /// Claude Code answered. `notes` are Kessik's own lines for refused permission requests.
     case answer(text: String, sessionID: String?, notes: [String])
-    /// The run failed. The line is one of `ClaudeCodeLines`.
     case failed(String)
 }
 
-/// Where a run is, read from the output of `ClaudeCodeCommand.poll`.
 enum ClaudeCodePoll: Equatable {
-    /// It runs. The activity is a label of the protocol's fixed set, never model text.
     case running(activity: String)
     case finished(ClaudeCodeOutcome)
-    /// The run folder is gone: the Mac removed it, or it never started.
     case gone
 }
 
-/// Parsers for the Mac's replies, as plain functions.
 enum ClaudeCodeOutput {
-    /// The text after a marker, on the first line that starts with it.
     static func value(of marker: String, in output: String) -> String? {
         for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = line.trimmingCharacters(in: .whitespaces)
@@ -228,15 +198,12 @@ enum ClaudeCodeOutput {
         return nil
     }
 
-    /// The version number from `claude --version`, or nil when the reply is not one.
     static func version(_ output: String) -> String? {
         guard let text = value(of: ClaudeCodeCommand.version, in: output),
               let range = text.range(of: #"^[0-9]+\.[0-9]+(\.[0-9]+)?"#, options: .regularExpression) else { return nil }
         return String(text[range])
     }
 
-    /// The protocol's activity label for a Claude Code tool name. The name only picks a label; it is
-    /// never shown.
     static func activity(tool: String) -> String {
         switch tool {
         case "": "thinking"
@@ -248,7 +215,6 @@ enum ClaudeCodeOutput {
         }
     }
 
-    /// A tool name is shown only when it is a plain identifier.
     static func shownTool(_ name: Any?) -> String? {
         guard let name = name as? String,
               name.range(of: #"^[A-Za-z0-9_]{1,40}$"#, options: .regularExpression) != nil else { return nil }
@@ -271,13 +237,10 @@ enum ClaudeCodeOutput {
         return .finished(outcome(resultLine: line))
     }
 
-    /// Reads the one `result` event of the stream. Only `result` (on success), `session_id` and the
-    /// tool names of `permission_denials` are used. Error text only picks one of Kessik's lines.
     static func outcome(resultLine line: String) -> ClaudeCodeOutcome {
         guard let data = line.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["type"] as? String == "result" else { return .failed(ClaudeCodeLines.unreadable) }
-        // JSONDecoder reads `is_error` strictly: only the JSON values true and false pass, never 0 or 1.
         struct Flags: Decodable { var isError: Bool }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -302,13 +265,9 @@ enum ClaudeCodeOutput {
 
 // MARK: Adapter
 
-/// One channel's chat with Claude Code, as an agent the protocol client can speak to.
 @MainActor
 final class ClaudeCodeAdapter: AgentTransport {
-    /// The SSH layer: the saved Mac's own login, through item 75's transport.
     let shell: AgentTransport
-    /// The channel. It is read again from the store before each run, so a mode, a session or a
-    /// running turn that changed elsewhere applies here too.
     private(set) var channel: ClaudeCodeChannel
     private let store: ClaudeCodeStore?
 
@@ -327,21 +286,16 @@ final class ClaudeCodeAdapter: AgentTransport {
         var started: Date
     }
 
-    /// The conversation on show. One Claude Code session is one conversation.
     private(set) var conv: Int?
     private var nextConv = 1
     private var messages: [Message] = []
     private var turns: [Int: Turn] = [:]
     private var nextID = 1
-    /// The turn whose run has not ended.
     private var running: Int?
 
-    /// For tests.
     var now: () -> Date = Date.init
     var makeRun: () -> UUID = UUID.init
-    /// A run older than this no longer blocks a new message. The Mac stops it at the same age.
     static let staleAfter = TimeInterval(ClaudeCodeCommand.runLimit)
-    /// The cap on what a command on the Mac may print.
     static let shellCap = AgentWire.replyCap
 
     init(shell: AgentTransport, channel: ClaudeCodeChannel, store: ClaudeCodeStore?) {
@@ -355,8 +309,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         adoptPending()
     }
 
-    /// The adapter for the saved main channel, when Chat is set to Claude Code on this Mac for this
-    /// user. `AgentChatModel.liveTransport` calls this first.
     static func live(mac: Host, user: String, defaults: UserDefaults) -> ClaudeCodeAdapter? {
         let store = ClaudeCodeStore(defaults: defaults)
         guard let channel = store.channel(), channel.macID == mac.id, channel.user == user else { return nil }
@@ -426,8 +378,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         let asked = payload["conv"] as? Int
         if asked == nil && !(payload["conv"] is NSNull) { return Self.refusal("bad-request") }
         if let asked, asked != conv { return Self.refusal("not-found") }
-        // A run that has not ended, here or saved by an earlier adapter, blocks the next message. Look
-        // once: it may have ended meanwhile.
         reloadChannel()
         adoptPending()
         if let busy = running, let turn = turns[busy] {
@@ -439,7 +389,6 @@ final class ClaudeCodeAdapter: AgentTransport {
             }
         }
         if asked == nil {
-            // A new chat is a new Claude Code session.
             channel.sessionID = nil
             updateStore { $0.sessionID = nil }
         }
@@ -454,7 +403,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         let output = try await shellRun(command)
         if forget != nil { setRead(nil) }
         guard ClaudeCodeOutput.value(of: ClaudeCodeCommand.started, in: output) != nil else {
-            // The Mac answered and started nothing.
             setPending(nil, started: nil)
             if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noFolder, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.noFolder) }
             if ClaudeCodeOutput.value(of: ClaudeCodeCommand.noClaude, in: output) != nil { throw AgentError.offline(ClaudeCodeLines.notInstalled) }
@@ -482,8 +430,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         return ["ok": true, "turn": Self.encode(turn)]
     }
 
-    /// Reads a running turn once. A failed run ends the turn and throws its calm line, so the chat
-    /// shows Kessik's words and not a general error.
     private func poll(_ id: Int) async throws {
         guard let turn = turns[id] else { return }
         let forget = channel.readRun == turn.run ? nil : channel.readRun
@@ -516,8 +462,6 @@ final class ClaudeCodeAdapter: AgentTransport {
 
     // MARK: Helpers
 
-    /// Follows a run that a saved channel says is still working, as a running turn of the current
-    /// conversation. A run older than the limit is stopped on the Mac, so it only gets forgotten.
     private func adoptPending() {
         guard running == nil, let run = channel.pendingRun, !turns.values.contains(where: { $0.run == run }) else { return }
         let started = channel.pendingStarted ?? now()
@@ -535,7 +479,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         running = turn
     }
 
-    /// Ends a turn. `read` marks its run folder for removal by the next command.
     private func end(_ id: Int, status: String, read: Bool) {
         turns[id]?.status = status
         turns[id]?.activity = nil
@@ -582,7 +525,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         return text
     }
 
-    /// Takes the saved channel's mode, session and runs, when the saved channel is still this one.
     private func reloadChannel() {
         guard let saved = store?.channel(channel.id), saved.macID == channel.macID, saved.folder == channel.folder else { return }
         channel.mode = saved.mode
@@ -607,7 +549,6 @@ final class ClaudeCodeAdapter: AgentTransport {
         ["ok": false, "error": code, "code": code]
     }
 
-    /// One request line of the protocol, read back: the verb, its numbers and its JSON payload.
     struct Request {
         var verb: String
         var numbers: [Int] = []

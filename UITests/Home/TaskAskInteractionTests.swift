@@ -17,7 +17,6 @@ final class TaskAskInteractionTests: XCTestCase {
 
         open(1)
         ask("How is it going?")
-        // The mini saved the answer but the phone did not receive it.
         tap(app.buttons["task.ask.retry"].firstMatch)
         checkVisible(first)
         XCTAssertFalse(app.staticTexts[second].exists, "Retry created a second turn")
@@ -29,7 +28,6 @@ final class TaskAskInteractionTests: XCTestCase {
         add(photo)
         close()
 
-        // Both tasks have the same project. The project cannot serve as the history key.
         open(4)
         checkVisible("Task 4 needs your input.")
         XCTAssertFalse(app.staticTexts[first].exists)
@@ -54,7 +52,6 @@ final class TaskAskInteractionTests: XCTestCase {
         let previous = app.staticTexts["Nothing before noon. A call at 2 pm."].firstMatch
         XCTAssertTrue(previous.waitForExistence(timeout: 6))
 
-        // Two tasks belong to the same project. The most recent card names a third task.
         let question = "Does task 42 need me?"
         ask(question)
         checkVisible("Task 42 is in progress.")
@@ -64,7 +61,6 @@ final class TaskAskInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Stop and archive"].exists)
         XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
 
-        // Inspect this worker without sending it the assistant draft or opening a second conversation.
         let followUp = "What about now?"
         tap(field)
         app.typeText(followUp)
@@ -119,7 +115,6 @@ final class TaskAskInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Send the reply to the task"].exists)
         XCTAssertFalse(app.buttons["Review setup"].exists)
 
-        // The setup prompt belongs to the worker. Read it without approving or replying.
         tap(activity)
         let setup = app.buttons["Review setup"].firstMatch
         XCTAssertTrue(setup.waitForExistence(timeout: 6) && setup.isHittable)

@@ -120,7 +120,6 @@ struct PersonalChoices: View {
     }
 }
 
-/// Only an observed transition on the same account can trigger feedback.
 struct CompletionTracker {
     private var account: AssistantListAccount?
     private var active = Set<Int>()

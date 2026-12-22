@@ -19,7 +19,6 @@ final class DetachedStartTests: XCTestCase {
     func testScriptLeavesAnExistingSessionAlone() throws {
         let script = script()
 
-        // The check comes first, and the session is only created when it finds none.
         let check = try XCTUnwrap(script.range(of: "if tmux has-session -t '=app' 2>/dev/null; then\n"))
         let rerun = try XCTUnwrap(script.range(of: "echo \(Tmux.runningMarker); fi; exit 0; fi\n"))
         let create = try XCTUnwrap(script.range(of: "tmux new-session"))
@@ -32,7 +31,6 @@ final class DetachedStartTests: XCTestCase {
     }
 
     func testScriptReportsASessionThatEndsAtOnce() {
-        // Every pass of the wait checks that the session is still there.
         XCTAssertTrue(script().contains("sleep 0.5\ntmux has-session -t '=app' 2>/dev/null || { echo \(Tmux.exitedMarker); exit 0; }\n"))
     }
 
@@ -56,7 +54,6 @@ final class DetachedStartTests: XCTestCase {
          Enter to confirm · Esc to cancel
         """
 
-    /// The banner Claude Code v2.1.301 draws when it is ready.
     private let readyScreen = """
          ▐▛███▛█   Claude Code v2.1.301
         ▝▜██████▀  Sonnet 5.5 · Claude Max
@@ -68,11 +65,9 @@ final class DetachedStartTests: XCTestCase {
     func testScriptWatchesForTheTrustQuestionBeforeAndAfterAStart() {
         let script = script()
 
-        // The patterns are in the script, and they match the real screen text and not the ready screen.
         XCTAssertTrue(script.contains(#"*"I trust this folder"*"#))
         XCTAssertTrue(trustScreen.contains("I trust this folder"))
         XCTAssertFalse(readyScreen.contains("I trust this folder"))
-        // It is checked for a session that exists and for one that starts.
         XCTAssertEqual(script.components(separatedBy: "if asks; then echo \(Tmux.trustMarker)").count - 1, 2)
     }
 
@@ -96,7 +91,6 @@ final class DetachedStartTests: XCTestCase {
 
     // MARK: The login shell
 
-    /// The Mac's login shell supplies `PATH` and hands the script to `sh`.
     func testCommandRunsTheScriptInShFromTheLoginShell() {
         let command = Tmux.startDetachedCommand(name: "app", path: "/Users/me/it's")
 
@@ -117,7 +111,6 @@ final class DetachedStartTests: XCTestCase {
         XCTAssertEqual(Tmux.parseStart(Tmux.noTmuxMarker + "\n"), .noTmux)
     }
 
-    /// An interactive shell can print other lines first, such as a tty warning from zsh.
     func testParsesAMarkerAfterShellNoise() {
         let output = "zsh: can't set tty process group (4242): Inappropriate ioctl for device\n\(Tmux.trustMarker)\n"
 
@@ -131,7 +124,6 @@ final class DetachedStartTests: XCTestCase {
 
     // MARK: Helpers
 
-    /// Reads one single-quoted shell word back to its text.
     // MARK: The folder list
 
     func testProjectsParseKeepsFullPathsUnderHome() {
@@ -146,7 +138,6 @@ final class DetachedStartTests: XCTestCase {
         XCTAssertNil(Tmux.parseProjects(""))
     }
 
-    /// zsh stops the whole command at a glob that matches nothing, so both lists run in `/bin/sh`.
     func testFolderAndRepoCommandsRunInSh() {
         for command in [Tmux.projectsCommand, JobStart.reposCommand] {
             XCTAssertTrue(command.hasPrefix("/bin/sh -c '"), command)

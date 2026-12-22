@@ -60,7 +60,6 @@ def field_index(headers, field):
 
 
 def exchange_fields(request, document):
-    # Resolve both sides and any preservation clause against the same table.
     swap = re.fullmatch(
         rf"(?:swap|exchange) (?:the )?{WORD} (?:of|between|for) {WORD} and {WORD}"
         rf"(?:[.,] (?:leave|keep) (?:the )?{WORD} (?:alone|unchanged|intact))?", request, FLAGS)
@@ -182,7 +181,6 @@ class Clarification(Refusal):
         super().__init__(f"Which {role} do you mean, {choices}?")
 
 
-# Simple active statements only. A model guess alone cannot establish a role.
 ACTIVITIES = {
     "tailor": r"sews?|sewed|stitches|stitched|mends?|mended|alters?|altered|hems?|hemmed|tailors?|tailored",
     "baker": r"bakes?|baked",
@@ -204,8 +202,6 @@ ACTIVITIES = {
 }
 
 
-# Restrict the other statements in a roster too. An unknown action could
-# describe another person in the same role with different words.
 ROSTER_ACTION = re.compile(
     r"(?:" + "|".join(ACTIVITIES.values()) +
     r"|at|appears|starts|begins|ends|opens|closes|leads|checks|counts|filed|revised|approved"
@@ -218,7 +214,6 @@ def role_name(role, document, select, answer):
     if literal:
         activity = re.escape(role[len("person who "):])
     else:
-        # Regular forms such as sign/signed/signer and approve/approved/approver.
         activity = ACTIVITIES.get(role)
         if not activity and role.endswith("er") and len(role) > 3:
             root = role[:-2]
@@ -232,10 +227,8 @@ def role_name(role, document, select, answer):
         line = sentence.strip()
         if not line:
             continue
-        # Do not drop a second actor from a compound statement.
         require(not re.search(
             r"\b(?:and|but|or|formerly|now|instead|not|never|while|although|until|previously)\b", line, FLAGS))
-        # A schedule or location can end with a capitalized day or place.
         if re.fullmatch(r"[A-Z][a-z]+ (?:at|on|near|begins|ends|starts) [A-Z][a-z]+", line):
             continue
         subject = re.fullmatch(r"([A-Z][a-z]+) ([a-z]+(?: [a-z]+)*)", line)
@@ -246,11 +239,9 @@ def role_name(role, document, select, answer):
             lines.append(line)
             names.append(subject[1])
         else:
-            # A literal predicate needs no inference about unrelated activities.
             require(literal or ROSTER_ACTION.fullmatch(subject[2])
                     or re.fullmatch(r"(?:is|works as) (?:a|an|the) [a-z]+", subject[2])
                     or (len(line.split()) == 2 and line in document.splitlines()))
-            # An unparsed role reference must not silently narrow the choices.
             require(not re.search(rf"\b{re.escape(role)}\b", subject[2]))
             if activity:
                 require(not re.search(rf"\b(?:{activity})\b", subject[2]))
@@ -263,7 +254,6 @@ def role_name(role, document, select, answer):
         prompt, name = answer
         require((prompt.role, prompt.names) == (role, tuple(names)) and name in names)
         return name
-    # The existing selector must also agree. It has no authority to settle ties.
     name = select(f"Who is the {role}? Give only the name.", "\n".join(lines))
     require(name == names[0])
     return name
@@ -306,7 +296,6 @@ def text_action(app, request, document, select, answer=None):
             r"(?:make|emphasize|format) (the (?:thing|item) [a-z ]+?) (?:in )?(bold|italic)",
             request, FLAGS)
         if indirect:
-            # Require one line with the most matching nontrivial request words.
             terms = set(re.findall(r"[a-z]+", indirect[1].lower())) - {
                 "the", "who", "name", "person", "thing", "item", "must", "of", "a", "to", "is"}
             lines = document.splitlines()
@@ -328,7 +317,6 @@ def text_action(app, request, document, select, answer=None):
             return "replace", named[2], named[3]
     else:
         raise Refusal("Unknown app")
-    # Restrict the inherited open-ended 'from' grammar to a single descriptor.
     require(not re.search(r"\bfrom\b", request, FLAGS) or
             re.fullmatch(rf"change (?:the )?[a-z]+ from {WORD} to {WORD}", request, FLAGS))
     action = explicit(request)
@@ -347,7 +335,6 @@ def plan(app, goal, document, select, *, answer=None):
         swap = exchange_fields(request, document)
         if swap:
             return swap
-        # Keep the conjunction between row names inside the exchange.
         clauses = re.split(r",? (?:and then|then) |[.] ", request, 1, flags=FLAGS)
         if len(clauses) == 2 and not re.search(r"\b(?:keep|leave)\b", clauses[0], FLAGS):
             swaps = exchange_fields(clauses[0], document)

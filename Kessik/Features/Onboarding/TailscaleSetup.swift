@@ -1,25 +1,13 @@
 import SwiftUI
 
-/// The result of the live check at the end of the Tailscale setup flow, as one calm sentence. It
-/// never holds the Tailscale address or the saved hostname: those show in Edit Mac only.
 enum TailscaleCheck: Equatable {
-    /// The saved address is already the Mac's Tailscale address, and this phone reaches it.
     case works
-    /// The Mac has a Tailscale address that this phone reaches. Kessik can switch to it.
-    /// `keyLogin` is true when a login with the phone's key alone worked on the old address, so
-    /// the session can connect again on the new one without a password.
     case ready(address: String, keyLogin: Bool)
-    /// Kessik switched the saved Mac to its Tailscale address.
     case switched
-    /// The Mac has no Tailscale address.
     case macMissing
-    /// The Mac has a Tailscale address, but this phone does not reach it.
     case phoneMissing
-    /// No Mac is saved yet.
     case noMac
-    /// The Mac has no key or saved password, so the check cannot log in alone.
     case needsLogin
-    /// Any other failure, as the calm sentence Sessions shows for it.
     case other(String)
 
     var sentence: String {
@@ -36,16 +24,11 @@ enum TailscaleCheck: Equatable {
         }
     }
 
-    /// True when the switch can connect again alone: the phone's key was proved on the old address.
     var reconnectsAlone: Bool {
         if case .ready(_, true) = self { return true }
         return false
     }
 
-    /// Reads the Mac's answer to `TailscaleAddress.command`. A saved name under `.ts.net`, or a
-    /// saved address that is the Mac's own Tailscale address, is already a Tailscale address.
-    /// `keyWorks` logs in with the phone's key alone on the old address; it runs only when there
-    /// is an address to switch to.
     static func evaluate(hostname: String, port: Int, output: String,
                          reach: (String, Int) async -> Bool,
                          keyWorks: () async -> Bool = { false }) async -> TailscaleCheck {
@@ -59,9 +42,6 @@ enum TailscaleCheck: Equatable {
         return .ready(address: address, keyLogin: await keyWorks())
     }
 
-    /// Runs the check. `fetch` logs in and runs `TailscaleAddress.command` on the Mac; `reach`
-    /// tries a connection from this phone; `keyWorks` logs in with the key alone. All three are
-    /// seams for tests.
     @MainActor static func run(hasMac: Bool, canLogIn: Bool, host: Host,
                                fetch: () async throws -> String,
                                reach: (String, Int) async -> Bool,
@@ -80,8 +60,6 @@ enum TailscaleCheck: Equatable {
                               keyWorks: keyWorks)
     }
 
-    /// The saved Mac with its Tailscale address in place of the old one. The name, the user name,
-    /// the port and the rest stay.
     static func switching(_ host: Host, to address: String) -> Host {
         var moved = host
         moved.hostname = address
@@ -89,9 +67,6 @@ enum TailscaleCheck: Equatable {
     }
 }
 
-/// The Tailscale setup flow (design 7): reach the Mac away from home. Put the Mac on Tailscale,
-/// put this phone on Tailscale, then a live check that logs in to the Mac, asks for its Tailscale
-/// address and tries it from this phone. No step asks for a password, and the flow saves none.
 struct TailscaleSetupFlow: View {
     var onClose: () -> Void
 
@@ -135,7 +110,6 @@ struct TailscaleSetupFlow: View {
         ]
     }
 
-    /// One primary action for each result: check, use the address, or done.
     private var checkAction: CalmAction {
         switch check {
         case nil: CalmAction("Check") { Task { await runCheck() } }
@@ -167,10 +141,6 @@ struct TailscaleSetupFlow: View {
             keyWorks: { await OnboardingFlow.checkKey(on: host) == .works })
     }
 
-    /// Saves the Mac with its Tailscale address. The saved host key carries over, so the next login
-    /// does not ask to trust the Mac again. A saved password does not carry over: this flow saves
-    /// no password. The session connects again alone only when the check proved the key; otherwise
-    /// Sessions asks for the password, as the sentence before the tap said.
     private func use(_ address: String, reconnect: Bool) {
         let old = link.host
         let host = TailscaleCheck.switching(old, to: address)

@@ -10,7 +10,6 @@ from playwright.sync_api import sync_playwright
 
 
 def propose(page, query):
-    # The app receives plain lines and a separate request. It cannot select a DOM operation.
     initial = page.locator("main > h2, main > p").all_text_contents()
     log = Path("Checks/terminal.txt").read_text().splitlines()
     test = dict(projects=[dict(name="Example", terminal=log, chrome=initial)], requests=[query])
@@ -24,7 +23,6 @@ def propose(page, query):
 def mark(page, url, initial, section):
     if not section or initial.count(section) != 1:
         return False
-    # Select the line in this private page only. A text change or navigation cancels the action.
     return page.evaluate("""([url, initial, index]) => {
         if (location.href !== url || document.visibilityState !== 'visible' || !document.hasFocus()) return false;
         const lines = Array.from(document.querySelectorAll('main > h2, main > p'));

@@ -2,19 +2,7 @@ import AppIntents
 import Observation
 import SwiftUI
 
-// Item 108 (design 3 and row K-D): Siri and Shortcuts, as an adapter on the `AgentSurface`
-// registry. There is no second list: every intent value below is generated from the registry's
-// entries, so a new place or setting shows in Siri with no change here.
-//
-// What is exposed: class `open` (one "Open" action with a place) and class `change` (one "Change"
-// action with a setting and a value). Never `act`, `signed` or `deny`: `AgentIntentCatalog.exposed`
-// is the only filter and a test pins it. A change goes through the same actions as the in-app card
-// (`SettingCardView.makeActions`): the owner confirms first, the value is written by the same
-// `AppSetting.write`, and Undo is the card's Undo.
-
-/// What the adapter exposes, as plain values so it tests without Siri.
 enum AgentIntentCatalog {
-    /// The only classes an intent may carry.
     static let exposed: Set<AgentSurfaceClass> = [.open, .change]
 
     struct Place: Equatable {
@@ -24,9 +12,7 @@ enum AgentIntentCatalog {
         var summary: String
     }
 
-    /// One value of one setting: "Theme: Dark".
     struct Choice: Equatable {
-        /// `entry id` and `value`, joined with a separator the registry's ids never hold.
         var id: String
         var settingID: String
         var value: String
@@ -37,15 +23,12 @@ enum AgentIntentCatalog {
 
     static let separator = "="
 
-    /// The places an Open intent may name: an exposed entry of kind place that the router resolves
-    /// to a target with no parameter (a job's terminal needs a job, so it stays out).
     static func places(in entries: [AgentSurfaceEntry], classes: Set<AgentSurfaceClass> = exposed) -> [Place] {
         entries.filter { classes.contains($0.safety) && $0.kind == .place && $0.params.isEmpty }
             .filter { AgentRouter.resolve(id: $0.id, in: entries) != nil }
             .map { Place(id: $0.id, title: $0.title, path: $0.path, summary: $0.summary) }
     }
 
-    /// The values a setting entry allows, in the registry's order. A range gives each whole number.
     static func values(of entry: AgentSurfaceEntry) -> [String] {
         switch entry.params[AppSettingParam.name] {
         case .values(let values): values
@@ -54,7 +37,6 @@ enum AgentIntentCatalog {
         }
     }
 
-    /// The changes a Change intent may name (class `change` and exposed): one per allowed value of each exposed setting entry.
     static func choices(in entries: [AgentSurfaceEntry], classes: Set<AgentSurfaceClass> = exposed) -> [Choice] {
         entries.filter { classes.contains($0.safety) && $0.safety == .change && $0.kind == .setting }
             .flatMap { entry in
@@ -70,23 +52,18 @@ enum AgentIntentCatalog {
         return parts.count == 2 ? (parts[0], parts[1]) : nil
     }
 
-    /// The Remote switch as the shell reads it.
     static var remoteOn: Bool { UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled) }
 
     static var currentEntries: [AgentSurfaceEntry] { AgentSurface.entries(remote: remoteOn) }
 }
 
-/// The one parameter name settings take (the card's own, `AppSetting.paramName`, on Home).
 enum AppSettingParam { static let name = "value" }
 
-/// Where an Open intent leaves its target for the shell. The shell applies `.agentIntentRouting`
-/// once, and the target goes through the same `go` as a place card.
 @MainActor @Observable
 final class AgentIntentInbox {
     static let shared = AgentIntentInbox()
     var pending: AgentTarget?
 
-    /// The waiting target, once: it is cleared as it is taken.
     func take() -> AgentTarget? {
         defer { pending = nil }
         return pending
@@ -98,7 +75,6 @@ struct AgentIntentRouting: ViewModifier {
     private let inbox = AgentIntentInbox.shared
 
     func body(content: Content) -> some View {
-        // `initial: true` applies a target that arrived before the shell appeared (a cold launch).
         content.onChange(of: inbox.pending, initial: true) { _, _ in
             if let target = inbox.take() { go(target) }
         }
@@ -106,7 +82,6 @@ struct AgentIntentRouting: ViewModifier {
 }
 
 extension View {
-    /// Applies a place that Siri or Shortcuts asked for, through the shell's card router.
     func agentIntentRouting(_ go: @escaping (AgentTarget) -> Void) -> some View {
         modifier(AgentIntentRouting(go: go))
     }
@@ -146,7 +121,6 @@ struct PlaceEntity: AppEntity {
         summary = place.summary
     }
 
-    /// The registry's one-line summary is a synonym, so "archived chats" finds Recently deleted.
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: resource(title), subtitle: resource(path), synonyms: [resource(summary)])
     }
@@ -183,7 +157,6 @@ struct OpenPlaceIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Open \(\.$place) in Kessik") }
 
     @MainActor func perform() async throws -> some IntentResult {
-        // Resolved again against the registry now: class `open` only, and available now.
         guard let target = AgentRouter.resolve(id: place.id, remote: AgentIntentCatalog.remoteOn) else {
             throw AgentIntentError.notAvailable
         }
@@ -237,8 +210,6 @@ struct SettingChoiceQuery: EntityStringQuery, EnumerableEntityQuery {
     @MainActor func suggestedEntities() async throws -> [SettingChoiceEntity] { all() }
 }
 
-/// The change, as the card makes it. The owner confirms before anything is written, and the
-/// system's Undo (the Shortcuts banner, shake to undo) runs the card's own Undo action.
 @available(iOS 26.0, *)
 struct ChangeSettingIntent: AppIntent, UndoableIntent {
     static let title: LocalizedStringResource = "Change a Kessik setting"
@@ -250,7 +221,6 @@ struct ChangeSettingIntent: AppIntent, UndoableIntent {
     static var parameterSummary: some ParameterSummary { Summary("Change \(\.$choice) in Kessik") }
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        // The registry decides again now: class `change`, available now, a value the setting allows.
         guard let split = AgentIntentCatalog.split(choice.id),
               let entry = AgentIntentCatalog.currentEntries.first(where: { $0.id == split.setting }),
               AgentIntentCatalog.exposed.contains(entry.safety), entry.safety == .change,

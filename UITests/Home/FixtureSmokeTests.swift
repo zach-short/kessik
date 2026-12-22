@@ -1,10 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
 
-/// Row 185: each new fixture opens to the screen it promises, so rows 181, 182 and 184 can run their
-/// own checks. One test a fixture, each asserting the element on screen. Made-up data only.
-///
-/// Launch arguments: `-KessikUITest -KessikFixture <name>`.
 @MainActor
 final class FixtureSmokeTests: XCTestCase {
     private var app: XCUIApplication!
@@ -41,7 +37,6 @@ final class FixtureSmokeTests: XCTestCase {
 
     private static let task = "Fix the sort order in the task list"
 
-    /// Opens the fixture's one task from the Tasks tab and waits for its page.
     private func openTask(_ fixture: String, file: StaticString = #filePath, line: UInt = #line) {
         launch(fixture)
         let row = rows(Self.task).firstMatch

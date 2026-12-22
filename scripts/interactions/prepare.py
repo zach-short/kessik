@@ -50,7 +50,6 @@ insert(assistant + "Testing/UITestFixtures.swift", 'fixture("longChat") { longCh
                 data.chat[119] = message(150, "user", "Keep the invoice history.")
                 return data
             },''')
-# Observe the Chat state that sample cancellation can actually change.
 insert("Testing/DebugStateElement.swift", "var minimized = false", """
     var closes = 0
     var inventory = [String]()

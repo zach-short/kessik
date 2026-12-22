@@ -1,23 +1,15 @@
 import SwiftUI
 
-/// The phone's record of which mark each channel uses (polish audit 7.5). The choice is cosmetic
-/// and only the phone draws it, so it has no server field. Key `agentMark.<channel id>` holds the
-/// style's raw value; `agentMark:everything` is Everything and the public edition's one agent. A later
-/// channel color can sit beside it under its own key for the same channel id.
 enum AgentMarkStore {
     static let prefix = "agentMark."
-    /// Everything's key. It has no "." after "agentMark", so no channel id can take it.
     static let defaultKey = "agentMark:everything"
-    /// The key Everything used first. Read once, moved to `defaultKey`, then removed.
     static let legacyDefaultKey = "agentMark.default"
 
-    /// The key for a channel. `nil` is Everything and the public edition's agent.
     static func key(for channelID: String?) -> String {
         guard let channelID, !channelID.isEmpty else { return defaultKey }
         return prefix + channelID
     }
 
-    /// The stored mark, else a stable one from the repo name for a project channel, else Prompt.
     static func style(for channelID: String?, repo: String? = nil,
                       defaults: UserDefaults = .standard) -> AgentMarkStyle {
         if channelID?.isEmpty ?? true, defaults.string(forKey: defaultKey) == nil,
@@ -37,13 +29,8 @@ enum AgentMarkStore {
     }
 }
 
-/// Picks a channel's mark. A large live preview in the channel color sits over a grid of
-/// marks, each in a 56 pt well playing its idle loop. A tap selects a mark and the preview morphs;
-/// a touch and hold on a well plays that mark through the other states. Stand-alone: the channel
-/// sheets add it (row 63).
 struct AgentMarkPicker: View {
     @Binding var selection: AgentMarkStyle
-    /// The channel color.
     var tint: Color
     var accessory: String? = nil
     var previewSize: CGFloat = 96
@@ -53,7 +40,6 @@ struct AgentMarkPicker: View {
     @State private var cycle: Task<Void, Never>?
     @State private var previewed = false
 
-    /// The states a touch and hold shows, in turn.
     static let previewMoods: [AgentMood] = [.idle, .working, .waiting, .notConnected, .error, .connecting, .warmingUp]
 
     var body: some View {
@@ -96,7 +82,6 @@ struct AgentMarkPicker: View {
     private func well(_ style: AgentMarkStyle) -> some View {
         let selected = style == selection
         return Button {
-            // A hold that showed the other states does not also select.
             if previewed { previewed = false } else { selection = style }
         } label: {
             VStack(spacing: Theme.Space.xs) {
@@ -127,7 +112,6 @@ struct AgentMarkPicker: View {
         cycle?.cancel()
         previewed = false
         cycle = Task { @MainActor in
-            // Wait for the hold, so a tap does not flash the other states.
             try? await Task.sleep(for: .milliseconds(400))
             var index = 1
             while !Task.isCancelled {
@@ -148,8 +132,6 @@ struct AgentMarkPicker: View {
     }
 }
 
-/// Reports when a well is pressed and released, so a hold can play the states. A press shrinks
-/// the well a little.
 private struct WellPressStyle: ButtonStyle {
     var onPress: (Bool) -> Void
 
@@ -162,7 +144,6 @@ private struct WellPressStyle: ButtonStyle {
 }
 
 extension AgentMarkPicker {
-    /// A picker that reads and writes the phone's record for one channel. `nil` is Everything.
     struct Stored: View {
         var channelID: String?
         var repo: String?
@@ -237,8 +218,6 @@ struct ChatProfile: Equatable {
     var accent: Color { tone.color }
 }
 
-/// Each project and Everything have independent artwork. Only explicit choices go to disk.
-/// A mark remembers its own color when the owner switches away and back.
 @Observable final class ChatProfiles {
     private let defaults: UserDefaults?
     var names: [String: String] = [:] {

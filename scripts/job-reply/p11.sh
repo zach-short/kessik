@@ -1,31 +1,4 @@
 #!/usr/bin/env bash
-#
-# p11.sh: runs the key table of proof P11 (item 113) on the installed Claude Code (item 140).
-#
-#   scripts/job-reply/p11.sh [--version V]
-#
-# A job reply goes only to a Claude Code version whose dialogs and keys P11 recorded. This script
-# records them for a new version and compares them with the last listed version:
-#
-# 1. It clones ~/Developer/sandbox/kessik-test into a scratch folder and starts the version's
-#    executable (~/.local/share/claude/versions/V) there with the haiku model, in manual mode,
-#    with no user settings, hooks or MCP servers, on its own tmux server (socket kessik-p11-<pid>).
-# 2. For each key (Enter, 1, 2, 3, 4, 5, 9, 0, a, Backspace, a full line) it starts a fresh job,
-#    asks for a Bash permission dialog ("perm") or an AskUserQuestion dialog ("ask"), saves the
-#    screen with the dialog, presses the key, waits for the screen to settle and saves it again.
-#    The screens go to scripts/job-reply/fixtures/saved as <dialog>-<tag>-<key>-before.screen and
-#    -after.screen (tag v348 for 2.1.348), with the scratch path and the home folder replaced.
-# 3. It reads the key table from the screens with p11-table.pl, writes it to
-#    scripts/job-reply/tables/V.txt, and compares it with the table of the last listed version.
-#    It classifies every saved screen with job-reply.pl: a screen with a dialog on it must read
-#    `unknown`, and the idle screen `idle-empty`. It writes the states to
-#    scripts/job-reply/fixtures/p11-<tag>-expected.txt, so check-job-reply.sh keeps them.
-# 4. It sends one reply ("Reply with only the word OK") to an idle job through a scratch copy of
-#    job-reply.pl that allows V, and expects `sent`.
-# 5. It removes the tmux server and the scratch folder.
-#
-# It never adds the version to the list. On a match it prints the change for a person or a
-# reviewed row to make. Exit 0 on a match, 1 on a difference, 2 when the pass could not run.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -53,7 +26,6 @@ command -v tmux > /dev/null || { echo "p11: no tmux" >&2; exit 2; }
 [ -d "$sandbox/.git" ] || { echo "p11: no repository at $sandbox" >&2; exit 2; }
 case "$version" in 2.1.*) tag="v${version##*.}" ;; *) tag="v$(echo "$version" | tr . -)" ;; esac
 
-# The listed versions, from the Swift source that builds the script.
 listed=$(sed -n 's/^ *static let claudeVersions = \[\(.*\)\]$/\1/p' "$root/Kessik/Features/Assistant/JobReply.swift" | tr -d '" ' | tr , '\n')
 [ -n "$listed" ] || { echo "p11: no claudeVersions list in JobReply.swift" >&2; exit 2; }
 ref=$(echo "$listed" | grep -vx "$version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
@@ -84,9 +56,6 @@ T set -g focus-events on
 plain() { T capture-pane -p -J -t "=$session:" 2>/dev/null; }
 styled() { T capture-pane -p -e -J -t "=$session:" 2>/dev/null; }
 state() { styled | "$perl" "$here/job-reply.pl" classify | head -1 | sed 's/^[^ ]* //'; }
-# Waits until the plain screen (with the blinking tool bullet "⏺" at the left edge read as a space)
-# is the same for N reads 0.5 s apart and holds no "esc to
-# interrupt", for at most S seconds. Returns 1 on time out.
 settle() {
   local n=$1 s=$2 last="" same=0 t=0 now
   while [ "$t" -lt $((s * 2)) ]; do
@@ -107,8 +76,6 @@ sanitize() {
     s/\Q$c\E/\/Users\/me/g; s/\b\Q$u\E\b/me/g;' "$clonereal" "$clone" "$HOME" "$(id -un)"
 }
 
-# Starts a fresh job and waits for its idle box. Accepts Claude Code's folder trust question for
-# the scratch clone only.
 start_job() {
   T kill-session -t "=$session" > /dev/null 2>&1
   rm -f "$clone"/p11-*.txt
@@ -124,8 +91,6 @@ start_job() {
   local t=0
   while [ $t -lt 60 ]; do
     sleep 0.5; t=$((t + 1))
-    # The trust question opens on "No, exit". Move to "Yes, I trust this folder" and confirm, only
-    # when the folder it names is the scratch clone.
     if plain | grep -qi 'trust this folder' && plain | grep -qF "$clonereal"; then
       local d=0
       while [ $d -lt 3 ] && ! plain | grep -qE '^ *❯ Yes, I trust this folder'; do
@@ -149,7 +114,6 @@ key_args() {
   esac
 }
 
-# probe <perm|ask> <key>: one key on a fresh dialog.
 probe() {
   local kind=$1 key=$2 prompt want try
   if [ "$kind" = perm ]; then
@@ -222,7 +186,6 @@ if start_job; then
   plain | grep -q '^⏺ OK' || sendline="$sendline (no OK reply seen)"
 fi
 
-# The table, the states and the verdict.
 mkdir -p "$here/tables"
 "$perl" "$here/p11-table.pl" "$saved" "$tag" > "$work/table"
 { echo "# P11 key table of Claude Code $version, written by p11.sh on $(date +%F) from the saved screens *-$tag-*."; cat "$work/table"; } > "$here/tables/$version.txt"
@@ -252,7 +215,6 @@ while read -r kind key want _; do
   if [ "$got" = "$want" ]; then same=$((same + 1)); else diffs="$diffs
   $kind $key: $version $got, $ref $want"; fi
 done < "$reftable"
-# The file each permission probe asked for must exist exactly when the screen says the command ran.
 filebad=""
 if [ -f "$work/files" ]; then
   while read -r _ y made; do

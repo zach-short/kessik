@@ -1,7 +1,6 @@
 #if DEBUG
 import XCTest
 
-/// The success controls check the meaning of the labels used to score the failure captures.
 @MainActor
 final class ListReadTests: XCTestCase {
     private enum Page: String {

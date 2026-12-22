@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Task detail keeps note actions separate from live activity and its checked reply field.
 struct TaskThreadView: View {
     @Environment(AppStore.self) private var store
     @Environment(ChatList.self) private var chats
@@ -9,8 +8,6 @@ struct TaskThreadView: View {
     @State private var reviewInReader = false
     var target: TaskThreadTarget
     let fromDiscussion: Bool
-    /// Finishes or opens again an own task note. Returns true when the mini made the change.
-    /// Nil for a job: phase 1 has no verb that may finish a job.
     var onFinish: ((Int, Bool) async -> Bool)?
 
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +16,6 @@ struct TaskThreadView: View {
     @State private var finishing = false
     @State private var launch: SessionLaunch?
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
-    /// Bumped by "I have looked", so the hold is read again.
     @State private var gitTick = 0
 
     init(target: TaskThreadTarget, fromDiscussion: Bool = false, onFinish: ((Int, Bool) async -> Bool)? = nil) {
@@ -53,13 +49,11 @@ struct TaskThreadView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom) {
             if let held = hold {
-                // Item 193: the chat's words and "I have looked" instead of Mark done.
                 GitHoldNote(hold: held) { lookedAtGit() }
                     .padding(Theme.Space.l)
                     .background(Theme.background)
             } else if item.look.canMarkDone, item.jobID != nil, item.updatedAt != nil {
                 Button {
-                    // Read again at the tap: a check that came back while the page was open holds it.
                     guard GitHold.markDone(item, hold: hold, mac: store.activeMac?.id) else { gitTick += 1; return }
                     chats.reviewRevision += 1
                     dismiss()
@@ -85,7 +79,6 @@ struct TaskThreadView: View {
 
     // MARK: Parts
 
-    /// Item 193: the git check's hold on this job, from the newest job list read for this Mac.
     private var hold: GitHold? {
         _ = gitTick
         _ = chats.reviewRevision
@@ -141,7 +134,6 @@ struct TaskThreadView: View {
         .background(Theme.background)
     }
 
-    /// Keep the changing state in the activity view. The header identifies the project and engine.
     private var pill: some View {
         VStack(spacing: 2) {
             HStack(spacing: Theme.Space.xs) {
@@ -163,7 +155,6 @@ struct TaskThreadView: View {
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.s)
-        // The pill is chrome: at the largest sizes its text stops growing so the title still reads.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(minHeight: 44)
         .floatingSurface(in: Capsule())
@@ -192,7 +183,6 @@ struct TaskThreadView: View {
         return text
     }
 
-    /// The round check that finishes an own task note. A job has none in phase 1.
     private var check: some View {
         Button {
             Task { await toggleDone() }
@@ -247,8 +237,6 @@ struct TaskThreadView: View {
     }
 }
 
-/// Item 193: a held job's git check outside the chat, in the chat's words (plain text, never Markdown), with the
-/// chat's "I have looked".
 struct GitHoldNote: View {
     let hold: GitHold
     let looked: () -> Void
@@ -269,14 +257,11 @@ struct GitHoldNote: View {
     }
 }
 
-/// A swipe right closes a full-screen page, as Back does (owner, 2026-12-11). The page follows the
-/// finger; a short or slow swipe springs back. A vertical scroll never starts it.
 struct SwipeRightToClose: ViewModifier {
     var close: () -> Void
     @State private var dragX: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How far, or how far a flick would carry, before the page closes.
     static let distance: CGFloat = 110
     static let flick: CGFloat = 260
 

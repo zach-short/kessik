@@ -58,7 +58,6 @@ class ResumeContext(unittest.TestCase):
             with self.subTest(ending=ending):
                 self.assertAgreed(ask(ORIOLE + ORIEL + DETOUR + ending), "Oriole",
                                   ("original", "untouched"), ("thumbnails", "oriel", "logs"))
-        # The paired history without the correction keeps the exception.
         self.assertAgreed(ask(ORIOLE + ORIEL + DETOUR + ["Back to Oriole. What did we agree?"]), "Oriole",
                           ("thumbnails",), ("oriel", "logs"))
 
@@ -78,7 +77,6 @@ class ResumeContext(unittest.TestCase):
     def test_open_choice_is_kept_and_not_resolved(self):
         reply = ask(ORIOLE + ["Undecided: nightly or weekly runs."] + DETOUR + ["What did we agree?"])
         self.assertAgreed(reply, "Oriole", ("nightly or weekly",))
-        # "Undecided:" is never taken as a project name.
         self.assertNotIn("undecided,", reply.casefold())
 
     def test_exception_wording_never_withdraws_the_plan(self):
@@ -100,7 +98,6 @@ class ResumeContext(unittest.TestCase):
                     self.assertNotIn("?", reply)
 
     def test_everyday_questions_are_not_about_the_plan(self):
-        # These go to the ordinary path, exactly as on main.
         for question in ("Are dogs allowed on planes?", "Can I start a sourdough starter with rye?",
                          "Is the road cleared after snow?", "Should I go ahead and buy a new laptop?",
                          "What have we agreed is the best pizza topping?", "Remove the limit on my credit card?"):

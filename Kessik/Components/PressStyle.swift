@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension View {
-    /// The shared pressed look: a small scale and a dim, on the quick spring.
     func pressed(_ isPressed: Bool, scale: CGFloat = 0.97) -> some View {
         self
             .scaleEffect(isPressed ? scale : 1)
@@ -10,8 +9,6 @@ extension View {
     }
 }
 
-/// The one press style for a button that has its own shape. Round floating buttons use
-/// `scale: 0.92`, remote keys `0.94`.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = 0.97
 
@@ -20,12 +17,9 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-/// For a tappable row: the row background lifts to `surfaceRaised` under the finger. Inside a
-/// `List`, use the system row highlight instead.
 struct RowPressStyle: ButtonStyle {
     var shape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
 
-    /// The fill behind the row.
     static func fill(isPressed: Bool) -> Color { isPressed ? Theme.surfaceRaised : Color.clear }
 
     func makeBody(configuration: Configuration) -> some View {

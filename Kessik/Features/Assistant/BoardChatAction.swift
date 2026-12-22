@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A reply can offer navigation. Only the owner and the current project list can name its destination.
 struct BoardChatAction {
     let project: String
     let caption: String?
@@ -12,7 +11,6 @@ struct BoardChatAction {
     static func previous(in messages: [Assistant.Message], names: [String]) -> String? {
         guard let last = messages.last, last.tainted != true, !names.isEmpty else { return nil }
         var previous: String?
-        // Stop at a topic boundary. An unrelated turn or an ambiguous name clears the choice.
         let recent = messages.reversed().prefix(8).prefix {
             $0.topicId == last.topicId && $0.tainted != true && $0.card == nil
         }
@@ -31,7 +29,6 @@ struct BoardChatAction {
               reply.card == nil, reply.cardKind == nil, reply.proposal == nil else { return nil }
         let choice = reply.replies.count == 1 && reply.replies.allSatisfy(isChoice)
         guard choice || reply.replies.isEmpty else { return nil }
-        // Older replies instructed the owner to retype the command. Never run the reply as chat text.
         let text = reply.text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let directive = #"(?:^|[.!?] )(?:you (?:must |can )?)?type [*"'\x{201c}]*(?:show the board|show board rows)\b"#
         let legacy = text.contains("in chat") || text.contains("in the chat")

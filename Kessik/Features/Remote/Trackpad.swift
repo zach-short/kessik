@@ -1,18 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// How finger movement on the pad becomes pointer movement on the Mac.
 enum TrackpadMotion {
-    /// Movement below this many points still counts as a tap.
     static let slop: CGFloat = 8
-    /// A finger that stays down this long without moving starts a drag.
     static let holdTime: TimeInterval = 0.45
-    /// A touch shorter than this, without movement, is a tap.
     static let tapTime: TimeInterval = 0.3
     static let scrollGain: CGFloat = 3
 
-    /// A slow finger moves the pointer a little more than its own distance, for small targets.
-    /// A fast finger moves it up to about five times as far, so one swipe crosses a TV.
     static func pointer(dx: CGFloat, dy: CGFloat) -> (dx: Double, dy: Double) {
         let speed = min(hypot(dx, dy), 30)
         let gain = 1.2 + speed * 0.12
@@ -20,14 +14,9 @@ enum TrackpadMotion {
     }
 }
 
-/// The touch surface of the Remote tab in Pointer mode. One finger moves the pointer and a tap
-/// clicks. Two fingers scroll, and a tap with two fingers is a right click. Touch and hold, then
-/// move, to drag.
 struct Trackpad: UIViewRepresentable {
     var send: (RemoteCommand) -> Void
-    /// Called for a click and for the start of a drag, so the view can give a haptic tap.
     var tapped: () -> Void
-    /// Called when a finger first touches the pad.
     var touchStarted: () -> Void = {}
 
     func makeUIView(context: Context) -> TrackpadSurface {
@@ -52,7 +41,6 @@ final class TrackpadSurface: UIView {
 
     private var active: Set<UITouch> = []
     private var began: TimeInterval = 0
-    /// The most fingers down at once since the pad was last empty.
     private var most = 0
     private var travel: CGFloat = 0
     private var dragging = false
@@ -91,8 +79,6 @@ final class TrackpadSurface: UIView {
             dy += now.y - before.y
         }
         guard !active.isEmpty, dx != 0 || dy != 0 else { return }
-        // Two fingers can report in one call or in two. Dividing by the fingers down gives the
-        // same total either way.
         dx /= CGFloat(active.count)
         dy /= CGFloat(active.count)
         travel += abs(dx) + abs(dy)
@@ -147,7 +133,6 @@ final class TrackpadSurface: UIView {
     }
 }
 
-/// Takes the iOS keyboard without a text field on screen and sends each key to the Mac as it is typed.
 struct KeyCatcher: UIViewRepresentable {
     @Binding var active: Bool
     var send: (RemoteCommand) -> Void
@@ -175,7 +160,6 @@ struct KeyCatcher: UIViewRepresentable {
 final class KeyCatcherView: UIView, UIKeyInput {
     var send: (RemoteCommand) -> Void = { _ in }
 
-    // The Mac gets the keys as typed. A correction on the phone would never reach it.
     var autocorrectionType: UITextAutocorrectionType = .no
     var autocapitalizationType: UITextAutocapitalizationType = .none
     var spellCheckingType: UITextSpellCheckingType = .no
@@ -185,7 +169,6 @@ final class KeyCatcherView: UIView, UIKeyInput {
 
     override var canBecomeFirstResponder: Bool { true }
 
-    /// Always true, so the delete key stays on.
     var hasText: Bool { true }
 
     func insertText(_ text: String) {

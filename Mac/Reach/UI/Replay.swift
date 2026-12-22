@@ -1,6 +1,5 @@
 import Foundation
 
-/// The caller supplies test text only. The executable does not open a source path or choose a live window.
 enum Replay {
     struct Input: Decodable {
         struct Fixture: Decodable {

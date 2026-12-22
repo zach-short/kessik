@@ -5,8 +5,6 @@ import NIOPosix
 import NIOSSH
 @testable import Kessik
 
-/// First-run onboarding and the connect step flow (design 7, 6.2 and 6.3). Synthetic data only.
-/// This file runs in both test bundles, because onboarding must work in both editions.
 @MainActor
 final class OnboardingTests: XCTestCase {
     // MARK: Gate
@@ -203,7 +201,6 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: A Mac that takes no password
 
-    /// Runs one round of the login delegate and returns its offer or its error.
     private func nextOffer(_ methods: LoginMethods, available: NIOSSHAvailableUserAuthenticationMethods)
         -> Result<NIOSSHUserAuthenticationOffer?, Error> {
         let promise = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: NIOSSHUserAuthenticationOffer?.self)

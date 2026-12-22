@@ -1,23 +1,8 @@
 import SwiftUI
 
-// Item 105 (design 2.4): the place card. A reply that proposes an app place carries only its id
-// and parameters; the icon, title and path come from the phone's own registry, never from the
-// model. One button, Open. A card that is passed keeps its button. An id the registry does not
-// know, an entry that is not available or not of class `open`, or a bad parameter draws nothing,
-// and the reply text shows alone.
-
-// Item 106 (design 2.4, row K-B): the setting card. A setting is a `change` entry of the registry:
-// one tap writes one value, the card shows the old and the new value and the reason line, and the
-// done state offers one Undo that writes the old value back. The old value is read from the
-// phone's own storage, never from the model. A `deny` entry never draws a card.
-
-/// The phone settings the agent may change by card (design 4.2). One case per setting, each with
-/// its entry, allowed values and storage in exhaustive switches: a new case does not compile
-/// without them. Security settings are `AgentDenied`, never here.
 enum AppSetting: String, CaseIterable {
     case appearance, haptics, terminalColors, cursor, cursorBlink, textSize, font, remoteTab
 
-    /// The one parameter every setting takes.
     static let paramName = "value"
     static let textSizeRange = 9...24
     static let textSizeDefault = 13
@@ -53,7 +38,6 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// The Settings page that holds the control, for the card's path and its link.
     var page: SettingsPage {
         switch self {
         case .appearance, .haptics, .terminalColors, .cursor, .cursorBlink, .textSize, .font: .appearance
@@ -86,15 +70,12 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// The font choices: the built-in and bundled families. Imported fonts have owner-typed names,
-    /// so they stay out. The wire value is the family in lower case with hyphens.
     private static var fonts: [MonoFont] { MonoFont.builtIn + MonoFont.bundled }
 
     private static func slug(_ family: String) -> String {
         family.lowercased().replacingOccurrences(of: " ", with: "-")
     }
 
-    /// The values the mini may propose, as wire text.
     var param: AgentSurfaceParam {
         switch self {
         case .appearance: .values(AppAppearance.allCases.map(\.rawValue))
@@ -120,7 +101,6 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// The words the card shows for a wire value: "Dark", "On", "14 pt".
     func label(_ value: String) -> String {
         switch self {
         case .appearance: AppAppearance(rawValue: value)?.label ?? value
@@ -132,7 +112,6 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// A short line under the values when the change needs one.
     func note(from old: String, to new: String) -> String? {
         guard self == .appearance, old == AppAppearance.system.rawValue else { return nil }
         return "System follows the phone; \(label(new)) stays \(label(new).lowercased())."
@@ -140,7 +119,6 @@ enum AppSetting: String, CaseIterable {
 
     // MARK: Storage
 
-    /// The value now, as wire text, read from the phone's own storage.
     func read(_ defaults: UserDefaults = .standard) -> String {
         switch self {
         case .appearance:
@@ -160,7 +138,6 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// Writes one value, as the Settings control does. A value outside the allowed set writes nothing.
     @discardableResult
     func write(_ value: String, _ defaults: UserDefaults = .standard) -> Bool {
         guard isValid(value) else { return false }
@@ -192,11 +169,8 @@ enum AppSetting: String, CaseIterable {
         }
     }
 
-    /// The raw stored value now, or nil when nothing is stored. Used only by Undo.
     func snapshot(_ defaults: UserDefaults = .standard) -> Any? { defaults.object(forKey: storageKey) }
 
-    /// Puts a raw stored value back without the allowed-list check (the old value may be an imported
-    /// palette or font). Nil removes the key, so the default shows again. False when it did not hold.
     func restore(_ raw: Any?, _ defaults: UserDefaults = .standard) -> Bool {
         guard let raw else {
             defaults.removeObject(forKey: storageKey)
@@ -211,32 +185,22 @@ enum AppSetting: String, CaseIterable {
     }
 }
 
-/// One proposed setting change, as plain values so it tests without the app.
 struct SettingChange: Hashable {
     var setting: AppSetting
     var new: String
 
-    /// The card's values line: "Theme: System > Dark".
     func line(old: String) -> String { "\(setting.title): \(setting.label(old)) > \(setting.label(new))" }
 }
 
-/// One place card or setting card, as plain values so it tests without the app.
 struct AppCard: Equatable {
     var entry: AgentSurfaceEntry
-    /// Where an Open card goes. Nil for a setting card.
     var target: AgentTarget?
-    /// The change a setting card makes. Nil for a place card.
     var change: SettingChange?
-    /// The path line: the entry's path, with the job's number for a job's terminal.
     var path: String
-    /// The model's one-line reason, at most 120 characters. The mini keeps it only in a clean topic.
     var reason: String?
 
-    /// The card for a proposal, or nil when the phone draws none.
     static func make(_ proposal: Assistant.SurfaceProposal, remote: Bool) -> AppCard? {
         let entries = AgentSurface.entries(remote: remote)
-        // A setting: the registry says `change`, the value is one the setting allows, and nothing
-        // else rides along. A `deny` entry is never a setting, so it ends in no card.
         if let entry = entries.first(where: { $0.id == proposal.id }), entry.safety == .change {
             guard let setting = AppSetting(entryID: entry.id), Set(proposal.params.keys) == [AppSetting.paramName],
                   let value = proposal.params[AppSetting.paramName], setting.isValid(value) else { return nil }
@@ -253,18 +217,13 @@ struct AppCard: Equatable {
 
 struct AppCardView: View {
     var card: AppCard
-    /// A newer message exists in the chat: an old setting proposal shows its passed state (item 133).
     var newerMessageExists = false
-    /// Opens a job's activity sheet; the chat holds that sheet. Throws when the job is not found.
     var openJob: (Int) async throws -> Void
 
     @Environment(\.openAgentTarget) private var openTarget
     @State private var busy = false
     @State private var failure: String?
 
-    /// A place with a short list shows that list as the chat card of item 187, with its See all,
-    /// in place of a bare Open card (the owner's direction for item 105). The proposal must pass
-    /// the router first, as every card does: a wrong parameter draws nothing.
     static func listKind(for proposal: Assistant.SurfaceProposal,
                          remote: Bool = UserDefaults.standard.bool(forKey: SettingsKey.remoteEnabled)) -> ChatCardKind? {
         guard AgentRouter.resolve(id: proposal.id, params: proposal.params, remote: remote) != nil else { return nil }
@@ -340,10 +299,6 @@ struct AppCardView: View {
     }
 }
 
-/// The setting card (item 106). It shows the old and the new value, the reason line and a Change
-/// button; the owner's tap writes the value and the done state offers one Undo. A value that
-/// already matches draws no Change button, only a link to the page. The old value is read from
-/// the phone's own storage when the card first draws, never from the model.
 struct SettingCardView: View {
     var card: AppCard
     var change: SettingChange
@@ -354,7 +309,6 @@ struct SettingCardView: View {
     @State private var old: String
     @State private var run = ChatCardActionModel()
     @State private var dismissed = false
-    /// What Change replaced. It lives as long as the card, so a redraw between Change and Undo keeps it.
     @State private var box = SettingSnapshotBox()
 
     init(card: AppCard, change: SettingChange, defaults: UserDefaults = .standard, newerMessageExists: Bool = false) {
@@ -369,8 +323,6 @@ struct SettingCardView: View {
     private var alreadySet: Bool { old == change.new && run.phase == .idle }
     private var passed: Bool { Self.isPassed(newerMessageExists: newerMessageExists, phase: run.phase) }
 
-    /// An old proposal, never acted on, draws no live Change button. A run that started or finished
-    /// keeps its state, so Undo stays.
     static func isPassed(newerMessageExists: Bool, phase: ChatCardActionModel.Phase) -> Bool {
         newerMessageExists && phase == .idle
     }
@@ -423,15 +375,12 @@ struct SettingCardView: View {
                          newerMessageExists: newerMessageExists, changed: { old = $0 }, dismiss: { dismissed = true })
     }
 
-    /// The card's actions, apart from the view so a test can run them. Change keeps the allowed-list
     /// check. Undo restores the raw stored value that Change replaced (an imported palette or font
-    /// is not on the allowed list), and throws when the restore did not hold.
     static func makeActions(setting: AppSetting, new: String, defaults: UserDefaults, shownOld: String, box: SettingSnapshotBox,
                             newerMessageExists: Bool = false,
                             changed: @escaping (String) -> Void, dismiss: @escaping () -> Void) -> ChatCardActions {
         var out = ChatCardActions(
             primary: ChatCardAction(title: "Change", failureText: "Could not change \(setting.title.lowercased()).") {
-                // Read again at the tap, so Undo restores what was there at that moment.
                 let current = setting.read(defaults)
                 box.raw = setting.snapshot(defaults)
                 guard setting.write(new, defaults) else { throw SettingChangeError.notAllowed }
@@ -449,7 +398,6 @@ struct SettingCardView: View {
     }
 }
 
-/// What a Change replaced, as stored: a string, a Bool, a number or nothing.
 final class SettingSnapshotBox {
     var raw: Any?
     var taken = false

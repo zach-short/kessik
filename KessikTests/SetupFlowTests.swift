@@ -2,9 +2,6 @@ import XCTest
 import Citadel
 @testable import Kessik
 
-/// The tab setup flows for Remote, Assistant and Tailscale, and their live checks (design 7).
-/// Synthetic data only. This file runs in both test bundles: the Assistant part runs in Kessik
-/// Home only, and the public part proves the public edition has no Assistant flow.
 @MainActor
 final class SetupFlowTests: XCTestCase {
     private let host = Host(name: "Studio", hostname: "mac-mini.local", port: 22, username: "me")
@@ -81,9 +78,6 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertEqual(ready, .ready(address: "100.101.102.103", keyLogin: false))
     }
 
-    /// Audit finding 1: the sentence before the switch says the session connects again, and says
-    /// that a password login asks for the password again. Only a key login proved on the old
-    /// address counts as a key login.
     func testTailscaleSwitchSaysHowTheSessionConnectsAgain() async {
         var proved = false
         let withKey = await TailscaleCheck.evaluate(hostname: "mac-mini.local", port: 22, output: "100.101.102.103",
@@ -167,7 +161,6 @@ final class SetupFlowTests: XCTestCase {
     // MARK: Assistant (Kessik Home only)
 
     #if KESSIK_HOME
-    /// The error `AssistantLink.decode` throws for `output`.
     private func decodeError(_ output: String) -> Error? {
         do {
             _ = try AssistantLink.decode(AssistantReply.Empty.self, from: output)
@@ -190,8 +183,6 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertEqual(works, .works)
     }
 
-    /// Audit finding 2: an answer that is not the assistant's means it is not installed; a refusal
-    /// from the assistant itself gets its own sentence.
     func testAnAssistantRefusalIsNotNotInstalled() async throws {
         let notAssistant = try XCTUnwrap(decodeError("Last login: today\n"))
         let missing = await AssistantCheck.run(hasMac: true, host: host, hasKey: true,
@@ -205,7 +196,6 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertFalse(refused.sentence.contains("unknown verb"), refused.sentence)
     }
 
-    /// Audit finding 2: with no key on this phone, the refused user sentence says to make one.
     func testARefusedUserWithoutAPhoneKeySaysToMakeOne() async {
         let refused = await AssistantCheck.run(hasMac: true, host: host, hasKey: false,
                                                ping: { throw SSHClientError.allAuthenticationOptionsFailed },

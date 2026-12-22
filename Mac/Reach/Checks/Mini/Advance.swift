@@ -6,7 +6,6 @@ import SwiftUI
     }
 
     static func selection() async {
-        // Synthetic handles only. No AX attributes or other applications are read.
         let owner = AXUIElementCreateApplication(getpid())
         let other = AXUIElementCreateSystemWide()
         let range = CFRange(location: 2, length: 5)

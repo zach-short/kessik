@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Lists the Macs on this Wi-Fi that have Remote Login on. Picking one fills the Mac fields in
-/// Settings. The username stays empty, because Bonjour does not announce it.
 struct MacFinderSheet: View {
     var onPick: (MacFinder.Found) -> Void
 

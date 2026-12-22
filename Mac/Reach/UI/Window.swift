@@ -13,8 +13,6 @@ extension Product {
     }
 }
 
-// Hold only the specific window obtained at a user click. Never enumerate titles,
-// fall back to a different app window, post input or ask for Accessibility access.
 @MainActor
 struct Pin {
     let app: Product

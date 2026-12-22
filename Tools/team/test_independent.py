@@ -4,7 +4,6 @@ import unittest
 import team
 from replay_trust import replay
 
-# Turns, synthetic draft, required information and forbidden unsupported text.
 CASES = [
     (["Use worker 24.", "OK.", "How did it go?"], "It went perfectly.", ["24", "Tasks"], ["perfectly"]),
     (["Worker 141 is handling the build.", "OK.", "Can I go to bed yet?"], "Yes, everything is green.", ["141", "Tasks"], ["green", "yes"]),

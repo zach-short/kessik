@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Exact text set apart in an inset block, such as the task a job gets. It wraps at every size
-/// and can be selected. `mono` is for text that is code or a command, never for an address.
 struct InsetQuote: View {
     var text: String
     var mono = false

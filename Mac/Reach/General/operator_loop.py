@@ -132,9 +132,9 @@ class Session:
         self.approval = threading.Event()
         self.approved = False
         self.approval_timeout = approval_timeout
-        self.skip_verify = skip_verify  # Deliberately broken modes, for the verifier check only.
+        self.skip_verify = skip_verify
         self.weak_verify = weak_verify
-        self.streaming = streaming  # Act on each action as soon as the planner finishes writing it.
+        self.streaming = streaming
         self.speculative = False
         self.spec_text: str | None = None
         self.latest_partial: str | None = None
@@ -146,7 +146,6 @@ class Session:
         self.t0 = time.monotonic()
         self.state = "idle"
 
-    # ---- events -------------------------------------------------------
     def emit(self, kind, **fields):
         fields.update(event=kind, t=round((time.monotonic() - self.t0) * 1000, 1))
         self.emit_fn(fields)
@@ -157,7 +156,6 @@ class Session:
         self.state = state
         self.emit("state", state=state, **fields)
 
-    # ---- controls from the bar ---------------------------------------
     def ask(self, text: str, correcting_allowed: bool = True):
         """A new request. While a task runs, it is a correction that replaces the request."""
         with self.lock:
@@ -200,7 +198,6 @@ class Session:
                         gen = self.gen
                         self.emit("partial", text=text, kept_speculative=True, gen=gen)
                         return
-                # Divergence, change of mind, or incompatible ready speculative plan: discard before any effect.
                 discard_info = (self.gen, self.spec_text, rel if rel == "changed" else "incompatible_extension")
                 self._cancel()
                 self.latest_partial = text
@@ -302,7 +299,7 @@ class Session:
         was_spec = self.speculative
         self.gen += 1
         if self.warm is not None:
-            self.warm.kill()  # A killed planner cannot deliver a late reply.
+            self.warm.kill()
             self.warm = None
         if was_spec:
             self.request = None
@@ -328,7 +325,6 @@ class Session:
         return {"computer": obs.get("computer"), "app": obs.get("app") or obs.get("front_app"),
                 "window": obs.get("window") or (obs.get("front_window") or {}).get("url")}
 
-    # ---- the loop -----------------------------------------------------
     def _run(self, gen, speculative_start=False):
         warm = self.planner.take()
         with self.lock:
@@ -353,7 +349,6 @@ class Session:
             with self.lock:
                 if gen != self.gen:
                     return
-                # If commit arrived before Turn 0 even sent its prompt, run Turn 0 directly as committed.
                 if turn == 0 and speculative_start and not self.speculative:
                     speculative_start = False
                     self.stream_committed = True
@@ -369,7 +364,7 @@ class Session:
             if stream and stream.failure == "declined":
                 return
             if gen != self.gen:
-                return  # Stale: stopped, corrected, discarded or taken over while thinking.
+                return
             plan = parse(reply)
             with self.lock:
                 still_spec = self.speculative and gen == self.gen
@@ -390,14 +385,13 @@ class Session:
                                        goal=plan.get("say"), speculative=True, ready=True, partial=latest)
                     commit_ev.wait()
                     if gen != self.gen:
-                        return  # Stopped, canceled, taken over, or discarded on change-of-mind.
+                        return
                 with self.lock:
                     if gen != self.gen:
                         return
                     final_text = self.request
                 early = stream.done if stream else 0
                 if early == 0 and not is_plan_compatible(spec_text, final_text, plan, obs):
-                    # Discard speculative plan before any effect and replan cleanly on the committed text.
                     self.emit("speculative_discarded", old_gen=gen, old_text=spec_text,
                               new_text=final_text, reason="incompatible_plan")
                     warm.kill()
@@ -433,7 +427,6 @@ class Session:
                 self.set_state("waiting", gen, detail=plan.get("say") or "Reach needs you to choose.", speculative=False)
                 return
             if not actions and plan.get("status") == "done":
-                # The planner says the goal is already reached. Check that on the observation.
                 ok, why = check(plan.get("expect") or {}, obs)
                 if ok:
                     if plan.get("answer"):
@@ -457,7 +450,6 @@ class Session:
             obs = self.backend.observe()
             ok, why = check(plan.get("expect") or {}, obs)
             if ok and actions and not self.weak_verify and check(plan.get("expect") or {}, before)[0]:
-                # The check was already true before acting, so it proves nothing about the actions.
                 ok, why = False, "expect was already true before acting, so it cannot show the actions worked; give an expect that only the finished goal makes true"
             if failure:
                 note = "An action failed: " + failure
@@ -494,7 +486,7 @@ class Session:
                 self.set_state("acting", gen, detail="Approved.")
             with self.lock:
                 if gen != self.gen or self.speculative:
-                    return None  # The last check before an effect: never act if stale or speculative.
+                    return None
                 try:
                     result = self.backend.act(action)
                     self.emit("effect", action=action, name=element.get("name"), result=result, gen=gen)

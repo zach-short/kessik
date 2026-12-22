@@ -1,6 +1,5 @@
 import XCTest
 
-/// Every named state of the public app: each one loads, and two entries show the same screen.
 @MainActor
 final class StateTests: XCTestCase {
     static let states: [UIState] = [

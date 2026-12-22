@@ -15,14 +15,12 @@ packages:
   Citadel:
     url: https://github.com/orlandos-nl/Citadel
     exactVersion: 0.12.0
-  # Same package Citadel 0.12.0 uses, declared so the app can import NIOSSH for host key checks.
   swift-nio-ssh:
     url: https://github.com/Joannis/swift-nio-ssh
     minorVersion: 0.3.4
   swift-nio:
     url: https://github.com/apple/swift-nio
     from: 2.81.0
-  # The small repo that points at Lottie's prebuilt XCFramework.
   Lottie:
     url: https://github.com/airbnb/lottie-spm
     exactVersion: 4.6.1
@@ -51,7 +49,6 @@ targetTemplates:
       base:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        # Holds only the launch screen; Xcode adds the INFOPLIST_KEY_ values below to it.
         INFOPLIST_FILE: Config/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -83,7 +80,6 @@ targets:
     templates: [KessikApp]
     sources:
       - path: Kessik
-        # The Assistant, jobs and the home agent client are Kessik Home only.
         excludes:
           - Features/Assistant
       # The lines the Remote tab and Kessik Remote on the Mac send each other. The Mac helper is
@@ -93,8 +89,6 @@ targets:
       # imported by the site, so the app and kessik.com cannot disagree about a release.
       - path: release-notes.json
         buildPhase: resources
-    # Release: scans the built app with the personal words required. Other configurations: the
-    # check's self test and the generic scan of the public sources. See scripts/check-public.sh.
     postBuildScripts:
       - name: Check the public build
         basedOnDependencyAnalysis: false
@@ -104,19 +98,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID)
         INFOPLIST_KEY_CFBundleDisplayName: Kessik
-        # The check reads the sources and the built app, outside the script sandbox.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
       configs:
-        # The compiler writes source paths into the binary (the file name in a fatalError
-        # message). Mapping the checkout to /kessik keeps the home folder out of a Release build.
-        # Swift packages do not read target settings: scripts/archive.sh passes the same map on
-        # the command line, and a Release build made another way fails the check above.
         Release:
           OTHER_SWIFT_FLAGS: $(inherited) -file-prefix-map $(SRCROOT)=/kessik
           OTHER_CFLAGS: $(inherited) -ffile-prefix-map=$(SRCROOT)=/kessik
   KessikHome:
     templates: [KessikApp]
-    # Sets KESSIK_HOME, the bundle id <prefix>.kessik.home and the name on the home screen.
     configFiles:
       Debug: Config/Home.xcconfig
       Release: Config/Home.xcconfig
@@ -127,15 +115,11 @@ targets:
         buildPhase: resources
     settings:
       base:
-        # Its own module name: two app targets that both emit Kessik.swiftmodule into the same
-        # products folder collide. Its tests reach it as Kessik through -module-alias.
         PRODUCT_MODULE_NAME: KessikHome
-  # Tests of the shared code, hosted by the public app.
   KessikTests:
     templates: [KessikTestBundle]
     sources:
       - path: KessikTests
-        # Tests of Kessik Home only code. They run in KessikHomeTests.
         excludes:
           - AgentActivityTests.swift
           - AgentIntentsTests.swift
@@ -163,8 +147,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).tests
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Kessik.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Kessik
-  # Tests of Kessik Home only code, hosted by Kessik Home. A new test file that uses Assistant
-  # code goes in both lists: the excludes above and the includes here.
   KessikHomeTests:
     templates: [KessikTestBundle]
     configFiles:
@@ -203,9 +185,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).home.tests
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/KessikHome.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/KessikHome
-        # The test files say `@testable import Kessik`; here that name means Kessik Home.
         OTHER_SWIFT_FLAGS: $(inherited) -module-alias Kessik=KessikHome
-  # UI tests (docs/design/ui-verification-2026-12-11.md). They are slow and are not in the gates.
   KessikUITests:
     templates: [KessikUITestBundle]
     sources:
@@ -232,7 +212,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(SSHTERM_BUNDLE_ID).home.uitests
         TEST_TARGET_NAME: KessikHome
 schemes:
-  # The gate scheme. Its tests run both bundles, so every test runs on the edition it belongs to.
   Kessik:
     build:
       targets:

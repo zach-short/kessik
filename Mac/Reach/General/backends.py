@@ -45,7 +45,7 @@ class Testbed:
             except ValueError:
                 continue
             if packet.get("event") == "human_input":
-                if self.on_human:  # Never block the reader: an effect may be waiting on it.
+                if self.on_human:
                     threading.Thread(target=self.on_human, args=(packet.get("detail"),), daemon=True).start()
                 continue
             slot = self.waiting.pop(packet.get("reply"), None)

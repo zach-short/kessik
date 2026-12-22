@@ -1,25 +1,14 @@
-// The Assistant setup flow is Kessik Home only (design 7 and 8.1). The public edition compiles
-// this file empty, so it holds no Assistant screen and no Assistant name.
 #if KESSIK_HOME
 import SwiftUI
 import Citadel
 
-/// The result of the live check at the end of the Assistant setup flow. It names the one part
-/// that is missing on the Mac, as one calm sentence, and never holds a raw error or a hostname.
 enum AssistantCheck: Equatable {
-    /// The assistant answered and its model is loaded.
     case works
-    /// The assistant answered, but its model is not loaded yet.
     case modelNotReady
-    /// The assistant's Mac user logged in, but no assistant answered.
     case notInstalled
-    /// The assistant answered, but it refused the check.
     case assistantRefused
-    /// The Mac refused the assistant's user. `hasKey` is false when this phone has no key yet.
     case userRefused(hasKey: Bool)
-    /// No Mac is saved yet.
     case noMac
-    /// Any other failure, as the calm sentence Sessions shows for it.
     case other(String)
 
     var sentence: String {
@@ -35,13 +24,8 @@ enum AssistantCheck: Equatable {
         }
     }
 
-    /// The start of the text `AssistantLink.decode` throws when no line of the output is a reply:
-    /// something other than the assistant answered.
     static let notAssistantPrefix = "The Mac did not answer as the assistant"
 
-    /// Maps an error from the ping. A refused login means the key is not on the assistant's user;
-    /// an answer that is not the assistant's, or a command that fails, means it is not installed;
-    /// a reply with `ok: false` is the assistant's own refusal.
     @MainActor static func classify(_ error: Error, host: Host, hasKey: Bool) -> AssistantCheck {
         if case SSHClientError.allAuthenticationOptionsFailed = error { return .userRefused(hasKey: hasKey) }
         if error is SSHClient.CommandFailed { return .notInstalled }
@@ -51,9 +35,6 @@ enum AssistantCheck: Equatable {
         return .other(SSHSession.calm(SSHSession.message(for: error, host: host), host: host))
     }
 
-    /// Runs the check: a ping, then the model state. `ping` and `modelReady` are seams for tests;
-    /// `hasKey` says whether this phone has a key. A health reply that fails after a good ping
-    /// does not fail the check: the ping proves the assistant runs.
     @MainActor static func run(hasMac: Bool, host: Host, hasKey: Bool,
                                ping: () async throws -> Void,
                                modelReady: () async throws -> Bool) async -> AssistantCheck {
@@ -68,18 +49,13 @@ enum AssistantCheck: Equatable {
     }
 }
 
-/// The Assistant setup flow (design 7, Kessik Home only): what the assistant needs on the Mac,
-/// the Mac user it logs in as, then a live check that names what is missing. The last step turns
-/// the Assistant tab on. No step asks for a password.
 struct AssistantSetupFlow: View {
     var onClose: () -> Void
 
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
     @AppStorage(SettingsKey.assistantEnabled) private var enabled = false
-    /// The saved assistant user. The flow writes it only after a passed check.
     @AppStorage(SettingsKey.assistantUser) private var savedUser = "agent"
-    /// The user name as typed in this flow, read from the setting when the flow opens.
     @State private var user = ""
     @State private var index = 0
     @State private var busy = false
@@ -135,7 +111,6 @@ struct AssistantSetupFlow: View {
         ]
     }
 
-    /// "Check" first; "Turn on Assistant" once the check passes; "Check again" otherwise.
     private var checkAction: CalmAction {
         switch check {
         case .works?: CalmAction(enabled ? "Done" : "Turn on Assistant") { finish() }
@@ -167,7 +142,6 @@ struct AssistantSetupFlow: View {
                 guard let mac else { return false }
                 return try await assistant.call(AssistantReply.HealthReply.self, to: mac, user: user, "health").health.primaryModel
             })
-        // Only a passed check saves the typed user, so a wrong name never replaces a working one.
         if result == .works { savedUser = user }
         check = result
     }

@@ -1,8 +1,5 @@
 import SwiftTerm
 
-/// The terminal cursor shape picked in Settings. Blink is a separate setting. The defaults, a
-/// blinking block, are SwiftTerm's own default. A program can still change the cursor with an
-/// escape sequence (DECSCUSR).
 enum CursorShape: String, CaseIterable, Identifiable {
     case block, bar, underline
 
@@ -18,7 +15,6 @@ enum CursorShape: String, CaseIterable, Identifiable {
         }
     }
 
-    /// SwiftTerm's style for the stored shape and blink setting. An unknown shape is a block.
     static func style(stored: String, blink: Bool) -> CursorStyle {
         (CursorShape(rawValue: stored) ?? .block).style(blink: blink)
     }

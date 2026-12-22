@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Lists the names of the app states that -KessikFixture loads in test mode.
-#
-#   UITests/list-states.sh          # both editions
-#   UITests/list-states.sh home     # Kessik Home
-#   UITests/list-states.sh public   # Kessik
-#
-# The names come from the tables of the UI tests. The test testNamesMatchTheApp of each edition
-# fails when a table and the app differ.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

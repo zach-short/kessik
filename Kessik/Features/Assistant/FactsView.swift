@@ -13,11 +13,9 @@ final class FactSharing {
     static let unreadable = "Shared facts cannot be read now. Pull to try again."
     static let needsLogin = "Log in on Sessions to share facts with Claude."
 
-    /// The shareable preferences, or nil while unknown (`note` says why).
     private(set) var shared: Bridge.Shared?
     private(set) var note: String?
     private(set) var message: String?
-    /// Texts and preference ids with a call in flight.
     private(set) var busy: Set<String> = []
     @ObservationIgnored var describe: (Error) -> String = { $0.localizedDescription }
 
@@ -30,7 +28,6 @@ final class FactSharing {
         prefs.flatMap { Bridge.preference(for: fact, in: $0) }
     }
 
-    /// For screenshots on a simulator with no Mac (Debug builds only).
     func show(_ list: [Bridge.Preference]) {
         shared = .list(list)
         note = nil
@@ -55,7 +52,6 @@ final class FactSharing {
         }
     }
 
-    /// Shares the fact's text. Only while the list is known and no call for this text runs.
     func share(_ fact: Assistant.Fact, via bridge: PreferenceBridge) async {
         guard let list = prefs, let text = Bridge.shareableText(fact.text), !busy.contains(text),
               !list.contains(where: { $0.text == text }) else { return }
@@ -71,8 +67,6 @@ final class FactSharing {
         }
     }
 
-    /// Stops sharing one line. False when the bridge refused or the result is unknown; the list is
-    /// then read again, so a line that is still shared keeps its switch on.
     @discardableResult
     func unshare(_ pref: Bridge.Preference, via bridge: PreferenceBridge) async -> Bool {
         guard !busy.contains(pref.id) else { return false }
@@ -90,9 +84,6 @@ final class FactSharing {
         }
     }
 
-    /// After a fact was edited (`newText`) or deleted (`newText` nil): its old line stops being shared,
-    /// unless another fact still has that text. The new text is never shared here. When the list is
-    /// unknown, the person is told that the old line may still be shared.
     func afterChange(old: Assistant.Fact, newText: String?, remaining: [Assistant.Fact], via bridge: PreferenceBridge) async {
         let changed = newText.map { Bridge.shareableText($0) != Bridge.shareableText(old.text) } ?? true
         guard changed else { return }
@@ -105,7 +96,6 @@ final class FactSharing {
         await unshare(pref, via: bridge)
     }
 
-    /// Hides the switches until the list is read again.
     private func reload(via bridge: PreferenceBridge) async {
         shared = nil
         note = nil
@@ -113,10 +103,6 @@ final class FactSharing {
     }
 }
 
-/// "About me": every fact the assistant keeps, grouped by topic. Add, edit and delete them here.
-/// They live only on the Mac, and only the local model reads them, except the facts Zach shares
-/// with Claude: the "Share with Claude" switch copies a fact's text to the shareable preferences
-/// through the bridge (design 2.5). Nothing else about Zach goes to a cloud model.
 struct FactsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -151,8 +137,6 @@ struct FactsView: View {
         return "\(count) Only the model on your Mac reads them, unless you share one with Claude."
     }
 
-    /// With the page lock on, no fact is read or shown until Face ID passes. A failed or canceled check shows a locked state
-    /// with a retry. Each new open asks again.
     var body: some View {
         Group {
             if gate.showsContent {
@@ -173,7 +157,6 @@ struct FactsView: View {
         }
         .task { await gate.check() }
         .onDisappear { gate.close() }
-        // A lock of the app closes About me too; the unlock that follows asks for it again.
         .onChange(of: AppLock.shared.isLocked) { _, locked in Task { await gate.appLockChanged(locked: locked) } }
     }
 
@@ -207,7 +190,6 @@ struct FactsView: View {
             }
             .listRowBackground(Theme.surface)
         }
-        // The accent is for the primary action only (design 6.1), so an on switch is green.
         .tint(Theme.online)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
@@ -218,7 +200,6 @@ struct FactsView: View {
                     .accessibilityLabel("Add a fact")
             }
         }
-        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
         .sheet(item: $editing) { draft in
             FactEditSheet(draft: draft) { saved in
@@ -253,7 +234,6 @@ struct FactsView: View {
             }
             .buttonStyle(.plain)
             if sharing.prefs != nil, let text {
-                // One line says the state: "Shared with Claude" when on, "Share with Claude" when off.
                 Toggle(isOn: Binding(
                     get: { pref != nil },
                     set: { on in
@@ -278,7 +258,6 @@ struct FactsView: View {
         return fact.source == "chat" ? "From a chat · \(when)" : "Added by you · \(when)"
     }
 
-    /// Shared lines that match no fact, the sharing state when it is unknown, and the approval key.
     @ViewBuilder private var claudeSection: some View {
         Section {
             if let prefs = sharing.prefs {
@@ -319,12 +298,10 @@ struct FactsView: View {
     }
 
     private func load() async {
-        // A locked page must pass its own check before reading any fact.
         guard gate.showsContent else { return }
         reading = true
         defer { reading = false }
         #if DEBUG
-        // Synthetic facts for simulator screenshots, where no Mac answers. Debug builds only.
         if SampleFlag.on("-KessikSampleFacts") {
             let t = "2026-12-10T09:00:00-05:00"
             facts = [

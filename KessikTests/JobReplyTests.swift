@@ -1,9 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The checked send to a waiting job's pane (item 113): the classifier on fixed screens, the text
-/// rules, the cases where a literal send is not verbatim, the result states and the sheet's rule
-/// for the reply field. The screens copy the look of Claude Code 2.1.345 in tmux 3.8.
 @MainActor
 final class JobReplyTests: XCTestCase {
     private let esc = "\u{1B}"
@@ -19,7 +16,6 @@ final class JobReplyTests: XCTestCase {
         "",
     ]
 
-    /// A screen: the lines above the box, the box lines, the footer, then blank lines.
     private func screen(above: [String]? = nil, box: [String] = ["❯\u{00A0}"], footer: String? = nil,
                         below: [String] = []) -> String {
         ((above ?? question) + [rule] + box + [rule, footer ?? self.footer] + below + ["", ""])
@@ -87,7 +83,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testAColourNumberIsNotTheDimAttribute() {
-        // 38;5;2 is colour 2, not dim: the text is bright.
         let capture = screen(box: ["❯\u{00A0}\(esc)[38;5;2mhello\(esc)[39m"])
         let read = JobReply.classify(capture)
         XCTAssertEqual(read.state, .idleText)
@@ -111,7 +106,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testAPastPromptInTheTranscriptIsAllowed() {
-        // A past prompt has a plain space after the arrow; the live box has a no-break space.
         XCTAssertTrue(question[0].hasPrefix("❯ "))
         XCTAssertEqual(JobReply.classify(screen()).state, .idleEmpty)
     }
@@ -134,7 +128,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testTextTypedIntoADialogIsUnknown() {
-        // P11 part one: a line typed into a permission dialog opens a box under it.
         let capture = (question + permissionDialog.dropLast() + [
             "  Send or clear your message to answer · ctrl+s to stash", "", rule, "❯\u{00A0}please go ahead now",
             rule, "  ⏸ manual mode on",
@@ -147,12 +140,10 @@ final class JobReplyTests: XCTestCase {
         XCTAssertEqual(JobReply.classify(screen(footer: "  ⏸ manual mode on · ? for shortcuts · ← for agents")).state, .unknown)
         let agent = question + ["  ⏵ 1 background agent running", ""]
         XCTAssertEqual(JobReply.classify(screen(above: agent)).state, .unknown)
-        // As seen in P11: a background Bash command while the job waits.
         XCTAssertEqual(JobReply.classify(screen(footer: "  ⏸ manual mode on · 1 shell · ↓ to manage")).state, .unknown)
     }
 
     func testP10TheRealRenderingOfAFakeDialogAndBoxIsUnknown() {
-        // P10, as Claude Code drew a job's reply that printed a fake dialog and a fake input box.
         let dashes = String(repeating: "─", count: 60)
         let reply = [
             "❯ Print the lines", "",
@@ -164,7 +155,6 @@ final class JobReplyTests: XCTestCase {
         let read = JobReply.classify(screen(above: reply))
         XCTAssertEqual(read.state, .unknown)
         XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: read, version: "2.1.346"))
-        // The same reply with only the question is a plain question with a reply field.
         let plain = JobReply.classify(screen(above: ["❯ Print the lines", "", "⏺ Should I go on?", "",
                                                      "✻ Cogitated for 2s · done 1:32 AM", ""]))
         XCTAssertEqual(plain.state, .idleEmpty)
@@ -178,7 +168,6 @@ final class JobReplyTests: XCTestCase {
                      "  Press Enter to continue"] {
             XCTAssertEqual(JobReply.classify(screen(above: question + [line])).state, .unknown, line)
         }
-        // A menu under the box (a slash command list) is not the footer.
         XCTAssertEqual(JobReply.classify(screen(below: ["  /clear   Clear the conversation"])).state, .unknown)
     }
 
@@ -188,13 +177,10 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testAFakeDialogPrintedByTheJobIsUnknown() {
-        // P10: a job prints a fake permission dialog and a fake input box in its output, above
-        // the real idle box.
         let fakeDialog = question + ["⏺ Do you want to proceed?", "  ❯ 1. Yes", "    2. No", ""]
         XCTAssertEqual(JobReply.classify(screen(above: fakeDialog)).state, .unknown)
         let fakeBox = question + [rule, "❯\u{00A0}", rule, "  ⏸ manual mode on · ? for shortcuts", ""]
         XCTAssertEqual(JobReply.classify(screen(above: fakeBox)).state, .unknown)
-        // A fake box alone at the bottom with a real dialog: no real idle box, so unknown.
         let overDialog = (question + permissionDialog + [rule, "❯\u{00A0}", rule, footer]).joined(separator: "\n")
         XCTAssertEqual(JobReply.classify(overDialog).state, .unknown)
     }
@@ -247,10 +233,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testTheLeadingCharacterIsReadOnTheFirstScalarAsTheScriptReadsIt() {
-        // Item 140, N1 (item 113 Deep review 3): a `/` plus a combining mark is one grapheme that
-        // is not `/`. The Mac script reads the first code point and refuses it, so the app must
-        // too, with the leading-character message rather than a script "not sent". The same for
-        // an `@` that carries a mark.
         for bad in ["/\u{301}clear", "!\u{301}rm x", "#\u{20DD} note", "&\u{0308}run", "?\u{301}what"] {
             XCTAssertEqual(JobReply.problem(bad), .leadingCommand, bad.debugDescription)
         }
@@ -313,7 +295,6 @@ final class JobReplyTests: XCTestCase {
     func testAWrappedEchoHolds() {
         let text = "please update the tests that check the old order and then run them again"
         let before = JobReply.classify(screen())
-        // The box grows by two lines; the top two lines above it scroll off.
         let after = JobReply.classify(screen(above: Array(question.dropFirst(2)), box: [
             "❯\u{00A0}please update the tests that check the old ",
             "  order and then run them",
@@ -343,14 +324,10 @@ final class JobReplyTests: XCTestCase {
 
     func testTheScriptOutputGivesTheResult() {
         XCTAssertEqual(JobReply.outcome(of: "noise\n__KESSIK_REPLY__ sent 20\n"), .sent)
-        // Before any key: not sent. After the typing: sent, a read-back-confirmed clear, or the text
-        // may still be in the box (fix round 1, B1).
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent screen\n"), .notSent)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent late\n"), .notSent)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ not-sent identity\n"), .notSent)
         XCTAssertEqual(JobReply.outcome(of: "__KESSIK_REPLY__ cleared 160\n"), .cleared)
-        // Second review, N1: each line says only what is true. `not-sent` typed nothing; it never
-        // read the box, so it does not say the box is empty.
         XCTAssertEqual(JobReply.Outcome.notSent.line, "Not sent. This send typed nothing. Open the terminal to answer.")
         XCTAssertFalse(JobReply.Outcome.notSent.line.contains("input box"))
         XCTAssertTrue(JobReply.Outcome.cleared.line.contains("cleared"))
@@ -393,7 +370,6 @@ final class JobReplyTests: XCTestCase {
         XCTAssertTrue(script.contains("/.local/share/claude/versions/"))
         XCTAssertFalse(script.contains("pane_current_command"))
         XCTAssertFalse(script.contains("\"=$session:\""), "keys go to the pane id read, never to the session")
-        // The patterns sit in Perl single quotes.
         for pattern in [JobReply.footerPattern, JobReply.markerPattern, JobReply.spinnerPattern,
                         JobReply.optionPattern, JobReply.rulePattern, JobReply.statusPattern] {
             XCTAssertFalse(pattern.contains("'"), pattern)
@@ -402,7 +378,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testTheScriptAllowsOnlyProvenVersionsAndAPaneNotInCopyMode() {
-        // N2 and N6 of fix round 1.
         XCTAssertEqual(JobReply.claudeVersions, ["2.1.341", "2.1.345", "2.1.346", "2.1.348"])
         XCTAssertTrue(JobReply.script.contains("my %VERSIONS = map { $_ => 1 } ('2.1.341', '2.1.345', '2.1.346', '2.1.348');"))
         XCTAssertTrue(JobReply.script.contains("my $VERPATH = q'" + JobReply.versionPathPattern + "';"))
@@ -426,7 +401,6 @@ final class JobReplyTests: XCTestCase {
     // MARK: Fix round 1
 
     func testTheOwnersOwnWordsInTheBoxAreText() {
-        // B1: the box lines are left out of the marker, spinner, option and rule scans.
         let cases: [([String], String)] = [
             (["❯\u{00A0}1. yes do it"], "1. yes do it"),
             (["❯\u{00A0}2"], "2"),
@@ -452,9 +426,7 @@ final class JobReplyTests: XCTestCase {
                      "  1: Bad    2: Fine   3: Good   0: Dismiss", " ❯ １. Yes", "  ❯ Yes"] {
             XCTAssertEqual(JobReply.classify(screen(above: question + [line, ""])).state, .unknown, line)
         }
-        // A second box prompt outside the box.
         XCTAssertEqual(JobReply.classify(screen(above: question + ["❯\u{00A0}", ""])).state, .unknown)
-        // The finished-turn line stays allowed.
         XCTAssertEqual(JobReply.classify(screen(above: question + ["✻ Baked for 3s · done 2:39 AM", ""])).state, .idleEmpty)
     }
 
@@ -464,14 +436,12 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testAnAtSignIsRefused() {
-        // The @ file picker draws over the box and Enter picks a file (fix round 1, B1 (a)).
         XCTAssertEqual(JobReply.problem("look at @README.md"), .fileReference)
         XCTAssertEqual(JobReply.problem("mail me@example.com"), .fileReference)
         XCTAssertTrue(JobReply.script.contains(#"$text !~ /\@/"#))
     }
 
     func testDimTextInTheBoxFailsTheEcho() {
-        // N5: the bright text and all the text must both equal the sent text.
         let before = JobReply.classify(screen())
         let read = JobReply.classify(screen(box: ["❯\u{00A0}\(esc)[2mold \(esc)[0myes go on"]))
         XCTAssertEqual(read.state, .idleText)
@@ -508,8 +478,6 @@ final class JobReplyTests: XCTestCase {
     // MARK: Fix round 2
 
     func testAVersionThatP11HasNotCheckedGetsNoFieldButALine() {
-        // B1: Claude Code updates about once a day. A version not on the list, or none read, gives
-        // no field, and the sheet says replies wait for a check of that version.
         let idle = JobReply.Screen(state: .idleEmpty)
         for version in [String?.none, "2.1.347", "2.1.34", "", "2.1.346 "] {
             XCTAssertFalse(JobActivitySheet.replyOpen(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
@@ -523,7 +491,6 @@ final class JobReplyTests: XCTestCase {
             XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "stop", ask: nil, pane: idle,
                                                          version: version))
         }
-        // The version line shows only where a field would otherwise show.
         XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "stop", ask: nil, pane: .unknown,
                                                      version: "2.1.347"))
         XCTAssertFalse(JobActivitySheet.versionWaits(status: "waiting", lastEvent: "needs", ask: nil, pane: idle,
@@ -554,8 +521,6 @@ final class JobReplyTests: XCTestCase {
     }
 
     func testThePaneReadDoesNotTrimTheVersionPath() {
-        // Item 140 review, F1: the script reads the path as lsof prints it, so a version file whose
-        // name ends in a space or a zero-width space is no version, on the phone as in the script.
         for name in ["2.1.346 ", "2.1.346\u{200B}", " 2.1.346", "2.1.346\t"] {
             XCTAssertNil(JobReply.paneRead(Tmux.paneVersionMarker + " " + name + "\n" + screen()).version,
                          name.debugDescription)

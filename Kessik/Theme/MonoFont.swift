@@ -2,10 +2,6 @@ import CoreText
 import SwiftUI
 import UIKit
 
-/// The monospaced face for the terminal and for hostnames, paths and session names in the app.
-/// Settings stores its family name. Bold and italic come from the same family by trait matching,
-/// so a family with variable fonts (one file for every weight) works as well as one with a file
-/// for each face.
 struct MonoFont: Hashable, Identifiable {
     enum Source { case system, bundled, imported }
 
@@ -16,7 +12,6 @@ struct MonoFont: Hashable, Identifiable {
 
     static let defaultFamily = "Geist Mono"
 
-    /// SF Mono has no family name that UIKit can look up, so it goes through `monospacedSystemFont`.
     static let sfMono = MonoFont(family: "SF Mono", source: .system)
     static let builtIn = [sfMono, MonoFont(family: "Menlo", source: .system)]
     static let bundled = ["Geist Mono", "JetBrains Mono", "IBM Plex Mono", "Atkinson Hyperlegible Mono", "Space Mono"]
@@ -26,12 +21,10 @@ struct MonoFont: Hashable, Identifiable {
         return FontLibrary.importedFamilies.map { MonoFont(family: $0, source: .imported) }
     }
 
-    /// The font picked in Settings.
     static var current: MonoFont {
         named(UserDefaults.standard.string(forKey: SettingsKey.monoFont) ?? defaultFamily)
     }
 
-    /// The saved family, or Geist Mono when that family was removed.
     static func named(_ family: String) -> MonoFont {
         let all = builtIn + bundled + imported
         return all.first { $0.family == family } ?? all.first { $0.family == defaultFamily }!
@@ -49,13 +42,11 @@ struct MonoFont: Hashable, Identifiable {
         return UIFont(descriptor: descriptor, size: size)
     }
 
-    /// For SwiftUI text. Scales with Dynamic Type like the system style of the same name.
     func font(_ style: Font.TextStyle = .footnote) -> Font {
         if self == .sfMono { return .system(style, design: .monospaced) }
         return .custom(family, size: Self.baseSize(style), relativeTo: style)
     }
 
-    /// Point sizes of the text styles at the default Dynamic Type size.
     private static func baseSize(_ style: Font.TextStyle) -> CGFloat {
         switch style {
         case .largeTitle: 34
@@ -73,8 +64,6 @@ struct MonoFont: Hashable, Identifiable {
     }
 }
 
-/// Registers the bundled fonts and the ones added from Files with Core Text for this process,
-/// and copies new ones into Application Support so they load on the next launch too.
 enum FontLibrary {
     enum ImportError: LocalizedError {
         case notAFont(String)
@@ -109,7 +98,6 @@ enum FontLibrary {
         importedFamilies = Set(added.flatMap(families)).sorted()
     }
 
-    /// Copies the files, registers them and returns the families they add, in order.
     /// Checks every file before it copies any, so a bad file in the selection adds nothing.
     @discardableResult
     static func add(_ urls: [URL]) throws -> [String] {
@@ -146,7 +134,6 @@ enum FontLibrary {
         return added
     }
 
-    /// Unregisters and deletes every added file of the family.
     static func remove(family: String) {
         for file in importedFiles() where families(in: file).contains(family) {
             unregister(file)
@@ -179,7 +166,6 @@ enum FontLibrary {
         return names
     }
 
-    /// True when narrow and wide letters have the same advance, as in every terminal font.
     private static func isMonospaced(url: URL, family: String) -> Bool {
         let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] ?? []
         guard let descriptor = descriptors.first(where: {

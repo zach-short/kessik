@@ -3,7 +3,6 @@ import CryptoKit
 @testable import Kessik
 
 final class LoginGateTests: XCTestCase {
-    /// Records each call and answers with `result`.
     private final class FakeAuthenticator: Authenticator {
         var result: LoginGate.Failure?
         var reasons: [String] = []

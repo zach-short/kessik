@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Shown after a login to an address that works on one network only, such as a `.local` name or a
-/// Wi-Fi address. It offers the Mac's Tailscale address, which works on any network. A Mac saved
-/// with a Wi-Fi address in Tailscale's range gets the offer too. "Not now" hides it for that address.
-/// The copy holds no hostname and no address (design 6.1, rule 8); the address shows in Edit Mac.
-/// Design 6.2 moves this offer to Settings; Settings is another row's file, so it stays here until then.
 struct TailscaleOffer: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -30,8 +25,6 @@ struct TailscaleOffer: View {
         }
     }
 
-    /// The offer card: a header row, one sentence, one filled button and a plain "Not now". The
-    /// problem from a failed check shows as one sentence under it.
     private func card(icon: String, title: String, text: String, action: CalmAction) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             CalmCard(header: CardHeaderRow(icon: icon, title: title)) {
@@ -60,7 +53,6 @@ struct TailscaleOffer: View {
     }
 
     /// Checks that this phone reaches the address first, so a phone without Tailscale on keeps the
-    /// address that works. The saved host key and password carry over to the new address.
     private func use(_ address: String) async {
         checking = true
         problem = nil

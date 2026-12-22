@@ -69,18 +69,13 @@ run_logged() {
 
 cmd_phone() {
   local udid dev app stamp
-  # Pull first, then run the pulled copy of this script, so a changed script is the one that builds.
   if [[ -z "${KESSIK_PULLED:-}" ]]; then
     say "Pulling the latest main"
     git pull --ff-only -q || printf 'kessik: git pull did not fast-forward. Building what is here.\n' >&2
     KESSIK_PULLED=1 exec "$ROOT/scripts/kessik" phone "$@"
   fi
-  # project.yml pins CURRENT_PROJECT_VERSION to 1. Without a stamp, every local build calls
-  # itself "1.1 (1)", so a fresh install cannot be told from a stale one. Stamp a UTC time.
   stamp="$(date -u +%Y%m%d%H%M)"
 
-  # Both lookups happen before the build. The build takes minutes, and a missing phone found
-  # afterwards means doing it all again.
   udid="$(phone_udid)"
   [[ -n "$udid" ]] || die "no iPhone among the build destinations.
   Plug it in, unlock it, tap Trust, and check with:  xcrun xctrace list devices"
@@ -141,16 +136,12 @@ cmd_log() {
 }
 
 cmd_deploy() {
-  # site/package.json owns the deploy steps: astro build, then wrangler pages deploy to the
-  # kessik project on main. This only checks that the tools are installed before running it.
   [[ -d "$ROOT/site/node_modules" ]] || die "site/ has no node_modules. Run: npm --prefix site ci"
   say "Building and deploying the site"
   npm --prefix "$ROOT/site" run deploy
   printf '\n%sThe site is published.%s\n' "$D" "$O"
 }
 
-# Kessik Remote is the Mac side of the Remote tab. It is a Swift package, so this needs only the
-# Command Line Tools, not Xcode. KESSIK_REMOTE_DIR picks the folder the app goes in.
 cmd_remote() {
   local dir="${KESSIK_REMOTE_DIR:-$HOME/Applications}" label="${KESSIK_REMOTE_LABEL:-com.kessik.remote}"
   local app bin plist login=0

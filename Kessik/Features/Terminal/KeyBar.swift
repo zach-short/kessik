@@ -1,22 +1,18 @@
 import SwiftTerm
 import UIKit
 
-/// The row above the keyboard: keys a phone keyboard lacks, plus copy and paste.
 final class KeyBar: UIInputView, UIInputViewAudioFeedback {
     private weak var terminal: TerminalView?
     private let stack = UIStackView()
     private var ctrlButton: UIButton!
-    /// The user's keys from Settings. See `KeyBarKeys`.
     private var extraButtons: [UIButton] = []
     private var repeatTimer: Timer?
     private let tapHaptic = UIImpactFeedbackGenerator(style: .light)
     private let copyHaptic = UINotificationFeedbackGenerator()
-    /// Opens the prompt box. The terminal screen sets it.
     var onCompose: (() -> Void)?
 
     var enableInputClicksWhenVisible: Bool { true }
 
-    /// Read on every tap, so the Settings toggle applies to a terminal that is already open.
     private var hapticsEnabled: Bool {
         UserDefaults.standard.object(forKey: SettingsKey.hapticsEnabled) as? Bool ?? true
     }
@@ -86,7 +82,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         }
         stack.addArrangedSubview(ctrlButton)
         stack.addArrangedSubview(key(icon: "arrow.right.to.line", label: "Tab") { $0.send([0x09]) })
-        // Claude Code cycles its modes (default, accept edits, plan) on Shift+Tab.
         stack.addArrangedSubview(key(icon: "arrow.left.to.line", label: "Shift Tab") { $0.send(EscapeSequences.cmdBackTab) })
         stack.addArrangedSubview(dragPad())
         stack.addArrangedSubview(arrow("arrow.left", app: EscapeSequences.moveLeftApp, normal: EscapeSequences.moveLeftNormal))
@@ -101,7 +96,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
 
     // MARK: Buttons
 
-    /// `tapFeedback: false` is for a key whose action plays its own haptic.
     private func key(_ title: String? = nil, icon: String? = nil, label: String? = nil,
                      tapFeedback: Bool = true, action: ((TerminalView) -> Void)? = nil) -> UIButton {
         var config = UIButton.Configuration.filled()
@@ -128,7 +122,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
         button.accessibilityLabel = label ?? title
         if let action {
-            // Wake the Taptic Engine on touch down, so the haptic on touch up has no lag.
             button.addAction(UIAction { [weak self] _ in
                 guard let self, self.hapticsEnabled else { return }
                 if tapFeedback { self.tapHaptic.prepare() } else { self.copyHaptic.prepare() }
@@ -142,13 +135,11 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         return button
     }
 
-    /// The input click (it follows the system Keyboard Clicks setting) and the haptic (it follows ours).
     private func keyFeedback() {
         UIDevice.current.playInputClick()
         if hapticsEnabled { tapHaptic.impactOccurred() }
     }
 
-    /// Arrow keys repeat while held, and follow the shell's cursor-key mode.
     private func arrow(_ icon: String, app: [UInt8], normal: [UInt8]) -> UIButton {
         let button = key(icon: icon, label: icon.replacingOccurrences(of: ".", with: " "))
         let fire: () -> Void = { [weak self] in
@@ -170,7 +161,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
         return button
     }
 
-    /// A key you drag like a trackpad: every step of travel sends one arrow key. A tap does nothing.
     private func dragPad() -> UIButton {
         let button = key(icon: "arrow.up.and.down.and.arrow.left.and.right", label: "Drag for arrows")
         let pan = UIPanGestureRecognizer(target: self, action: #selector(dragPadPanned(_:)))
@@ -207,7 +197,6 @@ final class KeyBar: UIInputView, UIInputViewAudioFeedback {
 
     // MARK: Actions
 
-    /// Copies the selection. With no selection, copies the visible screen.
     private func copy(from terminal: TerminalView) {
         if terminal.selection.active {
             terminal.copy(nil)

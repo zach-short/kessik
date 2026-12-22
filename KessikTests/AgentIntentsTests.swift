@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Item 108: the Siri and Shortcuts adapter exposes only class `open` and `change` entries of the
-/// registry, generated from it, and a change goes through the card's own actions (Kessik Home).
 @MainActor
 final class AgentIntentsTests: XCTestCase {
     private func entry(_ id: String, _ safety: AgentSurfaceClass, kind: AgentSurfaceKind = .place,
@@ -20,8 +18,6 @@ final class AgentIntentsTests: XCTestCase {
         }
     }
 
-    /// One synthetic entry of every class, as a place and as a setting: only open places and change
-    /// settings come out.
     func testSyntheticEntriesOfEveryClass() {
         var entries: [AgentSurfaceEntry] = []
         for cls in AgentSurfaceClass.allCases {
@@ -32,8 +28,6 @@ final class AgentIntentsTests: XCTestCase {
         XCTAssertEqual(AgentIntentCatalog.choices(in: entries).map(\.id), ["set.change=a", "set.change=b"])
     }
 
-    /// The mutant that adds `act` to the exposed set fails the pin above, and an act entry stays out
-    /// even when a caller passes the mutant set, because the router and the change check hold too.
     func testAnActEntryStaysOutEvenWithAMutantSet() {
         let entries = [entry("set.act", .act, kind: .setting, params: ["value": .values(["a"])], target: nil),
                        entry("place.act", .act)]
@@ -43,7 +37,6 @@ final class AgentIntentsTests: XCTestCase {
         XCTAssertTrue(AgentIntentCatalog.places(in: entries, classes: mutant).isEmpty)
     }
 
-    /// The real registry: nothing of class deny, act or signed reaches an intent value.
     func testTheRegistryNeverLeaksAnotherClass() {
         let entries = AgentSurface.entries(remote: true)
         let exposedIDs = Set(AgentIntentCatalog.places(in: entries).map(\.id))
@@ -56,7 +49,6 @@ final class AgentIntentsTests: XCTestCase {
         for denied in AgentSurface.all.filter({ $0.safety == .deny }) {
             XCTAssertFalse(exposedIDs.contains(denied.id), "\(denied.id) is deny")
         }
-        // Security is a place to open, never a setting to change.
         XCTAssertTrue(exposedIDs.contains("settings.security"))
         XCTAssertFalse(exposedIDs.contains { $0.hasPrefix("security.") || $0.hasPrefix("approval.") })
     }
@@ -108,8 +100,6 @@ final class AgentIntentsTests: XCTestCase {
 
     // MARK: Same path as the card
 
-    /// What the intent runs: the card's actions. Change writes through `AppSetting.write`, and Undo
-    /// puts the old value back.
     func testChangeAndUndoUseTheCardActions() async throws {
         let defaults = UserDefaults(suiteName: "AgentIntentsTests.\(UUID().uuidString)")!
         let setting = AppSetting.appearance

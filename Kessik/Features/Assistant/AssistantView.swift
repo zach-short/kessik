@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Screens the Chat tab pushes over its chat.
 enum AssistantRoute: Hashable {
     case chat(ChatTarget)
     case jobs
@@ -8,8 +7,6 @@ enum AssistantRoute: Hashable {
     case facts
     case deleted
 
-    /// A page with its own text field, or an earlier chat (item 127), which takes no send: the
-    /// shell's chat box steps aside while it is on top.
     var hidesSharedBox: Bool {
         switch self {
         case .drafts, .facts, .chat: true
@@ -19,7 +16,6 @@ enum AssistantRoute: Hashable {
 }
 
 extension AssistantRoute {
-    /// The kind of page a route pushes, without its value, so the registry can list them all.
     enum Page: String, CaseIterable {
         case chat, jobs, drafts, facts, deleted
 
@@ -33,7 +29,6 @@ extension AssistantRoute {
             case .drafts: .covered(by: "drafts")
             case .facts: .covered(by: "about-me")
             case .deleted:
-                // Chats have no archive (answer 5): "archived chats" means this page.
                 .entry(.place("chat.deleted", "Recently deleted",
                               "Deleted chats, kept on the Mac for 30 days. Chats have no archive: archived chats are here",
                               symbol: "trash", path: "Menu > Recently deleted", target: .chatPage(.deleted)))
@@ -65,8 +60,6 @@ struct AssistantView: View {
     @Environment(ChatList.self) private var chats
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
 
-    /// Aims the pending message at the chat on screen. A message that no screen takes goes back
-    /// into the box a moment later.
     private func handOff(_ id: UUID) {
         outbox.route(to: chats.state.aimSend(activeMac: store.activeMac?.id))
         Task {
@@ -79,7 +72,6 @@ struct AssistantView: View {
         @Bindable var chats = chats
         NavigationStack(path: $chats.state.path) {
             ChatView(target: chats.state.shown, root: true)
-                // A new chat on screen is a new screen, so nothing of the old one stays.
                 .id(chats.state.shown.instance)
                 .shellPagePushed(!chats.state.path.isEmpty)
                 .navigationDestination(for: AssistantRoute.self) { route in
@@ -96,16 +88,13 @@ struct AssistantView: View {
             if chats.state.shown.mac != store.activeMac?.id, !chats.state.touched {
                 chats.state = ChatTabState(mac: store.activeMac?.id)
             }
-            // A send made before this page was drawn (from another tab) is handed off now.
             if let now = outbox.pending, now.target == nil { handOff(now.id) }
             await chats.refresh(mac: store.activeMac, assistant: assistant, link: link, user: user)
         }
-        // A message from the shell's chat box goes to the chat on screen. Nothing else takes it.
         .onChange(of: outbox.pending) { _, now in
             if let now, now.target == nil { handOff(now.id) }
         }
         .onChange(of: chats.state.path) { _, now in outbox.boxHidden = now.last?.hidesSharedBox ?? false }
-        // A chat belongs to one Mac: another Mac shows a new chat and its own chats.
         .onChange(of: AssistantListAccount(store.activeMac, user)) { _, now in
             chats.state.newChat(mac: now.id)
             Task { await chats.refresh(mac: store.activeMac, assistant: assistant, link: link, user: user) }
@@ -129,7 +118,6 @@ struct AssistantView: View {
 struct ConversationRow: View {
     var conv: Assistant.Conversation
     var chevron = true
-    /// The time shown on the right: when the chat changed, or when it was deleted.
     var time: String?
 
     var body: some View {
@@ -164,7 +152,6 @@ struct ConversationRow: View {
 }
 
 extension View {
-    /// A List row that keeps the view's own look: no inset, no background, no separator.
     func plainRow() -> some View {
         listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.l, bottom: Theme.Space.s, trailing: Theme.Space.l))
             .listRowBackground(Color.clear)

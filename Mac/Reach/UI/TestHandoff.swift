@@ -21,7 +21,6 @@ final class TestHandoff {
             guard Diagnosis.topics.contains(topic), destination == nil || destination?.chat == true else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            // A standby receives nothing until an explicit click. Never pass the source or request.
             let fields = [topic.code, destination?.rawValue ?? "guide", brief ? "brief" : "full"]
             onReady = ready
             if standby {

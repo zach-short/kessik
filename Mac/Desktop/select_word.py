@@ -5,7 +5,6 @@ import time
 
 
 def choose_topic(scores):
-    # A single clear positive is required. Never assign remaining titles by elimination.
     choices = sorted(scores, key=scores.get, reverse=True)
     if len(choices) < 2 or scores[choices[0]] <= 0 or scores[choices[0]] - scores[choices[1]] < 1.5:
         return "STOP"
@@ -26,7 +25,6 @@ def rank_topic(model, processor, topic, titles):
             {"role": "user", "content": f"Is {title} directly related to the topic of {topic}?"}
         ], tokenize=False, add_generation_prompt=True)
         tokens.append(tok.encode(prompt, add_special_tokens=False))
-    # Only the final real token contributes. The right padding is outside its causal context.
     width = max(map(len, tokens))
     batch = mx.array([row + [0] * (width - len(row)) for row in tokens])
     yes, = tok.encode("Yes", add_special_tokens=False)

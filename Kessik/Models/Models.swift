@@ -7,7 +7,6 @@ struct Host: Identifiable, Codable, Hashable {
         case online, unreachable, unknown
     }
 
-    /// Which task host protocol this Mac uses. Nil defaults to `.bridge` for backward compatibility.
     enum Kind: String, Codable, CaseIterable, Hashable {
         case bridge
         case desk
@@ -27,49 +26,35 @@ struct Host: Identifiable, Codable, Hashable {
     var username: String
     var lastConnected: Date?
     var status: Status = .unknown
-    /// Logged in to first, to reach the Mac through it. Nil connects straight to the Mac.
-    /// Optional, so Macs saved before jump hosts still decode.
     var jump: JumpHost?
-    /// Terminal colors for this Mac, by palette id. Nil uses the palette from Settings. Older
-    /// builds saved no such key, and a missing key decodes as nil.
     var paletteID: String?
-    /// Run in place of `claude --remote-control` when New session starts tmux, such as `codex`.
-    /// Nil or blank keeps the default. Older builds saved no such key, and a missing key decodes as nil.
     var startCommand: String?
-    /// Host kind for assistant tasks. Older builds saved no such key, and a missing key decodes as nil.
     var kind: Kind?
-    /// Optional command path for `kessik-phone` on a Kessik Desk Mac. Nil or blank uses `kessik-phone`.
     var deskProgram: String?
 
     var address: String { port == 22 ? "\(username)@\(hostname)" : "\(username)@\(hostname):\(port)" }
 
-    /// No Mac set yet. The Sessions tab asks for one in Settings.
     static let unset = Host(name: "Mac", hostname: "", username: "")
 
     var isSet: Bool { !hostname.isEmpty && !username.isEmpty }
     var effectiveKind: Kind { kind ?? .bridge }
     var isDesk: Bool { effectiveKind == .desk }
 
-    /// The start command when one is set, trimmed. Nil runs Claude Code with Remote Control.
     var customStartCommand: String? {
         let command = startCommand?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return command.isEmpty ? nil : command
     }
 
-    /// The `kessik-phone` program override when set, trimmed. Nil uses `kessik-phone`.
     var customDeskProgram: String? {
         let program = deskProgram?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return program.isEmpty ? nil : program
     }
 
-    /// Same login target: the Keychain password and host key belong to it.
     func sameLogin(as other: Host) -> Bool {
         hostname == other.hostname && port == other.port && username == other.username
     }
 }
 
-/// The saved Macs and the active one, which the Sessions tab and its terminals use. A plain value,
-/// so the rules test without the app. `SavedMacs` stores it.
 struct MacList: Equatable {
     private(set) var macs: [Host]
     private(set) var activeID: UUID?
@@ -82,7 +67,6 @@ struct MacList: Equatable {
 
     var active: Host? { macs.first { $0.id == activeID } }
 
-    /// Replaces the Mac with the same id, or adds it at the end. The first Mac becomes the active one.
     mutating func save(_ host: Host) {
         if let index = macs.firstIndex(where: { $0.id == host.id }) {
             macs[index] = host
@@ -97,18 +81,15 @@ struct MacList: Equatable {
         settle()
     }
 
-    /// Does nothing for an id that is not in the list.
     mutating func setActive(_ id: UUID) {
         guard macs.contains(where: { $0.id == id }) else { return }
         activeID = id
     }
 
-    /// Another saved Mac logs in to the same target, so the Keychain password and host key are still in use.
     func sharesLogin(with host: Host) -> Bool {
         macs.contains { $0.id != host.id && $0.sameLogin(as: host) }
     }
 
-    /// Keeps the active id on a saved Mac. When the active Mac goes, the first one left takes its place.
     private mutating func settle() {
         if !macs.contains(where: { $0.id == activeID }) {
             activeID = macs.first?.id
@@ -116,8 +97,6 @@ struct MacList: Equatable {
     }
 }
 
-/// Keeps the Mac list in UserDefaults. Passwords stay in the Keychain, keyed by login target, so the
-/// list holds no secrets.
 struct SavedMacs {
     static let listKey = "savedMacs"
     static let activeKey = "activeMac"
@@ -152,8 +131,6 @@ struct SavedMacs {
         }
     }
 
-    /// The Mac from `savedMac` becomes the first and active entry. Before Settings had a Mac section,
-    /// the Sessions connect card kept a typed address instead.
     private func migrate() -> MacList {
         var list = MacList()
         if let data = defaults.data(forKey: Self.legacyKey), let host = try? JSONDecoder().decode(Host.self, from: data) {
@@ -167,13 +144,11 @@ struct SavedMacs {
     }
 }
 
-/// The active Mac, for code that uses one Mac. See `SavedMacs` for the whole list.
 enum SavedMac {
     static func load() -> Host? {
         SavedMacs().load().active
     }
 
-    /// Adds the Mac, or replaces the saved Mac with its id, and makes it the active one.
     static func save(_ host: Host) {
         let saved = SavedMacs()
         var list = saved.load()
@@ -184,7 +159,6 @@ enum SavedMac {
 }
 
 extension Host {
-    /// Parses `user@host` or `user@host:port` from the command bar.
     init?(quickConnect text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         let parts = trimmed.split(separator: "@", maxSplits: 1)
@@ -199,17 +173,12 @@ extension Host {
     }
 }
 
-/// A tmux session on the Mac, as reported by `tmux ls`.
-/// A session that was archived: ended on the Mac, with what it needs to come back.
 struct ArchivedSession: Decodable, Identifiable, Hashable {
     var id: String { "\(archivedAt)-\(name)" }
     var name: String
     var path: String
-    /// Claude Code's own session id, for `claude --resume`. Empty when the pane was not Claude.
     var sessionId: String
-    /// "assistant" for a job the assistant started, "you" for any other session.
     var origin: String
-    /// Seconds since 1970.
     var archivedAt: Int
 
     var fromAssistant: Bool { origin == "assistant" }
@@ -223,22 +192,17 @@ struct TmuxSession: Identifiable, Hashable {
     var windows: Int
     var attached: Bool
     var created: Date
-    /// What the session is doing, from `SessionStateReader`. Unknown for a plain `tmux ls`.
     var status: SessionStatus = .unknown
 }
 
 @Observable
 final class AppStore {
-    /// The saved Macs. Change them through `saveMac`, `useMac` and `removeMac`, which store each change.
     private(set) var macs: MacList
     var sessions: [TmuxSession]
-    /// Kept grouped by kind, in the order Settings shows them. The app root saves each change.
     var snippets: [Snippet]
-    /// Nil in previews, which keep their Macs in memory.
     private let savedMacs: SavedMacs?
 
     var hosts: [Host] { macs.macs }
-    /// The Mac the Sessions tab and its terminals use.
     var activeMac: Host? { macs.active }
 
     init(hosts: [Host] = [], sessions: [TmuxSession] = [], snippets: [Snippet] = SavedSnippets.defaults,
@@ -249,19 +213,16 @@ final class AppStore {
         self.savedMacs = savedMacs
     }
 
-    /// The Macs from Settings, or none on a fresh install. Sessions come from the Mac.
     convenience init() {
         self.init(sessions: [], snippets: SavedSnippets.load(), savedMacs: SavedMacs())
     }
 
-    /// Adds a Mac or edits one. `activate` makes it the Mac the Sessions tab uses.
     func saveMac(_ host: Host, activate: Bool) {
         let old = hosts.first { $0.id == host.id }
         changeMacs {
             $0.save(host)
             if activate { $0.setActive(host.id) }
         }
-        // A jump host this Mac no longer uses keeps no password, unless another Mac still logs in to it.
         if let oldJump = old?.jump?.login, host.jump.map({ !$0.login.sameLogin(as: oldJump) }) ?? true,
            !macs.macs.contains(where: { $0.sameLogin(as: oldJump) || $0.jump?.login.sameLogin(as: oldJump) == true }) {
             SavedPassword.remove(for: oldJump)
@@ -272,7 +233,6 @@ final class AppStore {
         changeMacs { $0.setActive(host.id) }
     }
 
-    /// Also forgets the Mac's saved password, unless another saved Mac logs in to the same target.
     func removeMac(_ host: Host) {
         changeMacs { $0.remove(host.id) }
         if !macs.sharesLogin(with: host), !macs.jumpsThrough(host) {
@@ -283,7 +243,6 @@ final class AppStore {
         }
     }
 
-    /// The session list belongs to the active Mac, so it empties when the active login changes.
     private func changeMacs(_ change: (inout MacList) -> Void) {
         let before = macs.active
         change(&macs)
@@ -296,7 +255,6 @@ final class AppStore {
         snippets.filter { $0.kind == kind }
     }
 
-    /// Adds a new snippet at the end of its kind, or replaces the one with the same id.
     func save(_ snippet: Snippet) {
         if let index = snippets.firstIndex(where: { $0.id == snippet.id }) {
             snippets[index] = snippet
@@ -310,7 +268,6 @@ final class AppStore {
         snippets.removeAll { $0.id == snippet.id }
     }
 
-    /// Moves within one kind. `source` and `destination` index into `snippets(kind)`.
     func move(_ kind: Snippet.Kind, from source: IndexSet, to destination: Int) {
         var moved = snippets(kind)
         moved.move(fromOffsets: source, toOffset: destination)

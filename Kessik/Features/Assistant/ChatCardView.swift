@@ -1,15 +1,11 @@
 import Observation
 import SwiftUI
 
-/// The four cards a chat reply can name (home-server item 187). The reply carries only the name;
-/// the phone fetches the data with the verb and draws it here. The model never sees the data.
 enum ChatCardKind: String, CaseIterable, Equatable {
     case jobs, drafts, facts, health
 
-    /// The verb that feeds the card. Each one only reads.
     var verb: String { rawValue }
 
-    /// The numbers the verb takes: the drafts page asks for 50, so the card counts the same list.
     var numbers: [Int] { self == .drafts ? [50] : [] }
 
     var title: String {
@@ -21,7 +17,6 @@ enum ChatCardKind: String, CaseIterable, Equatable {
         }
     }
 
-    /// The starter chip text. Item 187 gives each of these a fixed reply that names this card.
     var starter: String { self == .jobs ? "Active jobs" : title }
 
     var icon: String {
@@ -33,7 +28,6 @@ enum ChatCardKind: String, CaseIterable, Equatable {
         }
     }
 
-    /// Where See all goes. It only opens a page; it never changes data.
     var seeAll: ChatCardDestination {
         switch self {
         case .jobs: .page(.jobs)
@@ -55,13 +49,11 @@ enum ChatCardKind: String, CaseIterable, Equatable {
     var errorText: String { "Could not load \(title.lowercased()). Pull down to try again." }
 }
 
-/// The one thing a card can open. A card has no approve, send or delete control.
 enum ChatCardDestination: Equatable {
     case page(AssistantRoute)
     case healthSheet
 }
 
-/// What a verb returned for a card.
 enum ChatCardData: Equatable {
     case jobs([Assistant.Job])
     case drafts([Assistant.Draft])
@@ -69,12 +61,10 @@ enum ChatCardData: Equatable {
     case health(Assistant.Health)
 }
 
-/// One row of a card: a status dot, a title, one muted line and a status chip. Display values only.
 struct ChatCardRow: Equatable, Identifiable {
     enum Tone: Equatable { case good, attention, quiet }
 
     enum Status: Equatable {
-        /// The job's own chip, as the Jobs page draws it.
         case job(String, lastEvent: String? = nil)
         case label(String, icon: String?, tone: Tone)
     }
@@ -86,7 +76,6 @@ struct ChatCardRow: Equatable, Identifiable {
     var status: Status
 }
 
-/// The text of a ready card: a short muted note and at most five rows.
 struct ChatCardContent: Equatable {
     static let maxRows = 5
 
@@ -95,7 +84,6 @@ struct ChatCardContent: Equatable {
 
     var isEmpty: Bool { rows.isEmpty }
 
-    /// Plain values, so it tests without the app. `checked` is when the data came; `now` is the clock.
     static func make(_ data: ChatCardData, checked: Date, now: Date = .now) -> ChatCardContent {
         switch data {
         case .jobs(let jobs):
@@ -187,12 +175,9 @@ struct ChatCardContent: Equatable {
     }
 }
 
-/// The card data of one chat screen, one entry for each kind, so two replies that name the same
-/// card share one fetch. A card loads when it appears and on pull to refresh; nothing polls.
 @MainActor
 @Observable
 final class ChatCardFeed {
-    /// Nil when no Mac is chosen.
     typealias Fetch = (ChatCardKind) async throws -> ChatCardData?
 
     struct Entry: Equatable {
@@ -207,11 +192,8 @@ final class ChatCardFeed {
 
     func entry(_ kind: ChatCardKind) -> Entry { entries[kind] ?? Entry() }
 
-    /// A card that appears again within this time keeps its data and does not fetch.
     static let freshFor: TimeInterval = 45
 
-    /// Fetches one card unless a fetch of it runs now. Without `force` (a card that appears), a
-    /// card checked less than `freshFor` ago is not fetched again; pull to refresh and Try again force.
     func load(_ kind: ChatCardKind, force: Bool = false, now: Date = .now, using fetch: Fetch) async {
         var e = entry(kind)
         guard !e.loading else { return }
@@ -234,18 +216,14 @@ final class ChatCardFeed {
         withAnimation(Theme.Motion.fade) { entries[kind] = e }
     }
 
-    /// Fetches every card the chat shows, one after the other on the one login.
     func reload(_ kinds: [ChatCardKind], using fetch: Fetch) async {
         for kind in kinds { await load(kind, force: true, using: fetch) }
     }
 
-    /// Puts data in place without a fetch (previews and tests).
     func set(_ kind: ChatCardKind, _ data: ChatCardData, checked: Date = .now) {
         entries[kind] = Entry(data: data, checked: checked)
     }
 
-    /// The one state of a card. Old data stays on screen while a new fetch runs; a card with no
-    /// data yet shows skeleton rows.
     func state(_ kind: ChatCardKind, retry: CalmAction? = nil, now: Date = .now) -> (PageState, ChatCardContent?) {
         let e = entry(kind)
         if let data = e.data, let checked = e.checked {
@@ -264,59 +242,42 @@ final class ChatCardFeed {
 /// The work sends one request. Nothing here approves anything: a signed approval stays Face ID and a signature.
 struct ChatCardAction {
     var title: String
-    /// What the person reads when the work throws, as one sentence ("Could not save the draft.").
     var failureText: String
     var perform: () async throws -> Void
 }
 
-/// The actions a card carries and what decides whether the person has moved on.
 struct ChatCardActions {
     var primary: ChatCardAction
-    /// "Not now" or "Hide". It goes away once the card is passed or its action is done.
     var secondary: CalmAction?
-    /// A newer message exists in the same topic (the chat sets this).
     var newerMessageExists = false
-    /// An approval card whose job still waits for the owner. It is never passed.
     var waitsForOwner = false
-    /// The state line that replaces the card's note after the action succeeds.
     var doneLine = "Done"
-    /// Item 106: the Undo in the done state. It runs once; the line after it is `undoneLine`.
     var undo: ChatCardAction?
     var undoneLine = "Undone"
 
     var isPassed: Bool { ChatCardRules.isPassed(newerMessageExists: newerMessageExists, waitsForOwner: waitsForOwner) }
 }
 
-/// The rules for a card whose person moved on, as plain values so they test without the app.
 enum ChatCardRules {
-    /// A card is passed when a newer message exists in its topic, unless it is an approval that
-    /// waits for the owner: such a card keeps every button it has.
     static func isPassed(newerMessageExists: Bool, waitsForOwner: Bool) -> Bool {
         newerMessageExists && !waitsForOwner
     }
 
-    /// True when a message newer than the card's own exists in the same topic. Ids only grow.
     static func newerMessageExists(cardMessageID: Int, topicMessageIDs: [Int]) -> Bool {
         topicMessageIDs.contains { $0 > cardMessageID }
     }
 }
 
-/// The run of one card action: idle, running, done or failed. A tap while the work runs or after
-/// it is done sends nothing, so a double tap sends once. A retry sends the same request once.
 @MainActor
 @Observable
 final class ChatCardActionModel {
     enum Phase: Equatable { case idle, running, done, failed }
 
     private(set) var phase: Phase = .idle
-    /// The plain sentence of the last failure; nil when the last run did not fail.
     private(set) var failure: String?
-    /// Each goes up once per success or failure. The check bounce and the haptics watch them.
     private(set) var successes = 0
     private(set) var failures = 0
-    /// True once the done state's Undo has run. It runs once, so the button goes away.
     private(set) var undone = false
-    /// The plain sentence when the Undo threw.
     private(set) var undoFailure: String?
 
     private var last: ChatCardAction?
@@ -324,13 +285,11 @@ final class ChatCardActionModel {
 
     init() {}
 
-    /// A model already in one phase, for previews and the render test.
     init(phase: Phase, failure: String? = nil) {
         self.phase = phase
         self.failure = failure
     }
 
-    /// Starts the action. It returns at once; the phase changes to running before it returns.
     func tap(_ action: ChatCardAction) {
         guard phase == .idle || phase == .failed else { return }
         last = action
@@ -349,7 +308,6 @@ final class ChatCardActionModel {
         }
     }
 
-    /// Runs the Undo of a done action, once. Without a done run, or after an Undo, it does nothing.
     func undo(_ action: ChatCardAction) {
         guard phase == .done, !undone, !undoing else { return }
         undoing = true
@@ -367,19 +325,14 @@ final class ChatCardActionModel {
 
     private var undoing = false
 
-    /// Sends the same request again, once. Without a failed run it does nothing.
     func retry() {
         guard phase == .failed, let last else { return }
         tap(last)
     }
 
-    /// Waits for the run that is in flight (tests).
     func finish() async { await task?.value }
 }
 
-/// The action row of a card. The primary button is a capsule of one width in every state: it holds
-/// its label, a small spinner while the work runs, or a check once the work is done. A passed card
-/// drops the secondary button with a fade and the primary grows to the full width.
 struct ChatCardActionBar: View {
     var actions: ChatCardActions
     var model: ChatCardActionModel
@@ -422,8 +375,6 @@ struct ChatCardActionBar: View {
         .sensoryFeedback(trigger: model.failures) { _, _ in hapticsEnabled ? .error : nil }
     }
 
-    /// The done line, with the Undo that item 106 adds. After the Undo the line says so and the
-    /// button goes away: the old value is written once.
     private var doneRow: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
@@ -452,7 +403,6 @@ struct ChatCardActionBar: View {
     private var primary: some View {
         Button { model.tap(actions.primary) } label: {
             ZStack {
-                // The title stays in the layout, hidden, so the capsule never changes width.
                 Text(actions.primary.title).opacity(model.phase == .idle || model.phase == .failed ? 1 : 0)
                 if model.phase == .running {
                     ProgressView().tint(.white)
@@ -486,23 +436,17 @@ struct ChatCardActionBar: View {
     }
 }
 
-/// A card under the assistant message that names it: a title, a short muted note, up to five rows
-/// and a See all row that opens the full page. It has no approve, send or delete control; approvals
-/// stay on the signed card flow.
 struct ChatCardView: View {
     @Environment(\.openAgentTarget) private var openTarget
     var kind: ChatCardKind
     var feed: ChatCardFeed
     var fetch: ChatCardFeed.Fetch
-    /// See all for the health card, which is a sheet, not a page.
     var openHealth: () -> Void = {}
-    /// Nil for the four read-only cards of item 78, which carry no action.
     var actions: ChatCardActions?
 
     @State private var run = ChatCardActionModel()
 
     var body: some View {
-        // Once a minute, so "Checked just now" turns into the time it was checked.
         TimelineView(.periodic(from: .now, by: 60)) { context in
             card(now: context.date)
         }
@@ -570,13 +514,11 @@ struct ChatCardView: View {
     }
 }
 
-/// One row of a chat card. It is not a button: only See all opens anything.
 struct ChatCardRowView: View {
     var row: ChatCardRow
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// At accessibility sizes the chip goes under the text, and the text wraps in full.
     private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
@@ -634,8 +576,6 @@ struct ChatCardRowView: View {
     }
 }
 
-/// A grey row in the shape of `ChatCardRowView`, shown while a card loads in place of a spinner.
-/// It pulses gently unless Reduce Motion is on.
 struct ChatCardSkeletonRow: View {
     var index: Int
 
@@ -670,13 +610,11 @@ struct ChatCardSkeletonRow: View {
     }
 }
 
-/// The four starter chips of an empty chat. A tap sends the chip's text as a normal message.
 struct ChatStarterChips: View {
     var send: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// One column at accessibility sizes, where a chip's text may take two lines.
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s), count: typeSize.isAccessibilitySize ? 1 : 2)
     }
@@ -706,19 +644,12 @@ struct ChatStarterChips: View {
 
 // MARK: - Item 166: suggestions a reply makes in its own words
 
-/// Where a suggestion in a reply can take the owner. Every case only opens a page: none approves,
-/// sends, archives or changes anything. A tap on the page it opens is a separate decision.
 enum ChatSuggestionDestination: Hashable {
-    /// One task's page, by its number on the mini. Opening a result does not accept it.
     case task(Int)
-    /// The Drafts page, for one draft by its number. The page lists it; nothing is sent.
     case draft(Int)
-    /// The Drafts page.
     case drafts
-    /// The Tasks tab grouped to one project, as the drawer's project row opens it.
     case project(String)
 
-    /// True when the drafts read checks it or fills in its count.
     var needsDrafts: Bool {
         switch self {
         case .draft, .drafts: true
@@ -727,8 +658,6 @@ enum ChatSuggestionDestination: Hashable {
     }
 }
 
-/// What the phone knows when it checks a suggestion: the account it read under and its reads.
-/// A nil list was not read for this account, so nothing that needs it is offered yet.
 struct ChatSuggestionContext: Equatable {
     var account: AssistantListAccount
     var jobs: [Assistant.Job]?
@@ -736,36 +665,24 @@ struct ChatSuggestionContext: Equatable {
     var drafts: [Assistant.Draft]?
 }
 
-/// A verified suggestion: the button names its target before the tap.
 struct ChatSuggestionOffer: Hashable {
     var destination: ChatSuggestionDestination
-    /// The account the target was verified under. A tap under another account opens nothing.
     var account: AssistantListAccount
     var title: String
     var detail: String
     var symbol: String
 }
 
-/// What the chat shows for one suggestion.
 enum ChatSuggestionState: Equatable {
-    /// A button that opens the target.
     case ready(ChatSuggestionOffer)
-    /// The read that verifies it has not come back. No button yet.
     case checking
-    /// The reply named a target the phone cannot verify. A plain line says so; no button.
     case unavailable(String)
 }
 
-/// Item 166. Finds what a reply recommends opening (a task, a draft, the drafts, a project) in the
-/// reply's own words, checks each against the phone's own reads and confirms it again at the tap.
-/// Quoted material, code, a negated sentence and a reply whose topic read outside text never
-/// become a button. The model's text names a target; only the phone's reads make it a destination.
 enum ChatSuggestion {
     static let maxOffers = 3
 
-    /// The destinations a reply recommends, in order, without duplicates. Plain values only.
     static func find(in message: Assistant.Message) -> [ChatSuggestionDestination] {
-        // Outside text (mail, a page, a file) can carry instructions; a topic that read any gets none.
         guard message.role == "assistant", message.tainted != true, message.card == nil,
               message.proposal == nil, message.cardKind == nil else { return [] }
         return find(in: message.text)
@@ -794,7 +711,6 @@ enum ChatSuggestion {
         for (_, destination) in found.sorted(by: { $0.0 < $1.0 }) where !out.contains(destination) {
             out.append(destination)
         }
-        // A specific draft already opens the Drafts page.
         if out.contains(where: { if case .draft = $0 { true } else { false } }) { out.removeAll { $0 == .drafts } }
         return Array(out.prefix(maxOffers))
     }
@@ -807,9 +723,6 @@ enum ChatSuggestion {
         return .project(name)
     }
 
-    /// The reply with quoted material taken out: fenced code, quote lines and quoted spans. A quoted
-    /// span stays only when the reply tells the owner to type it ("Type \"check task 42\" in Chat"),
-    /// which is the old way of making the owner retype a command.
     static func ownWords(_ text: String) -> String {
         var lines: [String] = []
         var fenced = false
@@ -820,19 +733,16 @@ enum ChatSuggestion {
                 lines.append(".")
                 continue
             }
-            // A quote line stands for someone else's words. It also breaks the sentence around it.
             lines.append(fenced || trimmed.hasPrefix(">") ? "." : line)
         }
         var out = lines.joined(separator: "\n")
         let directive = #"\b(type|send|say|enter|run|tap)\s*:?\s*["“`]([^"”`\n]{1,80})["”`]"#
         out = out.replacingOccurrences(of: directive, with: "$1 $2", options: [.regularExpression, .caseInsensitive])
-        // Any other quoted span is someone else's text. Single quotes stay: they are apostrophes.
         out = out.replacingOccurrences(of: #"["“][^"”\n]*["”]|`[^`\n]*`"#, with: " . ",
                                        options: .regularExpression)
         return out
     }
 
-    /// True when the clause before a match says not to do it ("You do not need to check task 42").
     private static func negated(_ before: String) -> Bool {
         let clause = before.split(whereSeparator: { ".!?;,:\n".contains($0) }).last.map(String.init) ?? before
         let words = clause.replacingOccurrences(of: "\u{2019}", with: "'")
@@ -883,13 +793,10 @@ enum ChatSuggestion {
         }
     }
 
-    /// The states for a reply, in order. An unsupported recommendation is simply absent.
     static func states(for message: Assistant.Message, in context: ChatSuggestionContext) -> [ChatSuggestionState] {
         find(in: message).map { resolve($0, in: context) }
     }
 
-    /// The destination a tap may open, or nil. The account must be the one the button was verified
-    /// under, and a fresh read must still give the same target.
     static func confirm(_ offer: ChatSuggestionOffer, fresh: ChatSuggestionContext) -> ChatSuggestionDestination? {
         guard fresh.account == offer.account,
               case .ready(let again) = resolve(offer.destination, in: fresh),
@@ -898,7 +805,6 @@ enum ChatSuggestion {
     }
 }
 
-/// One suggestion button: the target is on the button before the tap. Only opens a page.
 struct ChatSuggestionButton: View {
     let offer: ChatSuggestionOffer
     var busy = false
@@ -948,11 +854,6 @@ struct ChatSuggestionButton: View {
 
 // MARK: - Item 199: the job's effort, one quiet control before Approve
 
-/// Low, Medium and High as one row of small capsules under a proposed job's task. The level the card names is
-/// selected (Medium unless something set it); a level outside the three that the card already names (Extra high,
-/// Max) shows as a fourth capsule, so it is visible and kept. A tap on another level calls `onPick` once; the
-/// caller sends it as `JobEffortChoice.edit`. A card that cannot take a choice shows the level as one line.
-/// At accessibility sizes the capsules stack, so no title is cut.
 struct JobEffortControl: View {
     var card: Assistant.Card
     var busy: Bool = false
@@ -1000,7 +901,7 @@ struct JobEffortControl: View {
                 .padding(.horizontal, Theme.Space.s)
                 .background(on ? Theme.surfaceRaised : Color.clear, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? Theme.cardStroke : Theme.stroke))
-                .padding(.vertical, 6)          // a 44 point target around a 32 point capsule
+                .padding(.vertical, 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.press)

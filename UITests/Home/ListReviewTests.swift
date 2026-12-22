@@ -58,7 +58,6 @@ final class ListReviewTests: XCTestCase {
                 && !label("Sent as good.").exists
         }
 
-        // Keep the drag inside the review sheet, above the software keyboard.
         func reveal(_ element: XCUIElement) -> Bool {
             for _ in 0..<3 {
                 if element.exists && element.isHittable { return true }
@@ -86,7 +85,6 @@ final class ListReviewTests: XCTestCase {
         let wrong = app.switches["The class was wrong"].firstMatch
         let classOK = wrong.exists && wrong.value as? String == "0"
         XCTAssertTrue(classOK, "Expected the wrong-class switch off")
-        // The vertical field can appear as a text view. Keep the query stable as the hint disappears.
         let fields = app.descendants(matching: .any).matching(NSPredicate(
             format: "(elementType == %d OR elementType == %d) AND label != %@ AND placeholderValue != %@",
             XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue, "Message", "Message"))

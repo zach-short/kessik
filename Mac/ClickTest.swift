@@ -14,7 +14,6 @@ struct ClickScore {
     var hits: Int { times.count }
 }
 
-/// Only the scorer knows the sequence. The agent receives a fresh raster of color samples.
 @MainActor final class ClickBoard: NSView {
     private var state: UInt64 = 0
     private var target = -1

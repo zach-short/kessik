@@ -1,7 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
 
-/// Also runs after WalkTests when measuring a full walk plus diagnosis.
 @MainActor
 final class ZZChatEndTests: XCTestCase {
     func testLastMessage() throws {

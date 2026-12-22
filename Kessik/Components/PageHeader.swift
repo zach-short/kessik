@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// How a `PageHeader` draws its title. Large titles are only for tab roots (item 84, finding N3):
-/// a sheet that shows a page asks for `.inline`, or for `.hidden` when the sheet's navigation bar
-/// already shows the title.
 enum PageHeaderTitle: Equatable {
     case large, inline, hidden
 
@@ -15,8 +12,6 @@ enum PageHeaderTitle: Equatable {
 
     var showsTitle: Bool { self != .hidden }
 
-    /// The space above the title. A sheet's own top inset and drag indicator sit above it, so an
-    /// inline header adds the most room and nothing at the top of the sheet is cut off.
     var topPadding: CGFloat {
         switch self {
         case .large: Theme.Space.s
@@ -27,13 +22,9 @@ enum PageHeaderTitle: Equatable {
 }
 
 extension EnvironmentValues {
-    /// How the page headers below draw their title. Tab pages keep the default, `.large`.
     @Entry var pageHeaderTitle: PageHeaderTitle = .large
 }
 
-/// The top of a page: a large title, then one plain sentence that states the page ("2 jobs run.
-/// One waits for you."). Status lives in that sentence, never in a dot, badge or banner beside
-/// the title. `trailing` holds a menu or a toolbar-style button, if the page needs one.
 struct PageHeader<Trailing: View>: View {
     @Environment(\.pageHeaderTitle) private var titleStyle
     var title: String
@@ -82,14 +73,11 @@ extension PageHeader where Trailing == EmptyView {
 }
 
 extension PageHeader {
-    /// A header whose sentence is the sentence of the page's one state.
     init(title: String, state: PageState, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.init(title: title, status: StatusSentence.text(state), trailing: trailing)
     }
 }
 
-/// The page sentence for a `PageState`, in the muted body style. It takes the place of state
-/// words such as "Failed" or "Not connected" next to a title.
 struct StatusSentence: View {
     var state: PageState
 

@@ -1,32 +1,22 @@
 import Foundation
 
-/// A terminal color theme: text, background, cursor and the 16 ANSI colors, as hex strings.
-///
-/// How it meets the app theme: Default has a dark and a light set and follows the app theme,
-/// as the terminal did before palettes. Every other palette has one fixed look on all three app
-/// themes, so a light palette stays light on the dark app theme. The key bar and the rest of
-/// the app keep the app theme.
 struct TerminalPalette: Identifiable, Equatable {
     struct Colors: Equatable {
         var foreground: String
         var background: String
         var cursor: String
-        /// Black, red, green, yellow, blue, magenta, cyan, white, then the bright eight.
         var ansi: [String]
     }
 
     let id: String
     let name: String
     let dark: Colors
-    /// Used on the light app theme. Nil when the palette has one look.
     var light: Colors? = nil
 
     func colors(dark isDark: Bool) -> Colors {
         isDark ? dark : (light ?? dark)
     }
 
-    /// The stored id's palette, built in or imported, or Default when the id is unknown,
-    /// as it is after an imported palette is deleted.
     static func named(_ id: String, defaults: UserDefaults = .standard) -> TerminalPalette {
         if let builtIn = all.first(where: { $0.id == id }) { return builtIn }
         guard id.hasPrefix(CustomPalettes.idPrefix) else { return .standard }
@@ -35,9 +25,6 @@ struct TerminalPalette: Identifiable, Equatable {
 
     static let defaultID = "default"
 
-    /// The look before palettes. Text and background are `Theme.uiTerminalText` and
-    /// `Theme.uiBackground` rounded to 8 bits. The ANSI colors are SwiftTerm's own default
-    /// (`Color.terminalAppColors`). The cursor is the text color, as SwiftTerm draws it by default.
     static let standard = TerminalPalette(
         id: defaultID, name: "Default",
         dark: Colors(foreground: "#EBEBEB", background: "#0C0C0E", cursor: "#EBEBEB", ansi: terminalApp),
@@ -86,7 +73,6 @@ struct TerminalPalette: Identifiable, Equatable {
     ]
 }
 
-/// An 8-bit color parsed from "#RRGGBB" or "RRGGBB".
 struct RGB8: Equatable {
     var red: UInt8
     var green: UInt8

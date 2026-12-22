@@ -51,7 +51,6 @@ final class AXBroker: @unchecked Sendable {
         }
     }
 
-    // One client at a time. A fresh helper serves each connection.
     private func serve(_ client: Int32) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: helper)

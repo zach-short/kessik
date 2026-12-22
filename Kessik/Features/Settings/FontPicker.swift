@@ -1,8 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The mono fonts, each shown in its own face. A choice applies to open terminals at once.
-/// "Add font" copies monospaced TTF or OTF files from Files into the app.
 struct FontPicker: View {
     @AppStorage(SettingsKey.monoFont) private var family = MonoFont.defaultFamily
     @State private var imported = MonoFont.imported

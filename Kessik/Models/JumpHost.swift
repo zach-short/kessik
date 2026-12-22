@@ -1,7 +1,5 @@
 import Foundation
 
-/// A host the app logs in to first, to reach a Mac the phone cannot reach on its own, like
-/// `ssh -J`. The Mac's hostname is then the name the jump host uses for it.
 struct JumpHost: Codable, Hashable {
     var hostname: String
     var port: Int = 22
@@ -9,36 +7,30 @@ struct JumpHost: Codable, Hashable {
 
     var address: String { port == 22 ? "\(username)@\(hostname)" : "\(username)@\(hostname):\(port)" }
 
-    /// The jump host as a login target. Its saved password and host key belong to it, as a Mac's do.
     var login: Host { Host(name: hostname, hostname: hostname, port: port, username: username) }
 }
 
 extension MacList {
-    /// Another saved Mac uses the jump host login, so its Keychain password is still in use.
     func sharesJumpLogin(with host: Host) -> Bool {
         guard let jump = host.jump?.login else { return false }
         return macs.contains { $0.id != host.id && ($0.jump?.login.sameLogin(as: jump) == true || $0.sameLogin(as: jump)) }
     }
 
-    /// Another saved Mac uses `host`'s login as its jump host.
     func jumpsThrough(_ host: Host) -> Bool {
         macs.contains { $0.id != host.id && $0.jump?.login.sameLogin(as: host) == true }
     }
 }
 
-/// The jump host fields of the Mac form, as typed. An empty hostname means no jump host.
 struct JumpHostDraft: Equatable {
     enum Result: Equatable {
         case none
         case jump(JumpHost)
-        /// A field is not valid. The text says which.
         case problem(String)
     }
 
     var hostname = ""
     var port = ""
     var username = ""
-    /// Saved in the Keychain for the jump host on Save. Empty keeps the saved one.
     var password = ""
 
     init() {}
@@ -76,7 +68,6 @@ struct JumpHostDraft: Equatable {
         return nil
     }
 
-    /// The jump host to save, or nil for none or a field that is not valid.
     var jump: JumpHost? {
         if case .jump(let jump) = result { return jump }
         return nil

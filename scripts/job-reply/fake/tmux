@@ -1,12 +1,4 @@
 #!/bin/sh
-# A fake tmux for check-job-reply.sh. It plays one scenario folder ($FAKE_SCENARIO) and keeps its
-# state in $FAKE_STATE:
-#   list-panes    prints the scenario's panes file
-#   capture-pane  prints <phase>.screen, where the phase is start, then typed after send-keys -l,
-#                 enter after Enter, clear after BSpace; the Nth read in a phase prints
-#                 <phase>.N.screen instead when that file exists, so a screen can change between
-#                 two reads; a phase with no screen prints nothing and fails, as a dead pane does
-#   send-keys     writes its keys, after "-t <pane>", to the keys log and moves the phase
 case "$1" in
   list-panes)
     cat "$FAKE_SCENARIO/panes"

@@ -1,7 +1,5 @@
 import AppKit
 
-// A named window or project needs a pin. An app-only request can use macOS
-// cooperative activation without enumerating windows, titles, tabs or content.
 @MainActor
 struct ChromeSwitch {
     #if SWITCH_FIXTURE

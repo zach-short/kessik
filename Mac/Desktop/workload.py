@@ -51,7 +51,6 @@ EDITS = (
     Edit("command", "preview", "Format the command preview as inline code.", chr(96) + "preview" + chr(96), "inline code"),
 )
 
-# Identify an item by its meaning in the document. Never send the expected word.
 MARKS = (
     ("review", "Date", "the weekday of the design review", "Tuesday"),
     ("tester", "Owner", "the name of the person testing the import tool", "Riley"),

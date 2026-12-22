@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Lists the folders in ~/Developer/<owner>/ and ~/Projects on the Mac, newest first. Typing a path that starts with `~` or `/` uses it as is.
 struct FolderPicker: View {
     var link: MacLink
     var sessions: [TmuxSession]
@@ -102,7 +101,6 @@ struct FolderPicker: View {
         return projects.folders.filter { Tmux.tilde($0, home: projects.home).localizedCaseInsensitiveContains(q) }
     }
 
-    /// The query as an absolute path, when it looks like one.
     private var typedPath: String? {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard let home = projects?.home, q.hasPrefix("/") || q.hasPrefix("~") else { return nil }

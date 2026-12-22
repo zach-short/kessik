@@ -1,7 +1,6 @@
 #if DEBUG
 import SwiftUI
 
-/// A local, read-only walk through the recovery card. It never opens a bridge connection.
 struct RecoveryPreview: View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.dismiss) private var dismiss

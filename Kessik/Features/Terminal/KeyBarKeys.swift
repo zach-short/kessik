@@ -1,13 +1,8 @@
 import Foundation
 
-/// A key the user can put in the editable part of the key bar. Each one sends a fixed byte
-/// sequence, except Home and End, which follow the shell's cursor-key mode like the arrows.
 struct ExtraKey: Hashable, Identifiable {
-    /// Saved in UserDefaults. A symbol's id is the symbol itself.
     let id: String
-    /// Shown on the button.
     let title: String
-    /// Read by VoiceOver and shown in Settings.
     let label: String
     let normal: [UInt8]
     let app: [UInt8]
@@ -37,7 +32,6 @@ struct ExtraKey: Hashable, Identifiable {
         symbol("?", "Question mark"), symbol("^", "Caret"),
     ]
 
-    /// The same sequences SwiftTerm sends for these keys on a hardware keyboard.
     static let namedKeys: [ExtraKey] = [
         named("home", "home", "Home", [0x1b, 0x5b, 0x48], app: [0x1b, 0x4f, 0x48]),
         named("end", "end", "End", [0x1b, 0x5b, 0x46], app: [0x1b, 0x4f, 0x46]),
@@ -53,16 +47,12 @@ struct ExtraKey: Hashable, Identifiable {
     }
 }
 
-/// The ordered list of extra keys on the bar: defaults, load, save and validation.
 enum KeyBarKeys {
     static let defaultsKey = "keyBarKeys"
-    /// More keys than this make the bar a long scroll.
     static let maxCount = 16
-    /// The nine symbols the bar had before it was editable, in the same order.
     static let defaultIDs = ["|", "~", "/", "-", "`", "$", "&", "*", "\\"]
     static var defaults: [ExtraKey] { defaultIDs.compactMap(ExtraKey.with(id:)) }
 
-    /// Unknown ids and repeats are dropped and the list is capped. An empty result is nil.
     static func validated(_ ids: [String]) -> [ExtraKey]? {
         var seen = Set<String>()
         let keys = ids
@@ -72,13 +62,11 @@ enum KeyBarKeys {
         return keys.isEmpty ? nil : Array(keys)
     }
 
-    /// The saved list, or the defaults when nothing usable is saved.
     static func load(from store: UserDefaults = .standard) -> [ExtraKey] {
         guard let ids = store.object(forKey: defaultsKey) as? [String] else { return defaults }
         return validated(ids) ?? defaults
     }
 
-    /// An empty list is not saved, so the bar never loses its keys by mistake.
     static func save(_ keys: [ExtraKey], to store: UserDefaults = .standard) {
         guard let valid = validated(keys.map(\.id)) else { return }
         store.set(valid.map(\.id), forKey: defaultsKey)
@@ -92,6 +80,5 @@ enum KeyBarKeys {
 }
 
 extension Notification.Name {
-    /// Posted after the key list changes, so a key bar that is already open rebuilds its keys.
     static let keyBarKeysChanged = Notification.Name("keyBarKeysChanged")
 }

@@ -1,8 +1,6 @@
 import AppKit
 import ScreenCaptureKit
 
-/// Keep the active image and its recognition together. A late reply must never
-/// replace a more recent selection, including after Stop or a window close.
 @MainActor
 final class FindSession: ObservableObject {
     enum Phase: Equatable {

@@ -1,12 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Terminal colors picker, with imported palettes after the built-ins, and a link to import
-/// or delete them. The swatch comes from Settings so both lists draw palettes the same way.
 struct TerminalColorsPicker<Swatch: View>: View {
     @Binding var paletteID: String
     let swatch: (TerminalPalette.Colors) -> Swatch
-    /// Read so the picker updates when a palette is imported or deleted.
     @AppStorage(CustomPalettes.key) private var stored = Data()
     @Environment(\.colorScheme) private var colorScheme
 
@@ -33,7 +30,6 @@ struct TerminalColorsPicker<Swatch: View>: View {
     }
 }
 
-/// Imports `.itermcolors` themes from Files or from pasted text, and deletes them.
 private struct ImportedPalettesView<Swatch: View>: View {
     let swatch: (TerminalPalette.Colors) -> Swatch
     @AppStorage(CustomPalettes.key) private var stored = Data()
@@ -77,7 +73,6 @@ private struct ImportedPalettesView<Swatch: View>: View {
         }
     }
 
-    /// Any file can be picked, because iOS has no type for .itermcolors. `parse` rejects the rest.
     private func importFile(_ result: Result<URL, Error>) {
         do {
             let url = try result.get()
@@ -95,7 +90,6 @@ private struct ImportedPalettesView<Swatch: View>: View {
     }
 }
 
-/// A name and the text of an .itermcolors file, for themes copied from a web page.
 private struct PasteThemeForm: View {
     let onAdd: (String) -> Void
     @Environment(\.dismiss) private var dismiss

@@ -330,7 +330,6 @@ final class Desk: NSObject, ObservableObject {
                 message = unavailable
                 return
             }
-            // A structured child inherits Stop. Never read a replacement control on Use.
             async let worker = SelectedText.capture(pid, app, matching: previous)
             let sample = await worker
             guard id == generation, !Task.isCancelled else { return }
@@ -487,7 +486,6 @@ final class Desk: NSObject, ObservableObject {
         if pid != movieTarget { stopMovie() }
     }
 
-    // The reader may outlive cancellation. Only the current request can publish.
     func read(_ image: CGImage, _ app: Product, _ title: String,
               selected: Bool = false, followUp: String? = nil, owner: NSRunningApplication? = nil,
               decoder: @escaping @Sendable (CGImage) throws -> Reading = { try Reading.decode($0) }) {

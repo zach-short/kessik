@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The one notice: an icon, a message and an optional action. Use it for errors, warnings and
-/// hints in every tab, in place of a hand-built label in a card.
 struct Notice: View {
     enum Tone { case info, warning, error }
 

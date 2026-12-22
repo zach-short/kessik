@@ -22,14 +22,11 @@ final class AssistantLink {
     }
 
     private(set) var state: State = .idle
-    /// The admin user's home folder on the Mac, read over the Sessions login when the tab opens.
-    /// Job folders must be inside it.
     var macHome: String?
     @ObservationIgnored private var client: SSHClient?
     @ObservationIgnored private var connecting: Task<SSHClient, Error>?
     @ObservationIgnored private var forHost: Host?
 
-    /// The Mac from Settings with the assistant's user in place of the admin user.
     static func host(for mac: Host, user: String) -> Host {
         var host = mac
         host.username = user.trimmingCharacters(in: .whitespaces).isEmpty ? "agent" : user.trimmingCharacters(in: .whitespaces)
@@ -47,7 +44,6 @@ final class AssistantLink {
         Task { try? await old?.close() }
     }
 
-    /// Sends one request and decodes the reply. `T` is the reply's own fields; `ok` and `error` are checked here.
     func call<T: Decodable>(_ type: T.Type, to mac: Host, user: String, _ verb: String, _ numbers: [Int] = [],
                             payload: [String: Any]? = nil) async throws -> T {
         let line = try AssistantRequest.line(verb, numbers, payload: payload)
@@ -71,8 +67,6 @@ final class AssistantLink {
         return try Self.decode(type, from: output)
     }
 
-    /// Reads one JSON reply: `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. A login shell may
-    /// print lines first, so this reads the last line that starts with `{`.
     nonisolated static func decode<T: Decodable>(_ type: T.Type, from output: String) throws -> T {
         guard let line = output.split(separator: "\n").last(where: { $0.hasPrefix("{") }), let data = line.data(using: .utf8) else {
             throw Refused(message: "The Mac did not answer as the assistant. Run `make assistant-install` on the Mac.")
@@ -115,13 +109,11 @@ final class AssistantLink {
     }
 }
 
-/// The part of every reply that says whether the request worked.
 struct AssistantEnvelope: Decodable {
     var ok: Bool
     var error: String?
 }
 
-/// Replies, one per verb.
 enum AssistantReply {
     struct Ping: Decodable { var version: Int; var facts: Int; var repos: Int }
     struct Convs: Decodable { var convs: [Assistant.Conversation] }

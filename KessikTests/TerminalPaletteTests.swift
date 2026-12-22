@@ -45,8 +45,6 @@ final class TerminalPaletteTests: XCTestCase {
         XCTAssertEqual(TerminalPalette.named("gruvbox-dark").name, "Gruvbox Dark")
     }
 
-    /// Default must look as the terminal did before palettes: the Theme colors, SwiftTerm's own
-    /// ANSI colors, and a cursor in the text color.
     func testDefaultMatchesTheLookBeforePalettes() {
         for (isDark, style) in [(true, UIUserInterfaceStyle.dark), (false, .light)] {
             let traits = UITraitCollection(userInterfaceStyle: style)
@@ -89,7 +87,6 @@ final class TerminalPaletteTests: XCTestCase {
         guard let rgb = RGB8(hex: hex) else { return XCTFail("bad hex \(hex)", file: file, line: line) }
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        // An 8-bit hex value is at most half a step from the color it rounds.
         let tolerance = 0.5 / 255 + 0.0001
         XCTAssertEqual(Double(rgb.red) / 255, Double(red), accuracy: tolerance, hex, file: file, line: line)
         XCTAssertEqual(Double(rgb.green) / 255, Double(green), accuracy: tolerance, hex, file: file, line: line)
@@ -97,7 +94,6 @@ final class TerminalPaletteTests: XCTestCase {
     }
 }
 
-/// Records the SwiftTerm behavior that `apply` works around.
 final class SwiftTermBackgroundTests: XCTestCase {
     @MainActor
     func testNativeBackgroundDoesNotRepaintTheLayer() {

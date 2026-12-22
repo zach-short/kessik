@@ -1,6 +1,3 @@
-// Accessibility helper executable for Reach's MacAX backend.
-// Speaks JSON lines over stdin/stdout. Checks AXIsProcessTrusted() before every
-// AX operation and never triggers a system permission prompt.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -492,7 +489,6 @@ private final class AXServer {
                 }
             }
         }
-        // Fallback: post scroll wheel event targeted to the allowed app's PID.
         let dy: Int32 = dir == "down" ? Int32(-steps * 3) : (dir == "up" ? Int32(steps * 3) : 0)
         let dx: Int32 = dir == "right" ? Int32(-steps * 3) : (dir == "left" ? Int32(steps * 3) : 0)
         if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) {

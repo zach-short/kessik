@@ -5,8 +5,6 @@ import Foundation
 /// library, so the two sides cannot disagree about a line.
 public enum RemoteWire {
     public static let version = 1
-    /// Kessik Remote listens here on the Mac's loopback address only. The phone reaches it
-    /// through the SSH connection.
     public static let port = 47815
     /// Where Kessik Remote keeps its token, below the home folder on the Mac. The phone reads it
     /// over SSH and sends it first, so another program on the Mac cannot use the port.
@@ -29,13 +27,10 @@ public enum RemoteAction: String, Sendable, CaseIterable {
     case back, home, search, power, volumeUp, volumeDown, mute, playPause, next, previous
 }
 
-/// What the phone sends.
 public enum RemoteCommand: Equatable, Sendable {
     case auth(String)
-    /// Pointer movement in points.
     case move(dx: Double, dy: Double)
     case button(RemoteButton, RemotePress)
-    /// Scroll in pixels. Positive `dy` moves the content down, as the fingers do.
     case scroll(dx: Double, dy: Double)
     case key(RemoteKey)
     case text(String)
@@ -83,7 +78,6 @@ public enum RemoteCommand: Equatable, Sendable {
         }
     }
 
-    /// One decimal place is finer than a pointer needs and keeps the line short.
     private static func number(_ value: Double) -> String {
         String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
@@ -94,14 +88,9 @@ public enum RemoteCommand: Equatable, Sendable {
     }
 }
 
-/// What Kessik Remote sends back.
 public enum RemoteReply: Equatable, Sendable {
-    /// The token was right. `trusted` is false until the Mac user allows Kessik Remote under
-    /// Accessibility, and the Mac ignores input until then.
     case hello(version: Int, trusted: Bool)
-    /// The Accessibility permission changed while connected.
     case trusted(Bool)
-    /// The token was wrong. The Mac closes the connection.
     case denied
 
     public var line: String {
@@ -137,15 +126,12 @@ public enum RemoteReply: Equatable, Sendable {
     }
 }
 
-/// Collects bytes from a socket and gives back whole lines. Both sides read with it.
 public struct RemoteLineBuffer: Sendable {
-    /// A line longer than this is not one of ours, so the reader drops the connection.
     public static let limit = 64 * 1024
     private var pending = Data()
 
     public init() {}
 
-    /// The complete lines in `pending` plus `bytes`, or nil when a line passes the limit.
     public mutating func append(_ bytes: Data) -> [String]? {
         pending.append(bytes)
         var lines: [String] = []

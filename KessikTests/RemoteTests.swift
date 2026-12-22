@@ -80,7 +80,6 @@ final class RemoteTests: XCTestCase {
         XCTAssertGreaterThan(slow.dx, 1)
         XCTAssertLessThan(slow.dx, 2)
         XCTAssertGreaterThan(fast.dx / 20, slow.dx)
-        // The gain stops growing, so one wild sample cannot throw the pointer off the screen.
         XCTAssertEqual(TrackpadMotion.pointer(dx: 300, dy: 0).dx / 300, TrackpadMotion.pointer(dx: 30, dy: 0).dx / 30, accuracy: 0.0001)
         XCTAssertEqual(TrackpadMotion.pointer(dx: 0, dy: -4).dx, 0)
         XCTAssertLessThan(TrackpadMotion.pointer(dx: 0, dy: -4).dy, -4)

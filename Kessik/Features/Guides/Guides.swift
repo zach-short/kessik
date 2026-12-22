@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A how-to page: numbered steps, then fixes for the errors the app shows. Text is Markdown, so
-/// `code` and *emphasis* render.
 struct Guide: Identifiable, Hashable {
     let id: String
     var title: String
@@ -10,26 +8,18 @@ struct Guide: Identifiable, Hashable {
     var steps: [Step]
     var fixesTitle = "If it does not work"
     var fixes: [Fix] = []
-    /// The step flow that walks through this guide, if it has one. The guide then opens with a
-    /// button that starts it.
     var flow: Flow? = nil
 
-    /// The setup guides that are also step flows (design 6.3 and 7).
     enum Flow: Hashable {
-        /// The first-run flow: find the Mac, log in with a key, open Sessions.
         case firstRun
-        /// The connect guide: Is the Mac on, Remote Login, Find the Mac, user name.
         case connect
     }
 
     struct Step: Hashable {
         var title: String
         var text: String
-        /// Shown in a box with a copy button, for the user to run on the Mac.
         var command: String?
-        /// Adds a button that goes to this tab.
         var opens: AppTab?
-        /// Shown in place of the step number, for a guide that is not a sequence.
         var symbol: String?
     }
 
@@ -42,7 +32,6 @@ struct Guide: Identifiable, Hashable {
 extension Guide {
     static let all: [Guide] = [.setUp, .connectMac, .sshKey, .claudeSetup, .terminal]
 
-    /// The first-run flow as a guide, so it can run again from About > Guides.
     static let setUp = Guide(
         id: "set-up",
         title: "Set up Kessik",
@@ -208,7 +197,6 @@ extension Guide {
     )
 }
 
-/// One guide. `from` is the tab that shows it, so a step does not offer a button to that same tab.
 struct GuideView: View {
     var guide: Guide
     var from: AppTab
@@ -276,7 +264,6 @@ extension Guide.Flow: Identifiable {
     var id: Self { self }
 }
 
-/// A guide in a sheet, for tabs that have no navigation stack to push it on.
 struct GuideSheet: View {
     var guide: Guide
     var from: AppTab
@@ -343,8 +330,6 @@ private struct StepCard: View {
     }
 }
 
-/// A command to run on the Mac. Copy puts it on the clipboard, which Universal Clipboard can
-/// carry to the Mac.
 private struct CommandBox: View {
     var command: String
     @State private var copied = false

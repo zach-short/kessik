@@ -1,18 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// An action on a toast, such as Undo.
 struct ToastAction {
     var title: String
     var run: () -> Void
 }
 
-/// A short message that slides up above the bottom chrome.
 struct ToastMessage: Equatable, Identifiable {
     enum Tone: Equatable {
         case success, error
 
-        /// The haptic that goes with the tone.
         var feedback: SensoryFeedback {
             switch self {
             case .success: .success
@@ -25,10 +22,8 @@ struct ToastMessage: Equatable, Identifiable {
     var text: String
     var tone: Tone = .success
     var action: ToastAction?
-    /// Seconds on screen. Nil picks 3, or 5 when there is an action.
     var duration: TimeInterval?
 
-    /// Seconds the toast stays. VoiceOver users get twice as long.
     func seconds(voiceOver: Bool) -> TimeInterval {
         let base = duration ?? (action == nil ? 3 : 5)
         return voiceOver ? base * 2 : base
@@ -39,7 +34,6 @@ struct ToastMessage: Equatable, Identifiable {
     }
 }
 
-/// The one toast view.
 struct Toast: View {
     var message: ToastMessage
     var onAction: () -> Void = {}
@@ -102,7 +96,6 @@ private struct ToastModifier: ViewModifier {
 }
 
 extension View {
-    /// Shows `message` as a toast above the bottom chrome, then clears it.
     func toast(_ message: Binding<ToastMessage?>) -> some View {
         modifier(ToastModifier(message: message))
     }

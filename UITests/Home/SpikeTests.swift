@@ -1,15 +1,9 @@
 import XCTest
 import AVFoundation
 
-/// Measures the open claims of docs/design/ui-verification-2026-12-11.md (board row 146). Each
-/// result is one line in the test log that starts with `SPIKE`. These tests record numbers and
-/// pass for any answer. They fail when a measurement cannot be taken, and test 5 also fails when a
-/// launch argument passes the app lock.
 @MainActor
 final class SpikeTests: XCTestCase {
-    /// The Tasks tab with sample tasks: a page that scrolls, with the chat box under it.
     private let tasksPage = ["-assistantEnabled", "YES", "-KessikSampleTasks", "-KessikSampleOpenTasks"]
-    /// How far the minimized box is drawn lower: the bar height, plus the gap, plus its padding.
     private let drop: CGFloat = 58 + 8 + 4
 
     override func setUp() {
@@ -35,7 +29,6 @@ final class SpikeTests: XCTestCase {
         app.scrollPageDown()
         let after = settle(box)
         keepScreenshot("box-minimized")
-        // The minimized box makes room for the round tab, so its leading edge moves in.
         XCTAssertGreaterThan(after.minX, before.minX + 20, "The tab bar did not minimize")
         let roundTab = settle(app.buttons["Tasks"].firstMatch)
 
@@ -151,7 +144,6 @@ final class SpikeTests: XCTestCase {
         XCTAssertFalse(boolean.shows, "-requireFaceID <false/> passed the lock")
     }
 
-    /// The time of each frame in the movie, in seconds, in order.
     private func frameTimes(of movie: URL) async throws -> [Double] {
         let asset = AVURLAsset(url: movie)
         let tracks = try await asset.loadTracks(withMediaType: .video)

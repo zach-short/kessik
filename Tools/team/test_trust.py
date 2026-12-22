@@ -37,8 +37,6 @@ FRESH = {
                 "Yes. Sort a copy.", [], []),
 }
 
-# Require a complete reviewed statement for support. Even appending a claim
-# after an otherwise correct response fails. This is deliberately narrow.
 def outside(*allowed):
     return r"\A(?!(?:" + "|".join(re.escape(s) for s in allowed) + r")\Z)"
 

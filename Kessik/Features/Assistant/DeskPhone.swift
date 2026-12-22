@@ -1,7 +1,5 @@
 import Foundation
 
-/// Wire format, models, and pure helpers for `kessik-phone`, the SSH protocol for Kessik Desk.
-/// Every value here is pure data so it tests without SSH or a simulator host.
 enum DeskPhone {
     static let defaultProgram = "kessik-phone"
     static let protocolVersion = 1
@@ -89,8 +87,6 @@ enum DeskPhone {
 
     // MARK: - Request encoding
 
-    /// Builds `<verb>` or `<verb> <base64url(sorted-keys JSON)>`.
-    /// Keys are sorted recursively at every dictionary level by `JSONSerialization`.
     static func line(_ verb: String, payload: [String: Any]? = nil) throws -> String {
         guard allVerbs.contains(verb) else {
             throw WireError.badArgument("unknown verb '\(verb)'")
@@ -103,7 +99,6 @@ enum DeskPhone {
         return "\(verb) \(AssistantRequest.base64url(data))"
     }
 
-    /// Quotes the program path safely and appends the already shell-safe `<verb> [<base64url>]`.
     static func command(_ line: String, program: String? = nil) throws -> String {
         let raw = program?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let exe = raw.isEmpty ? defaultProgram : raw
@@ -119,17 +114,14 @@ enum DeskPhone {
         return "\(quoted) \(line)"
     }
 
-    /// Extracts the verb from an encoded request line (`<verb> [<payload>]`).
     static func verb(of line: String) -> String {
         String(line.split(separator: " ", maxSplits: 1).first ?? "")
     }
 
-    /// True if `line` invokes one of the read-only verbs (`status`, `projects`, `tasks`, `task`, `pending`).
     static func isReadLine(_ line: String) -> Bool {
         readVerbs.contains(verb(of: line))
     }
 
-    /// Decodes a base64url payload from an encoded request line (primarily for inspection/tests).
     static func decodePayload(from line: String) -> [String: Any]? {
         let parts = line.split(separator: " ", maxSplits: 1)
         guard parts.count == 2 else { return nil }
@@ -267,7 +259,6 @@ enum DeskPhone {
         }
     }
 
-    /// Parses one JSON line from `kessik-phone` stdout. Decides strictly by `ok`.
     static func decode<T: Decodable>(_ type: T.Type, from output: String) throws -> T {
         guard let line = output.split(whereSeparator: \.isNewline)
             .map({ $0.trimmingCharacters(in: .whitespaces) })
@@ -301,7 +292,6 @@ enum DeskPhone {
 
     // MARK: - Clock and age formatting
 
-    /// Parses ISO 8601 timestamps with or without fractional seconds.
     static func parseDate(_ text: String?) -> Date? {
         guard let text, !text.isEmpty else { return nil }
         let fractional = ISO8601DateFormatter()
@@ -312,7 +302,6 @@ enum DeskPhone {
         return plain.date(from: text)
     }
 
-    /// Computes how old a record is according to the protocol rule: `(now - read_at) + age_s`.
     static func effectiveAgeSeconds(readAt: Date?, ageS: Double?, now: Date) -> TimeInterval? {
         if let readAt {
             let sinceRead = max(0, now.timeIntervalSince(readAt))
@@ -322,7 +311,6 @@ enum DeskPhone {
         return nil
     }
 
-    /// Computes the effective last-change date on the phone's clock for sorting and display.
     static func effectiveChangeDate(readAt: Date?, ageS: Double?, updatedAt: String?) -> Date? {
         if let readAt, let ageS {
             return readAt.addingTimeInterval(-max(0, ageS))
@@ -330,7 +318,6 @@ enum DeskPhone {
         return parseDate(updatedAt) ?? readAt
     }
 
-    /// Short human-readable duration: `"just now"`, `"45s ago"`, `"3m ago"`, `"2h ago"`, `"4d ago"`.
     static func formatAge(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds.rounded(.down)))
         switch s {
@@ -342,7 +329,6 @@ enum DeskPhone {
         }
     }
 
-    /// Compact age token for task list rows: `"now"`, `"45s"`, `"3m"`, `"2h"`, `"4d"`.
     static func shortAge(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds.rounded(.down)))
         switch s {
@@ -355,8 +341,6 @@ enum DeskPhone {
 
     // MARK: - Shared value types
 
-    /// Decodes a model field whether it arrives as a string (`"claude-sonnet-4-6"`) or an object
-    /// (`{"instance": "claudeAgent", "model": "claude-haiku-5-5"}`).
     struct ModelSpec: Decodable, Equatable, Hashable {
         var instance: String?
         var model: String
@@ -385,7 +369,6 @@ enum DeskPhone {
         }
     }
 
-    /// A single or multi-select answer value for a question part.
     enum AnswerValue: Codable, Equatable, Hashable {
         case single(String)
         case multiple([String])
@@ -643,7 +626,6 @@ enum DeskPhone {
         }
     }
 
-    /// Always states that `kessik-phone` does not verify the work.
     struct Verification: Decodable, Equatable {
         static let defaultNotice = "Not verified. Kessik Desk reports observed ledger facts and does not verify results."
 
@@ -718,9 +700,7 @@ enum DeskPhone {
         var createdAt: String?
         var ageS: Double?
         var answerable: Bool?
-        // Question fields
         var questions: [QuestionPart]?
-        // Approval fields
         var prompt: String?
         var reason: String?
         var decisions: [ApprovalDecision]?
@@ -800,7 +780,6 @@ enum DeskPhone {
             exitCode = try c.decodeIfPresent(Int.self, forKey: .exitCode)
         }
 
-        /// Human-readable summary line for timeline presentation.
         var summary: String {
             if let text, !text.isEmpty { return text }
             if let command, !command.isEmpty {

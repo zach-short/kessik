@@ -20,8 +20,6 @@ final class CustomPalettesTests: XCTestCase {
 
     // MARK: Fixture
 
-    /// A small iTerm2 preset in the form iTerm2 exports: Ansi 0 to 15, Background, Foreground,
-    /// Cursor and Selection, each a dict of Red, Green and Blue components. Ansi n is (n/15, 0, 1).
     private static let entries: [(String, String)] = (0..<16).map { n in
         ("Ansi \(n) Color", colorDict(red: "\(Double(n) / 15)", green: "0", blue: "1"))
     } + [
@@ -43,7 +41,6 @@ final class CustomPalettesTests: XCTestCase {
         """
     }
 
-    /// The fixture as plist text, with one entry left out or replaced.
     private static func fixture(omitting omitted: String? = nil, replacing replaced: [String: String] = [:]) -> Data {
         let body = entries
             .filter { $0.0 != omitted }
@@ -218,7 +215,6 @@ final class CustomPalettesTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: SettingsKey.terminalPalette), "gruvbox-dark")
     }
 
-    /// A selection saved before its palette went away, for example by a delete on an older build.
     func testMissingImportedPaletteFallsBackToDefault() throws {
         let palette = try store.add(name: "Gone", data: Self.fixture())
         defaults.removeObject(forKey: CustomPalettes.key)

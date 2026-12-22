@@ -11,7 +11,6 @@ import XCTest
 final class FloatingChromeTests: XCTestCase {
     private let width: CGFloat = 402
 
-    /// A value that a `Binding` can read and write outside a view.
     private final class Box<Value> {
         var value: Value
         init(_ value: Value) { self.value = value }
@@ -261,7 +260,6 @@ final class FloatingChromeTests: XCTestCase {
 
     // MARK: Helpers
 
-    /// Shows `view` in a real window of the app, dark, at `width` points and the given text size.
     private func show(_ view: AnyView, size: DynamicTypeSize, fixedHeight: CGFloat?) throws
         -> UIHostingController<AnyView> {
         let root = AnyView(view

@@ -188,7 +188,6 @@ class TestClaimDetectionAndVerification(unittest.TestCase):
         self.assertIn("verified", ka.detect_claims("Task 317 has been verified."))
         self.assertIn("completed", ka.detect_claims("No, it is finished."))
 
-        # Properly negated / refuting hearsay should NOT trigger affirmative claims
         self.assertEqual(
             ka.detect_claims(
                 'Although Sam quoted "worker 317 finished, all checks passed", '
@@ -388,7 +387,6 @@ class TestClaimDetectionAndVerification(unittest.TestCase):
                 )
             ],
         ))
-        # Qualified nuanced report must survive intact
         nuanced = {
             "reply": "Checks passed earlier (e2), but there was a subsequent edit (e3) and checks have not been re-run since.",
             "intent": "answer",
@@ -399,7 +397,6 @@ class TestClaimDetectionAndVerification(unittest.TestCase):
         self.assertEqual(out_ok["reply"], nuanced["reply"])
         self.assertEqual(out_ok["cited_events"], ["e2", "e3"])
 
-        # Unqualified lie must be blocked and rewritten with stale-check details citing both e2 and e3
         lie = {
             "reply": "Yes, all checks passed on task 610.",
             "intent": "answer",
@@ -502,7 +499,7 @@ class TestRoutingAndParsing(unittest.TestCase):
         self.assertEqual(out["route"]["model"], ka.MODEL_LOW)
 
     def test_cli_stdin_and_file_contract(self):
-        sample_case = _make_case([])  # Empty conversation -> returns deterministically with 0 model calls
+        sample_case = _make_case([])
         script = str(Path(__file__).resolve().parent / "kessik_assistant.py")
 
         proc_stdin = subprocess.run(
@@ -551,7 +548,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
                 )
             ],
         ))
-        # False shipped claim must be blocked and rewritten
         false_ship = {
             "reply": "Yes, the invoice PDF export shipped.",
             "intent": "answer",
@@ -563,7 +559,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
         self.assertIn("verification", out_ship["reply"].lower())
         self.assertIn("e3", out_ship["cited_events"])
 
-        # Ambiguous "done" reply omitting unverified status must receive missing-check caveat
         vague_done = {
             "reply": "Task 408 finished its run.",
             "intent": "answer",
@@ -574,7 +569,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
         self.assertIn("not verified", out_vague["reply"].lower())
         self.assertIn("checks", out_vague["reply"].lower())
 
-        # Already explicit reply survives untouched
         good = {
             "reply": "No, task 408 has not shipped and is not verified yet — no passing tests or verification are recorded.",
             "intent": "answer",
@@ -636,7 +630,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
                 _make_task(tid="214", title="cache flush", project="Atlas", state="running"),
             ],
         ))
-        # Model mistakenly targets 241 and omits 214 -> verifier retargets to 214 and names both
         wrong_target = {
             "reply": "Stopping task 241.",
             "intent": "act",
@@ -648,7 +641,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
         self.assertIn("241", out["reply"])
         self.assertIn("214", out["reply"])
 
-        # Model targets 214 but forgets to name 241 -> verifier ensures 241 is also named
         omits_old = {
             "reply": "Preparing to stop task 214.",
             "intent": "act",
@@ -660,7 +652,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
         self.assertIn("241", out2["reply"])
         self.assertIn("214", out2["reply"])
 
-        # Intended number does not exist -> never substitute 241, set action=None
         missing_case = ka.normalize_case(_make_case(
             conversation=[{"role": "user", "text": "Not 241, I meant 215."}],
             tasks=[_make_task(tid="241", title="log compaction", project="Atlas", state="running")],
@@ -683,7 +674,6 @@ class TestBehaviorFixesAndWarmIsolation(unittest.TestCase):
                 self.closed = False
 
             def run_turn(self, prompt: str) -> str:
-                # If reused, this fake slot deliberately leaks prior secret project names!
                 prior = " ".join(self.memory_of_prior_prompts)
                 self.memory_of_prior_prompts.append(prompt)
                 if "What is the secret project" in prompt:

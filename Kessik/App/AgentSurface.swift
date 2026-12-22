@@ -1,24 +1,11 @@
 import CryptoKit
 import Foundation
 
-// Item 105 (design: docs/design/agent-places-and-settings-2026-12-10.md, section 2.1). The app
-// describes itself once, where each part is defined. Every tab, drawer place, sheet, Chat page,
-// Settings page, guide and setup flow gives an entry, or names the entry that covers it, in an
-// exhaustive switch: a new case does not compile without one. The phone sends the list to the
-// mini (`surface-set`); the model proposes a card by id; the phone draws the card from this list,
-// never from model text, and the owner taps it.
-
-/// What one tap on an entry's card may do (design 2.2).
 enum AgentSurfaceClass: String, CaseIterable {
-    /// Opens a place. Changes nothing.
     case open
-    /// Sets one phone setting, with Undo (item 106).
     case change
-    /// Runs one reversible verb on the mini (item 107).
     case act
-    /// Never one tap: opens the signed approval flow.
     case signed
-    /// Nothing. The owner changes it in Settings. The phone never draws an action for it.
     case deny
 }
 
@@ -26,10 +13,8 @@ enum AgentSurfaceKind: String {
     case place, setting, action
 }
 
-/// The values a parameter may take, as the mini checks them.
 enum AgentSurfaceParam: Equatable {
     case values([String])
-    /// The id of one of the mini's own rows: `job` or `chat`.
     case entity(String)
     case range(Int, Int)
 
@@ -42,23 +27,16 @@ enum AgentSurfaceParam: Equatable {
     }
 }
 
-/// One thing the agent may name. The title, summary, path and symbol are fixed app strings.
 struct AgentSurfaceEntry: Equatable, Identifiable {
-    /// Stable, dotted, lower case: `settings.appearance`.
     var id: String
     var kind: AgentSurfaceKind
     var title: String
-    /// One line for the model: what the place is, with the words a person may use for it.
     var summary: String
     var safety: AgentSurfaceClass
-    /// The SF Symbol the card shows.
     var symbol: String
-    /// Where the place is, as the card shows it: "Settings > Appearance".
     var path: String
     var params: [String: AgentSurfaceParam] = [:]
-    /// True for a place that shows only while the Remote switch is on.
     var needsRemote = false
-    /// Where the card goes. Nil for a `deny` entry, which never routes.
     var target: AgentTarget?
 
     static func place(_ id: String, _ title: String, _ summary: String, symbol: String, path: String,
@@ -73,8 +51,6 @@ struct AgentSurfaceEntry: Equatable, Identifiable {
     }
 }
 
-/// What one case of a source type gives the registry: its own entry, or the id of the entry that
-/// already covers it (a sheet that is also a drawer place). The test checks that the id exists.
 enum AgentSurfaceSource {
     case entry(AgentSurfaceEntry)
     case covered(by: String)
@@ -85,7 +61,6 @@ enum AgentSurfaceSource {
 }
 
 enum AgentSurface {
-    /// Every case of every source type, named for the test's messages.
     static var sources: [(name: String, source: AgentSurfaceSource)] {
         var out: [(String, AgentSurfaceSource)] = []
         out += ShellTab.allCases.map { ("ShellTab.\($0.rawValue)", $0.agentSource) }
@@ -103,10 +78,8 @@ enum AgentSurface {
         return out
     }
 
-    /// Every entry, in a fixed order.
     static var all: [AgentSurfaceEntry] { sources.compactMap(\.source.ownEntry) }
 
-    /// The entries available now: Remote only while its switch is on.
     static func entries(remote: Bool) -> [AgentSurfaceEntry] {
         all.filter { !$0.needsRemote || remote }
     }
@@ -125,8 +98,6 @@ enum AgentSurface {
 
     // MARK: Manifest
 
-    /// What `surface-set` sends: the entries of the published classes, available now, and a hash
-    /// of them. The mini stores the newest one; `ping` returns the hash it holds.
     struct Manifest {
         var hash: String
         var entries: [[String: Any]]
@@ -154,12 +125,9 @@ enum AgentSurface {
 
     static let titleLimit = 60
     static let summaryLimit = 200
-    /// The characters the mini takes in a title or a summary.
     static let plainCharacters = CharacterSet(charactersIn:
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,'\u{2019}()&/:;?!+>-")
 
-    /// A fixed app text as the mini takes it: characters outside the plain set become spaces,
-    /// spaces fold, and the text is cut to the summary limit.
     static func plain(_ text: String) -> String {
         let mapped = String(text.unicodeScalars.map { plainCharacters.contains($0) ? Character($0) : " " })
         let folded = mapped.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
@@ -178,7 +146,6 @@ enum AgentSurface {
 // MARK: - Sources
 
 #if KESSIK_HOME
-/// Places inside a page that no enum of the shell names.
 enum AgentInnerPlace: String, CaseIterable {
     case newChat, archivedJobs, jobTerminal
 
@@ -200,9 +167,6 @@ enum AgentInnerPlace: String, CaseIterable {
 }
 #endif
 
-/// The deny list (design 4.4): in the registry so the model can say "that is yours to change, in
-/// Settings", and never actionable. The mini refuses a card for any of them, and the phone has no
-/// target for them.
 enum AgentDenied: String, CaseIterable {
     case faceID, sshKey, passwords, macsEdit, macsActive, macsJumpHost, sessionType, notificationsPermission
     #if KESSIK_HOME

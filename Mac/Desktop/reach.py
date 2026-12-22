@@ -7,7 +7,6 @@ STYLE = {"bold": "bold", "italics": "italic", "italic": "italic", "inline code":
 
 
 def explicit(goal):
-    # Only a complete, unqualified single edit is eligible. Match captures retain case.
     text = " ".join(goal.strip().split())
     text = re.sub(r"(?:[.]?\s+(?:and |then )?save(?: the [a-z]+)?)?[.]?$", "", text, flags=re.I)
     for pattern in (

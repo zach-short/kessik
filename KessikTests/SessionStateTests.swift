@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Item 61: the state of each session, from agent-status files and then from the pane's screen.
-/// All data is synthetic.
 final class SessionStateTests: XCTestCase {
     private var folder: URL!
 
@@ -129,7 +127,6 @@ final class SessionStateTests: XCTestCase {
         let output = stateOutput(folder: true, files: [
             "F sid-a " + b64(#"{"state":"waiting","pids":[100]}"#),
             "F sid-b " + b64(#"{"state":"busy","pids":[200],"time":1700000400}"#),
-            // Claude under the shell of pane 410: only the pids join finds it.
             "F sid-c " + b64(#"{"state":"done","pids":[999,410,1]}"#),
         ])
 
@@ -146,21 +143,17 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(sessions.first?.path, "~/a")
     }
 
-    /// The Mac drops a file whose agent pid is dead, so the app sees no file: a crashed Claude
-    /// whose shell pid stays in the old file gives no state, and a shell pane is never Working.
     func testAStaleFileGivesNoState() {
         let live = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true, files: [
             "F sid-c " + b64(#"{"state":"busy","pids":[999,410,1],"agent":999}"#),
         ])), screens: nil)
         XCTAssertEqual(live.first { $0.name == "nested" }?.status.state, .working)
 
-        // The same file, left out because its agent pid no longer runs.
         let stale = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true)), screens: nil)
         XCTAssertEqual(stale.first { $0.name == "nested" }?.status, .unknown)
     }
 
     func testAShellPaneInAFilesParentListIsNotWorking() {
-        // Pane 300 is a plain shell; an old file still lists its pid as a parent.
         let sessions = SessionStateReader.join(SessionStateReader.parse(stateOutput(folder: true, files: [
             "F sid-old " + b64(#"{"state":"busy","pids":[777,300,1],"agent":777}"#),
         ])), screens: nil)
@@ -175,14 +168,12 @@ final class SessionStateTests: XCTestCase {
     }
 
     func testFallbackShellPaneBesideAClaudePaneIsNotNeedsInput() {
-        // The nested session's active pane 400 is a shell showing a numbered list; pane 410 runs Claude.
         let snapshot = SessionStateReader.parse(stateOutput(folder: false))
         let sessions = SessionStateReader.join(snapshot, screens: SessionStateReader.parseScreens("K 400 " + b64(menuScreen)))
         XCTAssertEqual(sessions.first { $0.name == "nested" }?.status, .unknown)
     }
 
     func testAReusedPidInAShellPaneTakesNoOldState() {
-        // An old ~/.claude/sessions file names pane 300's pid, but pane 300 now runs a shell.
         let output = stateOutput(folder: true, files: ["F sid-x " + b64(#"{"state":"waiting","pids":[300]}"#)])
             .replacingOccurrences(of: "C 200 sid-b", with: "C 200 sid-b\nC 300 sid-x")
         let snapshot = SessionStateReader.parse(output)
@@ -255,7 +246,6 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(byName["waits"], SessionStatus(state: .needsInput, source: .pane))
         XCTAssertEqual(byName["works"], SessionStatus(state: .yourTurn, source: .pane))
         XCTAssertEqual(byName["shell"], SessionStatus(state: .shell, source: .pane))
-        // No screen came back for the nested session's active pane, and another pane runs Claude.
         XCTAssertEqual(byName["nested"], .unknown)
     }
 
@@ -318,7 +308,6 @@ final class SessionStateTests: XCTestCase {
                 XCTAssertFalse(text.contains(word), word)
             }
         }
-        // The only kill is the liveness test, after the number filter and before the count.
         XCTAssertEqual(script.components(separatedBy: "kill").count, 2)
         let filter = script.range(of: #"case "$a" in ''|*[!0-9]*|0|1) continue;; esac"#)
         let alive = script.range(of: #"kill -0 "$a" 2>/dev/null || continue"#)

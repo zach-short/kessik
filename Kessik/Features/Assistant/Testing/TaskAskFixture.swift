@@ -1,7 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import Foundation
 
-/// A disposable mini for the active sample tasks. Accept only the real encoded task request.
 @MainActor
 final class TaskAskFixture {
     static let active: TaskAskFixture? = UITestMode.isOn ? TaskAskFixture() : nil
@@ -34,7 +33,6 @@ final class TaskAskFixture {
                 let answer = turns.isEmpty ? "Task \(job) is in progress." : "Task \(job) now needs a decision."
                 turns.append(["request_id": id, "question": question, "answer": answer])
                 history[job] = turns
-                // The server saved the turn, but the first response never reached the phone.
                 if loseReply {
                     loseReply = false
                     throw Failure.lostReply

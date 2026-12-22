@@ -5,14 +5,10 @@ extension SettingsKey {
     static let aboutMeFaceID = "aboutMeFaceID"
 }
 
-/// Proves that the person holding the phone owns it and gives the context that the proof made.
-/// Tests inject their own.
 protocol AppUnlocker {
-    /// Returns the passed context. Throws `LoginGate.Failure` when the check is canceled or fails.
     func unlock(reason: String) async throws -> LAContext
 }
 
-/// Face ID, with the device passcode as the fallback (`.deviceOwnerAuthentication`).
 struct DeviceOwnerUnlocker: AppUnlocker {
     func unlock(reason: String) async throws -> LAContext {
         let context = LAContext()
@@ -45,56 +41,36 @@ final class AppLock {
     static let shared = AppLock(setupDone: saved(SettingsKey.onboardingDone, .standard,
                                                  domain: Bundle.main.bundleIdentifier) as? Bool ?? false,
                                 store: sharedStore)
-    /// The context store of `shared`, readable from any thread: the login gate runs off the main actor.
     nonisolated static let sharedStore = ContextStore()
 
-    /// A trip away of this length or less (to copy a code, to answer a message) does not lock the app.
     static let awayLimit: TimeInterval = 5 * 60
 
-    /// True while the app asks for Face ID before it shows anything.
     private(set) var isLocked: Bool
-    /// True while the unlock prompt is on screen.
     private(set) var unlocking = false
-    /// The calm sentence of the last failed unlock. A cancel sets none.
     private(set) var failure: String?
     /// True once this launch was unlocked, or when the lock is off. Until then the app shows no content
     /// at all, so nothing logs in or asks for a key before the unlock.
     private(set) var hasUnlocked: Bool
-    /// True while the scene is not active. The cover then hides the content, also in the app switcher.
     private(set) var inactive = false
 
-    /// True on a new install until the first-run flow is finished. The lock is on, but it neither covers
-    /// nor asks yet, so the first-run flow shows with no Face ID sheet in front of it. Logins in that
-    /// flow do not wait for an unlock.
     private(set) var waitingForSetup: Bool
-    /// Counts the locks. About me watches it and asks again after each one.
     private(set) var lockCount = 0
 
-    /// The cover is on screen: while locked, and while the app is inactive or in the background.
     var covered: Bool { (isLocked && !waitingForSetup) || inactive }
 
-    /// A login or a key must wait: the lock is on, the app is locked, and the first-run flow is done.
     private var blocked: Bool { isLocked && !waitingForSetup && isOn() }
 
     @ObservationIgnored private let isOn: () -> Bool
     @ObservationIgnored private let unlocker: AppUnlocker
-    /// Seconds on a clock that counts sleep and ignores the wall clock, or nil when it cannot be read.
     @ObservationIgnored private let now: () -> TimeInterval?
-    /// When the app went to the background, on `now`. Nil while in the foreground.
     @ObservationIgnored private var leftAt: TimeInterval?
     /// True from the background to the next active scene, also when `now` could not be read.
     @ObservationIgnored private var away = false
-    /// True after a cold launch or a lock: the next time the scene is active, the unlock prompt shows
-    /// by itself. A canceled prompt clears it, so the cover waits for the Unlock button.
     @ObservationIgnored private var promptWhenActive: Bool
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
-    /// The unlock that the last active scene started. Tests wait for it.
     @ObservationIgnored private(set) var pendingUnlock: Task<Void, Never>?
-    /// The context, readable from any thread.
     nonisolated let store: ContextStore
 
-    /// `setupDone` is false on a new install until the first-run flow ends; `setupFinished()` then
-    /// starts the lock.
     init(isOn: @escaping () -> Bool = AppLock.isEnabled, unlocker: AppUnlocker = DeviceOwnerUnlocker(),
          now: @escaping () -> TimeInterval? = AppLock.monotonicNow, setupDone: Bool = true,
          store: ContextStore = ContextStore()) {
@@ -107,8 +83,6 @@ final class AppLock {
         hasUnlocked = !on
         promptWhenActive = on
         waitingForSetup = on && !setupDone
-        // Until the first-run flow ends, a login asks as with the lock off: the open store makes
-        // `isRequired` false, and the empty context makes each key ask for itself.
         if waitingForSetup { store.set(nil, open: true) }
     }
 
@@ -119,17 +93,13 @@ final class AppLock {
         return nanoseconds == 0 ? nil : TimeInterval(nanoseconds) / 1_000_000_000
     }
 
-    /// True when the time away locks the app: more than `awayLimit`, a clock that went back, or a
-    /// clock that could not be read at either end.
     nonisolated static func shouldLock(leftAt: TimeInterval?, now: TimeInterval?) -> Bool {
         guard let leftAt, let now, now >= leftAt else { return true }
         return now - leftAt > awayLimit
     }
 
-    /// The context of the last unlock, or nil while locked, with the lock off, or after a lock.
     nonisolated var context: LAContext? { store.value }
 
-    /// Both switches default to off. Keep saved choices on update.
     nonisolated static func isEnabled() -> Bool { isEnabled(.standard, domain: Bundle.main.bundleIdentifier) }
 
     nonisolated static func isEnabled(_ defaults: UserDefaults, domain: String?) -> Bool {
@@ -149,8 +119,6 @@ final class AppLock {
         return defaults.persistentDomain(forName: domain)?[key]
     }
 
-    /// Follows the scene. Background notes the time; active locks after more than `awayLimit` away,
-    /// and then asks for Face ID once.
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
@@ -172,7 +140,6 @@ final class AppLock {
         }
     }
 
-    /// Asks for Face ID, with the passcode as the fallback, and keeps the context it gives.
     func unlock() async {
         guard !waitingForSetup else { return }
         promptWhenActive = false
@@ -184,7 +151,6 @@ final class AppLock {
         do {
             open(with: try await unlocker.unlock(reason: "Unlock Kessik"))
         } catch LoginGate.Failure.canceled {
-            // The cover stays, with its Unlock button.
         } catch LoginGate.Failure.noPasscode {
             // A phone with no passcode cannot prove its owner, so the lock cannot work. The app opens
             // with no context: each key then asks for itself, as with the lock off.
@@ -194,7 +160,6 @@ final class AppLock {
         }
     }
 
-    /// Locks the app and drops the context. The next active scene asks for Face ID.
     func lock() {
         guard !waitingForSetup else { return }
         drop()
@@ -204,8 +169,6 @@ final class AppLock {
         lockCount += 1
     }
 
-    /// The first-run flow ended (or was never needed). The lock starts: it covers the app and, when
-    /// the scene is active, asks for Face ID.
     func setupFinished(sceneActive: Bool) {
         guard waitingForSetup else { return }
         waitingForSetup = false
@@ -214,26 +177,19 @@ final class AppLock {
         if sceneActive && promptWhenActive { pendingUnlock = Task { await unlock() } }
     }
 
-    /// Settings turned the lock on. The prompt that turns it on is the unlock, so the next login asks
-    /// nothing. Throws when the check fails; the switch then stays off.
     func turnOn(reason: String) async throws {
         open(with: try await unlocker.unlock(reason: reason))
     }
 
-    /// Settings turned the lock off. The context goes, and each key asks for itself again.
     func turnedOff() {
         drop()
         open(with: nil)
     }
 
-    /// The context for a login or a key. With the lock on, it waits until the app is unlocked, so a
-    /// login that starts behind the cover shows no prompt of its own. Nil with the lock off.
     func contextWhenUnlocked() async -> LAContext? {
         await loginState().context
     }
 
-    /// The context and whether a login must still ask for Face ID, read in one step after any wait,
-    /// so a lock cannot fall between the two reads.
     func loginState() async -> (context: LAContext?, required: Bool) {
         guard isOn() else { return (nil, false) }
         while blocked {
@@ -242,7 +198,6 @@ final class AppLock {
         return (context, Self.loginRequired(on: isOn(), store: store))
     }
 
-    /// The rule of `LoginGate.live.isRequired`: the lock is on and nothing has opened it.
     nonisolated static func loginRequired(on: Bool, store: ContextStore) -> Bool {
         on && !store.isOpen
     }
@@ -263,7 +218,6 @@ final class AppLock {
         store.set(nil, open: false)
     }
 
-    /// The context behind a lock, so threads other than the main one can read it.
     final class ContextStore: @unchecked Sendable {
         private let lock = NSLock()
         private var context: LAContext?
@@ -273,8 +227,6 @@ final class AppLock {
             lock.withLock { context }
         }
 
-        /// True from an unlock to the next lock. It is also true with no context, on a phone with no
-        /// passcode, where no check can prove the owner.
         var isOpen: Bool {
             lock.withLock { open }
         }
@@ -288,17 +240,10 @@ final class AppLock {
     }
 }
 
-/// Opens a Secure Enclave key for signing. With a valid app context it checks the key on that context,
-/// which never prompts: a context that passed Face ID opens the key at once. When the check fails (a
-/// passcode unlock, or no app context), the key asks for Face ID itself on a fresh context, as before
-/// item 132. Tests inject `evaluate`.
 struct KeySignAccess {
-    /// Evaluates the key's access control for a signature on the context. The live one is
-    /// `evaluateAccessControl(_:operation:localizedReason:)`.
     var evaluate: (LAContext, SecAccessControl, String) async throws -> Void = KeySignAccess.evaluateLive
     var makeContext: () -> LAContext = LAContext.init
 
-    /// The context to sign with, and whether it is the app context.
     func context(for access: SecAccessControl, app: LAContext?, reason: String) async throws -> (LAContext, shared: Bool) {
         if let app, (try? await evaluate(app, access, reason)) != nil {
             return (app, true)
@@ -306,9 +251,6 @@ struct KeySignAccess {
         return (try await prompt(for: access, reason: reason), false)
     }
 
-    /// Runs `body` (a signature) with the context from `context(for:app:reason:)`. When the app context
-    /// passed the check but `body` still fails with it, `body` runs once more on a context from the
-    /// key's own prompt. A failure with a context of its own is not retried.
     func run<T>(for access: SecAccessControl, app: LAContext?, reason: String,
                 _ body: (LAContext) throws -> T) async throws -> T {
         let (context, shared) = try await self.context(for: access, app: app, reason: reason)
@@ -319,7 +261,6 @@ struct KeySignAccess {
         }
     }
 
-    /// One Face ID prompt for this key on a fresh context.
     func prompt(for access: SecAccessControl, reason: String) async throws -> LAContext {
         let context = makeContext()
         do {
@@ -337,8 +278,6 @@ struct KeySignAccess {
     }
 }
 
-/// A page that asks for Face ID each time it opens, with a fresh context and not the app context
-/// (item 132: About me). Until the check passes, the page shows a locked state and none of its content.
 @MainActor
 @Observable
 final class PageGate {
@@ -357,7 +296,6 @@ final class PageGate {
         self.authenticator = authenticator
     }
 
-    /// One check. A failed or canceled check leaves the page locked, with a retry.
     func check() async {
         guard state != .open else { return }
         state = .checking
@@ -369,16 +307,12 @@ final class PageGate {
         }
     }
 
-    /// The page closed: the next open asks again.
     func close() {
         state = required ? .checking : .open
     }
 
-    /// The one decision of the page: its content shows, and is read, only after a check passed.
     var showsContent: Bool { state == .open }
 
-    /// The app locked or unlocked. A lock hides the page at once; the unlock that follows asks for
-    /// the page again, so About me never opens on the app unlock alone.
     func appLockChanged(locked: Bool) async {
         if locked {
             close()

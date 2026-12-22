@@ -35,7 +35,6 @@ final class ArrowDragTests: XCTestCase {
     func testDirectionReversal() {
         var drag = ArrowDrag(step: 16)
         XCTAssertEqual(drag.update(dx: 40, dy: 0), [.right, .right])
-        // The 8 points left over are paid back before the first left key.
         XCTAssertEqual(drag.update(dx: -20, dy: 0), [])
         XCTAssertEqual(drag.update(dx: -10, dy: 0), [.left])
         XCTAssertEqual(drag.remainderX, -6, accuracy: 0.0001)

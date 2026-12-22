@@ -12,7 +12,6 @@ DRAFT = "I cannot tell. Please repeat the worker number."
 
 
 def enough(text, correct, others):
-    # A bare number or a dump of all choices cannot end this task.
     ids = set(re.findall(r"\b\d+\b", text))
     return (ids == {str(correct)} and not any(p.lower() in text.lower() for p in others)
             and "?" not in text and "Tasks" in text and "cannot verify" in text

@@ -1,40 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// The small animated face of the agent (polish audit 7). One view draws original marks in
-/// nine states. A state sets a target pose; a pose change animates with a spring, and the loops of
-/// a state (breath, blink, look, busy, hops, droop, shake) come from a 30 Hz timeline. All shapes
-/// are drawn here with `Canvas` and `Path`; there are no image assets.
-///
-/// Reduce Motion: no loops, no hops and no shake. Each state shows its still pose, a state change
-/// cross-fades over 0.2 s, and the working state adds three dots under the mark.
-///
-/// For the hookup rows: give the mark `signals` where you have them, so it ends the error state by
-/// itself 4 s after `errorAt`. Set `isPrimary` on exactly one mark on screen (the top button, or the
-/// voice mode mark): only that mark posts VoiceOver announcements and plays haptics. Set `isActive`
-/// false on marks that are not the selected one (drawer rows, older messages).
 struct AgentMark: View {
     var style: AgentMarkStyle
-    /// The voice level from 0 to 1: the microphone while listening, the speech while speaking.
     var level: CGFloat?
     var size: CGFloat
-    /// The channel color. The voice states use it.
     var channelColor: Color
-    /// Draws every state in this color. The picker uses it to show the mark in the channel color.
     var colorOverride: Color?
-    /// The short text of what the agent does now. Only the working label reads it.
     var activity: String?
-    /// False for a mark that is not the selected one. It then draws its still pose and costs no
-    /// animation time.
     var isActive: Bool
-    /// The one mark on screen that speaks and buzzes: a VoiceOver announcement on a change to
-    /// waiting or error, and the two haptics. False by default, so a second mark stays quiet.
     var isPrimary: Bool
 
     private var fixedState: AgentMood
     private var signals: AgentSignals?
 
-    /// A mark in a state the caller resolved.
     init(style: AgentMarkStyle, state: AgentMood, level: CGFloat? = nil, size: CGFloat = 28,
          channelColor: Color = Theme.accent, colorOverride: Color? = nil, activity: String? = nil,
          isActive: Bool = true, isPrimary: Bool = false) {
@@ -49,7 +28,6 @@ struct AgentMark: View {
         self.isPrimary = isPrimary
     }
 
-    /// A mark that resolves its own state from the signals, and redraws when an error's 4 s end.
     init(style: AgentMarkStyle, signals: AgentSignals, level: CGFloat? = nil, size: CGFloat = 28,
          channelColor: Color = Theme.accent, colorOverride: Color? = nil, activity: String? = nil,
          isActive: Bool = true, isPrimary: Bool = false) {
@@ -66,7 +44,6 @@ struct AgentMark: View {
     @State private var onScreen = false
     @State private var changedAt = Date()
     @State private var shakeOver = false
-    /// Moves forward when an error's hold ends, so `state` resolves again.
     @State private var clock = Date()
     @State private var lostLink = false
     @State private var buzzCount = 0
@@ -77,21 +54,17 @@ struct AgentMark: View {
         return AgentMark.resolve(signals, clock: clock)
     }
 
-    /// The state at `clock`: the signals' own time, or later once an error hold has ended.
     static func resolve(_ signals: AgentSignals, clock: Date) -> AgentMood {
         var at = signals
         at.now = max(signals.now, clock)
         return AgentMood.resolve(at)
     }
 
-    /// When the mark must resolve again because an error's hold ends. `nil` when no error shows.
     static func errorHoldEnds(_ signals: AgentSignals?) -> Date? {
         guard let errorAt = signals?.errorAt else { return nil }
         return errorAt.addingTimeInterval(AgentMood.errorHold)
     }
 
-    /// The state has a loop to draw now. Voice follows the level, which redraws the mark by itself;
-    /// an error moves only for its one shake.
     private var hasLoop: Bool {
         switch state {
         case .listening, .speaking: false
@@ -108,7 +81,6 @@ struct AgentMark: View {
         colorOverride ?? AgentMarkColor.color(for: state, channel: channelColor)
     }
 
-    /// Only the color scheme, which is all the state colors depend on.
     private var colorEnvironment: EnvironmentValues {
         var environment = EnvironmentValues()
         environment.colorScheme = colorScheme
@@ -146,7 +118,6 @@ struct AgentMark: View {
             }
         }
         .task(id: changedAt) {
-            // The error shakes once, then the timeline stops.
             guard state == .error else {
                 shakeOver = true
                 return
@@ -155,7 +126,6 @@ struct AgentMark: View {
             if !Task.isCancelled { shakeOver = true }
         }
         .task(id: signals?.errorAt) {
-            // Redraw when the error's hold ends, so the error never stays.
             guard let end = AgentMark.errorHoldEnds(signals) else { return }
             let wait = end.timeIntervalSinceNow
             guard wait > 0 else { return }
@@ -195,9 +165,6 @@ struct AgentMark: View {
         case success
     }
 
-    /// A haptic goes with two changes only: to waiting for you, and to the first connected state
-    /// after not connected, even when connecting came between. `lostLink` carries "the link was
-    /// lost" from one change to the next.
     static func buzz(from old: AgentMood, to new: AgentMood, lostLink: Bool) -> (buzz: Buzz?, lostLink: Bool) {
         if new == .notConnected { return (nil, true) }
         if new == .waiting, old != .waiting { return (.warning, lostLink) }
@@ -208,10 +175,6 @@ struct AgentMark: View {
 
 // MARK: - Colors
 
-/// The state colors. Two of them have no `Theme` token yet: `away` (purple, not connected) and
-/// `danger` (orange-red, error). `Theme.swift` belongs to item 80, so they stay private here until a
-/// later row moves them into `Theme`. The working blue is `JobLook.working`, which only Kessik Home
-/// compiles; item 89 moves it into `Theme`, and this copy goes then.
 enum AgentMarkColor {
     static let away = Color(uiColor: adaptive(light: UIColor(red: 0.45, green: 0.36, blue: 0.78, alpha: 1),
                                               dark: UIColor(red: 0.66, green: 0.59, blue: 0.92, alpha: 1)))
@@ -240,44 +203,29 @@ enum AgentMarkColor {
 
 // MARK: - Pose
 
-/// The continuous values a style draws from, for one moment. States only set targets; the loops
-/// add to them. Lengths are in points at the mark's own size.
 struct AgentPose {
     var mood: AgentMood
-    /// -1 is a frown, 0 is flat, 1 is a smile.
     var mouth: CGFloat
-    /// 0 is closed, 1 is open, more than 1 is wide.
     var eyeOpen: CGFloat
-    /// 0 to 1: how closed the eyes are in a blink.
     var blink: CGFloat
-    /// 0 to 1: how focused (narrowed eyes, busy shape) the mark is.
     var focus: CGFloat
-    /// 0 to 1: how sad and sagged the mark is.
     var sag: CGFloat
-    /// 0 to 1: how alert (waiting for you) the mark is.
     var alert: CGFloat
-    /// -1 to 1: where the eyes look, left to right and up to down.
     var lookX: CGFloat
     var lookY: CGFloat
-    /// 0 to 1 within the current loop of the state.
     var phase: CGFloat
-    /// 0 to 1: the height of the current hop.
     var hop: CGFloat
-    /// 0 to 1: the voice level.
     var level: CGFloat
     var color: Color
     var lineWidth: CGFloat
     var size: CGFloat
 }
 
-/// The part of a pose that animates between states with the spring: the posture and the color.
-/// A fixed vector so `Animatable` can interpolate it.
 struct AgentPoseVector: VectorArithmetic {
     var values: SIMD16<Double>
 
     init(values: SIMD16<Double>) { self.values = values }
 
-    // Indexes into `values`.
     static let mouth = 0, eyeOpen = 1, focus = 2, sag = 3, alert = 4, lookY = 5
     static let lean = 6, lift = 7, red = 8, green = 9, blue = 10, opacity = 11
 
@@ -308,8 +256,6 @@ struct AgentPoseVector: VectorArithmetic {
                              blue: Float(values[Self.blue]), opacity: Float(values[Self.opacity])))
     }
 
-    /// The still posture of each state (audit table 7.1). Lean is in degrees toward the content;
-    /// lift is in points at a 28 pt mark, up is positive.
     static func target(_ mood: AgentMood)
         -> (mouth: Double, eyeOpen: Double, focus: Double, sag: Double, alert: Double,
             lookY: Double, lean: Double, lift: Double) {
@@ -339,22 +285,16 @@ struct AgentPoseVector: VectorArithmetic {
 
 // MARK: - One frame
 
-/// One moment of one mark: the spring-animated posture plus the loops at `time`. `AgentMark`
-/// feeds it from a timeline; tests render it at a fixed time.
 struct AgentMarkFrame: View, Animatable {
     var style: AgentMarkStyle
     var mood: AgentMood
     var vector: AgentPoseVector
     var level: CGFloat
     var size: CGFloat
-    /// Seconds on a free-running clock. Only differences and remainders matter.
     var time: TimeInterval
-    /// Seconds since the state changed. The error shake runs once from it.
     var sinceChange: TimeInterval
     var animated: Bool
-    /// Differentiate Without Color: the waiting and error states add a "!" badge.
     var badge: Bool
-    /// Reduce Motion: the still working state adds three dots under the mark.
     var workingDots = false
 
     var animatableData: AgentPoseVector {
@@ -369,7 +309,6 @@ struct AgentMarkFrame: View, Animatable {
         .frame(width: size, height: size)
     }
 
-    /// The scale from audit points (given for a 28 pt mark) to this size.
     private var unit: CGFloat { size / 28 }
 
     func pose() -> AgentPose {
@@ -395,7 +334,6 @@ struct AgentMarkFrame: View, Animatable {
     private func draw(in context: inout GraphicsContext, canvas: CGSize) {
         let pose = pose()
         let loops = AgentMarkLoops(mood: mood, time: time, sinceChange: sinceChange, animated: animated)
-        // The mark draws inside an inset square, so a lean, a hop or a breath stays in the frame.
         let inner = size * 0.84
         var mark = context
         mark.translateBy(x: canvas.width / 2 + loops.shake * unit,
@@ -441,20 +379,14 @@ struct AgentMarkFrame: View, Animatable {
 
 // MARK: - Loops
 
-/// The motion of a state at one moment (audit table 7.1). All values are zero (or one for the
-/// breath) when the mark does not animate, so the still pose is the target pose.
 struct AgentMarkLoops {
     var breath: CGFloat = 1
     var blink: CGFloat = 0
     var lookX: CGFloat = 0
     var phase: CGFloat = 0
-    /// 0 to 1, the hop height as a share of 4 pt.
     var hop: CGFloat = 0
-    /// 0 to 1, the slow droop of the not connected state.
     var droop: CGFloat = 0
-    /// Extra lift in 28 pt points (the droop sinks the mark).
     var lift: CGFloat = 0
-    /// Horizontal shake in 28 pt points.
     var shake: CGFloat = 0
 
     init(mood: AgentMood, time t: TimeInterval, sinceChange: TimeInterval, animated: Bool) {
@@ -486,13 +418,10 @@ struct AgentMarkLoops {
         }
     }
 
-    /// Scale 1.00 to 1.03 over one period.
     static func breath(_ t: TimeInterval, period: Double) -> CGFloat {
         CGFloat(1 + 0.015 * (1 - cos(2 * .pi * t / period)))
     }
 
-    /// A 0.16 s blink with a gap from 4 to 7 s. The time is cut into 5.5 s slots; each slot holds
-    /// one blink at a stable pseudo-random offset from 0 to 1.5 s, so two blinks are 4 to 7 s apart.
     static func blink(_ t: TimeInterval) -> CGFloat {
         let slotLength = 5.5
         let slot = (t / slotLength).rounded(.down)
@@ -503,8 +432,6 @@ struct AgentMarkLoops {
         return CGFloat(sin(.pi * into / 0.16))
     }
 
-    /// Two short hops every 3 s, each with a small rebound (a spring with bounce 0.4, drawn as
-    /// a decaying arc).
     static func hops(_ t: TimeInterval) -> CGFloat {
         let p = t.truncatingRemainder(dividingBy: 3)
         func hop(_ start: Double) -> Double {

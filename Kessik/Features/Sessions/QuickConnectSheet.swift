@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Asks for `user@host` or `user@host:port` and hands back the host, to open a plain shell on it.
-/// The address is not saved. Macs to keep are added in Settings.
 struct QuickConnectSheet: View {
     var onConnect: (Host) -> Void
 

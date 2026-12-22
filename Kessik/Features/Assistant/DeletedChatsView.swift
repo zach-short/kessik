@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Recently deleted: chats Zach deleted, kept on the Mac for 30 days. A swipe restores one or
-/// deletes it for good; Select restores or deletes several at once. Only "delete for good" asks
-/// first, because it is the one step that cannot be undone.
 struct DeletedChatsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -119,7 +116,6 @@ struct DeletedChatsView: View {
     private func restore(_ ids: [Int]) async { await act("restore-conv", ids) }
     private func purge(_ ids: [Int]) async { await act("purge-conv", ids) }
 
-    /// Takes the rows out at once, then tells the Mac, then reloads, so a failure shows the truth.
     private func act(_ verb: String, _ ids: [Int]) async {
         guard let mac = store.activeMac, !ids.isEmpty else { return }
         loading = true

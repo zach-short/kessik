@@ -1,8 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Add, edit, delete and reorder snippets. Replies and commands are separate lists.
-/// Export and Import move them to another phone as a file.
 struct SnippetsEditor: View {
     @Environment(AppStore.self) private var store
     @State private var editing: Snippet?
@@ -168,7 +166,6 @@ private struct SnippetForm: View {
         }
     }
 
-    /// A trailing new line would send an extra Return.
     private var trimmedText: String { snippet.text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func save() {
@@ -181,7 +178,6 @@ private struct SnippetForm: View {
     }
 }
 
-/// The export file. It holds only label, text and kind, from `SnippetTransfer`.
 private struct SnippetsFile: Transferable {
     var snippets: [Snippet]
 

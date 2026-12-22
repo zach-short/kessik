@@ -1,11 +1,8 @@
 import Foundation
 
-/// Saved text the user runs with one tap.
 struct Snippet: Identifiable, Codable, Hashable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        /// A chip above the terminal. Types the text and Return into the open shell or Claude session.
         case reply
-        /// A row in the Sessions tab. Asks first, then opens a terminal on the Mac that runs it.
         case command
 
         var id: String { rawValue }
@@ -24,7 +21,6 @@ struct Snippet: Identifiable, Codable, Hashable {
     var kind: Kind
 }
 
-/// Snippets live in UserDefaults on this phone. Personal commands are added in Settings, not in code.
 enum SavedSnippets {
     private static let key = "snippets"
 

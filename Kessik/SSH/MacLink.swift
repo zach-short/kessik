@@ -3,17 +3,12 @@ import Observation
 import Citadel
 
 extension SSHClient {
-    /// Key, then password login, with the app's host key check and timeout. `typed` nil means the
-    /// saved password. The gate reads both from the Keychain, after Face ID when Settings asks for it.
-    /// A Mac with a jump host is reached through it, and each hop checks its own host key.
     static func connect(to host: Host, typed: String?, gate: LoginGate = .live) async throws -> SSHClient {
         let secrets = try await gate.secrets(for: host, typed: typed)
         return try await LoginRoute.connect(to: host, secrets: secrets)
     }
 }
 
-/// One SSH connection to the Mac that the Sessions tab keeps open. It runs short commands
-/// (tmux ls, folder lists), and terminals opened from the tab share it, so one password covers both.
 @MainActor
 @Observable
 final class MacLink {
@@ -33,11 +28,8 @@ final class MacLink {
     }
 
     private(set) var state: State = .needsPassword
-    /// The Mac from Settings. Change it with `use(_:)`.
     private(set) var host: Host
-    /// After a login to a Wi-Fi address: the Mac's Tailscale address, which works away from that Wi-Fi.
     private(set) var tailscaleAddress: String?
-    /// After a login to a Wi-Fi address: true when the Mac has no Tailscale address.
     private(set) var tailscaleMissing = false
 
     @ObservationIgnored private(set) var client: SSHClient?
@@ -51,22 +43,17 @@ final class MacLink {
         self.host = host
     }
 
-    /// `password` nil means the key and the saved password only. `remember` saves a typed password
-    /// once the login works, or removes a saved one.
     func connect(password: String?, remember: Bool = true) {
         guard state != .connecting, state != .connected else { return }
         Task { _ = try? await establish(password: password, remember: remember) }
     }
 
-    /// Connects with saved credentials once per launch, so Disconnect stays disconnected.
     func connectSavedOnce() {
         guard !triedSaved, state == .needsPassword, Credentials.available(for: host) else { return }
         triedSaved = true
         connect(password: nil)
     }
 
-    /// The open client, logging in with the key or saved password when there is none.
-    /// `verify` checks first that the Mac still answers, so a reattach after sleep does not hang.
     func ensureConnected(verify: Bool = false) async throws -> SSHClient {
         if let connecting { return try await connecting.value }
         if let client, state == .connected {
@@ -80,7 +67,6 @@ final class MacLink {
         return try await establish(password: nil, remember: true)
     }
 
-    /// Runs one command and returns its stdout. A non-zero exit throws.
     func run(_ command: String) async throws -> String {
         guard let client else { throw NotConnected() }
         let gen = generation
@@ -93,8 +79,6 @@ final class MacLink {
         }
     }
 
-    /// Runs one command and returns stdout without failing on stderr warnings. A non-zero exit
-    /// status, timeout, or dropped connection still throws.
     func runStdout(_ command: String) async throws -> String {
         guard let client else { throw NotConnected() }
         let gen = generation
@@ -123,8 +107,6 @@ final class MacLink {
         }
     }
 
-    /// Switches to the Mac saved in Settings. A different login closes the open connection,
-    /// and the terminals that share it, because they belong to the old Mac.
     func use(_ newHost: Host) {
         let changed = !newHost.sameLogin(as: host) || newHost.jump != host.jump
         host = newHost
@@ -169,8 +151,6 @@ final class MacLink {
             client.whenDisconnected { [weak self] in
                 Task { @MainActor in self?.drop(gen: gen) }
             }
-            // Again on each login until found, so Tailscale installed later shows up. Through a jump
-            // host, the jump host resolves the name, so it is not tied to this Wi-Fi.
             if TailscaleAddress.mayBeLanOnly(host.hostname), host.jump == nil, tailscaleAddress == nil {
                 Task { await lookUpTailscale(gen: gen) }
             }
@@ -184,16 +164,12 @@ final class MacLink {
         }
     }
 
-    /// A `.local` name or a Wi-Fi address works only on the Mac's Wi-Fi. Asks the Mac for its Tailscale
-    /// address, so the Sessions tab can offer one that works on any network.
     private func lookUpTailscale(gen: Int) async {
         guard let output = try? await run(TailscaleAddress.command), gen == generation else { return }
         tailscaleAddress = TailscaleAddress.parse(output)
         tailscaleMissing = tailscaleAddress == nil
     }
 
-    /// Closes a dead connection, which also ends the terminals that share it. With a key or saved
-    /// password it logs in again once, so the session list comes back without a tap.
     private func drop(gen: Int, reconnect: Bool = true) {
         guard gen == generation, state == .connected else { return }
         let client = client

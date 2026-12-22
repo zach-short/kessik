@@ -25,7 +25,6 @@ struct Keychain {
         return result as? Data
     }
 
-    /// `accessible` applies when the item is new. An update keeps the item's old setting.
     func set(_ data: Data, for account: String, accessible: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) throws {
         let status = SecItemUpdate(base(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         guard status == errSecItemNotFound else {
@@ -68,7 +67,6 @@ struct Keychain {
     }
 }
 
-/// Passwords saved after a login that worked, one per `user@host:port`.
 enum SavedPassword {
     private static let keychain = Keychain(service: "SSHTerm.password")
 
@@ -95,17 +93,13 @@ enum SavedPassword {
     }
 }
 
-/// This phone's login key in the Keychain: a generated ed25519 key, or an imported ed25519 or ECDSA key.
-/// The private half stays in the Keychain; the public half goes into `~/.ssh/authorized_keys` on the Mac.
 enum DeviceKey {
-    /// A private key the Keychain can hold.
     enum Key {
         case ed25519(Curve25519.Signing.PrivateKey)
         case p256(P256.Signing.PrivateKey)
         case p384(P384.Signing.PrivateKey)
         case p521(P521.Signing.PrivateKey)
 
-        /// An ECDSA key from its private scalar. The length picks the curve: 32, 48 or 66 bytes.
         init?(ecdsaRaw raw: Data) {
             switch raw.count {
             case 32: guard let key = try? P256.Signing.PrivateKey(rawRepresentation: raw) else { return nil }; self = .p256(key)
@@ -133,7 +127,6 @@ enum DeviceKey {
             }
         }
 
-        /// The key type as Settings shows it.
         var label: String {
             switch self {
             case .ed25519: return "Ed25519"
@@ -145,7 +138,6 @@ enum DeviceKey {
     }
 
     private static let keychain = Keychain(service: "SSHTerm.key")
-    /// One item at a time: an ed25519 key under `account`, or an ECDSA key under `ecdsaAccount`.
     private static let account = "ed25519"
     private static let ecdsaAccount = "ecdsa"
     static let comment = "sshterm@iphone"
@@ -157,7 +149,6 @@ enum DeviceKey {
         return keychain.data(for: ecdsaAccount).flatMap(Key.init(ecdsaRaw:))
     }
 
-    /// The type of the saved key, or "Ed25519", the type a new key gets.
     static var label: String { load()?.label ?? "Ed25519" }
 
     @discardableResult
@@ -167,7 +158,6 @@ enum DeviceKey {
         return key
     }
 
-    /// Saves `key` in place of the current one.
     static func save(_ key: Key) throws {
         if case .ed25519 = key {
             try keychain.set(key.rawRepresentation, for: account)
@@ -183,8 +173,6 @@ enum DeviceKey {
         keychain.delete(ecdsaAccount)
     }
 
-    /// Adds `line` to `~/.ssh/authorized_keys` on the Mac unless it is there already.
-    /// A file without a final newline gets one first, so the key does not join the last line.
     static func installCommand(for line: String) -> String {
         let file = "$HOME/.ssh/authorized_keys"
         return "umask 077; mkdir -p \"$HOME/.ssh\" && touch \"\(file)\" && "
@@ -192,15 +180,12 @@ enum DeviceKey {
             + "{ grep -qxF \(Tmux.quote(line)) \"\(file)\" || echo \(Tmux.quote(line)) >> \"\(file)\"; }"
     }
 
-    /// One `authorized_keys` line: `ssh-ed25519 AAAA… sshterm@iphone`, or `ecdsa-sha2-nistp384 AAAA…` for ECDSA.
     static func publicLine(for key: Key) -> String {
         String(openSSHPublicKey: key.sshKey.publicKey) + " " + comment
     }
 }
 
 enum Credentials {
-    /// True when a connection can start without typing a password. Through a jump host, both hops
-    /// need the key or their own saved password.
     static func available(for host: Host) -> Bool {
         if PhoneKey.exists { return true }
         guard SavedPassword.get(for: host) != nil else { return false }

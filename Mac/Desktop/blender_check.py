@@ -13,7 +13,6 @@ from transfer_report import verify
 
 
 def direct(worker, folder, goal, observed):
-    # Both scene engines expose the same roles. Only named or unique roles qualify.
     record, edits = decide("Godot", worker, folder, goal, observed)
     if len(edits) == 1:
         action = edits[0]

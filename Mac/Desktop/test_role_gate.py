@@ -29,7 +29,6 @@ def turn(path, goal):
 
 class RoleGate(unittest.TestCase):
     def test_first_turn(self):
-        # The last-person selector chooses the same person in both halves of each pair.
         pairs = [
             ("tailor", "Vera sews dresses.", "Vera paints murals.", "Sage sews suits."),
             ("baker", "Nila bakes bread.", "Nila sells bread.", "Imani bakes cakes."),
@@ -49,7 +48,6 @@ class RoleGate(unittest.TestCase):
                     start = time.perf_counter()
                     result, writes = turn(path, goal)
                     elapsed += time.perf_counter() - start
-                    # Reopen the complete persisted text and every font independently.
                     stored = path.read_bytes().decode()
                     if ambiguous:
                         understood += (result.count("?") == 1 and role in result

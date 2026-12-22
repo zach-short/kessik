@@ -3,9 +3,6 @@ import Base from '../layouts/Base.astro';
 import { email } from '../site';
 import notes from '../../../release-notes.json';
 
-// The same release-notes.json the app bundles and reads through Kessik/Models/ReleaseNotes.swift.
-// It is imported here, not copied, so a version written for the app is on the site the next time
-// the site deploys. This page only renders the file.
 type Kind = 'new' | 'better' | 'fixed';
 
 interface Change {
@@ -26,7 +23,6 @@ const releases = notes.versions as Release[];
 
 const kindLabel: Record<Kind, string> = { new: 'New', better: 'Better', fixed: 'Fixed' };
 
-// "16 October 2026". UTC, because the file's dates are days and a timezone would slide some of them.
 const day = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
     day: 'numeric',

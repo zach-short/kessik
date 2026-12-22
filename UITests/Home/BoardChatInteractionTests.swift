@@ -21,7 +21,6 @@ final class BoardChatInteractionTests: XCTestCase {
             XCTAssertTrue(send.isHittable && send.isEnabled)
             send.tap()
             if text == "Show the board" {
-                // The explicit command must open this same project without a second tap.
                 checkBoard()
             } else {
                 XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 6),

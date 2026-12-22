@@ -21,7 +21,6 @@ enum SettingsBackup {
         for (key, value) in values { defaults.set(value, forKey: key) }
     }
 
-    /// Writes the copy now, and again a second after each change to the settings.
     static func start(_ defaults: UserDefaults = .standard) {
         save(defaults)
         guard observer == nil else { return }

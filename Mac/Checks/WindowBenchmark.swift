@@ -1,7 +1,5 @@
 import AppKit
 
-// A complete search starts with new pixels, followed by two questions about the same window.
-// The next image moves the old target, replaces a row and changes the color scheme.
 struct Lookup {
     let question: String
     let rows: [Int]

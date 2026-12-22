@@ -1,20 +1,14 @@
 import XCTest
 @testable import Kessik
 
-/// The Claude Code chat adapter (item 76) against a fake SSH layer that answers from recorded,
-/// synthetic outputs of Claude Code 2.1.341. The adapter goes through item 75's `AgentClient`, so
-/// the same checks apply. Every command is parsed back into shell words, to prove that no user text
-/// reaches a shell unquoted.
 @MainActor
 final class ClaudeCodeAdapterTests: XCTestCase {
-    /// A fake Mac. It records every command and answers by its kind.
     final class FakeShell: AgentTransport {
         var commands: [String] = []
         var failure: Error?
         var checkReply = "Last login: today\n__KESSIK_CC_VERSION__ 2.1.341 (Claude Code)\n"
         var startReply = "__KESSIK_CC_STARTED__\n"
         var polls: [String] = []
-        /// When set, only the start command fails, as a lost reply does.
         var startFailure: Error?
 
         func connect() async throws -> Int {
@@ -69,7 +63,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         ClaudeCodeChannel(macID: UUID(), user: "me", folder: folder, sessionID: session, mode: mode)
     }
 
-    /// An adapter on a saved channel, behind a client whose check passed.
     private func ready(_ channel: ClaudeCodeChannel? = nil) async -> (AgentClient, ClaudeCodeAdapter, FakeShell, ClaudeCodeStore) {
         let store = ClaudeCodeStore(defaults: defaults)
         let channel = channel ?? self.channel()
@@ -84,8 +77,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
 
     // MARK: Shell words
 
-    /// Splits a shell line into words the way `sh` reads quotes: single quotes keep everything,
-    /// a backslash outside quotes keeps the next character, double quotes keep their content.
     nonisolated static func words(_ text: String) -> [String] {
         var out: [String] = []
         var word = ""
@@ -127,7 +118,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         return out
     }
 
-    /// The script inside `ClaudeCodeCommand.wrap`, read back through both layers of quotes.
     nonisolated static func script(of command: String) -> String? {
         let head = #""${SHELL:-/bin/sh}" -ilc "#
         guard command.hasPrefix(head) else { return nil }
@@ -137,18 +127,15 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         return inner.count == 1 ? inner[0] : nil
     }
 
-    /// The arguments `claude` gets from a start script, read back as `sh` would read them.
     nonisolated static func claudeArguments(of script: String) -> [String]? {
         guard let start = script.range(of: "nohup "),
               let end = script.range(of: "\necho " + ClaudeCodeCommand.started, options: .backwards) else { return nil }
         let words = words(String(script[start.lowerBound..<end.lowerBound]))
-        // nohup /bin/sh -c <child> sh "$d" <arguments> >/dev/null 2>&1 &
         guard words.count > 9, words[0] == "nohup", words[4] == "sh", words[5] == "$d",
               words.suffix(3) == [">/dev/null", "2>&1", "&"] else { return nil }
         return Array(words[6..<(words.count - 3)])
     }
 
-    /// The message a start script decodes on the Mac: the base64 word of its `m=` line.
     nonisolated static func message(of script: String) -> String? {
         guard let line = script.split(separator: "\n").first(where: { $0.hasPrefix("m=$(printf ") }) else { return nil }
         let words = words(String(line))
@@ -270,7 +257,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         ])]
         let turn = try await client.turn(sent.turn)
         XCTAssertEqual(turn?.status, .done)
-        // No choices, so the chat shows no chip and nothing that could approve.
         XCTAssertNil(turn?.choices)
         XCTAssertEqual(turn?.replyChoices, [])
         let texts = try await client.conversation(sent.conv).messages.map(\.text)
@@ -300,7 +286,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? AgentError, .offline(ClaudeCodeLines.unreadable))
             }
-            // The turn ended, so the next message can go out.
             let ended = try await client.turn(sent.turn)
             XCTAssertEqual(ended?.status, .error)
             _ = try await client.send("Next", conv: sent.conv)
@@ -342,7 +327,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             XCTAssertEqual(error as? AgentError, .refused(code: "busy"))
         }
         XCTAssertEqual(shell.starts.count, 1)
-        // Once the first run ended, the next message goes out.
         shell.polls = [Self.answer("Done.")]
         _ = try await client.send("Two", conv: sent.conv)
         XCTAssertEqual(shell.starts.count, 2)
@@ -367,7 +351,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             for session in [nil, Self.session] {
                 let args = ClaudeCodeCommand.arguments(mode: mode, sessionID: session)
                 let flags = args.dropLast()
-                // The repository's own settings, hooks and MCP servers never load, and no tool runs commands.
                 for needed in ["--strict-mcp-config", "--restricted"] { XCTAssertTrue(flags.contains(needed), needed) }
                 let sources = try? XCTUnwrap(args.firstIndex(of: "--setting-sources"))
                 XCTAssertEqual(sources.map { args[$0 + 1] }, "user")
@@ -410,7 +393,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             let args = try XCTUnwrap(Self.claudeArguments(of: script), "The start line is one fixed form")
             XCTAssertEqual(args, ClaudeCodeCommand.arguments(mode: .readOnly, sessionID: nil) + ["$m"])
             XCTAssertEqual(Self.message(of: script), text)
-            // The text never appears in the command: only its base64 does.
             XCTAssertFalse(command.contains(text))
             XCTAssertTrue(script.contains(Tmux.quote(ClaudeCodeCommand.encoded(text))))
         }
@@ -423,7 +405,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
                                                                             sessionID: "x; rm -rf ~", text: "hi")))
         let cd = try XCTUnwrap(script.split(separator: "\n").first { $0.hasPrefix("cd ") })
         XCTAssertEqual(Array(Self.words(String(cd)).prefix(2)), ["cd", folder])
-        // A session id that is not a UUID is dropped, never sent.
         XCTAssertFalse(try XCTUnwrap(Self.claudeArguments(of: script)).contains("--resume"))
         XCTAssertTrue(script.contains(run.uuidString.lowercased()))
         XCTAssertNil(ClaudeCodeChannel.validSession("x; rm -rf ~"))
@@ -467,7 +448,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         let script = try XCTUnwrap(Self.script(of: command))
         XCTAssertEqual(Self.message(of: script), odd)
         XCTAssertEqual(Self.claudeArguments(of: script)?.suffix(2), ["--", "$m"])
-        // No control character of the message reaches the command.
         for scalar in ["\u{1}", "\u{7}", "\t", "\r", "\u{1B}", "\u{202E}"] {
             XCTAssertFalse(command.contains(scalar))
         }
@@ -496,7 +476,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         _ = try await client.send("Long job", conv: nil)
         let pending = try XCTUnwrap(store.channel()?.pendingRun)
         XCTAssertNotNil(store.channel()?.pendingStarted)
-        // The chat goes away and comes back: a new adapter from the saved channel.
         let saved = try XCTUnwrap(store.channel())
         let next = ClaudeCodeAdapter(shell: shell, channel: saved, store: store)
         let again = AgentClient(transport: next)
@@ -506,7 +485,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         let page = try await again.conversation(convs[0].id)
         let turn = try XCTUnwrap(page.turn)
         XCTAssertEqual(turn.status, .running)
-        // A second message on the same session waits; no second run starts.
         let starts = shell.starts.count
         shell.polls = ["__KESSIK_CC_RUNNING__ Read\n"]
         do {
@@ -516,7 +494,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
             XCTAssertEqual(error as? AgentError, .refused(code: "busy"))
         }
         XCTAssertEqual(shell.starts.count, starts)
-        // The same run is polled and its answer shows.
         shell.polls = [Self.answer("Finished at last.")]
         let ended = try await again.turn(turn.id)
         XCTAssertEqual(ended?.status, .done)
@@ -572,7 +549,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         XCTAssertTrue(AgentChatModel.liveTransport(mac: mac, user: "me", defaults: defaults) is ClaudeCodeAdapter)
         XCTAssertTrue(AgentChatModel.liveTransport(mac: mac, user: "agent", defaults: defaults) is SSHAgentTransport)
         let model = AgentChatModel(defaults: defaults) { _, _ in AgentClientTests.FakeTransport() }
-        // A protocol agent adopted on the same Mac replaces the Claude Code channel.
         let hello = AgentHello(protocol: AgentWire.protocolName, version: 1, name: "Home", groups: ["chat"],
                                verbs: AgentWire.chatVerbs, limits: nil,
                                data: AgentDataStatement(leavesMachine: false, note: "Stays here."))
@@ -581,7 +557,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         XCTAssertNil(store.channel())
         XCTAssertFalse(model.usesClaudeCode)
         XCTAssertTrue(AgentChatModel.liveTransport(mac: mac, user: "me", defaults: defaults) is SSHAgentTransport)
-        // Claude Code adopted keeps its channel; remove forgets it.
         store.save(saved)
         await model.adopt(AgentConfig(macID: mac.id, user: "me", seenNote: ClaudeCodeLines.dataNote, confirmedLeaves: true),
                           client: AgentClient(transport: ClaudeCodeAdapter(shell: FakeShell(), channel: saved, store: store)),
@@ -603,7 +578,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? AgentError, .offline("Kessik cannot reach the Mac."))
         }
-        // The run may have started, so it stays pending and the next adapter follows it.
         let saved = try XCTUnwrap(store.channel())
         let pending = try XCTUnwrap(saved.pendingRun)
         shell.startFailure = nil
@@ -625,7 +599,6 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         XCTAssertTrue(lastPoll.contains(pending.uuidString.lowercased()))
         XCTAssertNil(store.channel()?.pendingRun)
 
-        // A Mac that answers and starts nothing leaves no pending run.
         shell.startReply = ClaudeCodeCommand.noFolder + "\n"
         do {
             _ = try await next.send("Again", conv: nil)
@@ -643,15 +616,12 @@ final class ClaudeCodeAdapterTests: XCTestCase {
         let start = try XCTUnwrap(Self.script(of: ClaudeCodeCommand.start(folder: "/x", run: UUID(), mode: .readOnly,
                                                                            sessionID: nil, text: "hi")))
         let poll = try XCTUnwrap(Self.script(of: ClaudeCodeCommand.poll(run: UUID())))
-        // base64 -d, and -D where -d is not known.
         XCTAssertTrue(start.contains("base64 -d 2>/dev/null || printf"))
         XCTAssertTrue(start.contains("base64 -D"))
         XCTAssertEqual(Self.message(of: start), "hi")
-        // No shared temporary folder: without the user's own one, nothing starts and the poll finds nothing.
         for script in [start, poll] { XCTAssertFalse(script.contains("/tmp")) }
         XCTAssertTrue(start.contains(ClaudeCodeCommand.noTemp))
         XCTAssertTrue(poll.contains(#"[ -n "$base" ] || { echo "# + ClaudeCodeCommand.gone + "; exit 0; }"))
-        // The watchdog ends with the run, and stops only a process that is still Claude Code.
         let child = ClaudeCodeCommand.child
         XCTAssertTrue(child.contains(#"kill "$w""#))
         XCTAssertTrue(child.contains(#"ps -p "$p" -o command="#))

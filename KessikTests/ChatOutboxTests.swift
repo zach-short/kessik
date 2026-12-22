@@ -1,7 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The hand-off from the shell's chat box to a chat (Kessik Home only).
 @MainActor
 final class ChatOutboxTests: XCTestCase {
     private let macA = UUID()
@@ -41,7 +40,6 @@ final class ChatOutboxTests: XCTestCase {
         outbox.submit("Aimed elsewhere")
         outbox.route(to: ChatTarget(convID: nil, mac: macA).instance)
         XCTAssertNil(outbox.take(for: old.instance))
-        // Nothing took it: it goes back to the box with a notice.
         let id = outbox.pending!.id
         outbox.expire(id)
         XCTAssertNil(outbox.pending)
@@ -84,7 +82,6 @@ final class ChatOutboxTests: XCTestCase {
     func testPagesWithTheirOwnFieldHideTheBox() {
         XCTAssertTrue(AssistantRoute.drafts.hidesSharedBox)
         XCTAssertTrue(AssistantRoute.facts.hidesSharedBox)
-        // A pushed chat is an earlier chat (item 127): read only, so the box steps aside.
         XCTAssertTrue(AssistantRoute.chat(ChatTarget(convID: nil, mac: nil)).hidesSharedBox)
         XCTAssertFalse(AssistantRoute.jobs.hidesSharedBox)
     }

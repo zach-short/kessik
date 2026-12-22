@@ -1,17 +1,12 @@
 import SwiftUI
 
-/// One step of a `StepFlow`: one question, one sentence, the control that answers it, one
-/// primary button and at most one plain button (design 6.1, item 7).
 struct FlowStep: Identifiable {
     var id: String
-    /// A short label above the question, such as "Set up Kessik".
     var eyebrow: String
     var question: String
     var sentence: String?
     var primary: CalmAction?
-    /// False greys out the primary button until the step has its answer.
     var primaryEnabled: Bool
-    /// True while the primary action runs. The button then shows a spinner and does not take taps.
     var busy: Bool
     var secondary: CalmAction?
     var content: AnyView
@@ -37,12 +32,6 @@ struct FlowStep: Identifiable {
     }
 }
 
-/// A flow that asks one question for each step: back and close at the top, a segmented progress
-/// bar, an eyebrow, the question, one sentence, the step's control (choice cards, a field), then
-/// one primary and one plain button (design 6.1, item 7 and 6.3). Close is always there, so a
-/// person can leave at any step. The body scrolls, so nothing clips at accessibility sizes. The
-/// buttons stay at the bottom; at accessibility sizes they scroll with the text, so they never
-/// cover the sentence.
 struct StepFlow: View {
     var steps: [FlowStep]
     @Binding var index: Int
@@ -98,7 +87,6 @@ struct StepFlow: View {
                     .padding(.vertical, Theme.Space.m)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                // A new scroll view for each step, so each step starts at its top.
                 .id(step.id)
                 if !typeSize.isAccessibilitySize {
                     buttons(step)
@@ -132,8 +120,6 @@ struct StepFlow: View {
         .foregroundStyle(Theme.textSecondary)
         .padding(.horizontal, Theme.Space.s)
         .frame(minHeight: 44)
-        // The two icons keep their size: at accessibility sizes they would cover the progress bar.
-        // Large Content Viewer still shows their labels on a long press.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityShowsLargeContentViewer()
     }
@@ -161,8 +147,6 @@ struct StepFlow: View {
     }
 }
 
-/// Extra text a step keeps out of the way, such as a command to run on the Mac or the form of
-/// an address. A plain "Show details" button opens it in place.
 struct ShowDetails<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @State private var open = false

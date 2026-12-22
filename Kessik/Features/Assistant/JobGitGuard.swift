@@ -10,27 +10,18 @@ import Foundation
 /// symlink, never runs git or any file it finds, and prints the names of what it found, not values (a config value
 /// can hold a secret). Only a `.git` file's first line (its `gitdir:` target) is shown.
 enum JobGitGuard {
-    /// What the job left. `kind` is one of the names in `Finding.Kind`.
     struct Finding: Decodable, Equatable {
         enum Kind: String, Decodable {
             /// A file named `.git` below the job folder (a gitfile: it points git at any folder). The name is compared
             /// without case: on the Mac's volume `.GIT` answers git's lookup of `.git`.
             case gitfile
-            /// A folder named `.git` below the job folder: a nested repo with its own config and hooks.
             case gitdir
-            /// A symlink named `.git`.
             case gitsymlink
-            /// An entry in the job folder's git index with mode 160000: `git status` looks inside it.
             case gitlink
-            /// A file outside `.git` with a git config section or key that runs a command or loads another file.
             case config
-            /// `.git/commondir` or `.git/gitdir` in the job folder's own repo: git reads its config from there.
             case commondir
-            /// The job folder's own `.git/config` changed and holds one of the same sections or keys.
             case rootconfig
-            /// A new or changed hook in the job folder's own `.git/hooks`.
             case hook
-            /// A file the check could not read (too large, or a damaged index).
             case unreadable
         }
         let kind: Kind
@@ -52,9 +43,6 @@ enum JobGitGuard {
     /// gitfile from choosing the repo, or a config's filter drivers, so they come after the check, not instead of it.
     static let safeGitOptions = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--no-pager"]
 
-    /// The command for the admin login. The folder is the job's checked folder (`JobStart.check`); `since` is when
-    /// the job started, in seconds since 1970, and 0 checks every file (slower; it may stop at the read limit).
-    /// `limits` (bytes to read, seconds) is for tests; the defaults are 256 MB and 12 s, inside the link's 20 s.
     static func command(path: String, since: Date?, limits: (bytes: Int, seconds: Int)? = nil) -> String {
         let seconds = since.map { String(Int($0.timeIntervalSince1970.rounded(.down))) } ?? "0"
         let extra = limits.map { " \($0.bytes) \($0.seconds)" } ?? ""
@@ -71,8 +59,6 @@ enum JobGitGuard {
         return parse(output)
     }
 
-    /// The owner's words, or nil when the check finished and found nothing. A nil report (the check did not run or
-    /// its output did not parse) is a warning too: silence must not read as a clean folder.
     static func summary(_ report: Report?, folder: String) -> String? {
         let safe = "git " + safeGitOptions.joined(separator: " ")
         guard let report else {

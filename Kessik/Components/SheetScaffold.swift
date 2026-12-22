@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The shape of a sheet for a secondary task: a title, one line of context, the control, then
-/// one primary button and at most one plain button. The body scrolls, so nothing clips at
-/// accessibility sizes; the buttons stay at the bottom.
 struct SheetScaffold<Content: View>: View {
     var title: String
     var context: String?
@@ -57,8 +54,6 @@ struct SheetScaffold<Content: View>: View {
     }
 }
 
-/// The sheet has no bar above its title, so the soft scroll edge at the top would blur the
-/// title. This turns that edge off where iOS draws it.
 private struct NoTopScrollEdge: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

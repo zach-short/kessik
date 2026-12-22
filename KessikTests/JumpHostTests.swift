@@ -11,7 +11,6 @@ final class JumpHostTests: XCTestCase {
     private var defaults: UserDefaults!
 
     private let jump = JumpHost(hostname: "bastion.example.com", port: 2222, username: "ops")
-    /// One id for every use, so list rules see the same Mac.
     private let mac = Host(id: UUID(), name: "Studio", hostname: "studio.lan", username: "zach",
                            jump: JumpHost(hostname: "bastion.example.com", port: 2222, username: "ops"))
 
@@ -29,7 +28,6 @@ final class JumpHostTests: XCTestCase {
 
     // MARK: Model and decoding
 
-    /// A Mac saved before jump hosts has no `jump` key. It must still load.
     func testHostSavedWithoutJumpKeyDecodes() throws {
         let old = """
         {"id":"6F1C3B2A-1D2E-4F50-8A6B-7C8D9E0F1A2B","name":"Mac","hostname":"mac.tailnet.ts.net",
@@ -79,7 +77,6 @@ final class JumpHostTests: XCTestCase {
         let shared = MacList(macs: [mac, other])
         XCTAssertTrue(shared.sharesJumpLogin(with: mac))
         XCTAssertFalse(MacList(macs: [mac, plain]).sharesJumpLogin(with: mac))
-        // A Mac whose own login is the jump host keeps the password too.
         XCTAssertTrue(MacList(macs: [mac, bastion]).sharesJumpLogin(with: mac))
         XCTAssertFalse(MacList(macs: [mac]).sharesJumpLogin(with: plain))
 
@@ -142,12 +139,10 @@ final class JumpHostTests: XCTestCase {
         let hops = LoginRoute.hops(to: direct, defaults: defaults)
         XCTAssertEqual(hops.map(\.role), [.mac])
         XCTAssertEqual(hops[0].validator.storageKey, "hostKey.mac.local:2200")
-        // The same key as before jump hosts, so trusted Macs stay trusted.
         XCTAssertEqual(hops[0].validator.storageKey,
                        TOFUHostKeyValidator(host: "mac.local", port: 2200).storageKey)
     }
 
-    /// Each hop gets its own validator, keyed by that hop's own hostname and port.
     func testJumpRouteChecksBothHostKeysSeparately() {
         let hops = LoginRoute.hops(to: mac, defaults: defaults)
         XCTAssertEqual(hops.map(\.role), [.jumpHost, .mac])
@@ -168,13 +163,11 @@ final class JumpHostTests: XCTestCase {
         XCTAssertEqual(macSettings.port, 22)
     }
 
-    /// The validators do the real check: a changed key on either hop is refused, naming that host.
     func testChangedKeyOnEitherHopIsRefusedNamingThatHost() throws {
         let first = NIOSSHPrivateKey(ed25519Key: .init()).publicKey
         let second = NIOSSHPrivateKey(ed25519Key: .init()).publicKey
 
         for (index, name) in [(0, "bastion.example.com"), (1, "studio.lan")] {
-            // Trust on first use, then the same key again.
             XCTAssertNoThrow(try validate(first, hop: index))
             XCTAssertNoThrow(try validate(first, hop: index))
             XCTAssertThrowsError(try validate(second, hop: index)) { error in
@@ -184,7 +177,6 @@ final class JumpHostTests: XCTestCase {
         }
     }
 
-    /// The same inner name behind another jump host, or reached directly, is a different Mac.
     func testMacBehindJumpHostIsTrustedPerJumpHost() {
         var other = mac
         other.jump?.hostname = "other-bastion.example.com"
@@ -195,7 +187,6 @@ final class JumpHostTests: XCTestCase {
         XCTAssertEqual(keys[2], "hostKey.studio.lan:22")
     }
 
-    /// The jump host's trusted key does not make the Mac trusted, and the other way round.
     func testTrustOnOneHopDoesNotCoverTheOther() throws {
         let jumpKey = NIOSSHPrivateKey(ed25519Key: .init()).publicKey
         let macKey = NIOSSHPrivateKey(ed25519Key: .init()).publicKey

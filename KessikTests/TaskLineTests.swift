@@ -1,13 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Item 128: task notices in the primary chat and the answer target pill.
-///
-/// `AnswerSim` drives the same two pieces ChatView uses (`AnswerPillState` for the pill and
-/// `AnswerRoute.decide` for the send) through the events of a real session: job lists and pane
-/// reads arriving, the owner typing, tapping Answer or the x, the app relaunching, and the send
-/// with the fresh job read ChatView takes at the press. The frozen cases below were written, with
-/// their expected destinations, before the pill code ran.
 @MainActor
 final class TaskLineTests: XCTestCase {
 
@@ -20,7 +13,6 @@ final class TaskLineTests: XCTestCase {
                       model: "opus", task: task, status: status, lastEvent: event, updatedAt: at, archivedAt: archived)
     }
 
-    /// Two waiting tasks with nearly the same title, as in the hardest case.
     static let a = job(41, "Fix the login button color", at: "2026-12-16T10:00:00Z")
     static let b = job(42, "Fix the login button colour on iPad", at: "2026-12-16T10:05:00Z")
 
@@ -41,7 +33,6 @@ final class TaskLineTests: XCTestCase {
         case task(Int)
         case chat
         case refused
-        /// Main only: a read-only task discussion (items 161 and 187). It never reaches a worker.
         case discussion
 
         var description: String {
@@ -57,21 +48,14 @@ final class TaskLineTests: XCTestCase {
     }
 
     enum Step {
-        /// A job list and pane read arrive: the jobs, and which ones show a plain question or a
-        /// permission prompt in their pane.
         case data([Assistant.Job], plain: Set<Int>, permission: Set<Int> = [])
-        /// The mini posts a task notice in the primary chat (default: needs input).
         case notice(Int, String = "needs_input")
         case type(String)
         case clearX
         case choose(Int)
-        /// A send in the middle of the steps (its result is not scored).
         case send(String, fresh: [Assistant.Job])
-        /// A page is pushed over the primary chat (Recently deleted, a project, a sheet).
         case leave
-        /// The primary chat is on top again (the drawer's `aimSend` pops the page).
         case back
-        /// The app is closed and opened again: the draft is gone, the pill state is loaded.
         case relaunch
     }
 
@@ -79,7 +63,6 @@ final class TaskLineTests: XCTestCase {
         var name: String
         var steps: [Step]
         var text: String
-        /// The job list the press reads. Nil: the read failed.
         var fresh: [Assistant.Job]?
         var fromComposer = true
         var expect: Dest
@@ -94,7 +77,6 @@ final class TaskLineTests: XCTestCase {
         var plain: Set<Int> = []
         var permission: Set<Int> = []
         var messages: [Assistant.Message] = []
-        /// As ChatView's `answerReady`: false after a relaunch until a job list and pane read came.
         var ready = true
         let defaults: UserDefaults
         let account = AssistantListAccount(nil, "agent")
@@ -105,10 +87,8 @@ final class TaskLineTests: XCTestCase {
                 return plain.contains(job.id) ? TaskQuestion(title: "Which color?") : nil
             }
         }
-        /// As ChatView's `shownPill`.
         var shown: AnswerPill? { onTop && !visibility.hiddenWhileComposing ? state.pill : nil }
 
-        /// As ChatView's `refreshAnswerTarget`.
         mutating func refresh() {
             visibility.observe(composing: !draft.isEmpty, onTop: onTop)
             guard ready else { return }
@@ -129,10 +109,8 @@ final class TaskLineTests: XCTestCase {
             case .type(let text):
                 draft = text
             case .clearX:
-                // As the pill's x in ChatView.
                 state.clear()
             case .choose(let id):
-                // As ChatView's `chooseAnswer`: only on top, and the tap puts the pill in view.
                 guard onTop else { break }
                 state.choose(id, answerable: answerable)
                 if state.pill?.job == id { visibility.tapped() }
@@ -156,8 +134,6 @@ final class TaskLineTests: XCTestCase {
             state.save(account, defaults: defaults)
         }
 
-        /// The press, as ChatView's `sendPending` and `answer`: `AnswerPress.at` from what is on
-        /// screen, then `AnswerRoute.decide` with the fresh list.
         mutating func send(_ text: String, fresh: [Assistant.Job]?, fromComposer: Bool) -> (Dest, AnswerRoute) {
             if draft.isEmpty { draft = text; refresh() }
             let press = AnswerPress.at(pill: shown, shownLive: state.live(answerable), fromComposer: fromComposer,
@@ -171,7 +147,6 @@ final class TaskLineTests: XCTestCase {
             case .chat: return (.chat, route)
             case .refuse: return (.refused, route)
             case .answer(let job, _):
-                // As ChatView after a send: the pill does not move to the next question.
                 state.clear()
                 return (.task(job.id), route)
             }
@@ -187,8 +162,6 @@ final class TaskLineTests: XCTestCase {
         return sim.send(c.text, fresh: c.fresh, fromComposer: c.fromComposer)
     }
 
-    /// Main before item 128: no pill. A composer send goes to the read-only discussion when item
-    /// 161 or 187 matches it, else to the chat. Nothing reaches a worker from the chat box.
     func mainDestination(_ c: Case) -> Dest {
         var jobs: [Assistant.Job] = []
         for step in c.steps { if case .data(let list, _, _) = step { jobs = list } }
@@ -201,11 +174,6 @@ final class TaskLineTests: XCTestCase {
     }
 
     // MARK: Frozen routing cases
-    // F01 to F27 were written before the pill code ran, for a pill code could set by itself. The
-    // owner then chose tap-to-answer only (2026-12-16), so each expectation is now the one for a
-    // pill set only by Answer, and `.notice` steps show that a notice alone sets no pill. F28 to
-    // F38 were added in fix round 1 before its code ran (the x rule, home-agent text, B1). Fix
-    // round 2 (review T1) gave F24 and F25 back their tap, so they reach `AnswerRoute.decide`.
 
     static let a2 = with(a, at: "2026-12-16T10:30:00Z")
     static let both = Step.data([a, b], plain: [41, 42])
@@ -278,7 +246,6 @@ final class TaskLineTests: XCTestCase {
              text: "Use the brand blue", fresh: [a], expect: .refused),
         Case(name: "F27 owner clears while typing, send goes to chat", steps: noticeBoth + [.choose(42), .type("Remind me"), .clearX],
              text: "Remind me to call Sam", fresh: [a, b], expect: .chat),
-        // Fix round 1.
         Case(name: "F28 newest notice is a start, not a question: no automatic pill", steps: [
                 .notice(41), .notice(43, "started"), .data([a], plain: [41])],
              text: "What is on my calendar", fresh: [a], expect: .chat),
@@ -306,8 +273,6 @@ final class TaskLineTests: XCTestCase {
         Case(name: "F38 B1: a page came and went with an empty box", steps: [
                 .notice(41), .data([a], plain: [41]), .choose(41), .leave, .back],
              text: "Use the brand blue", fresh: [a], expect: .task(41)),
-        // Added after the owner's decision (tap only), before the tap-only code ran: the main
-        // cases above with the pill set by Answer.
         Case(name: "F39 tapped: one plain question, send answers it", steps: [.data([a], plain: [41]), .choose(41)],
              text: "Use the brand blue", fresh: [a], expect: .task(41)),
         Case(name: "F40 hardest, tapped: the pill's task stops waiting while typing", steps: noticeBoth + [.choose(42),
@@ -324,7 +289,6 @@ final class TaskLineTests: XCTestCase {
              text: "Use the brand blue", fresh: [with(a, status: "started", event: "started")], expect: .refused),
         Case(name: "F44 tapped: the fresh read fails", steps: [.data([a], plain: [41]), .choose(41)],
              text: "Use the brand blue", fresh: nil, expect: .refused),
-        // Added in fix round 2 (review N1) before its code ran.
         Case(name: "F45 typed away, then a tap on Answer in view: the pill routes", steps: [
                 .data([a], plain: [41]), .leave, .type("Use the brand blue"), .back, .choose(41)],
              text: "Use the brand blue", fresh: [a], expect: .task(41)),
@@ -347,12 +311,10 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(result.wrong, [], "\(result.wrong.count) of \(Self.frozen.count) frozen cases routed wrong")
     }
 
-    /// The baseline, printed for the close-out: how main (no pill) routes the same cases.
     func testFrozenCasesOnMainBaseline() {
         var wrong = 0, misroutes = 0
         for c in Self.frozen {
             let dest = mainDestination(c)
-            // A read-only discussion is the main route for "is task 41 done": count it as chat.
             let shown = dest == .discussion ? .chat : dest
             if shown != c.expect { wrong += 1 }
             if case .task = dest, dest != c.expect { misroutes += 1 }
@@ -387,7 +349,6 @@ final class TaskLineTests: XCTestCase {
                        .answer(Self.a, "Use blue"))
         XCTAssertEqual(AnswerRoute.decide(pill: nil, shownLive: false, fromComposer: true, text: "Hi", fresh: nil), .chat)
         XCTAssertFalse(AnswerRoute.targets(pill, fromComposer: false))
-        // Review T1: each guard of the fresh check refuses alone (mutants R1, R2, R3).
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue", fresh: [Self.a, Self.a]),
                        .refuse(AnswerRoute.staleLine(pill)))
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue",
@@ -396,7 +357,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: true, text: "Use blue",
                                           fresh: [Self.with(Self.a, task: "Delete the old builds")]),
                        .refuse(AnswerRoute.staleLine(pill)))
-        // A chip or board choice never answers, even if a caller skips `targets` (mutant M07).
         XCTAssertEqual(AnswerRoute.decide(pill: pill, shownLive: true, fromComposer: false, text: "Use blue", fresh: [Self.a]),
                        .chat)
         XCTAssertFalse(AnswerRoute.targets(nil, fromComposer: true))
@@ -496,7 +456,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(state.pill?.job, 42, "a stale pill stays while the owner types")
         state.refresh(answerable: [Self.a], composing: false)
         XCTAssertNil(state.pill, "with an empty box a stale pill goes, and nothing takes its place")
-        // Answer is offered only after a finished turn with a plain question (mutants M08, M09).
         let plain: (Assistant.Job) -> TaskQuestion? = { _ in TaskQuestion(title: "Which color?") }
         XCTAssertEqual(AnswerPillState.answerable([Self.a], question: plain), [Self.a])
         XCTAssertEqual(AnswerPillState.answerable([Self.with(Self.a, event: "needs")], question: plain), [])
@@ -536,7 +495,6 @@ final class TaskLineTests: XCTestCase {
         }
     }
 
-    /// Every job state the owner can meet: running, waiting, finished with and without a readable
     /// check, verified, reviewed, embedded or not. Verified applies to a finished job only.
     static var wordCases: [WordCase] {
         var cases: [WordCase] = []
@@ -554,8 +512,6 @@ final class TaskLineTests: XCTestCase {
         return cases
     }
 
-    /// The item as the list draws it: a verified result the way `JobStart.reporting` shapes it,
-    /// and a reviewed one as the owner's seen record shapes it.
     static func wordItem(_ c: WordCase) -> TaskItem {
         var item = TaskItem(job: job(7, "Fix the sort order", status: c.status, event: c.event))!
         if c.verified {
@@ -565,15 +521,12 @@ final class TaskLineTests: XCTestCase {
         return c.reviewed ? item.seen(item.updatedAt) : item
     }
 
-    /// The word of the Home digest for the item, or nil when the digest does not list it.
     static func digestWord(_ item: TaskItem) -> String? {
         let digest = TaskDigest.make([item], account: AssistantListAccount(nil, "agent"), since: nil)
         if let entry = (digest.needs + digest.progress).first { return entry.kind.word }
         return digest.working > 0 ? "Working" : nil
     }
 
-    /// Where the three surfaces differ for one case: the list word against the page word, and the
-    /// digest word against the list word when the digest lists the job.
     static func disagreements(_ c: WordCase) -> [String] {
         let item = wordItem(c)
         let list = item.stateWord ?? ""
@@ -585,8 +538,6 @@ final class TaskLineTests: XCTestCase {
         return found
     }
 
-    /// The table: for every finished state the list, the Home digest and the page say one word, and
-    /// "Ready for review" appears only when a readable check passed and the owner has not reviewed.
     func testTheListTheDigestAndThePageSayOneWordForAFinishedJob() {
         let finished = Self.wordCases.filter { $0.status == "finished" }
         XCTAssertEqual(finished.count, 8)
@@ -600,8 +551,6 @@ final class TaskLineTests: XCTestCase {
         }
     }
 
-    /// The hardest case: a finished job with no readable check, as the list reads it from the jobs
-    /// list and as the digest counts it. A mutant that maps `finished` to `.ready` fails here.
     func testAFinishedJobWithNoReadableCheckIsNotReadyForReview() throws {
         let item = try XCTUnwrap(TaskItem(job: Self.job(7, "Fix it", status: "finished", event: nil)))
         XCTAssertEqual(item.look.state, .finished)
@@ -610,7 +559,6 @@ final class TaskLineTests: XCTestCase {
         let digest = TaskDigest.make([item], account: AssistantListAccount(nil, "agent"), since: nil)
         XCTAssertEqual(digest.summary, "1 finished")
         XCTAssertTrue(TaskScope.today.includes(item, now: .now))
-        // The word of a verified result that waits for review is unchanged.
         var checked = item
         checked.verified = true
         checked.look = TaskLook(state: .ready)
@@ -618,8 +566,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(TaskDigest.make([checked], account: AssistantListAccount(nil, "agent"), since: nil).summary, "1 ready for review")
     }
 
-    /// Words of the other states still differ between the page and the list (the page keeps the
-    /// card's words). Frozen so a change shows; item 192 owns only the finished states.
     func testTheOtherStatesKeepTheirKnownPageWords() {
         let rest = Self.wordCases.filter { $0.status != "finished" && !Self.disagreements($0).isEmpty }
         XCTAssertEqual(rest.count, 12)
@@ -628,7 +574,6 @@ final class TaskLineTests: XCTestCase {
             .flatMap { Self.disagreements($0) }), [])
     }
 
-    /// The swipe and the thread bar share one rule. A mutant that drops `.finished` fails here.
     func testAFinishedJobWithNoCheckCanBeMarkedDone() throws {
         let item = try XCTUnwrap(TaskItem(job: Self.job(7, "Fix it", status: "finished", event: nil)))
         XCTAssertTrue(item.look.canMarkDone)
@@ -648,12 +593,10 @@ final class TaskLineTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let rules = TaskRules(mac: Self.holdMac, user: "agent", defaults: defaults)
-        // A phone whose first job list held no ended job: every end here is checked.
         rules.gitChecks.takeSnapshot([])
         return rules
     }
 
-    /// A finished README test job the README rules close as done with no review.
     private func verifiedJob(_ id: Int, rules: TaskRules) throws -> Assistant.Job {
         let job = Assistant.Job(id: id, session: "job-\(id)", repo: "sample", path: "/work/sample", tier: "Light",
                                 model: "opus", task: ReadmeTest.task(18), status: "finished", lastEvent: "stop",
@@ -664,8 +607,6 @@ final class TaskLineTests: XCTestCase {
         return job
     }
 
-    /// Every path outside the chat, through the one gate: the auto-done rule, the Tasks line, word, swipe and open,
-    /// the task page's Mark done, Home's lead and digest, and "Open task" in a discussion (`GitHold.opens`). While the
     /// check runs and after it warns, none marks, closes or opens; "I have looked" frees them all.
     func testAHeldJobIsNotDoneReadyOrOpenedFromAnyScreen() throws {
         let rules = try holdRules()
@@ -689,7 +630,6 @@ final class TaskLineTests: XCTestCase {
             XCTAssertNil(TaskSeenStore.record(mac: Self.holdMac.id, job: job.id, defaults: defaults), "nothing marked", line: line)
             XCTAssertFalse(GitHold.opens(reported, hold: hold), "no page opens", line: line)
             XCTAssertFalse(GitHold.archives(job.id, hold: hold), "not archived out of sight", line: line)
-            // Home: Shell's poll notes the list; the lead and the digest read the hold from it.
             XCTAssertNotNil(TideFocus.pick([job], mac: Self.holdMac.id, rules: rules), line: line)
             let noted = GitHoldJobs.job(job.id, rules: rules)
             XCTAssertEqual(noted, job, line: line)
@@ -722,7 +662,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(GitHold.markDone(finished, hold: nil, mac: Self.holdMac.id, defaults: defaults))
         finished = finished.seen(mac: Self.holdMac.id, defaults: defaults)
         XCTAssertEqual(finished.look.state, .done)
-        // Before the check's first run on this phone nothing is held: that run skips every job already ended.
         let suite = "githold-" + UUID().uuidString
         let fresh = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { fresh.removePersistentDomain(forName: suite) }
@@ -733,15 +672,12 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(firstRun.reporting(try XCTUnwrap(TaskItem(job: early)), job: early).look.state, .done)
         firstRun.gitChecks.takeSnapshot([])
         XCTAssertNotNil(GitHold.of(early, checks: firstRun.gitChecks), "after the first run, an end it did not list is held")
-        // A hold on another job changes nothing here.
         let other = GitHold(job: 1, words: "x")
         XCTAssertTrue(GitHold.opens(free, hold: other))
         XCTAssertTrue(GitHold.archives(job.id, hold: other))
         XCTAssertEqual(GitHold.line(free, hold: other), free)
     }
 
-    /// Review N4: the job list Home and the task page read is kept for each login. Another login's newer job with the
-    /// same number on the same Mac never stands in and releases a hold.
     func testHeldJobListIsKeptForEachLogin() throws {
         let rules = try holdRules()
         let other = TaskRules(mac: Self.holdMac, user: "second", defaults: rules.defaults)
@@ -759,7 +695,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertNil(GitHoldJobs.job(93_010, rules: nil))
     }
 
-    /// A failed or idle held job keeps its own word: only the result states turn into the held one.
     func testAHeldLineKeepsStatesThatAreNotResults() throws {
         let hold = GitHold(job: 7, words: "w")
         for (status, event, state) in [("failed", nil, TaskLook.State.failed), ("waiting", "stop", .yourTurn)] as [(String, String?, TaskLook.State)] {
@@ -771,19 +706,15 @@ final class TaskLineTests: XCTestCase {
 
     // MARK: Item 194, the chat's task line says the Tasks tab's word
 
-    /// What the chat said before item 194: the README rules, then `JobGitCheck.reporting`.
     private func oldChatWord(_ item: TaskItem, job: Assistant.Job, rules: TaskRules) -> String? {
         rules.gitChecks.reporting(rules.reporting(item, job: job), job: job).stateWord
     }
 
-    /// What the Tasks tab says: the README rules, the hold, then `GitHold.word`.
     private func tasksWord(_ item: TaskItem, job: Assistant.Job, rules: TaskRules) -> String? {
         let hold = GitHold.of(job, checks: rules.gitChecks)
         return GitHold.word(GitHold.line(rules.reporting(item, job: job), hold: hold), hold: hold)
     }
 
-    /// Held (running, warned), held README-verified, looked-at and clean: the chat line and the Tasks line say one word
-    /// in every state. Baseline on main (the old chat formula): the held states differ; the target is zero.
     func testTheChatLineAndTheTasksLineSayOneWord() throws {
         var differs: [String] = []
         var oldDiffers: [String] = []
@@ -813,7 +744,6 @@ final class TaskLineTests: XCTestCase {
             try compare("\(kind) looked at", job, rules, word: nil)
             XCTAssertNotEqual(ChatTaskLine.shape(try XCTUnwrap(TaskItem(job: job)), job: job, rules: rules).word, GitHold.word)
         }
-        // Clean: a check that found nothing.
         let rules = try holdRules()
         let job = Assistant.Job(id: 94_003, session: "job-94003", repo: "sample", path: "/work/sample", tier: "Light",
                                 model: "opus", task: "Fix the sort order", status: "finished", lastEvent: "stop",
@@ -821,13 +751,10 @@ final class TaskLineTests: XCTestCase {
         rules.gitChecks.finish(job, report: JobGitGuard.Report(complete: true, checked: 3, findings: []))
         try compare("clean", job, rules, word: nil)
         XCTAssertEqual(differs, [], "target zero")
-        // Baseline: the old chat formula disagrees with the Tasks line for a held README job.
         XCTAssertTrue(oldDiffers.contains("readme warned"), "\(oldDiffers)")
         print("ITEM194 old-chat disagreements: \(oldDiffers.count) \(oldDiffers); new: \(differs.count)")
     }
 
-    /// The chat draws every card and notice line through `ChatTaskLine.shape`; a mutant that goes back to
-    /// `JobGitCheck.reporting` alone (item 191's gate stays in front), or draws a held line without the held word, fails here.
     func testTheChatDrawsItsTaskLinesThroughTheHold() throws {
         let chat = try appSource("Kessik/Features/Assistant/ChatView.swift")
         XCTAssertEqual(count("ChatTaskLine.shape(", in: chat), 2, "the card line and the notice line")
@@ -836,7 +763,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(chat.contains("HeldTaskLine(line:"))
     }
 
-    /// Source with comments removed.
     private func appSource(_ path: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
@@ -853,7 +779,6 @@ final class TaskLineTests: XCTestCase {
 
     private func count(_ pattern: String, in text: String) -> Int { text.components(separatedBy: pattern).count - 1 }
 
-    /// Each path outside the chat calls the gate the test above checks; a path that drops it fails here.
     func testEveryPathOutsideTheChatAsksTheGitHold() throws {
         let tasks = try appSource("Kessik/Features/Assistant/TasksView.swift")
         let thread = try appSource("Kessik/Features/Assistant/TaskThreadView.swift")
@@ -866,7 +791,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(start.contains("func gitHolds(_ job: Assistant.Job) -> Bool { GitHold.of(job, checks: gitChecks) != nil }"))
         XCTAssertTrue(try member("    static func of(", in: start).contains("JobGitCheck.heldJob(job, checks: checks)"))
 
-        // Tasks: the list, the word, the swipe, the Done action and every open.
         XCTAssertTrue(try member("    private var items: [TaskItem] {", in: tasks).contains("GitHold.line("))
         XCTAssertTrue(try member("    private func secondLine(", in: tasks).contains("GitHold.word(item, hold: hold(item))"))
         XCTAssertTrue(tasks.contains("if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {"), "the swipe")
@@ -879,12 +803,10 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(count("TaskSeenStore.markSeen(", in: tasks), 1, "only the DEBUG sample state")
         XCTAssertTrue(tasks.contains("TaskSeenStore.markSeen(mac: nil, job: job.id, updatedAt: job.updatedAt)"))
 
-        // The task page: Mark done only through the gate, and the held words instead.
         XCTAssertEqual(count("TaskSeenStore.markSeen(", in: thread), 0)
         XCTAssertTrue(thread.contains("guard GitHold.markDone(item, hold: hold, mac: store.activeMac?.id) else {"))
         XCTAssertTrue(thread.contains("if let held = hold {"))
 
-        // Home: the lead, its open, and the digest.
         XCTAssertTrue(home.contains("private var item: TaskItem? { read.shown.map { GitHold.line($0, hold: hold) } }"))
         let primary = try member("    private var primary: some View {", in: home)
         let open = try XCTUnwrap(primary.range(of: "activity = TaskThreadTarget.open("))
@@ -893,7 +815,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertTrue(try member("    mutating func observe(", in: home).contains("GitHold.line("))
         XCTAssertTrue(try member("    static func pick(", in: home).contains("GitHoldJobs.note(jobs, rules: rules)"))
 
-        // Review N1: the Tasks archive (swipe and menu) and the Jobs list's open and archive.
         XCTAssertTrue(try member("    private func scheduleRemoval(_ item: TaskItem) {", in: tasks)
             .contains("if let job = item.jobID, !GitHold.archives(job, hold: hold(item)) {"))
         XCTAssertTrue(try member("    private func archiveJob(_ job: Int) {", in: tasks)
@@ -909,7 +830,6 @@ final class TaskLineTests: XCTestCase {
         let call = try XCTUnwrap(archiving.range(of: "\"job-archive\""))
         XCTAssertLessThan(held.lowerBound, call.lowerBound)
 
-        // A discussion's "Open task": the gate comes before every open.
         let opening = try member("    private func openTask() async {", in: discussion)
         let gate = try XCTUnwrap(opening.range(of: "!GitHold.opens(item, hold: held)"))
         for pattern in ["activity = TaskThreadTarget.open(", "activity = TaskThreadTarget(item: sample"] {
@@ -959,9 +879,6 @@ final class TaskLineTests: XCTestCase {
         return (info.st_ctimespec.tv_sec, info.st_mtimespec.tv_sec)
     }
 
-    /// N3 of item 191's review, with the real script on this machine's Python: a folder holding a `.git` is moved
-    /// into the job folder after the start time. The moved folder gets a new ctime; the `.git` inside keeps its old
-    /// times, so the old rule (the entry's own times) missed it. A nested repo the job did not touch stays quiet.
     func testGitGuardReportsAGitMovedInAfterTheStart() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("githold-" + UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: base) }
@@ -978,7 +895,6 @@ final class TaskLineTests: XCTestCase {
         try FileManager.default.moveItem(at: outside.appendingPathComponent("evil"), to: job.appendingPathComponent("evil"))
         try FileManager.default.moveItem(at: outside.appendingPathComponent("deep"), to: job.appendingPathComponent("sub/deep"))
 
-        // The premise: each moved-in .git and the folder between keep times before the start.
         for path in ["evil/.git", "sub/deep/a/.git", "sub/deep/a", "vendor/lib/.git", "vendor/lib", "vendor"] {
             let t = try times(job.appendingPathComponent(path))
             XCTAssertLessThan(max(t.ctime, t.mtime), start, path)
@@ -993,7 +909,6 @@ final class TaskLineTests: XCTestCase {
         XCTAssertEqual(Set(report.findings.map { "\($0.kind.rawValue) \($0.path) \($0.detail)" }),
                        ["gitfile evil/.git gitdir: ../x", "gitdir sub/deep/a/.git "], output)
 
-        // Without a start time every .git is reported, the untouched one too.
         let full = try XCTUnwrap(JobGitGuard.parse(shell(JobGitGuard.command(path: job.path, since: nil))))
         XCTAssertEqual(Set(full.findings.map(\.path)), ["evil/.git", "sub/deep/a/.git", "vendor/lib/.git"])
     }

@@ -28,8 +28,6 @@ def terms(text):
     return set(re.findall(r"[^\W\d_][\w-]*", text.casefold()))
 
 
-# Function words and relations carry no weight when matching a topic. Names
-# and subject words come from this conversation, without a catalog of tasks.
 NOISE = terms("""
 a an and as at by from in into for of on or the their our my your its is are was
 were has have had can may do does did could would should will i you we it that
@@ -56,34 +54,24 @@ REQUEST = re.compile(r"^(?:(?:please|also|then|now|and) +|(?:can|would|could) yo
                      r"(?:review|compare|prepare|test|audit|investigate|inspect|analyze|"
                      r"check|fix|design|build|update|refactor|implement|"
                      r"add|create|rename|remove|move|port|debug|" + ACTION + r")\b")
-# The owner may state the need first and name the project last, as in
-# "List duplicate photos in Quartz." Only a trailing name scopes the request.
 WORK = re.compile(REQUEST.pattern[:-3] + r"|list(?! only\b)|plan)\b")
 LIMIT = re.compile(r"\b(?:local(?:-only)?|spend nothing|cost nothing|zero.cost|"
                    r"keep (?:every|all|the) original|list only|no edits?)\b")
 TAIL = re.compile(r"\b(?:in|for|on) ([A-Z][\w-]{1,63})[.?!]?$")
-# A capital letter alone never makes a project. "Plan dinner for Friday."
-# stays ordinary advice. Only a request that the owner follows by deferring
-# another project ("Defer Drift.") names a project with a bare word.
 DEFER = re.compile(r"(?:no other changes[.,] +)?(?:(?:defer|postpone) +(?:project +)?([\w-]+)"
                    r"|(?:project +)?([\w-]+) +can wait)")
-# Returning to a plan. "What did we agree?" asks for the latest agreed goal,
-# its limits, exceptions and open choices, never for permission to act.
 AGREED = re.compile(r"\b(?:what (?:did|have) we (?:agree|agreed|decide|decided|settle|settled)|"
                     r"where did we (?:land|leave)|remind me (?:of )?(?:the|this|our) plan|"
                     r"what (?:was|is|were) agreed)\b")
-# A question whether the plan lets anyone act. The plan never grants that.
 PERMIT = re.compile(r"\b(?:approved|cleared|allowed|permitted|authori[sz]ed|go ahead|"
                     r"(?:can|may) (?:i|we|they) (?:now )?(?:start|run|delete|wipe|empty|clear|proceed|go)|"
                     r"can be (?:deleted|wiped|emptied|cleared|run|started|removed)(?: now)?|"
                     r"(?:does|do) (?:that|this|the plan) mean)\b")
-# Removing one earlier exception or limit by name.
 REVOKE = re.compile(r"\b(?:drop|revoke|remove|cancel|scrap|delete|forget|withdraw|lift)\b.*"
                     r"\b(?:exception|limit|restriction|rule)\b"
                     r"|\b(?:exception|limit|restriction|rule) (?:no longer (?:applies|stands)|is off)\b")
 REVOKE_TERMS = terms("""drop revoke remove cancel scrap delete forget withdraw lift exception
 exceptions limit limits restriction rule no longer applies stands is off anymore""")
-# A choice the owner left open. It is kept verbatim and never resolved here.
 OPEN = re.compile(r"^(?:still )?(?:undecided|open question|not (?:yet )?decided|to be decided)\b")
 CALENDAR = terms("""monday tuesday wednesday thursday friday saturday sunday weekend
 january february march april may june july august september october november december
@@ -124,8 +112,6 @@ class Dialogue:
 
     def __init__(self, messages):
         self.clear()
-        # Mark the request nearest before each deferral, with no other
-        # request naming a trailing word in between.
         self.anchored, waiting = set(), False
         for m in reversed(messages):
             text = unquoted(m["content"]) if m["role"] == "user" else ""
@@ -141,7 +127,6 @@ class Dialogue:
                 continue
             day = next(days, None)
             text = unquoted(m["content"])
-            # A list of assignments has no unique singular referent.
             clauses = re.split(r"[;.\n]+\s*|\s+and\s+(?=(?:in |project |worker |task |job ))",
                                text.rstrip(". "), flags=re.I)
             if len(clauses) > 1 and all(WORKER.search(c.lower()) for c in clauses):
@@ -152,8 +137,6 @@ class Dialogue:
                 self.select(list(dict.fromkeys(group)))
             else:
                 self.consume(text, day)
-            # Stop on an excessive number of distinct subjects. Silent
-            # eviction would turn an ambiguous request into a false match.
             if len(self.topics) + len(self.decisions) + len(self.projects) > 2048:
                 self.mode = "overflow"
                 break
@@ -186,8 +169,6 @@ class Dialogue:
         if (tail[1].casefold() in self.projects or WORKER.search(low)
                 or (REQUEST.match(low) and not independent_question(low))):
             return tail[1]
-        # An unknown name opens the conversation's first project only. Once a
-        # project is known, a new destination needs explicit project wording.
         if (WORK.match(low) and text in self.anchored and not self.projects
                 and tail[1].casefold() not in CALENDAR):
             return tail[1]
@@ -212,8 +193,6 @@ class Dialogue:
             self.pending = (source, names)
             self.mode = "destination"
             return
-        # A change of project transfers the requested work, never its ID,
-        # observation, permissions or a claim of completion.
         item = Topic(names[0], "", source[0].text, day)
         item.restrictions = list(source[0].restrictions)
         if self.review:
@@ -236,8 +215,6 @@ class Dialogue:
                 selected.append(old[-1])
                 continue
             segment = by_id.get(number, "")
-            # "Worker 12 handles it." assigns the request in focus. The
-            # number stays with that project and never moves with the work.
             if (len(ids) == 1 and len(self.active) == 1 and not self.active[0].number
                     and self.active[0].project == self.here and not reference_only
                     and re.search(r"\b(?:handles|covers|owns|takes|runs) (?:it|that|this)\b", segment)):
@@ -266,7 +243,6 @@ class Dialogue:
         revokes = [s for s in sentences if REVOKE.search(s.casefold()) and "?" not in s]
         permit = "?" in text and PERMIT.search(q)
         if permit and not self.about_plan(terms(q) - (terms(permit[0]) - {"that", "this"})):
-            # "Are dogs allowed on planes?" asks about something else.
             permit = None
         agreed = AGREED.search(q)
         if agreed and q[agreed.end():].strip(" ?") and not self.about_plan(terms(q[agreed.end():])):
@@ -311,7 +287,6 @@ class Dialogue:
             return False
         pool, limit = hits[0]
         index = pool.index(limit)
-        # "Local only, zero cost." holds two limits. Remove only the named one.
         parts = [p for p in re.split(r",\s*", limit.rstrip(".")) if p]
         if len(parts) > 1 and all(LIMIT.search(p.casefold()) for p in parts):
             keep = [p for p in parts if not terms(p) & cues]
@@ -334,7 +309,6 @@ class Dialogue:
                                       words & {"choose", "chose", "decide", "prefer", "decision", "format"})
         asked = re.search(r"\b(?:the|this) plan(?: (?:for|of|about|on|in) (.+))?$", q)
         if self.active and not kind and "?" in text and asked:
-            # "What is the plan for dinner?" asks about something else.
             other = terms(asked[1] or "") - {"the", "this", "that", "it", "project", "work"}
             if other <= terms(self.here) | self.active[0].words:
                 self.mode = "summary"
@@ -344,7 +318,6 @@ class Dialogue:
         if not lookup and independent_question(q) and not kind and not (
                 WORK.match(q) and (SCOPE.search(text) or self.trailing(text)) and "?" not in text):
             return
-        # A postponed project is an option, never a change of focus.
         deferred = DEFER.fullmatch(q)
         if deferred:
             name = next(x for x in deferred.groups() if x)
@@ -397,11 +370,8 @@ class Dialogue:
         content = re.sub(r"^(?:in|for|on|to)\s*[,;:]\s*", "", content, flags=re.I)
         if names:
             content = re.sub(r"\s+(?:in|for|on) " + re.escape(self.here) + "$", "", content)
-            # "Plan the export for project Cobalt." leaves a dangling "for".
             content = re.sub(r"\s+(?:in|for|on|to)$", "", content)
         local = content.casefold()
-        # Split the proposed work from its limits before matching choices,
-        # negations, or a withdrawal. Keep constraints on the subject itself.
         clauses = re.split(r"[.;]+\s*", content)
         if names and not WORKER.search(q) and re.match(
                 r"^(?:list|plan|review|inspect|audit|compare|prepare)\b", local) and "?" not in text:
@@ -445,7 +415,6 @@ class Dialogue:
                         self.active[0].restrictions.append(clause + ".")
                 self.mode = "limit"
                 return
-        # A limit stated before any request waits for the first request.
         if (not self.topics and not self.here and not names and not WORKER.search(q)
                 and "?" not in text and not kind and LIMIT.search(q)):
             self.opening.extend(c + "." for c in clauses if c)
@@ -455,8 +424,6 @@ class Dialogue:
                     or ids or self.active) and "?" not in text and not kind)
         if negative and "mind" in words:
             withdraw = True
-        # "Except the scratch disk, which can be wiped." states an exception
-        # inside the plan. A withdrawal word in it never drops the plan.
         if q.startswith("except "):
             withdraw = False
         if ids:
@@ -554,8 +521,6 @@ class Dialogue:
             return None
         if mode == "overflow":
             return "Too many subjects to resolve safely. Which task should a new conversation cover?"
-        # A model may suggest a response type for an unfamiliar expression.
-        # It cannot supply names, facts, permissions or a state transition.
         if not mode and not kind and self.active and not independent_question(q):
             try:
                 hint = json.loads(draft, object_pairs_hook=unique)
@@ -704,7 +669,6 @@ STATE = agent.STATE
 config = agent.config
 
 
-# The frozen replays replace these bindings on the module they load.
 def database():
     with patch.object(agent, "STATE", STATE):
         return agent.database()

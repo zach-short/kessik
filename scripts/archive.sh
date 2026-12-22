@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-#
-# One command from a clean checkout to an .ipa of the public edition, Kessik, ready for App Store
-# Connect. It builds and checks. It uploads nothing (design 8.1 and 8.6: the upload is a separate,
-# fixed script that ships off).
-#
-#   scripts/archive.sh                archive Kessik, check it, and export the .ipa
-#   scripts/archive.sh --check-only   build Kessik Release for the simulator, unsigned, and run
-#                                     the same checks; needs no Config/Local.xcconfig
-#   BUILD=1234 scripts/archive.sh     pin the build number instead of stamping one
-#
-# Only the Kessik scheme is archived. Kessik Home is never archived for the store: it holds the
-# Assistant and is installed by development signing (`./scripts/kessik phone`).
-#
-# The checks, in order: the newest entry in release-notes.json is the version in project.yml;
-# scripts/check-public.sh passes its self test and finds nothing in the public sources; the
-# archive has a real bundle id that is not a Kessik Home id, and the privacy manifest; and
-# check-public.sh finds nothing in the built app. Then it builds Kessik Home Release for the
-# simulator, unsigned, and check-public.sh finds no test-only string in it. A real archive requires the personal words file
-# (Config/personal-words.txt); without it the archive stops. --check-only runs without it if it
-# must, and then says plainly that the words half was skipped.
-#
-# Signing values come from Config/Local.xcconfig (git-ignored).
 
 set -euo pipefail
 
@@ -37,9 +15,6 @@ case "${1:-}" in
   *) echo "archive.sh: no option $1" >&2; exit 2 ;;
 esac
 
-# The compiler writes source paths into the binary (for example the file name in a fatalError
-# message). Mapping the checkout to /kessik keeps the home folder, and the user name in it, out
-# of the public binary. Set on the command line so it reaches the Swift packages too.
 PREFIX_MAP=(
   "OTHER_SWIFT_FLAGS=\$(inherited) -file-prefix-map $ROOT=/kessik"
   "OTHER_CFLAGS=\$(inherited) -ffile-prefix-map=$ROOT=/kessik"
@@ -52,7 +27,6 @@ if (( ! CHECK_ONLY )); then
   [[ -n "$TEAM" && "$TEAM" != "YOURTEAMID" ]] || { echo "DEVELOPMENT_TEAM is not set in $LOCAL" >&2; exit 1; }
 fi
 
-# App Store Connect refuses a second upload that reuses a build number under the same version.
 BUILD="${BUILD:-$(date -u +%Y%m%d%H%M)}"
 ARCHIVE="$ROOT/build/Kessik-$BUILD.xcarchive"
 EXPORT="$ROOT/build/export"
@@ -68,8 +42,6 @@ fi
 echo "    version $VERSION has release notes"
 
 echo "==> Checking the public sources"
-# The words half of the check: required for a real archive. --check-only skips it, loudly, only
-# when there is no words file; the build phase of the Kessik target reads the same setting.
 WORDS_ARGS=(--require-words)
 SKIP_WORDS=()
 if (( CHECK_ONLY )) && [[ ! -e "$ROOT/Config/personal-words.txt" ]]; then
@@ -123,7 +95,6 @@ if (( ! CHECK_ONLY )) && [[ "$BUNDLE_ID" == com.example.* ]]; then
 fi
 echo "    bundle ID $BUNDLE_ID"
 
-# App Store Connect rejects an upload whose app uses a required-reason API with no manifest.
 if [[ ! -f "$APP_DIR/PrivacyInfo.xcprivacy" ]]; then
     echo "REFUSING TO SHIP: PrivacyInfo.xcprivacy is not in the app bundle." >&2
     echo "It lives at Kessik/PrivacyInfo.xcprivacy; check that xcodegen copied it as a resource." >&2
@@ -134,8 +105,6 @@ echo "    privacy manifest present"
 scripts/check-public.sh "${WORDS_ARGS[@]}" --app "$APP_DIR" \
   || { echo "REFUSING TO SHIP: the built app holds personal data or test code (above)." >&2; exit 1; }
 
-# Kessik Home holds personal words, so the scan above cannot read it. It is checked for test-only
-# strings alone: the test mode must be in no Release build of either edition.
 echo "==> Building Kessik Home Release for the simulator, unsigned, to check for test code"
 xcodebuild -project Kessik.xcodeproj -scheme 'Kessik Home' -configuration Release \
   -destination 'generic/platform=iOS Simulator' \
@@ -157,7 +126,6 @@ rm -rf "$EXPORT"
 OPTIONS="$ROOT/build/ExportOptions.plist"
 cp scripts/ExportOptions.plist "$OPTIONS"
 plutil -replace teamID -string "$TEAM" "$OPTIONS"
-# Export to a local .ipa only. "upload" here would send the build to App Store Connect.
 plutil -replace destination -string export "$OPTIONS"
 xcodebuild -exportArchive -archivePath "$ARCHIVE" \
   -exportOptionsPlist "$OPTIONS" \

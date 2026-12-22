@@ -1,9 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The agent surface of item 105 (Kessik Home only): every case of every source type has an entry
-/// or names the entry that covers it, the deny list is whole and never routes, the manifest keeps
-/// the mini's own limits, and a reply's `surface` field draws a card only for an open place.
 @MainActor
 final class AgentSurfaceTests: XCTestCase {
     // MARK: Every case has an entry
@@ -16,7 +13,6 @@ final class AgentSurfaceTests: XCTestCase {
             case .covered(let id): XCTAssertTrue(ids.contains(id), "\(name) names \(id), which has no entry")
             }
         }
-        // The source list holds every case of each type (the switches make each case compile).
         let names = Set(AgentSurface.sources.map(\.name))
         for tab in ShellTab.allCases { XCTAssertTrue(names.contains("ShellTab.\(tab.rawValue)")) }
         for place in ShellPlace.allCases { XCTAssertTrue(names.contains("ShellPlace.\(place.rawValue)")) }
@@ -52,8 +48,6 @@ final class AgentSurfaceTests: XCTestCase {
 
     // MARK: Deny
 
-    /// The design's deny list (section 4.4). A refactor that drops one, or moves one out of deny,
-    /// fails here, where a reviewer sees it.
     static let requiredDeny = [
         "security.face-id", "security.ssh-key", "security.passwords", "macs.edit", "macs.active", "macs.jump-host",
         "assistant.user", "assistant.tab", "capabilities.toggle", "approval.level", "approval.key", "approval.pin",
@@ -389,7 +383,6 @@ final class AgentSurfaceTests: XCTestCase {
         XCTAssertEqual(AppSetting.appearance.read(d), "light")
     }
 
-    /// Runs the real card actions against a store: Change, then Undo.
     private func run(_ setting: AppSetting, new: String, stored: Any?, key: String? = nil,
                      _ d: UserDefaults) async -> (model: ChatCardActionModel, actions: ChatCardActions) {
         if let stored { d.set(stored, forKey: setting.storageKey) }
@@ -479,7 +472,6 @@ final class AgentSurfaceTests: XCTestCase {
         XCTAssertEqual(d.object(forKey: SettingsKey.terminalFontSize) as? Double, 15.0)
     }
 
-    /// A store that ignores writes once frozen, so a restore does not hold.
     private final class FrozenDefaults: UserDefaults {
         var frozen = false
         override func set(_ value: Any?, forKey defaultName: String) {

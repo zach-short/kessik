@@ -1,17 +1,12 @@
 import XCTest
 @testable import Kessik
 
-/// The public agent client (item 75) against a fake agent that answers from synthetic fixtures.
-/// Chat must stay off for every bad hello, replies over the caps are refused and not cut, a card is
-/// display text only, and nothing in the client can approve.
 @MainActor
 final class AgentClientTests: XCTestCase {
-    /// A fake agent. It answers each verb from `replies`, records every line, and never connects.
     final class FakeTransport: AgentTransport {
         var replies: [String: Data] = [:]
         var lines: [String] = []
         var failure: Error?
-        /// The number of the open connection. A test bumps it to act out a drop and a reconnect.
         var connection = 1
 
         func connect() async throws -> Int {
@@ -24,8 +19,6 @@ final class AgentClientTests: XCTestCase {
             if let failure { throw failure }
             let verb = String(line.split(separator: " ").first ?? "")
             let data = replies[verb] ?? Data(#"{"ok": false, "error": "unknown verb", "code": "unknown-verb"}"#.utf8)
-            // The real transport stops at the cap; the fake hands back everything, so the parser's
-            // own cap is what is tested.
             return data
         }
 
@@ -369,7 +362,6 @@ final class AgentClientTests: XCTestCase {
         XCTAssertEqual(turn.replyChoices, ["Approve", "Not now"])
         XCTAssertEqual(turn.activityWords, "Searching")
 
-        // A chip that says Approve is only the user's text: it goes out as an ordinary send.
         fake.replies["send"] = Self.json(["ok": true, "conv": 1, "turn": 3, "message": 9])
         _ = try await client.send(turn.replyChoices[0], conv: 1)
         XCTAssertEqual(fake.verbs.last, "send")

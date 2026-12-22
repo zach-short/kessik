@@ -1,12 +1,10 @@
 #if KESSIK_HOME
 import SwiftUI
 
-/// The order is the same in the header, the bottom bar and the drawer.
 enum HomeDestination: String, CaseIterable {
     case home = "Home", chat = "Chat", tasks = "Tasks"
 }
 
-/// A single rounded stroke on a 24 point grid, including the interior marks.
 struct DestinationIcon: View {
     let destination: HomeDestination
 

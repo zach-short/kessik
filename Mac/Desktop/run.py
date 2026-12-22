@@ -87,7 +87,6 @@ def run(folder, key, root, *, bind=False):
 
 
 def main():
-    # Confirm the inherited network restriction without contacting any host.
     try:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

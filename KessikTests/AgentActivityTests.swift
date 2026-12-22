@@ -2,8 +2,6 @@ import SwiftUI
 import XCTest
 @testable import Kessik
 
-/// The agent activity view of item 95 (Kessik Home only): the state line, the missing-field rule,
-/// the terminal link and that the view starts nothing.
 @MainActor
 final class AgentActivityTests: XCTestCase {
     private let updated = "2026-12-10T10:00:00-05:00"
@@ -37,10 +35,8 @@ final class AgentActivityTests: XCTestCase {
     }
 
     func testAMissingFieldDrawsNothing() {
-        // No time: the line is the word alone. An unreadable time is the same as no time.
         XCTAssertEqual(line("started"), "Working")
         XCTAssertEqual(line("started", updatedAt: "yesterday"), "Working")
-        // No step: no step line. Empty or blank text is no step.
         XCTAssertNil(AgentActivity(status: "started").step)
         XCTAssertNil(AgentActivity(status: "started", currentStep: "").step)
         XCTAssertNil(AgentActivity(status: "started", currentStep: "  \n").step)
@@ -57,17 +53,12 @@ final class AgentActivityTests: XCTestCase {
                                 updatedAt: updated, archivedAt: nil)
         XCTAssertTrue(AgentActivity(job: job).hasSession)
         XCTAssertEqual(AgentActivity(job: job).step, "Reading")
-        // A card has no session field, so the card never offers the link.
         let card = Assistant.Card(id: 7, repo: "notes-app", path: "/tmp/repo", tier: "Mechanical",
                                   task: "Tidy the page", warnings: [], status: "started", lastEvent: nil)
         XCTAssertFalse(AgentActivity(card: card).hasSession)
         XCTAssertEqual(AgentActivity(card: card).place, "notes-app")
     }
 
-    /// The view has one closure, the terminal link. Building and drawing it, in either form, calls
-    /// nothing; nothing in it starts, approves or pushes a job.
-    /// Drawing the view in either form calls nothing. The view can start, approve or push nothing:
-    /// its only action input is the terminal closure, and this test shows that drawing does not call it.
     func testDrawingTheViewCallsNothing() {
         var calls = 0
         for form in [AgentActivityView.Form.full, .compact] {

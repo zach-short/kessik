@@ -23,7 +23,6 @@ import QuartzCore
 final class MotionTrace {
     static let shared = MotionTrace()
 
-    /// The raw scroll numbers of the selected page.
     struct Geometry: Equatable, Sendable {
         var y: CGFloat
         var content: CGFloat
@@ -32,7 +31,6 @@ final class MotionTrace {
         var bottom: CGFloat
     }
 
-    /// The case name from `KESSIK_UI_CASE`, cleaned to a safe file name, or nil.
     static var caseName: String? {
         guard let raw = ProcessInfo.processInfo.environment["KESSIK_UI_CASE"], !raw.isEmpty else { return nil }
         let clean = String(raw.map { $0.isLetter || $0.isNumber || "._-".contains($0) ? $0 : "_" })
@@ -41,7 +39,6 @@ final class MotionTrace {
 
     static var isOn: Bool { UITestMode.isOn && caseName != nil }
 
-    // The latest values; the shell and the chat write them, each frame reads them.
     var geometry = Geometry(y: 0, content: 0, container: 0, top: 0, bottom: 0)
     var byUser = false
     var drop: CGFloat = 0
@@ -52,20 +49,16 @@ final class MotionTrace {
     private var link: CADisplayLink?
     private var pending: [[String: Any]] = []
 
-    /// Starts the display link and opens the file. A second call changes nothing.
     static func start() {
         guard isOn, let name = caseName else { return }
         shared.begin(name)
     }
 
-    /// Notes something that happened. It joins the next frame's line, also when it comes before
-    /// `start()`.
     static func event(_ kind: String, _ fields: [String: Any] = [:]) {
         guard isOn else { return }
         shared.pending.append(fields.merging(["e": kind]) { _, new in new })
     }
 
-    /// A programmatic scroll, with the name of the code that asked for it.
     static func scrollTo(caller: String) { event("scrollTo", ["caller": caller]) }
 
     private func begin(_ name: String) {
@@ -109,14 +102,12 @@ final class MotionTrace {
     }
 }
 
-/// The display link's target: a link keeps a strong reference to it.
 private final class FrameTarget: NSObject {
     @objc func tick() {
         MainActor.assumeIsolated { MotionTrace.shared.frame() }
     }
 }
 
-/// Keeps what the shell decides with in the trace: the minimizer's changes and the box's drop.
 struct MotionTraceHook: ViewModifier {
     var minimized: Bool
     var drop: CGFloat

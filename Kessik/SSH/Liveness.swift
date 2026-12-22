@@ -3,15 +3,12 @@ import Network
 import Observation
 import Citadel
 
-/// Watches the phone's network so a dead connection is checked right after a network change,
-/// and so a failure can say "this phone is offline" instead of blaming the Mac.
 @MainActor
 @Observable
 final class NetworkMonitor {
     static let shared = NetworkMonitor()
 
     private(set) var isOnline = true
-    /// Bumped on every path change, such as Wi-Fi to cellular.
     private(set) var changes = 0
 
     @ObservationIgnored private let monitor = NWPathMonitor()
@@ -32,7 +29,6 @@ final class NetworkMonitor {
 
 struct TimedOut: Error {}
 
-/// The connection ended while the shell was open.
 struct ConnectionLost: Error {}
 
 /// Runs `operation`, or throws `TimedOut` after `seconds`. It does not wait for a stuck operation
@@ -73,8 +69,6 @@ private final class ResumeOnce<T>: @unchecked Sendable {
 }
 
 extension SSHClient {
-    /// Runs `true` on the Mac. After sleep or a network change the socket can look open while
-    /// nothing arrives, so only a reply proves the connection works.
     func isAlive(timeout: Double = 6) async -> Bool {
         guard isConnected else { return false }
         do {

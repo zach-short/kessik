@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The optimistic start, the stored summary and the Needs input haptic of the Sessions sheet
-/// (item 88). Synthetic Macs and sessions only.
 @MainActor
 final class SessionsOptimisticTests: XCTestCase {
     private func mac(_ name: String) -> Host {
@@ -43,7 +41,6 @@ final class SessionsOptimisticTests: XCTestCase {
         let row = model.beginStart(name: "app", path: "/work/app", on: a)
         model.results[a.id] = MacSessions(id: a.id, macName: a.name, outcome: .sessions([session("app", .yourTurn)]))
 
-        // Before the model settles, the grouping already draws one row, the real one.
         let before = groups(model, [a])
         XCTAssertTrue(before.working.isEmpty)
         XCTAssertEqual(before.yourTurn.map(\.id), [row.id])

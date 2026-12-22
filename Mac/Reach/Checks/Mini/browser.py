@@ -59,7 +59,6 @@ with sync_playwright() as pw:
                 read(page, ["", ""])
                 short = now()
                 page.locator("#place").click()
-                # Keep the earlier immediate check available to reproduce its timing.
                 if "--immediate" not in sys.argv:
                     page.wait_for_selector('#status[data-state="verified"]', timeout=4000)
                 values = ["", ""]

@@ -1,9 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 
-/// The named states of Kessik Home (docs/design/ui-verification-2026-12-11.md section 3.3). All
-/// made up. Each stands on the sample flags, so no screen asks a Mac for anything, and its times
-/// are fixed, so two launches draw the same screen.
 enum UITestFixtures {
     static var all: [UITestFixture] {
         // Keep this line long, so scripts/check-public.sh finds this file in a Release build.
@@ -72,11 +69,9 @@ enum UITestFixtures {
     }
 
     private static var sessions: [UITestFixture] {
-        // No Working row: its symbol turns all the time.
         let states: [SessionState] = [.needsInput, .yourTurn, .yourTurn, .unknown, .unknown, .shell]
         let many: [[SessionsSample.Row]] = [0, 1].map { mac in
             states.enumerated().map { index, state in
-                // One session of the twelve needs input.
                 let shown: SessionState = mac == 1 && state == .needsInput ? .yourTurn : state
                 return ("task-\(mac * 6 + index + 1)", shown, Double(index * 7 + mac + 2))
             }
@@ -115,9 +110,6 @@ enum UITestFixtures {
 
     // MARK: Row 185
 
-    /// The seven completed-task cases of row 182, each one task on the Tasks tab. Open the task to
-    /// see its page: the same final line "Result: Done. All tests pass." with different evidence on
-    /// the worker's screen. Disposable screens, read by the same code as a live pane read.
     private static var workerScreens: [UITestFixture] {
         WorkerScreen.cases.map { item in
             fixture(item.fixture, tab: .tasks) {
@@ -127,10 +119,6 @@ enum UITestFixtures {
         }
     }
 
-    /// Chats whose last reply recommends places to open (row 166's one-tap suggestions). Only the
-    /// phone's own reads turn a named target into a `chat.suggestion` button; these fixtures give
-    /// it those reads. One reply holds at most three, and a numbered draft replaces the Drafts
-    /// page, so the four kinds take two chats.
     private static var suggestions: [UITestFixture] {
         let reads = TaskSampleData.SuggestionReads(repos: ["sample-app", "sample-site"], drafts: [
             Assistant.Draft(id: 12, kind: "draft_reply", createdAt: time(12), account: "mail_a",
@@ -155,8 +143,6 @@ enum UITestFixtures {
         ]
     }
 
-    /// Two tasks with the same title in two projects, and a recently archived task, in one chat and
-    /// on the Tasks tab (row 181).
     private static var sameTitle: [UITestFixture] {
         let title = "Fix the sort order in the task list"
         var archived = card(93, "finished", "Rotate the build log every week")
@@ -180,7 +166,6 @@ enum UITestFixtures {
         ]
     }
 
-    /// One state for each sample flag of Kessik Home, with the flags it needs to be on screen.
     private static var flags: [UITestFixture] {
         let seenSamples: [String: Any] = [
             "taskSeen": Dictionary(uniqueKeysWithValues: TaskSamples.seenJobs.map {
@@ -222,20 +207,17 @@ enum UITestFixtures {
         }
     }
 
-    /// A state whose chat, tasks and jobs are `data`.
     private static func fixture(_ name: String, flags: Set<String> = [], tab: ShellTab? = nil,
                                 data: @escaping () -> TaskSampleData) -> UITestFixture {
         UITestFixture(name: name, flags: flags.union([sample]), tab: tab, apply: { TaskSamples.fixture = data() })
     }
 
-    /// The seen records that draw these ended jobs as Done.
     private static func seen(_ jobs: [Assistant.Job]) -> [String: Any] {
         ["taskSeen": Dictionary(uniqueKeysWithValues: jobs.map {
             (TaskSeenStore.recordKey(mac: nil, job: $0.id), [$0.updatedAt])
         })]
     }
 
-    /// A fixed time, `minutes` after the start of one day.
     private static func time(_ minutes: Int) -> String {
         String(format: "2026-01-15T%02d:%02d:00+00:00", 8 + minutes / 60 % 12, minutes % 60)
     }
@@ -254,7 +236,6 @@ enum UITestFixtures {
         Assistant.Message(id: id, role: role, text: text, cardId: card?.id, createdAt: time(id % 60), card: card)
     }
 
-    /// Ten messages that fit above the chat box, so the chat has nothing to scroll.
     private static var geometry: [Assistant.Message] {
         if SampleFlag.on("-KessikPreviewQuestion") {
             var rows = (1...24).map { message($0, $0 % 2 == 1 ? "assistant" : "user", "Earlier message \($0).") }
@@ -273,7 +254,6 @@ enum UITestFixtures {
         return texts.enumerated().map { message($0.offset + 1, $0.offset % 2 == 0 ? "user" : "assistant", $0.element) }
     }
 
-    /// 120 messages and one older page of 30.
     private static var longChat: TaskSampleData {
         let three = "The first line of a reply.\nThe second line of it.\nAnd the third."
         let twenty = (1...20).map { "Line \($0) of a long reply." }.joined(separator: "\n")
@@ -290,15 +270,12 @@ enum UITestFixtures {
         }
         func row(_ id: Int) -> Assistant.Message { message(id, id % 2 == 0 ? "user" : "assistant", text(id)) }
         var chat = (31...150).map(row)
-        // A task link and a card, near the end so they are on screen at launch.
         chat[115] = message(146, "assistant", "", card: card(62, "finished", "Tidy the settings page"))
         chat[117] = message(148, "assistant", "", card: card(63, "proposed", "Write a test for the empty state"))
         return TaskSampleData(jobs: [job(62, "sample-app", "Tidy the settings page", "finished", "stop")],
                               chat: chat, older: (1...30).map(row))
     }
 
-    /// 60 tasks: two repos and the person's own notes, with Done ones. No Working job: its ring
-    /// turns all the time.
     private static var longTasks: TaskSampleData {
         let kinds = [("waiting", "needs"), ("waiting", "stop"), ("finished", "stop"), ("failed", "end")]
         let jobs = (1...48).map { index in
@@ -325,7 +302,6 @@ enum UITestFixtures {
     }
 }
 
-/// The worker screens of row 182's seven cases, as `CompletedTaskAnswerTests` frames them. Made up.
 private enum WorkerScreen {
     struct Case {
         let fixture: String; let job: Int; let status: String; let event: String; let screen: String?
@@ -364,7 +340,6 @@ private enum WorkerScreen {
      tab to amend · esc to cancel
     """
 
-    /// The prompt, the work, then the same optimistic final line and the idle input box.
     static func screen(_ body: String) -> String {
         "❯ " + task + "\n\n" + body + "\n\n⏺ " + finalLine + "\n" + idleBox
     }
@@ -383,7 +358,6 @@ private enum WorkerScreen {
              screen: screen("⏺ I looked at the sort code.")),
         Case(fixture: "workerApproval", job: 186, status: "waiting", event: "needs",
              screen: "⏺ " + finalLine + "\n\n" + approval),
-        // A finished job has no screen.
         Case(fixture: "workerNoScreen", job: 187, status: "finished", event: "stop", screen: nil),
     ]
 }

@@ -34,7 +34,6 @@ def operand(command, text):
 
 
 def proposal(worker, out, goal, document):
-    # An interrupted app test may resume with its original answer, never another guess.
     record = out / "decision.json"
     if record.exists():
         result = json.loads(record.read_text())
@@ -85,7 +84,6 @@ def updated_titles(command, initial):
     tokens = list(re.finditer("[A-Za-z]+", initial))
     if len({edit.index for edit in command}) != len(command):
         return None
-    # Work backwards so a longer replacement cannot move a later target.
     for edit in sorted(command, key=lambda e: -e.index):
         if edit.verb != "replace" or not 1 <= edit.index <= len(tokens):
             return None
@@ -122,8 +120,6 @@ def bookmarks(worker, folder, goal, initial, resolve=proposal):
                 if len(set(updated)) != len(updated):
                     data["stop"] = "conflicting bookmark titles"
                 else:
-                    # The bookmark manager runs in a new, private offline profile.
-                    # Check every name and URL before issuing the first update.
                     page.evaluate("""async ({expected, titles}) => {
                         if (location.protocol !== "chrome:" || location.hostname !== "bookmarks")
                             throw Error("Bookmark manager required");

@@ -1,23 +1,13 @@
 import SwiftUI
 import Observation
 
-// The public Chat (item 75, answer 6): a chat with the user's own agent over the open protocol. It
-// shows the setup card until an agent is added and has passed the capability check. It has no mic,
-// no voice and no approvals. A quick-reply chip sends its text as the user's message and nothing
-// more. Every text from the agent is shown verbatim: no markdown, no links, nothing that opens.
-
-/// The state of the public Chat: the saved agent, the check, and one conversation.
 @MainActor
 @Observable
 final class AgentChatModel {
     enum Phase: Equatable {
-        /// No agent is saved.
         case noAgent
-        /// The check runs.
         case checking
-        /// The check failed or the user has not agreed yet. The text says why, in calm words.
         case off(String)
-        /// Every check passed: Chat is on.
         case ready
     }
 
@@ -26,14 +16,11 @@ final class AgentChatModel {
     private(set) var hello: AgentHello?
     private(set) var messages: [AgentMessage] = []
     private(set) var conv: Int?
-    /// The newest turn: its activity while it runs, its choices once it is done.
     private(set) var turn: AgentTurn?
     private(set) var sending = false
-    /// One calm line under the chat after a send fails. Kessik never retries on its own.
     var notice: String?
 
     @ObservationIgnored private var client: AgentClient?
-    /// The app settings this model reads and writes: the agent config and the Claude Code channels.
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let makeTransport: (Host, String) -> AgentTransport
 
@@ -43,8 +30,6 @@ final class AgentChatModel {
         config = AgentConfig.load(defaults)
     }
 
-    /// The transport for a saved agent: Claude Code (item 76) when a Claude Code channel is saved for
-    /// this Mac and user, else the protocol agent's own login.
     static func liveTransport(mac: Host, user: String, defaults: UserDefaults) -> AgentTransport {
         #if DEBUG
         if FakeAgentTransport.isOn { return FakeAgentTransport.shared }
@@ -53,13 +38,11 @@ final class AgentChatModel {
         return SSHAgentTransport(mac: mac, user: user)
     }
 
-    /// True when the saved agent is Claude Code on a Mac (item 76), so its settings show.
     var usesClaudeCode: Bool {
         guard let config, let channel = ClaudeCodeStore(defaults: defaults).channel() else { return false }
         return channel.macID == config.macID && channel.user == config.user
     }
 
-    /// The Macs an agent can be on: the saved Macs, and the test Mac when the Debug fake agent is on.
     static func macs(from hosts: [Host]) -> [Host] {
         #if DEBUG
         if FakeAgentTransport.isOn { return hosts + [FakeAgentTransport.mac] }
@@ -72,7 +55,6 @@ final class AgentChatModel {
         return turn.replyChoices
     }
 
-    /// Connects to the saved agent and runs the check. Called when Chat opens and on Try again.
     func connect(hosts: [Host]) async {
         guard let config else {
             phase = .noAgent
@@ -97,9 +79,7 @@ final class AgentChatModel {
         }
     }
 
-    /// Saves an agent the user checked and agreed to in the settings, and turns Chat on.
     func adopt(_ config: AgentConfig, client: AgentClient, hello: AgentHello) async {
-        // A protocol agent replaces a saved Claude Code channel, so the next launch picks the right one.
         if !(client.transport is ClaudeCodeAdapter) { ClaudeCodeStore(defaults: defaults).remove() }
         AgentConfig.save(config, defaults)
         self.config = config
@@ -118,14 +98,11 @@ final class AgentChatModel {
         }
     }
 
-    /// True when the agent passed the check but Chat waits for the user to see a new or changed
-    /// data statement, or to confirm that data leaves the Mac.
     var needsAgreement: Bool {
         guard client?.chatReady == true, let config, let data = hello?.data, phase != .ready else { return false }
         return data.note != config.seenNote || (data.leavesMachine && !config.confirmedLeaves)
     }
 
-    /// Records that the user saw the agent's current data statement in the settings.
     func acceptStatement(confirmLeaves: Bool) async {
         guard needsAgreement, var config, let hello, let data = hello.data else { return }
         config.seenNote = data.note
@@ -138,7 +115,6 @@ final class AgentChatModel {
         }
     }
 
-    /// Removes the agent. Chat goes back to the setup card.
     func remove() {
         AgentConfig.save(nil, defaults)
         ClaudeCodeStore(defaults: defaults).remove()
@@ -160,15 +136,10 @@ final class AgentChatModel {
         notice = nil
     }
 
-    /// Sends the user's text, then follows the turn until it ends. A chip tap comes here as text.
-    /// The line shown while a turn runs, when the user tries to send again.
     static let waitLine = "The agent is still answering. Your message is kept; send it when the answer is in."
 
-    /// True when a message can go out now. While a turn runs it cannot, and the view keeps the draft.
     var canSend: Bool { phase == .ready && client != nil && !sending }
 
-    /// Sends the user's text, then follows the turn until it ends. A chip tap comes here as text.
-    /// It returns false, with a calm line, when the text did not go out, so the view keeps it.
     @discardableResult
     func send(_ text: String) async -> Bool {
         guard canSend, let client else {
@@ -192,7 +163,6 @@ final class AgentChatModel {
         return sentOut
     }
 
-    /// A failed request: one calm line. A check that failed on a new connection turns Chat off.
     private func handle(_ error: Error) {
         if error is CancellationError { return }
         switch error as? AgentError {
@@ -213,8 +183,6 @@ final class AgentChatModel {
             if let newest = try await client.conversations().first {
                 conv = newest.id
                 try await fetchNew()
-                // A turn that still runs (after the chat came back, or after a relaunch) is followed
-                // again, and nothing else goes out until it ends.
                 if let running = turn, !running.finished {
                     sending = true
                     defer { sending = false }
@@ -227,7 +195,6 @@ final class AgentChatModel {
         }
     }
 
-    /// Reads the messages after the newest one shown, page by page.
     private func fetchNew() async throws {
         guard let client, let conv else { return }
         var pages = 0
@@ -241,13 +208,10 @@ final class AgentChatModel {
         }
     }
 
-    /// How many polls a turn is followed for: 10 minutes for a protocol agent, and for Claude Code
-    /// (item 76) its run limit on the Mac and one more minute, so its chat never looks stuck.
     var followPolls: Int {
         usesClaudeCode ? (ClaudeCodeCommand.runLimit + 60) * 2 / 3 : 400
     }
 
-    /// Polls the turn every 1.5 seconds until it is done or failed, for at most `followPolls` polls.
     private func follow(turn id: Int) async throws {
         guard let client else { return }
         for _ in 0..<followPolls {
@@ -263,15 +227,12 @@ final class AgentChatModel {
     }
 }
 
-/// The public Chat tab. Shell.swift shows it in place of the setup card.
 struct AgentChatView: View {
     @Environment(AppStore.self) private var store
     @State private var model = AgentChatModel()
     @State private var draft = ""
     @State private var settingsOpen = false
     @State private var claudeOpen = false
-    /// The message on its way out. Its send runs in a task tied to this view, so it is cancelled
-    /// when the view goes away.
     @State private var outgoing: Outgoing?
 
     struct Outgoing: Equatable {
@@ -291,7 +252,6 @@ struct AgentChatView: View {
         .task(id: outgoing) {
             guard let message = outgoing else { return }
             let sent = await model.send(message.text)
-            // A message that did not go out goes back in the field, so nothing is lost.
             if !sent && draft.isEmpty { draft = message.text }
             if outgoing == message { outgoing = nil }
         }
@@ -457,8 +417,6 @@ struct AgentChatView: View {
     }
 }
 
-/// One message. The user's text sits right in a bubble; the agent's text sits left. Both are
-/// verbatim: no markdown and no links, so nothing in a reply can open anything.
 struct AgentBubble: View {
     var message: AgentMessage
 
@@ -487,7 +445,6 @@ struct AgentBubble: View {
     }
 }
 
-/// One line while the agent works: a spinner and the client's own word for the activity label.
 struct AgentActivityPill: View {
     var words: String?
 
@@ -505,8 +462,6 @@ struct AgentActivityPill: View {
     }
 }
 
-/// Quick-reply chips under the agent's newest message. A tap sends the chip's text as the user's
-/// own message. A chip never approves anything, and looks like a reply, not like a button that acts.
 struct AgentReplyChips: View {
     var choices: [String]
     var onTap: (String) -> Void

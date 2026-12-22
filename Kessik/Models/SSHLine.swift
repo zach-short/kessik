@@ -1,21 +1,13 @@
 import Foundation
 
-/// A login pasted as one line, like `ssh -p 2222 me@mac-mini.local` or `ssh://me@mac.local:2222`.
-/// The Mac form reads it from the hostname field and fills its other fields. This is not an
-/// ssh_config parser: it knows the target, `-p`, `-l` and `-J`, and skips the other options.
 struct SSHLine: Equatable {
-    /// Nil when the line has no user, so the form keeps the username as typed.
     var username: String?
     var hostname: String
     var port = 22
-    /// Set only for `-J`. Its username is empty when the line gives none.
     var jump: JumpHost?
 
-    /// Options of `ssh` that take an argument.
     private static let takesArgument = Set("BbcDEeFIiJLlmOoPpQRSWw")
 
-    /// The login in `text`, or nil when `text` is a plain hostname or is not a valid login.
-    /// More than one jump host (`-J a,b`) is nil, so no hop is silently lost.
     static func parse(_ text: String) -> SSHLine? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if line.hasPrefix("ssh://") { return target(line) }
@@ -54,7 +46,6 @@ struct SSHLine: Equatable {
         return login
     }
 
-    /// `[user@]host[:port]`, `[user@][v6]:port` or the same as an `ssh://` URL.
     private static func target(_ text: String) -> SSHLine? {
         guard !text.contains(where: \.isWhitespace) else { return nil }
         var rest = Substring(text)

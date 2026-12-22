@@ -1,7 +1,5 @@
 import Foundation
 
-/// One interactive SSH process per operation. Only JSON travels on stdin.
-/// A fixed command on the paired mini is the only destination.
 final class MiniLink: @unchecked Sendable {
     struct Reply: Decodable { let index: Int; let requests: Int }
     enum Failure: Error { case unavailable }

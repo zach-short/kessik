@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Identity excludes incidental changes such as the last connection date.
 struct AssistantListAccount: Hashable {
     let id: UUID?
     let address: String?
@@ -19,33 +18,21 @@ struct AssistantListAccount: Hashable {
     }
 }
 
-/// Item 178: what the owner may conclude from a list at this moment.
 enum ListReadState: String, Equatable {
-    /// No answer yet. Nothing may be concluded, not even that the list is empty.
     case checking
-    /// The newest read succeeded.
     case live
-    /// The rows come from an earlier read and a newer read failed. Useful, but may have changed.
     case old
-    /// The list arrived but a second read (personal notes) did not.
     case partial
-    /// No read has succeeded. The rows are unknown, not empty.
     case failed
-    /// A successful read returned nothing.
     case empty
 }
 
-/// Item 178: the one safe next step for a list. A recovery only reads: it never sends a change.
 enum ListReadRecovery: String, Equatable {
     case none
-    /// A read is running. Another tap would send a duplicate request.
     case wait
-    /// Read the same list again.
     case readAgain
-    /// No Mac is selected, so another read cannot help.
     case chooseMac
 
-    /// The only requests a recovery may send. Every one is a read.
     static let commands: Set<String> = ["jobs", "tasks", "archived-jobs"]
 
     init(_ state: ListReadState, reading: Bool, mac: Bool) {
@@ -57,9 +44,6 @@ enum ListReadRecovery: String, Equatable {
     }
 }
 
-/// Item 178: a list's memory of its own reads for one account: when it last read everything, how
-/// many reads in a row failed and whether the newest read returned the list without its notes.
-/// The parent owns the reads; this only watches the values it passes down.
 struct ListReadHistory: Equatable {
     struct Signal: Equatable {
         var loaded: Bool
@@ -68,11 +52,8 @@ struct ListReadHistory: Equatable {
     }
 
     private(set) var account: AssistantListAccount?
-    /// When the last read with no failure finished. Nil before the first one on this account.
     private(set) var lastGood: Date?
-    /// Reads in a row that ended with a failure.
     private(set) var failures = 0
-    /// The list was loaded when the current or latest read began.
     private var loadedAtStart = false
 
     mutating func observe(_ old: Signal, _ new: Signal, account: AssistantListAccount, now: Date) {
@@ -80,7 +61,6 @@ struct ListReadHistory: Equatable {
         if new.reading, !old.reading { loadedAtStart = old.loaded }
         let finished = old.reading && !new.reading
         let failedAtRest = !old.reading && !new.reading && new.failure != nil && new.failure != old.failure
-        // A list handed over complete without a visible read, such as sample data, also counts.
         let loadedAtRest = !old.reading && !new.reading && !old.loaded && new.loaded && new.failure == nil
         guard finished || failedAtRest || loadedAtRest else { return }
         if new.failure == nil {
@@ -92,7 +72,6 @@ struct ListReadHistory: Equatable {
     }
 
     func state(_ signal: Signal, rows: Int) -> ListReadState {
-        // The list arrived during this read, but the read still failed: only the notes are missing.
         let partial = signal.loaded && !loadedAtStart && (signal.failure != nil || failures > 0)
         if signal.failure != nil || (failures > 0 && signal.reading) {
             if !signal.loaded { return signal.failure == nil ? .checking : .failed }
@@ -103,7 +82,6 @@ struct ListReadHistory: Equatable {
         return .live
     }
 
-    /// "less than a minute ago", "5 minutes ago", "2 hours ago", "3 days ago".
     static func ago(_ date: Date, now: Date) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date))) / 60
         func unit(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s") ago" }
@@ -113,7 +91,6 @@ struct ListReadHistory: Equatable {
         return unit(minutes / 1440, "day")
     }
 
-    /// The age the screen names: only for rows that are not live.
     func since(_ state: ListReadState) -> Date? {
         state == .old || state == .partial ? lastGood : nil
     }
@@ -125,7 +102,6 @@ struct ListReadStatus: View {
     let reading: Bool
     let failure: String?
     var saved = false
-    /// Item 178: given by a list that keeps a `ListReadHistory`. Nil keeps the earlier drawing.
     var state: ListReadState?
     var since: Date?
     var failures = 0
@@ -162,7 +138,6 @@ struct ListReadStatus: View {
         }
     }
 
-    /// Item 178: says what is old, how old, what is safe and the one recovery, which only reads.
     private func judged(_ state: ListReadState) -> some View {
         let recovery = ListReadRecovery(state, reading: reading, mac: mac)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {

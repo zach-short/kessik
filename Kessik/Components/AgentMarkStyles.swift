@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The agent marks (polish audit 7.1). Each is original and drawn from paths here.
 enum AgentMarkStyle: String, CaseIterable, Identifiable {
     case prompt
     case orb
@@ -15,7 +14,6 @@ enum AgentMarkStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The default mark for Everything and for the public edition's one agent.
     static let standard: AgentMarkStyle = .prompt
 
     var name: String {
@@ -59,8 +57,6 @@ enum AgentMarkStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// One mark's drawing. `draw` gets a context whose origin is the top left of a square of `size`,
-/// and the pose of this moment. States only change the pose, so one method draws every state.
 protocol AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose)
 }
@@ -80,7 +76,6 @@ private extension GraphicsContext {
 }
 
 private enum Face {
-    /// A mouth from `left` to `right`. A smile bows the middle down, so the ends sit higher.
     static func mouth(from left: CGPoint, to right: CGPoint, curve: CGFloat, depth: CGFloat) -> Path {
         var path = Path()
         path.move(to: left)
@@ -89,7 +84,6 @@ private enum Face {
         return path
     }
 
-    /// A short zigzag mouth: startled.
     static func zigzag(center: CGPoint, width: CGFloat, height: CGFloat) -> Path {
         var path = Path()
         let steps = 4
@@ -101,7 +95,6 @@ private enum Face {
         return path
     }
 
-    /// A small cross: an eye in the error state.
     static func cross(at center: CGPoint, radius r: CGFloat) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: center.x - r, y: center.y - r))
@@ -111,7 +104,6 @@ private enum Face {
         return path
     }
 
-    /// Three level bars: a speaking mouth.
     static func bars(center: CGPoint, width: CGFloat, maxHeight: CGFloat, level: CGFloat, phase: CGFloat) -> Path {
         var path = Path()
         let shares: [CGFloat] = [0.6, 1, 0.75]
@@ -124,8 +116,6 @@ private enum Face {
         return path
     }
 
-    /// The eye openness of this moment, with the blink, the focus and a small floor so a closed
-    /// eye still draws a line.
     static func openness(_ pose: AgentPose) -> CGFloat {
         max(0.12, pose.eyeOpen * (1 - pose.blink) * (1 - 0.35 * pose.focus))
     }
@@ -133,11 +123,9 @@ private enum Face {
 
 // MARK: - 1. Prompt
 
-/// A chevron (the eye) and an underscore (the mouth). The underscore blinks as a cursor does.
 struct PromptMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         let s = size.width
-        // The eye. Working: it steps right and returns, as if typing. Not connected: it tilts down.
         let step = pose.focus * 0.07 * s * (pose.phase < 0.5 ? sin(.pi * pose.phase * 2) : 0)
         let eyeCenter = CGPoint(x: 0.32 * s + step + pose.lookX * 0.06 * s, y: 0.42 * s + pose.lookY * 0.05 * s)
         var eye = context
@@ -154,7 +142,6 @@ struct PromptMark: AgentMarkDrawing {
             eye.line(chevron, pose)
         }
 
-        // The mouth: an underscore that bows with the mood.
         let left = CGPoint(x: 0.52 * s, y: 0.68 * s)
         let right = CGPoint(x: 0.86 * s, y: 0.68 * s)
         let center = CGPoint(x: (left.x + right.x) / 2, y: left.y)
@@ -165,7 +152,6 @@ struct PromptMark: AgentMarkDrawing {
             context.line(Face.bars(center: CGPoint(x: center.x, y: center.y - 0.06 * s), width: 0.24 * s,
                                    maxHeight: 0.3 * s, level: pose.level, phase: pose.phase), pose)
         default:
-            // The cursor blink dims the underscore; a short mouth when focused.
             let shorten = pose.focus * 0.06 * s
             let path = Face.mouth(from: CGPoint(x: left.x + shorten, y: left.y),
                                   to: CGPoint(x: right.x - shorten, y: right.y),
@@ -177,8 +163,6 @@ struct PromptMark: AgentMarkDrawing {
 
 // MARK: - 2. Orb
 
-/// A soft round body with two dot eyes and a mouth arc. Working: a rounded square that turns a
-/// quarter turn per beat. Not connected: the body sags into a wider, shorter oval.
 struct OrbMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         let s = size.width
@@ -186,7 +170,6 @@ struct OrbMark: AgentMarkDrawing {
         let width = s * 0.84 * (1 + 0.14 * pose.sag) * (1 + 0.04 * pose.hop)
         let height = s * 0.84 * (1 - 0.16 * pose.sag) * (1 - 0.06 * pose.hop)
         let bodyRect = CGRect(x: c.x - width / 2, y: c.y + s * 0.42 - height, width: width, height: height)
-        // Turn a quarter turn per beat, easing in and out.
         let beat = pose.phase
         let eased = beat * beat * (3 - 2 * beat)
         var body = context
@@ -235,8 +218,6 @@ struct OrbMark: AgentMarkDrawing {
 
 // MARK: - 3. Pulse
 
-/// One line across a circle. Its shape is the mood: a smile, a travelling wave, a raised bump,
-/// drooping ends, one spike, or the live voice level.
 struct PulseMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         let s = size.width
@@ -249,27 +230,21 @@ struct PulseMark: AgentMarkDrawing {
         let samples = 32
         var path = Path()
         for i in 0...samples {
-            let u = CGFloat(i) / CGFloat(samples) * 2 - 1   // -1 to 1 across the line
+            let u = CGFloat(i) / CGFloat(samples) * 2 - 1
             path.addPoint(CGPoint(x: c.x + u * span, y: c.y + offset(u, pose) * s), first: i == 0)
         }
         context.line(path, pose)
     }
 
-    /// The line's height at `u` (-1 to 1), as a share of the size. Down is positive.
     private func offset(_ u: CGFloat, _ pose: AgentPose) -> CGFloat {
         let shiftedU = u - pose.lookX * 0.35
-        // A smile: the middle lower than the ends. A frown flips it.
         var y = pose.mouth * 0.09 * (1 - shiftedU * shiftedU) - pose.mouth * 0.03
-        // Not connected: flat in the middle, the ends droop.
         let edge = max(0, abs(u) - 0.45) / 0.55
         y += pose.sag * (0.13 * edge * edge)
-        // Working: a sine wave that travels left to right, fading at the ends.
         y += pose.focus * 0.08 * sin(2 * .pi * (u * 1.25 - pose.phase)) * (1 - u * u * 0.6)
-        // Waiting: one raised bump that taps twice.
         y -= pose.alert * (0.06 + 0.1 * pose.hop) * exp(-u * u * 18)
         switch pose.mood {
         case .error:
-            // One sharp spike.
             y -= 0.26 * max(0, 1 - abs(u) / 0.16)
         case .speaking, .listening:
             y -= pose.level * 0.2 * abs(sin(.pi * u * 3 + pose.level * 4)) * (1 - u * u)
@@ -288,14 +263,11 @@ private extension Path {
 
 // MARK: - 4. Orbit
 
-/// A ring with a gap and one satellite dot. The gap faces up in a smile (a "U") and down in a
-/// frown (an arch). Working: the dot orbits once per beat. Waiting: the dot hops outside the ring.
 struct OrbitMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         let s = size.width
         let c = CGPoint(x: s / 2, y: s / 2)
         let r = s * 0.36 * (1 + 0.06 * pose.level)
-        // The gap's center angle: -90 degrees (up) for a smile, 90 (down) for a frown.
         let mood = max(-1, min(1, pose.mouth))
         let gapAngle = -90 + 180 * Double((1 - mood) / 2)
         let gapHalf = 34.0 * Double(1 - 0.3 * pose.focus)
@@ -304,7 +276,6 @@ struct OrbitMark: AgentMarkDrawing {
                     endAngle: .degrees(gapAngle + 360 - gapHalf), clockwise: false)
         context.line(ring, pose)
 
-        // The satellite: rests in the gap, orbits while working, swings while connecting.
         let swing = Double(pose.lookX) * 40
         let orbit = Double(pose.focus * pose.phase) * 360
         let angle = Angle.degrees(gapAngle + orbit + swing)
@@ -326,7 +297,6 @@ struct OrbitMark: AgentMarkDrawing {
 
 // MARK: - 5. Pixel
 
-/// A 5 by 5 grid face in the terminal style: two pixel eyes and a mouth row.
 struct PixelMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         let s = size.width
@@ -337,13 +307,10 @@ struct PixelMark: AgentMarkDrawing {
                                      width: cell - 2 * pad, height: max(cell * 0.12, height * (cell - 2 * pad))),
                  cornerRadius: cell * 0.18)
         }
-        // The faint grid, so the face reads as pixels.
         for row in 0..<5 { for col in 0..<5 {
             context.fill(rect(CGFloat(col), CGFloat(row)), with: .color(pose.color.opacity(0.1)))
         } }
 
-        // The eyes. Not connected drops the right eye one row. Error draws two "x" shapes.
-        // Connecting: the eyes look left and right by whole cells.
         let look = pose.lookX.rounded()
         let eyeRow: CGFloat = 1
         let eyes: [(CGFloat, CGFloat)] = [(1 + look, eyeRow), (3 + look, eyeRow + (pose.sag > 0.5 ? 1 : 0))]
@@ -357,7 +324,6 @@ struct PixelMark: AgentMarkDrawing {
             }
         }
 
-        // The mouth row.
         let lit: [(CGFloat, CGFloat)]
         if pose.mood == .speaking || pose.mood == .listening {
             for col in 1...3 {
@@ -375,7 +341,6 @@ struct PixelMark: AgentMarkDrawing {
         } else {
             lit = [(1, 3), (2, 3), (3, 3)]
         }
-        // Working: a bright pixel scans across the mouth row; the rest dims.
         let scan = pose.focus > 0.5 ? Int(pose.phase * 5) : -1
         for (col, row) in lit {
             let dim = scan >= 0 && Int(col) != scan
@@ -390,7 +355,6 @@ struct PixelMark: AgentMarkDrawing {
 #if KESSIK_HOME
 // MARK: - 6. Tern
 
-/// A paper bird. The long fold under the wing stays fixed as the two wing tips beat.
 private struct TernMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         context.scaleBy(x: size.width / 100, y: size.width / 100)
@@ -412,7 +376,6 @@ private struct TernMark: AgentMarkDrawing {
         fold(CGPoint(x: 27, y: 60), CGPoint(x: 5, y: 11 + drop),
              CGPoint(x: 39, y: 54), opacity: 0.65)
 
-        // Cut out the eye so the profile works on a sky, a chat bubble or plain paper.
         var body = Path()
         body.addLines([CGPoint(x: 2, y: 58), CGPoint(x: 27, y: 65),
                        CGPoint(x: 72, y: 39), CGPoint(x: 82, y: 40),
@@ -428,7 +391,6 @@ private struct TernMark: AgentMarkDrawing {
 
 // MARK: - 7. Sprig
 
-/// A seed with a pair of new leaves. It turns toward a sound and nods while working.
 private struct SprigMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         context.scaleBy(x: size.width / 100, y: size.width / 100)
@@ -471,7 +433,6 @@ private struct SprigMark: AgentMarkDrawing {
 
 // MARK: - 8. Bloom
 
-/// Eight overlapping petals. One turn of a petal advances the flower by exactly one spoke.
 private struct BloomMark: AgentMarkDrawing {
     func draw(in context: inout GraphicsContext, size: CGSize, pose: AgentPose) {
         context.scaleBy(x: size.width / 100, y: size.width / 100)

@@ -4,11 +4,8 @@ import LocalAuthentication
 import Security
 @testable import Kessik
 
-/// Item 132: Face ID when the app opens, after more than five minutes away, and each time About me
-/// opens. Nothing else asks while the app context is valid.
 @MainActor
 final class AppLockTests: XCTestCase {
-    /// Counts the app unlocks and answers with `result`.
     private final class FakeUnlocker: AppUnlocker {
         var result: LoginGate.Failure?
         var calls = 0
@@ -27,7 +24,6 @@ final class AppLockTests: XCTestCase {
         }
     }
 
-    /// Counts every Face ID check that is not the app unlock.
     private final class FakeAuthenticator: Authenticator {
         var result: LoginGate.Failure?
         var calls = 0
@@ -42,7 +38,6 @@ final class AppLockTests: XCTestCase {
         }
     }
 
-    /// A monotonic clock the test moves by hand. Nil reads as a clock that cannot be read.
     private final class Clock {
         var now: TimeInterval? = 1_000_000
 
@@ -56,7 +51,6 @@ final class AppLockTests: XCTestCase {
         AppLock(isOn: { on }, unlocker: unlocker, now: { clock.now }, setupDone: setupDone)
     }
 
-    /// Unlocks, goes to the background, moves the clock with `away`, and comes back.
     private func roundTrip(_ lock: AppLock, _ clock: Clock, away: (Clock) -> Void) async {
         await lock.unlock()
         lock.scenePhaseChanged(.inactive)
@@ -66,13 +60,11 @@ final class AppLockTests: XCTestCase {
         lock.scenePhaseChanged(.active)
     }
 
-    /// Waits for the unlock task that an active scene starts, and lets other tasks run.
     private func settle(_ lock: AppLock? = nil) async {
         await lock?.pendingUnlock?.value
         for _ in 0..<20 { await Task.yield() }
     }
 
-    /// A login gate wired as `LoginGate.live` is, with its `isRequired` rule, on this lock.
     private func gate(_ lock: AppLock, on: Bool = true, _ authenticator: FakeAuthenticator,
                       enclaveContexts: @escaping (LAContext?) -> Void = { _ in }) -> LoginGate {
         let store = lock.store
@@ -163,7 +155,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertNil(lock.context)
     }
 
-    /// Review B1: a clock that goes back must not keep the context alive.
     func testClockGoingBackLocks() async {
         let clock = Clock()
         let lock = makeLock(FakeUnlocker(), clock)
@@ -220,7 +211,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(unlocker.calls, 0, "no Face ID sheet in front of the first-run flow")
         XCTAssertFalse(lock.covered)
         XCTAssertTrue(lock.waitingForSetup)
-        // A login in the first-run flow does not wait and does not ask.
         let auth = FakeAuthenticator()
         let secrets = try await gate(lock, auth).secrets(for: .unset, typed: nil)
         XCTAssertEqual(secrets.password, "saved")
@@ -240,7 +230,6 @@ final class AppLockTests: XCTestCase {
         await settle(lock)
         XCTAssertEqual(unlocker.calls, 0)
         XCTAssertTrue(lock.covered)
-        // Review N-b: from the end of the first-run flow to the unlock, a login must still ask.
         XCTAssertFalse(lock.store.isOpen)
         XCTAssertTrue(AppLock.loginRequired(on: true, store: lock.store))
         lock.scenePhaseChanged(.active)
@@ -273,7 +262,6 @@ final class AppLockTests: XCTestCase {
         let lock = makeLock(unlocker)
         lock.scenePhaseChanged(.active)
         await settle(lock)
-        // The prompt's own dismissal makes the scene active again; that must not ask a second time.
         lock.scenePhaseChanged(.inactive)
         lock.scenePhaseChanged(.active)
         await settle(lock)
@@ -335,7 +323,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(context === app)
     }
 
-    /// A passcode unlock cannot open a `.biometryCurrentSet` key: that one key asks for itself.
     func testKeyTheAppContextCannotOpenAsksForItself() async throws {
         let lock = makeLock(FakeUnlocker())
         await lock.unlock()
@@ -396,7 +383,6 @@ final class AppLockTests: XCTestCase {
         page.close()
         await page.check()
         XCTAssertEqual(auth.calls, 2)
-        // A new page, as each presentation makes, asks once too.
         let next = PageGate(reason: "Open About me", authenticator: auth)
         await next.check()
         XCTAssertEqual(auth.calls, 3)
@@ -420,7 +406,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(page.state, .open)
     }
 
-    /// Review N7: no content before the check passes, in every state but `.open`.
     func testAboutMeShowsNothingBeforeTheCheckPasses() async {
         let auth = FakeAuthenticator(result: .failed)
         let page = PageGate(reason: "Open About me", authenticator: auth)
@@ -435,7 +420,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(page.showsContent, "closed")
     }
 
-    /// Review N4: a lock of the app closes About me, and the unlock asks for it again.
     func testAboutMeAsksAgainAfterAnAppLock() async {
         let auth = FakeAuthenticator()
         let page = PageGate(reason: "Open About me", authenticator: auth)
@@ -482,7 +466,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(prompts, 0)
     }
 
-    /// A key that fails with its own prompt (a reset of Face ID) is not asked a second time.
     func testSignatureThatFailsWithItsOwnPromptIsNotRetried() async throws {
         var prompts = 0
         var signatures = 0
@@ -500,8 +483,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(signatures, 1)
     }
 
-    /// Review N5: the gate reads the context and the decision once. A stale `isRequired` that says
-    /// "ask" does not bring the prompt back when the app state says the unlock stands in.
     func testGateReadsTheAppStateOnce() async throws {
         let auth = FakeAuthenticator()
         let context = LAContext()

@@ -1,7 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// Item 129: where the compaction marker goes, when it hides, and how the records decode.
 final class CompactionMarkerTests: XCTestCase {
     typealias C = Assistant.Compaction
 
@@ -17,7 +16,6 @@ final class CompactionMarkerTests: XCTestCase {
 
     // MARK: placement
 
-    /// The hardest case: several ended topics, one tainted by mail, a running record newest.
     func testOnlyTheNewestRecordDrawsAMarker() {
         let records = [Self.rec(4, last: 38, final: false), Self.rec(3, last: 30), Self.rec(2, last: 20, tainted: true), Self.rec(1, last: 10)]
         let p = CompactionMarker.placement(records: records, openTopicClean: true, messageIDs: ids)
@@ -82,7 +80,6 @@ final class CompactionMarkerTests: XCTestCase {
         XCTAssertFalse(CompactionMarker.openTopicClean([Self.msg(1, tainted: false), Self.msg(2, tainted: true)]))
         XCTAssertFalse(CompactionMarker.openTopicClean([Self.msg(1, tainted: nil)]))
         XCTAssertFalse(CompactionMarker.openTopicClean([]))
-        // A notice at the end does not decide the topic.
         XCTAssertTrue(CompactionMarker.openTopicClean([Self.msg(1, tainted: false), Self.msg(2, role: "notice", tainted: true)]))
     }
 
@@ -100,7 +97,6 @@ final class CompactionMarkerTests: XCTestCase {
     }
 
     func testAGroupedRowHoldingLastGetsTheMarker() {
-        // Messages 10 to 13 are one row with id 13; the marker's message is 11.
         let rows = CompactionMarker.markedRows(records: [Self.rec(1, last: 11)], openTopicClean: true,
                                                messageIDs: [9, 10, 11, 12, 13, 14], rowIDs: [9, 13, 14])
         XCTAssertEqual(rows, [13])

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The mail loop's shadow drafts: what it would have saved in your mailbox. Mark each one good or bad.
-/// A note on a review becomes a note about that sender, which the router and the drafter read for
-/// every later email from them; drafts marked good become examples of Zach's voice.
 struct DraftsView: View {
     @Environment(AppStore.self) private var store
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
@@ -34,7 +31,6 @@ private struct DraftsPage: View {
     @State private var saving = false
     @State private var pendingReviews = Set<Int>()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The note the last review saved, shown at the top so Zach sees what the loop took from it.
     @State private var learned: Assistant.SenderNote?
 
     private var toReview: Int { drafts.filter { $0.review == nil }.count }
@@ -94,7 +90,6 @@ private struct DraftsPage: View {
                 }
             }
         }
-        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
         .transaction { if reduceMotion { $0.disablesAnimations = true } }
         .sheet(item: $open) { draft in
@@ -173,8 +168,6 @@ extension DraftsView {
     }
 }
 
-/// What the mail loop learned, one note per sender per review. A swipe deletes a note, and the loop
-/// stops using it on the next email.
 struct SenderNotesView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -211,7 +204,6 @@ struct SenderNotesView: View {
         .background(Theme.background)
         .navigationTitle("What it learned")
         .navigationBarTitleDisplayMode(.inline)
-        // No pull to refresh in a sheet: a pull down closes it (owner, 2026-12-11). It loads on open.
         .task { await load() }
     }
 
@@ -239,7 +231,6 @@ struct SenderNotesView: View {
     }
 }
 
-/// Zach's own names for his mail accounts. The name shows on every draft in place of the key.
 struct MailAccountsView: View {
     @Environment(AppStore.self) private var store
     @Environment(AssistantLink.self) private var assistant
@@ -352,7 +343,6 @@ struct DraftRow: View {
         .contentShape(Rectangle())
     }
 
-    /// `"Pat Lee" <pat@x.com>` → `Pat Lee`.
     static func name(_ sender: String) -> String {
         let trimmed = sender.components(separatedBy: "<").first?.trimmingCharacters(in: .whitespaces) ?? sender
         let name = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
@@ -360,7 +350,6 @@ struct DraftRow: View {
     }
 }
 
-/// One draft in full, with the mail it answers, and the review controls.
 struct DraftReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     var draft: Assistant.Draft
@@ -435,7 +424,6 @@ struct DraftReviewSheet: View {
                         .card()
                     }
 
-                    // Both buttons send: the score, the class switch and the note go to the assistant.
                     Text("Tap one to send. Good drafts become examples of how you write. Your note is used for every later email from this sender.")
                         .font(.appFootnote)
                         .foregroundStyle(Theme.textSecondary)
@@ -456,7 +444,6 @@ struct DraftReviewSheet: View {
             }
             .background(Theme.background)
             .navigationBarTitleDisplayMode(.inline)
-            // A solid bar, so Close does not float over the text when it scrolls.
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .scrollDismissesKeyboard(.interactively)

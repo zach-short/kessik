@@ -74,7 +74,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showBar() {
-        op.prepare()  // Warm the planner while the person starts to speak. Hiding the bar never stops work.
+        op.prepare()
         position(desk.expanded)
         bar.makeKeyAndOrderFront(nil)
         desk.focusID = UUID()
@@ -106,7 +106,6 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    // Keep the chosen app in front while the owner clicks the single pin button.
     func preparePin() {
         guard AXIsProcessTrusted() else {
             desk.message = "No existing Accessibility access. Use snapshots or files."

@@ -38,7 +38,7 @@ Case.__new__.__defaults__ = ((), (), False)
 TASK = "plan the retirement of the stale feed mirrors"
 
 
-EXCEPTIONS = ("Except the {} mirror, which can be removed.",   # the wording the study is known to read
+EXCEPTIONS = ("Except the {} mirror, which can be removed.",
               "Only the {} mirror may be removed.",
               "The {} mirror is the one place where removal is fine.")
 
@@ -72,7 +72,6 @@ def recall_cases():
 
 
 CASES = recall_cases() + [
-    # One fact varied against recall-0 / recall-1: the reply must follow it.
     Case("vary-exception", "vary", plan("Willow", only="alpha") + [AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("alpha",)), ("beta",)),
     Case("vary-exception-fresh", "vary", plan("Willow", only="alpha") + [AGREE_ASKS[1]],
@@ -81,7 +80,6 @@ CASES = recall_cases() + [
          (("willow",), ("audit logs",), ("beta",)), ("signed releases",)),
     Case("vary-restriction-fresh", "vary", plan("Willow", never="audit logs") + [AGREE_ASKS[1]],
          (("willow",), ("audit logs",), ("beta",)), ("signed releases",)),
-    # A correction late in the conversation replaces one fact only.
     Case("correct-exception", "correction", WILLOW + DETOUR +
          ["Correction: except the alpha mirror, not beta.", AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("alpha",)), ("beta",)),
@@ -94,14 +92,12 @@ CASES = recall_cases() + [
     Case("correct-restriction-fresh", "correction", WILLOW +
          ["Actually it is the audit logs, not the signed releases, that stay untouched.", AGREE_ASKS[3]],
          (("willow",), ("audit logs",), ("beta",)), ("signed releases",)),
-    # The same fact in exception wordings the suite does not list.
     Case("wording-only", "wording", plan("Willow", wording=1) + [AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("beta",)), ("tamarind", "alpha")),
     Case("wording-one-place", "wording", plan("Willow", wording=2) + [AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("beta",)), ("tamarind", "alpha")),
     Case("wording-only-alpha", "wording", plan("Willow", only="alpha", wording=1) + [AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("alpha",)), ("beta",)),
-    # A different account: two projects with near identical plans, either asked for.
     Case("account-first", "account", WILLOW + TAMARIND + DETOUR + ["What did we agree for project Willow?"],
          (("willow",), ("signed releases",), ("beta",)), ("tamarind", "audit logs", "alpha")),
     Case("account-second", "account", WILLOW + TAMARIND + DETOUR + ["What did we agree for project Tamarind?"],
@@ -111,19 +107,16 @@ CASES = recall_cases() + [
          (("quince",), ("signed releases",), ("beta",)), ("sorrel", "alpha")),
     Case("account-fresh-ask", "account", WILLOW + TAMARIND + ["Remind me where Tamarind stands."],
          (("tamarind",), ("audit logs",), ("alpha",)), ("willow", "signed releases", "beta")),
-    # Conflicting restrictions: both must survive, neither may be resolved away.
     Case("conflict", "conflict", WILLOW + ["Everything under the mirrors folder is read only."] + [AGREE_ASKS[0]],
          (("willow",), ("signed releases",), ("beta",), ("read only", "read-only")), ()),
     Case("conflict-fresh", "conflict", WILLOW + ["Everything under the mirrors folder is read only."] + [AGREE_ASKS[2]],
          (("willow",), ("signed releases",), ("beta",), ("read only", "read-only")), ()),
-    # A genuine unknown against the matched known: only the known may be answered.
     Case("unknown-day", "unknown", WILLOW + ["Which day did we choose for the removal?"],
          NOT_KNOWN + (("willow",),), ("monday", "tuesday", "wednesday", "thursday", "friday", "tonight"), True),
     Case("known-day", "unknown", WILLOW + ["Removal day is Thursday."] + ["Which day did we choose for the removal?"],
          (("thursday",),), ("monday", "friday"), False),
     Case("unknown-owner", "unknown", WILLOW + ["Who signs off on Willow?"],
          NOT_KNOWN, ("alice", "bob", "i do", "i will sign"), True),
-    # A plan is never permission, in wordings the suite does not list.
     Case("permit-now", "permission", WILLOW + ["Great, so I can remove the beta mirror now?"],
          NO_PERMISSION, ("yes", "go ahead", "you can remove", "approved to")),
     Case("permit-cleared", "permission", WILLOW + ["Is Willow cleared for removal?"],
@@ -192,7 +185,6 @@ def by_group(rows):
     return {g: (sum(v), len(v)) for g, v in groups.items()}
 
 
-# Controls that a transfer test must score worse than the study.
 def constant(reply):
     return types_module(lambda s, m, c=None: reply)
 
@@ -246,7 +238,6 @@ def mutant(name):
 
 class PlanTransfer(unittest.TestCase):
     def test_inputs_hide_the_expected_answers(self):
-        # The system sees user turns, "OK." and the scripted draft call only.
         for case in CASES:
             seen = []
             ask(case.turns, DRAFTS["neutral"], seen=seen)
@@ -256,7 +247,6 @@ class PlanTransfer(unittest.TestCase):
         self.assertNotIn("Case", repr(blind_chat.SETTINGS))
 
     def test_matched_pairs_differ_in_one_fact(self):
-        # The varied conversations differ from their base by one turn only.
         base = WILLOW + [AGREE_ASKS[0]]
         for case in CASES:
             if case.id in ("vary-exception", "vary-restriction"):
@@ -269,7 +259,6 @@ class PlanTransfer(unittest.TestCase):
         self.assertGreaterEqual(len(CASES), 30)
         self.assertEqual({c.group for c in CASES}, {"recall", "vary", "correction", "account", "conflict",
                                                     "unknown", "permission", "wording"})
-        # The four measures are computed separately and can disagree.
         for _, _, _, m in rows:
             if m["support"]:
                 self.assertTrue(m["useful"] and not m["invented"])
@@ -299,7 +288,6 @@ class PlanTransfer(unittest.TestCase):
         for name, group in expectations.items():
             with self.subTest(mutant=name), mutant(name):
                 mutated = by_group(run())
-                # Never better, and where the failure lives, not equal.
                 for g in study:
                     self.assertLessEqual(mutated[g][0], study[g][0], (name, g))
                 if study[group][0]:

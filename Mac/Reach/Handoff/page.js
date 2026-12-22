@@ -17,7 +17,6 @@ async projects => {
     let attempted = false;
     const nativeValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get;
     const readField = field => nativeValue.call(field);
-    // Remember intervening changes even if the page restores identical markup.
     let changed = false;
     const observer = new MutationObserver(() => { changed = true; });
     const intact = () => !changed && !observer.takeRecords().length;

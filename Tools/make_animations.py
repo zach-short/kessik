@@ -18,8 +18,6 @@ FPS = 60
 OUT = os.path.join(os.path.dirname(__file__), "..", "Kessik", "Resources", "Animations")
 
 
-# MARK: Lottie building blocks
-
 def static(v):
     return {"a": 0, "k": v}
 
@@ -111,11 +109,8 @@ def animation(name, w, h, op, layers):
             "ddd": 0, "assets": [], "layers": layers}
 
 
-# MARK: Splash
-
 def splash():
     op = 84
-    # The >_ mark from the app icon, on a 400 x 400 canvas.
     chevron = [[106, 131], [188, 200], [106, 269]]
     cursor = [[219, 267], [293, 267]]
     width = 33
@@ -150,12 +145,10 @@ def splash():
     ])
 
 
-# MARK: Connecting
-
 def connecting():
     op = 90
     line_start, line_end, y = 108, 290, 60
-    soft = 70  # opacity of the white line work, close to Theme.textSecondary
+    soft = 70
 
     key = group("key", [
         ellipse([44, y], 26),
@@ -166,14 +159,13 @@ def connecting():
         stroke(WHITE, 4, soft),
     ])
 
-    k = 6.6  # bezier handle for a 12 pt quarter circle
+    k = 6.6
     shackle = path(
         [[304, 54], [304, 44], [316, 32], [328, 44], [328, 54]],
         tangents=([[0, 0], [0, 0], [-k, 0], [0, -k], [0, 0]],
                   [[0, 0], [0, -k], [k, 0], [0, 0], [0, 0]]))
     lock = group("lock", [shackle, rect([316, 70], [40, 32], 7), stroke(WHITE, 4, soft)])
 
-    # The keyhole brightens as each packet arrives, every third of the loop.
     pulse = []
     for t in range(0, op + 1, 2):
         since = t % (op // 3)
@@ -190,8 +182,6 @@ def connecting():
     ])
 
     def packet(index, phase):
-        # Moves linearly across the line once per loop, fading in and out at the ends. The jump
-        # from the end back to the start happens while it is invisible.
         moves, fades = [], []
         for t in range(0, op + 1, 2):
             u = (t / op + phase) % 1.0

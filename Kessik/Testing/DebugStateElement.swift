@@ -1,9 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import SwiftUI
 
-/// What the UI tests read of the shell (docs/design/ui-verification-2026-12-11.md section 3.4):
-/// one hidden element, `debug.state`, whose value is a short JSON string. It sits in its own
-/// window of 1 by 1 pt, so a test can read it while a sheet or a cover is up. Test mode only.
 @MainActor
 final class DebugState {
     static let shared = DebugState()
@@ -11,12 +8,9 @@ final class DebugState {
     var minimized = false
     var keyboardUp = false
     var selection = ""
-    /// The vertical offset of the selected page, 0 at the top.
     var offset: CGFloat = 0
     var phase = "idle"
-    /// How many times the chat moved itself with `scrollTo`.
     var scrollToCount = 0
-    /// The open sheet of the shell, or nil.
     var sheet: String?
     private var window: UIWindow?
 
@@ -26,7 +20,6 @@ final class DebugState {
             "offset": Int(offset.rounded()), "phase": phase, "scrollToCount": scrollToCount,
             "sheet": sheet ?? NSNull(), "fixture": UITestMode.fixture?.name ?? "",
         ]
-        // `-KessikFixture list` asks for the names.
         if UITestMode.fixtureName == "list" { state["fixtures"] = UITestMode.fixtures.map(\.name) }
         let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -40,8 +33,6 @@ final class DebugState {
         NSLog("KessikFixture: the debug.state element is on for this launch")
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 200, width: 1, height: 1)
-        // Below the app's window, so it never draws over a screen. A test reads it there, also
-        // under a sheet.
         window.windowLevel = UIWindow.Level(rawValue: -1)
         window.isUserInteractionEnabled = false
         let controller = UIViewController()
@@ -52,7 +43,6 @@ final class DebugState {
     }
 }
 
-/// The element itself. Its value is read at the moment a test asks for it.
 private final class DebugStateView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -68,7 +58,6 @@ private final class DebugStateView: UIView {
     }
 }
 
-/// Enters the loaded fixture's place in the shell and keeps `DebugState` up to date.
 struct UITestShellHook: ViewModifier {
     @Binding var selection: ShellTab
     var minimized: Bool
@@ -86,9 +75,6 @@ struct UITestShellHook: ViewModifier {
             }
             .onChange(of: minimized, initial: true) { _, now in DebugState.shared.minimized = now }
             .onChange(of: keyboardUp, initial: true) { _, now in DebugState.shared.keyboardUp = now }
-            // The app's own liveness check sets the status from the link, which has no login.
-            // Again and again: that check can run in the same update as this one, where no change
-            // is seen.
             .task {
                 while !Task.isCancelled, UITestMode.fixture?.connected == true {
                     connection.update(link: .connected, phoneOnline: true)
@@ -103,7 +89,6 @@ struct UITestShellHook: ViewModifier {
         DebugState.shared.install()
         guard let fixture = UITestMode.fixture else { return }
         if let tab = fixture.tab { selection = tab }
-        // On the next turn, so a sheet opens from a shell that is on screen.
         if let target = fixture.open { Task { @MainActor in openTarget(target) } }
     }
 }

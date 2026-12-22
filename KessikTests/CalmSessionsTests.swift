@@ -3,8 +3,6 @@ import NIOCore
 import XCTest
 @testable import Kessik
 
-/// The Sessions page and the terminal show no hostname, no IP address and no raw error (design
-/// 6.1, rule 8). `SSHSession.calm` is the one filter. Synthetic hosts only.
 @MainActor
 final class CalmSessionsTests: XCTestCase {
     private let host = Host(name: "Mac", hostname: "192.168.1.20", username: "me")

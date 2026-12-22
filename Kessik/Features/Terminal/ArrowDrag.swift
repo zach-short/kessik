@@ -1,7 +1,3 @@
-/// Turns drag travel on the key bar's arrow pad into arrow key presses.
-///
-/// Each `step` points of travel on the dominant axis is one key. Travel short of a step
-/// carries to the next update, so a slow drag still moves. Kept free of UIKit so it can be tested.
 struct ArrowDrag {
     enum Direction: Equatable {
         case up, down, left, right
@@ -17,7 +13,6 @@ struct ArrowDrag {
         self.step = step
     }
 
-    /// Adds one update's translation (y grows downward, as in UIKit) and returns the keys to send.
     mutating func update(dx: Double, dy: Double) -> [Direction] {
         remainderX += dx
         remainderY += dy
@@ -30,7 +25,6 @@ struct ArrowDrag {
             ? (travel > 0 ? .right : .left)
             : (travel > 0 ? .down : .up)
         let used = Double(count) * step * (travel > 0 ? 1 : -1)
-        // Drop the minor axis once a key fires, so a slightly diagonal drag does not drift sideways.
         if horizontal {
             remainderX -= used
             remainderY = 0

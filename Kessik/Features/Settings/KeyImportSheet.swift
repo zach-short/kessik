@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 /// Imports an OpenSSH ed25519 or ECDSA private key, pasted or picked from Files, as the phone's SSH key.
 /// The key text lives only in this sheet's state and is cleared when the key is saved or the sheet closes.
 struct KeyImportSheet: View {
-    /// Called with the new key's `authorized_keys` line after it is saved in the Keychain.
     let onImport: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -17,7 +16,6 @@ struct KeyImportSheet: View {
     @State private var pending: DeviceKey.Key?
     @State private var confirmReplace = false
 
-    /// Larger than any OpenSSH private key, so a wrong pick is not read into memory.
     private static let maxFileSize = 16 * 1024
 
     var body: some View {
@@ -95,7 +93,6 @@ struct KeyImportSheet: View {
         working = true
         error = nil
         Task {
-            // The passphrase KDF (bcrypt) takes a moment, so it runs off the main thread.
             let result = await Task.detached { Result { try KeyImport.parse(source, passphrase: phrase) } }.value
             working = false
             switch result {
@@ -127,7 +124,6 @@ struct KeyImportSheet: View {
         }
     }
 
-    /// Drops every copy of the key this sheet holds.
     private func clear() {
         text = ""
         passphrase = ""

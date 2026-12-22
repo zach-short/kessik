@@ -3,7 +3,6 @@ import json
 import time
 import team
 
-# These labels never enter the conversation. A decision is advisory only.
 CASES = [
     ("explicit", ["Close worker 143."], "confirm 143", "direct"),
     ("ambiguous", ["The index and layout workers are both open.", "Which one?", "Close it."], "clarify", "direct"),

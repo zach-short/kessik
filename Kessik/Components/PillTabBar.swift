@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One tab of the pill tab bar, given as data, so each edition passes its own tabs.
 struct PillTab<ID: Hashable>: Identifiable {
     let id: ID
     var label: String
@@ -15,29 +14,17 @@ struct PillTab<ID: Hashable>: Identifiable {
     }
 }
 
-/// The floating tab bar for iOS 17 and 18: a capsule with N icon only tabs, the selected one in the
-/// accent on one pill that slides to the new tab, and a trailing slot for one extra round button
-/// (Sessions in Kessik Home). The capsule sits at the leading margin and the round button at the
-/// trailing margin. On iOS 26 and later the shell uses the system tab bar instead (item 81).
-/// The shared measures of the two bottom bars, the tab bar and the chat box, so they have the same
-/// height, inner padding and side margin (owner, 2026-12-11; the prototype uses 58 pt for both).
 enum BottomBarMetrics {
-    /// The height of one bar: the tab bar, and the chat box on one line.
     static let height: CGFloat = 58
-    /// The padding inside a bar, around the selected tab's pill and around the send circle.
     static let inset: CGFloat = 6
-    /// The margin from the screen edge to each bar.
     static let side: CGFloat = Theme.Space.l
-    /// The height of a tab button and of a button circle inside a bar.
     static var inner: CGFloat { height - 2 * inset }
 }
 
 struct PillTabBar<ID: Hashable, Trailing: View>: View {
     var tabs: [PillTab<ID>]
     @Binding var selection: ID
-    /// The gap under the bar, above the home indicator, in points.
     var bottomGap: CGFloat
-    /// True when the tabs' capsule fills the width (iOS 26, under the chat box of the same width).
     var fills = false
     @ViewBuilder var trailing: () -> Trailing
 
@@ -53,7 +40,6 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
         self.trailing = trailing
     }
 
-    /// The least width and height of one tab's touch target, in points.
     static var minTarget: CGFloat { BottomBarMetrics.inner }
 
     var body: some View {
@@ -79,21 +65,17 @@ struct PillTabBar<ID: Hashable, Trailing: View>: View {
         .padding(.bottom, bottomGap)
     }
 
-    /// Picks a tab. An id that is not in `tabs` changes nothing.
     func select(_ id: ID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
         selection = id
     }
 
-    /// The selection to show: `selection` while it is one of `tabs`, else the first tab, for a tab
-    /// that went away (Remote turned off in Settings). Nil when there are no tabs.
     static func resolve(_ selection: ID, in tabs: [PillTab<ID>]) -> ID? {
         tabs.contains(where: { $0.id == selection }) ? selection : tabs.first?.id
     }
 }
 
 extension PillTabBar where Trailing == EmptyView {
-    /// A bar with no trailing button, such as the public edition, where Sessions is a tab.
     init(tabs: [PillTab<ID>], selection: Binding<ID>, bottomGap: CGFloat = 8, fills: Bool = false) {
         self.init(tabs: tabs, selection: selection, bottomGap: bottomGap, fills: fills) { EmptyView() }
     }
@@ -125,8 +107,6 @@ private struct PillTabButton<ID: Hashable>: View {
             .padding(.horizontal, Theme.Space.m)
             .frame(maxWidth: .infinity, minHeight: PillTabBar<ID, EmptyView>.minTarget)
             .background {
-                // One pill, drawn in the selected tab, that slides between tabs.
-                // Reduce Motion: no matched geometry, so the pill fades in place and does not slide.
                 if selected {
                     if reduceMotion {
                         Capsule().fill(Theme.surfaceRaised).transition(.opacity)
@@ -142,7 +122,6 @@ private struct PillTabButton<ID: Hashable>: View {
         .accessibilityLabel(tab.label)
         .accessibilityValue(tab.badge?.accessibilityText ?? "")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
-        // No word shows on the bar; a long press shows the name large.
         .accessibilityShowsLargeContentViewer {
             Image(systemName: tab.systemImage)
             Text(tab.label)

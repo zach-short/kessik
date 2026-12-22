@@ -1,8 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The reader's reading of a Claude Code transcript, of the Mac's reply and of Claude's markdown.
-/// The lines have the shape Claude Code 2.1 writes, with synthetic text.
 final class ReaderTranscriptTests: XCTestCase {
     private let prompt = #"{"parentUuid":null,"isSidechain":false,"promptId":"p1","type":"user","message":{"role":"user","content":"Add a README."},"uuid":"u1"}"#
     private let thinking = #"{"parentUuid":"u1","isSidechain":false,"message":{"role":"assistant","content":[{"type":"thinking","thinking":"hidden"}]},"type":"assistant","uuid":"a1"}"#
@@ -128,8 +126,6 @@ final class ReaderTranscriptTests: XCTestCase {
         XCTAssertEqual(menu?.options.count, 2)
     }
 
-    /// Newer Claude Code writes the menu hint in lower case (item 122). The reader showed no
-    /// question for a job that waited at "Do you want to proceed?" because the hint did not match.
     func testALowerCaseHintStillFindsTheMenu() {
         let menu = ClaudeMenu(screen: [
             "╌╌╌╌╌╌╌╌╌╌╌╌",
@@ -143,7 +139,6 @@ final class ReaderTranscriptTests: XCTestCase {
         ])
         XCTAssertEqual(menu?.question, "Do you want to proceed?")
         XCTAssertEqual(menu?.options.map(\.number), [1, 2, 3])
-        // "esc to interrupt" shows while Claude works; a typed list in the input box is no menu.
         XCTAssertNil(ClaudeMenu(screen: ["❯ 1. one", "  2. two", "", " esc to interrupt"]))
     }
 }

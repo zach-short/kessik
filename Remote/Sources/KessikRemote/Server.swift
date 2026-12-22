@@ -8,7 +8,6 @@ final class Server {
     private let token: String
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: Client] = [:]
-    /// Why the server is not listening, for the menu.
     private(set) var problem: String?
     var isTrusted: () -> Bool = { false }
 
@@ -20,11 +19,9 @@ final class Server {
 
     func start() {
         let tcp = NWProtocolTCP.Options()
-        // A pointer move must go out at once, not wait for more bytes.
         tcp.noDelay = true
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.allowLocalEndpointReuse = true
-        // Loopback only. Nothing on the network can reach this port; the phone comes in over SSH.
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback),
                                                      port: NWEndpoint.Port(rawValue: UInt16(RemoteWire.port))!)
         do {
@@ -63,11 +60,9 @@ final class Server {
         }
         client.onClose = { [weak self] in
             self?.clients[id] = nil
-            // A phone that drops with a button held must not leave the Mac in a drag.
             if self?.phones == 0 { Input.releaseButtons() }
         }
         client.start()
-        // A connection that does not send the token has five seconds.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak client] in
             if let client, !client.authed { client.close() }
         }
@@ -88,7 +83,6 @@ final class Server {
     }
 }
 
-/// One connection from a phone.
 private final class Client {
     private let connection: NWConnection
     private var buffer = RemoteLineBuffer()

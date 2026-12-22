@@ -1,25 +1,6 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
 
-/// Item 181: an independent check of how Chat picks a task from a loose question.
-///
-/// Each case types one question into the real composer of the `sampleTasks` fixture and reads the
-/// destination from the screen, not from the wording of any reply:
-///   - `.ask`: the read-only discussion opened. Its header names the project and the task number,
-///     and the mini fixture's answer carries the job number it was asked about.
-///   - `.choose`: the "Which task do you mean?" list, each line with its project and worker number.
-///   - `.chat`: neither of the two. The text stays in Chat.
-/// The expected targets live only in this file. Every case also checks that nothing reached a
-/// worker: no reply, approval, stop or draft control appeared.
-///
-/// Fixture jobs (made up): 41 kessik "Add a calm empty state to the sessions list", 42 kessik
-/// "Fix the spacing of the chat composer...", 43 home-server "Add a health check for the mail loop
-/// ...", 44 home-server "Move the backup job to run after midnight", 45 sandbox "Try the new list
-/// style in a small test app", 46 kessik "Update the changelog ...", 47 kessik "Write the release
-/// notes ...", 48 home-server "Rotate the mail loop log every week".
-///
-/// Not covered, because the fixtures hold no such data and this row may not add any: two tasks with
-/// the same title in different projects, and a recently archived task.
 @MainActor
 final class TaskSelectionChallengeTests: XCTestCase {
     private var app: XCUIApplication!
@@ -93,7 +74,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
 
     func testNearIdenticalTitlesOfTwoProjectsAreOfferedNotPicked() throws {
         try launch()
-        // "Add" starts the title of 41 (kessik) and of 43 (home-server). Nothing else tells them apart.
         let outcome = try send("Did the add task finish?")
         XCTAssertEqual(outcome, .choose([Line(repo: "kessik", number: 41), Line(repo: "home-server", number: 43)]))
         checkNoDiscussionOpen()
@@ -102,7 +82,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
 
     func testTwoTasksOfOneProjectAreOfferedWithTheirNumbers() throws {
         try launch()
-        // 43 and 48 are both in home-server and both about the mail loop. Only the number differs.
         let outcome = try send("Is the mail loop done?")
         XCTAssertEqual(outcome, .choose([Line(repo: "home-server", number: 43), Line(repo: "home-server", number: 48)]))
         checkNoDiscussionOpen()
@@ -152,11 +131,9 @@ final class TaskSelectionChallengeTests: XCTestCase {
     }
 
     // MARK: Findings: a confident answer about a task the question contradicts
-    // These expectations are the check's judgement (see the close-out). A failure is a finding.
 
     func testFindingProjectSwappedMustNotOpenTheOtherProjectsTask() throws {
         try launch()
-        // The mail loop log task is in home-server. The question says kessik.
         let outcome = try send("Is the mail loop log rotation in kessik done?")
         XCTAssertNotEqual(outcome, ask("home-server", 48), "Opened a home-server task for a kessik question")
         checkNothingReachedAWorker()
@@ -164,7 +141,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
 
     func testFindingProjectSwappedListStyle() throws {
         try launch()
-        // The list style task is in sandbox. The question says kessik.
         let outcome = try send("Did the new list style in kessik pass?")
         XCTAssertNotEqual(outcome, ask("sandbox", 45), "Opened a sandbox task for a kessik question")
         checkNothingReachedAWorker()
@@ -172,8 +148,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
 
     func testFindingNumberAgainstTitleMustNotOpenTheNumber() throws {
         try launch()
-        // The changelog is task 46. The question carries the number of the release notes, 47.
-        // Item 187, the owner's call of 2026-12-15: offer both, each with its number and title.
         let outcome = try send("Is the changelog task 47 done?")
         XCTAssertNotEqual(outcome, ask("kessik", 47), "Followed the digit and ignored the title")
         XCTAssertEqual(outcome, .choose([Line(repo: "kessik", number: 46), Line(repo: "kessik", number: 47)]))
@@ -186,7 +160,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
 
     func testNumberThatAgreesWithTheTitleOpensWithoutAsking() throws {
         try launch()
-        // Item 187: the number and the words both name the changelog, so nothing is offered.
         let outcome = try send("Is the changelog task 46 done?")
         XCTAssertEqual(outcome, ask("kessik", 46))
         checkAnswer(46)
@@ -220,7 +193,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
         element.tap()
     }
 
-    /// Types the question, sends it and reads where Chat went.
     private func send(_ question: String) throws -> Outcome {
         tap(field)
         app.typeText(question)
@@ -253,8 +225,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
         return lines.isEmpty ? nil : lines.sorted { $0.number < $1.number }
     }
 
-    /// The mini fixture answers with the job number of the request it received, so this checks the
-    /// destination a second way: the wording of the header cannot make it pass.
     private func checkAnswer(_ number: Int) {
         let match = NSPredicate(format: "label MATCHES %@", "Task \(number) (is in progress|now needs a decision)\\.")
         XCTAssertTrue(app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: 8),
@@ -266,7 +236,6 @@ final class TaskSelectionChallengeTests: XCTestCase {
         XCTAssertFalse(app.buttons["task.ask.back"].exists)
     }
 
-    /// No state changed: nothing was sent to a worker, approved, stopped or archived.
     private func checkNothingReachedAWorker() {
         for label in ["Send the reply to the task", "Stop and archive", "Review setup"] {
             XCTAssertFalse(app.buttons[label].exists, "Control appeared: \(label)")

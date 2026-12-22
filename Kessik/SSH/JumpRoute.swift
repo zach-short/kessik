@@ -4,7 +4,6 @@ import Citadel
 import NIOCore
 import NIOSSH
 
-/// One login on the way to a Mac: where to connect, who logs in, and the host key check for that host.
 struct LoginHop {
     enum Role: Equatable {
         case jumpHost
@@ -13,10 +12,8 @@ struct LoginHop {
 
     var role: Role
     var target: Host
-    /// Trust on first use, keyed by `target`'s own hostname and port.
     let validator: TOFUHostKeyValidator
 
-    /// The key first, then `password`, with this hop's own host key check.
     func settings(key: DeviceKey.Key?, password: String?,
                   enclaveKey: SecureEnclave.P256.Signing.PrivateKey? = nil) -> SSHClientSettings {
         let username = target.username
@@ -31,9 +28,7 @@ struct LoginHop {
     }
 }
 
-/// How the app reaches a Mac: straight to it, or through its jump host first.
 enum LoginRoute {
-    /// The jump host first when the Mac has one, then the Mac. Each hop checks its own host key.
     static func hops(to host: Host, defaults: UserDefaults = .standard) -> [LoginHop] {
         var hops: [LoginHop] = []
         if let jump = host.jump?.login {
@@ -46,8 +41,6 @@ enum LoginRoute {
         return hops
     }
 
-    /// Logs in to each hop in turn. A failure says which hop it came from. The jump host
-    /// connection closes when the Mac connection closes.
     static func connect(to host: Host, secrets: LoginSecrets) async throws -> SSHClient {
         let hops = hops(to: host)
         let mac = hops[hops.count - 1]
@@ -74,20 +67,17 @@ enum LoginRoute {
     }
 }
 
-/// A login through a jump host that failed, and on which hop. `SSHSession.message` turns it into text.
 struct HopFailure: Error {
     var role: LoginHop.Role
     var target: Host
     var jumpName: String
     var underlying: Error
 
-    /// A cancel stays a cancel, so the callers that ignore it still do.
     static func wrap(_ error: Error, role: LoginHop.Role, target: Host, jumpName: String) -> Error {
         if error is CancellationError { return error }
         return HopFailure(role: role, target: target, jumpName: jumpName, underlying: error)
     }
 
-    /// `describe` is the plain message for one error at one host.
     func text(_ describe: (Error, Host) -> String) -> String {
         switch role {
         case .jumpHost:
@@ -129,7 +119,6 @@ enum JumpConnections {
         mac.whenDisconnected {}
     }
 
-    /// Closes the jump host connection under `mac`, if it has one.
     static func close(under mac: SSHClient) {
         lock.lock()
         let id = ObjectIdentifier(mac)
@@ -142,7 +131,6 @@ enum JumpConnections {
 }
 
 extension SSHClient {
-    /// Use in place of `onDisconnect`. It also closes the jump host connection under this one.
     func whenDisconnected(_ perform: @escaping @Sendable () -> Void) {
         onDisconnect { [weak self] in
             if let self { JumpConnections.close(under: self) }

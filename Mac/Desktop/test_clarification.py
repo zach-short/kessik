@@ -117,8 +117,6 @@ class Conversation(unittest.TestCase):
         self.check(self.before)
 
     def test_existing_role_requests(self):
-        # Use a fixed reader for one matched statement or a label and value.
-        # Never pass a case, its expected fonts or its expected text to the actor.
         def select(question, text):
             words = re.findall("[A-Za-z]+", text)
             if question.startswith("Who"):

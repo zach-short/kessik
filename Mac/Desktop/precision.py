@@ -149,7 +149,6 @@ def apple(worker, folder, goal, initial, app, scripts, session):
 
 
 def compound_score(data, case):
-    # Compound cases supply literal expected end states, independent of the actor's plan.
     fonts = list(data.get("original_fonts", []))
     for position, style in case.get("fonts", {}).items():
         fonts[int(position)-1] = style

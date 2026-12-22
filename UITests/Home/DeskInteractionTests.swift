@@ -62,7 +62,6 @@ final class DeskInteractionTests: XCTestCase {
             && (!keyboard.exists || rect.maxY <= keyboard.frame.minY) && element.isHittable
     }
 
-    // A coordinate tap cannot silently scroll the target into view.
     private func tap(_ element: XCUIElement, _ step: String) throws {
         if !element.exists { _ = element.waitForExistence(timeout: 4) }
         _ = try record(step, [element])
@@ -88,7 +87,6 @@ final class DeskInteractionTests: XCTestCase {
         _ = try record(step, [tail, send, field, keyboard])
         XCTAssertTrue(tail.exists && !tail.frame.isEmpty && send.exists && field.exists, "UNVERIFIED missing tail or composer")
         let gap = min(field.frame.minY, send.frame.minY) - tail.frame.maxY - 8
-        // Keep checking recovery even if the return frame is already bad.
         let returning = step.hasPrefix("returned")
         if returning { continueAfterFailure = true }
         XCTAssertTrue(visible(tail), "\(step): cannot reach final message")
@@ -97,8 +95,6 @@ final class DeskInteractionTests: XCTestCase {
     }
 
     private func checkQuietReturn(_ gap: CGFloat, _ still: CGFloat) {
-        // Quiet uses 11 points of owner bubble padding. Retain the original
-        // eight-point measurement for comparison with the earlier runs.
         XCTAssertEqual(gap, still, accuracy: 1, "The last message moved after the return")
         XCTAssertGreaterThan(min(gap, still), 3, "Quiet bubble intersects the composer")
     }
@@ -187,7 +183,6 @@ final class DeskInteractionTests: XCTestCase {
         return (gap, still)
     }
 
-    // Isolate the state before any new keyboard event can repair the layout.
     func testReturnBeforeRefocus() throws {
         try start("longChat")
         defer { app.terminate() }
@@ -277,7 +272,6 @@ final class DeskInteractionTests: XCTestCase {
         try tap(button(subject), "largeDraft")
         let close = app.buttons["Close"].firstMatch
         _ = close.waitForExistence(timeout: 4)
-        // The list behind the sheet also contains the subject.
         let titles = app.staticTexts.matching(NSPredicate(format: "label == %@", subject)).allElementsBoundByIndex
         _ = try record("draftDetail", titles + [close])
         XCTAssertTrue(visible(close) && titles.filter { visible($0) }.count == 1, "Wrong or hidden draft")

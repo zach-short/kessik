@@ -2,21 +2,15 @@ import SwiftUI
 import UIKit
 
 extension SettingsKey {
-    /// A Claude Code session opens as the reader. Off opens the terminal.
     static let readerView = "readerView"
 }
 
-/// A Claude Code session as a conversation: what you typed, what Claude said and each tool call,
-/// in a list that scrolls like any other. Claude's open menu shows as full-width buttons, and a
-/// text field sends a reply. The terminal runs under it the whole time.
 struct ReaderView: View {
     let feed: ReaderFeed
     let menu: ClaudeMenu?
     let replies: [Snippet]
     let choose: @MainActor (ClaudeMenu.Option) -> Void
-    /// Types the text and Return into the session.
     let send: @MainActor (String) -> Void
-    /// Sends Escape, which stops Claude's turn.
     let stop: @MainActor () -> Void
 
     var showingSetup = false
@@ -97,8 +91,6 @@ struct ReaderView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                // Lazy rows appear and disappear as they scroll, so this row tells whether the
-                // newest message is in view.
                 Color.clear
                     .frame(height: 1)
                     .id(Self.latest)
@@ -138,7 +130,6 @@ struct ReaderView: View {
         }
     }
 
-    /// One line per tool call. A tap opens the input and the output.
     private func toolRow(_ block: ReaderBlock) -> some View {
         let open = opened.contains(block.id)
         return VStack(alignment: .leading, spacing: 0) {
@@ -210,7 +201,6 @@ struct ReaderView: View {
 
     // MARK: Claude's menu
 
-    /// Each option at full width with its whole label. The cards scroll when there are many.
     private func menuCards(_ menu: ClaudeMenu) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -225,7 +215,6 @@ struct ReaderView: View {
                 }
                 ForEach(menu.options) { option in
                     Button {
-                        // The cards go away on this tap, so sensoryFeedback on them would not fire.
                         if hapticsEnabled { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
                         choose(option)
                     } label: {
@@ -321,7 +310,6 @@ struct ReaderView: View {
     }
 }
 
-/// A button that shrinks and dims while a finger is on it, so a tap is seen at once.
 struct ReaderPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -333,7 +321,6 @@ struct ReaderPressStyle: ButtonStyle {
     }
 }
 
-/// Leave failed calls in the open. Collapse only consecutive successful tool rows.
 struct ReaderGroup: Identifiable {
     let id: String
     var blocks: [ReaderBlock]

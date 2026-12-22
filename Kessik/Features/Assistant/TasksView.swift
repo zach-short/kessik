@@ -1,7 +1,6 @@
 import CryptoKit
 import SwiftUI
 
-/// The active list. Its parent owns reads, the archive, and live activity.
 struct TasksView<Options: View>: View {
     @Environment(ChatProfiles.self) private var profiles
     @Environment(AppStore.self) private var store
@@ -37,7 +36,6 @@ struct TasksView<Options: View>: View {
     @State private var error: String?
     @AppStorage("tasks.compact") private var compact = false
     @State private var scope = TaskScope.today
-    /// The group filter: nil is every group, "" is "Your tasks", else a repo.
     @State private var groupFilter: String?
     @State private var searching = false
     @State private var query = ""
@@ -45,9 +43,6 @@ struct TasksView<Options: View>: View {
     @State private var appearanceGroup: TaskGroup?
     @State private var collapsed: Set<String> = []
     @Environment(\.openAgentTarget) private var openTarget
-    /// Item 173: the note draft and the notes on their way to the Mac, kept per account outside
-    /// this view, so Cancel, Select, Archived tasks or a failed send do not lose them. Item 188:
-    /// they also survive a quit, in a protected file on this phone (`NoteDraftStore`).
     private var entry: NoteEntry {
         get { NoteDrafts.shared[account] }
         nonmutating set { NoteDrafts.shared[account] = newValue }
@@ -57,9 +52,7 @@ struct TasksView<Options: View>: View {
         Binding { entry.editing } set: { if $0 { entry.editing = true } else { entry.cancel() } }
     }
     @FocusState private var noteFocused: Bool
-    /// Notes finished in the last 8 seconds: their row shows Undo.
     @State private var justFinished: Set<Int> = []
-    /// A second swipe after Undo gets its own deadline, even on the same row.
     @State private var removing: [TaskItem.Kind: UUID] = [:]
     @State private var committing = Set<Int>()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -74,15 +67,10 @@ struct TasksView<Options: View>: View {
 
     static var undoSeconds: Int { 8 }
 
-    /// Bumped when a seen record changes, so the list reads it again (item 137).
     @State private var seenTick = 0
-    /// The Done group starts closed each time the tab opens (item 137).
     @State private var doneOpen = false
-    /// Item 168: what changed since the last visit, kept across reads of this account only.
     @State private var digest: TaskDigest?
-    /// Jobs the owner archived or hid here. Only these may leave the digest without a trace.
     @State private var removedJobs: Set<TaskItem.Kind> = []
-    /// Item 178: when this account's list was last read in full and how many reads in a row failed.
     @State private var history = ListReadHistory()
     private var readSignal: ListReadHistory.Signal { .init(loaded: loaded, reading: reading, failure: failure) }
 
@@ -103,18 +91,14 @@ struct TasksView<Options: View>: View {
         let mac = store.activeMac?.id
         let rules = store.activeMac.map { TaskRules(mac: $0, user: user) }
         let held = holds
-        // A repeated or late copy of a job gives way to its newest version.
         return TaskDigest.newest(jobs.compactMap { job -> TaskItem? in
             guard let item = TaskItem(job: job) else { return nil }
             let result = rules?.reporting(item, job: job) ?? item
-            // Item 193: a job held by its git check is never drawn Done, Ready for review or Finished here.
             return GitHold.line(waiting.applying(result.seen(mac: mac), account: account), hold: held[job.id])
         })
             + notes.map(TaskItem.init(note:))
     }
 
-    /// Item 193: the jobs whose git check holds their review, with the chat's words. Read again on each draw, so a
-    /// result that comes back or "I have looked" shows at once.
     private var holds: [Int: GitHold] {
         _ = seenTick
         guard let mac = store.activeMac else { return [:] }
@@ -129,7 +113,6 @@ struct TasksView<Options: View>: View {
         JobGitCheck.reach(mac: mac, chatMac: nil, linkHost: link.host, connected: link.state == .connected)
     }
 
-    /// The hold on one line, read now: the row, its swipe and its open use this.
     private func hold(_ item: TaskItem) -> GitHold? {
         _ = seenTick
         guard let mac = store.activeMac, let id = item.jobID else { return nil }
@@ -137,7 +120,6 @@ struct TasksView<Options: View>: View {
         return GitHold.of(job, checks: TaskRules(mac: mac, user: user).gitChecks, reach: gitReach(mac))
     }
 
-    /// Item 193: opens the task page unless the job is held; a held job opens nothing and says why.
     private func open(_ item: TaskItem) {
         if let deskID = item.deskID {
             if let task = deskTasks.first(where: { $0.id == deskID }) {
@@ -152,7 +134,6 @@ struct TasksView<Options: View>: View {
         thread = TaskThreadTarget.open(item, mac: store.activeMac?.id)
     }
 
-    /// "I have looked" for the end the hold is on, as in the chat.
     private func lookedAtGit(_ job: Int) {
         guard let mac = store.activeMac, let found = jobs.first(where: { $0.id == job }) else { return }
         TaskRules(mac: mac, user: user).gitChecks.look(found)
@@ -184,7 +165,6 @@ struct TasksView<Options: View>: View {
             if searching { searchField.plainRow() }
             if let error { Notice.failure(error).plainRow() }
             content
-            // The navigation stack can extend below the floating tab bar.
             Color.clear.frame(height: BottomBarMetrics.height + Theme.Space.s)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 .listRowSeparator(.hidden).accessibilityHidden(true)
@@ -208,19 +188,16 @@ struct TasksView<Options: View>: View {
         .sheet(item: $appearanceGroup) { ChatAppearance(repo: $0.repo) }
         .sheet(isPresented: editorShown) { noteEditor }
         .sheet(isPresented: $newDeskTaskShown) { deskTaskSheet }
-        // Item 188: a Mac removed from this phone takes its unfinished notes with it.
         .onChange(of: store.hosts.map(\.id), initial: true) { _, macs in
             NoteDrafts.shared.removeAccounts(keepingMacs: Set(macs))
         }
         .onChange(of: AssistantListAccount(store.activeMac, user)) { old, _ in
-            // The draft stays with its own account and is never shown under another.
             NoteDrafts.shared[old].editing = false
             removing = [:]
             digest = nil
             removedJobs = []
             history = ListReadHistory()
         }
-        // Item 130: a project in the drawer shows its tasks, all of them, not only today's.
         .onChange(of: chats.tasksGroup, initial: true) { _, request in
             guard let request else { return }
             groupFilter = request.repo
@@ -327,7 +304,6 @@ struct TasksView<Options: View>: View {
             .font(.appSubheadline.weight(.semibold))
             .buttonStyle(.plain)
         } else {
-            // At accessibility sizes the two titles get the full width, so neither word is cut.
             let layout = NoteEntry.stacked(typeSize) ? AnyLayout(VStackLayout(spacing: Theme.Space.s))
                 : AnyLayout(HStackLayout(spacing: Theme.Space.m))
             layout {
@@ -491,7 +467,6 @@ struct TasksView<Options: View>: View {
     private var content: some View {
         let visible = loaded ? shown : []
         let hasRows = !visible.isEmpty || (loaded && !entry.pending.isEmpty) || !deskPendingNewTasks.isEmpty
-        // Item 178: old, partial and failed reads say so, with their age and a retry that only reads.
         let state = history.state(readSignal, rows: hasRows ? 1 : 0)
         if [.old, .partial, .failed].contains(state) || (reading && hasRows) {
             ListReadStatus(name: "tasks", loaded: loaded, reading: reading, failure: failure, state: state,
@@ -508,8 +483,6 @@ struct TasksView<Options: View>: View {
             }
         }
         if !isDeskHost, loaded, !entry.pending.isEmpty {
-            // Item 173: a note on its way, or one that did not reach the Mac, is the first thing
-            // under the button that made it, named as a personal note.
             ForEach(entry.pending) { pending in pendingRow(pending).rowStyle() }
         }
         if !isDeskHost, loaded, groupFilter == "", waitingCount > 0 {
@@ -517,7 +490,6 @@ struct TasksView<Options: View>: View {
         }
         if !isDeskHost, loaded, groupFilter == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let digest, !digest.isEmpty, digest.since != nil || digest.needs.contains(where: { $0.kind == .missing }) {
-            // With no record of a visit there is no "since", and the list below already says it all.
             digestSection(digest)
         }
         if !visible.isEmpty {
@@ -732,7 +704,6 @@ struct TasksView<Options: View>: View {
                     }
                     .tint(item.isNote ? Theme.danger : Theme.textSecondary)
                     if GitHold.canMarkDone(item, hold: hold(item)), item.jobID != nil {
-                        // Item 137: a result the owner does not need to open is marked Done here.
                         Button { markDone(item) } label: {
                             Label("Done", systemImage: "checkmark")
                         }
@@ -743,7 +714,6 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    /// The ring. A note's ring is its finish circle; a job's ring only shows the state.
     @ViewBuilder
     private func ring(_ item: TaskItem) -> some View {
         if let note = item.noteID {
@@ -821,16 +791,13 @@ struct TasksView<Options: View>: View {
         .accessibilityHint("Opens the task")
     }
 
-    /// The state word in its color, a middle dot and the newest line.
     private func secondLine(_ item: TaskItem) -> Text? {
         if item.look.state == .failed, let retry = digest?.retry(of: item) {
-            // The failure stays listed. A later run of the same request answers it.
             return Text(verbatim: "Retried as #\(retry.jobID ?? 0)").fontWeight(.medium).foregroundStyle(Theme.textSecondary)
                 + Text(verbatim: " \u{00B7} " + (retry.stateWord ?? "")).foregroundStyle(Theme.textSecondary)
         }
         let label = item.question?.setup == true ? "Setup pending" : GitHold.word(item, hold: hold(item))
         let word = label.map { Text(verbatim: $0).fontWeight(.medium).foregroundStyle(item.look.color) }
-        // The standard start, wait and stop events repeat the state word.
         let repeatsState = ["needs", "started", "stop"].contains(item.lastEvent ?? "")
         let detail = (repeatsState && item.question == nil ? nil : item.detail).map { Text(verbatim: $0).foregroundStyle(Theme.textSecondary) }
         switch (word, detail) {
@@ -875,12 +842,10 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    /// The jobs that wait for the owner while the list shows only personal notes.
     private var waitingCount: Int {
         items.filter { !$0.isNote && [.needsInput, .yourTurn].contains($0.look.state) }.count
     }
 
-    /// One tap back from Personal notes to the full list, where the waiting worker is.
     private func backToAll(_ waiting: Int) -> some View {
         Button {
             withAnimation(Theme.Motion.standard) { groupFilter = nil }
@@ -998,7 +963,6 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    /// An archive the owner asked for here, so the digest does not report the job as missing.
     private func archiveJob(_ job: Int) {
         guard GitHold.archives(job, hold: holds[job]) else {
             error = GitHold.refusedArchive(job)
@@ -1030,7 +994,6 @@ struct TasksView<Options: View>: View {
         #endif
     }
 
-    /// A swipe can also mark a reviewed task as done, unless the job's git check holds it (item 193).
     private func markDone(_ item: TaskItem) {
         guard GitHold.markDone(item, hold: hold(item), mac: store.activeMac?.id) else {
             error = item.jobID.map(GitHold.refused)
@@ -1039,7 +1002,6 @@ struct TasksView<Options: View>: View {
         withAnimation(Theme.Motion.standard) { seenTick += 1 }
     }
 
-    /// Sends a note to the owner's own list with `task-add`, the only command this page sends words with.
     private func send(_ pending: NoteEntry.Pending) async {
         entry.sending(pending.id)
         #if DEBUG
@@ -1063,7 +1025,6 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    /// Finishes a note, or opens it again. A finish shows Undo in the row for 8 seconds.
     private func finish(_ id: Int, done: Bool) async {
         guard await setDone(id, done) else { return }
         if done {
@@ -1077,8 +1038,6 @@ struct TasksView<Options: View>: View {
         }
     }
 
-    /// Sends `task-finish` and puts the answer in the list. The row changes at once and goes back
-    /// when the mini refuses.
     private func setDone(_ id: Int, _ done: Bool) async -> Bool {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return false }
         let old = notes[index]
@@ -1104,7 +1063,6 @@ struct TasksView<Options: View>: View {
     }
 
     private func scheduleRemoval(_ item: TaskItem) {
-        // Item 193, review N1: a held job is not archived, so it keeps its warning in the list.
         if let job = item.jobID, !GitHold.archives(job, hold: hold(item)) {
             error = GitHold.refusedArchive(job)
             return
@@ -1148,9 +1106,6 @@ struct TasksView<Options: View>: View {
     }
 }
 
-/// Item 168: what changed since the owner last looked, built from the jobs list and this phone's
-/// own seen records only. A job that leaves the list is never counted as read or as passed, an
-/// older copy of a job never replaces a newer one, and nothing carries over to another account.
 struct TaskDigest: Equatable {
     enum Kind: Int, Equatable {
         case question, failed, missing, review, finished, retried, idle
@@ -1170,24 +1125,17 @@ struct TaskDigest: Equatable {
 
     struct Entry: Identifiable, Equatable {
         var kind: Kind
-        /// The newest version read, or the last one read for a job that left the list.
         var item: TaskItem
-        /// Changed after the last visit, with no record that the owner opened this version.
         var new: Bool
-        /// The later run of the same request in the same project, for a retried failure.
         var retry: TaskItem?
         var id: TaskItem.Kind { item.kind }
     }
 
     var account: AssistantListAccount
-    /// The last time the owner opened or marked a task on this Mac. Nil when there is no record.
     var since: Date?
-    /// Unresolved: questions, failures nobody retried, and jobs that left the list.
     var needs: [Entry] = []
-    /// Material progress: results to review, retried failures and workers that ended a turn.
     var progress: [Entry] = []
     var working = 0
-    /// The newest version of each job read for this account, so a late copy loses.
     var latest: [Int: TaskItem] = [:]
 
     var isEmpty: Bool { needs.isEmpty && progress.isEmpty && working == 0 }
@@ -1204,7 +1152,6 @@ struct TaskDigest: Equatable {
             .compactMap { $0.jobID.flatMap { TaskSeenStore.seenAt(mac: mac, job: $0, defaults: defaults) } }.max()
     }
 
-    /// One row per job: a repeated or out-of-order copy gives way to the newest version.
     static func newest(_ items: [TaskItem]) -> [TaskItem] {
         var best = [TaskItem.Kind: TaskItem]()
         var order = [TaskItem.Kind]()
@@ -1215,15 +1162,11 @@ struct TaskDigest: Equatable {
         return order.compactMap { best[$0] }
     }
 
-    /// True when `item` changed strictly before `other`. Equal times keep the later read.
     static func isOlder(_ item: TaskItem, than other: TaskItem) -> Bool {
         guard let a = item.date, let b = other.date else { return false }
         return a < b
     }
 
-    /// `previous` counts only for the same account. `removed` holds jobs the owner archived here.
-    /// The last visit is fixed by the first read of this account: opening a task during this visit
-    /// must not turn the tasks the owner has not opened into Earlier ones (audit B1).
     static func make(_ items: [TaskItem], account: AssistantListAccount, since: Date?,
                      previous: TaskDigest? = nil, removed: Set<TaskItem.Kind> = []) -> TaskDigest {
         let carried = previous?.account == account ? previous : nil
@@ -1237,7 +1180,6 @@ struct TaskDigest: Equatable {
             latest[id] = item
         }
         let listed = Set(jobs.compactMap(\.jobID))
-        // An archive that failed leaves the job listed, so it stays.
         for id in latest.keys where removed.contains(.job(id)) && !listed.contains(id) { latest[id] = nil }
         digest.latest = latest
 
@@ -1248,7 +1190,6 @@ struct TaskDigest: Equatable {
         }
         for (id, item) in latest {
             guard listed.contains(id) else {
-                // Gone from the list without the owner archiving it here: neither read nor passed.
                 if item.look.state != .done {
                     digest.needs.append(Entry(kind: .missing, item: item, new: true))
                 }
@@ -1285,7 +1226,6 @@ struct TaskDigest: Equatable {
         return digest
     }
 
-    /// One line an owner can read first: what is open, what moved, what runs.
     var summary: String {
         func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : "\(n) \(n == 1 ? one : many)" }
         let questions = needs.filter { $0.kind == .question }.count
@@ -1303,9 +1243,6 @@ struct TaskDigest: Equatable {
     }
 }
 
-/// Item 173: where words typed on the Tasks page go. This page takes words for one place only,
-/// the owner's personal notes (`task-add`). A worker request is written in Chat, which Ask agent
-/// opens without carrying any text. The draft and the notes on their way to the Mac live here.
 struct NoteEntry: Equatable {
     enum Control: CaseIterable, Equatable {
         case askAgent, newNote
@@ -1318,7 +1255,6 @@ struct NoteEntry: Equatable {
 
     enum Destination: Equatable { case chat, noteEditor }
 
-    /// A note on its way to the Mac, drawn at once.
     struct Pending: Identifiable, Equatable {
         var id = UUID()
         var title: String
@@ -1340,13 +1276,10 @@ struct NoteEntry: Equatable {
     var canSave: Bool { !PillComposer.sendable(draft).isEmpty }
     var hasDraft: Bool { canSave }
 
-    /// The two buttons sit side by side, and one above the other at accessibility sizes.
     static func stacked(_ size: DynamicTypeSize) -> Bool { size.isAccessibilitySize }
 
-    /// What a Tasks page built again for this account starts with.
     @MainActor static func kept(for account: AssistantListAccount) -> NoteEntry { NoteDrafts.shared[account] }
 
-    /// Records the page's entry for this account. The page itself writes through the same store.
     @MainActor static func keep(_ entry: NoteEntry, for account: AssistantListAccount) {
         NoteDrafts.shared[account] = entry
     }
@@ -1356,7 +1289,6 @@ struct NoteEntry: Equatable {
         return control.destination
     }
 
-    /// Closes the editor. The words stay as the draft until saved or discarded.
     mutating func cancel() {
         editing = false
     }
@@ -1366,7 +1298,6 @@ struct NoteEntry: Equatable {
         editing = false
     }
 
-    /// A note that did not reach the Mac goes back into the editor, after any draft.
     mutating func edit(_ id: UUID) {
         guard let index = pending.firstIndex(where: { $0.id == id && $0.failed }) else { return }
         let title = pending.remove(at: index).title
@@ -1374,7 +1305,6 @@ struct NoteEntry: Equatable {
         editing = true
     }
 
-    /// The note to send, or nil when there is nothing to save.
     mutating func save() -> Pending? {
         let title = PillComposer.sendable(draft)
         guard !title.isEmpty else { return nil }
@@ -1395,14 +1325,10 @@ struct NoteEntry: Equatable {
     }
 }
 
-/// Item 173 kept each account's note entry for this run of the app. Item 188 keeps the unfinished
-/// part (the draft and any note not yet on the Mac) on this phone across a quit, in that account's
-/// own file. It is never shown under another account.
 @MainActor @Observable
 final class NoteDrafts {
     static let shared = NoteDrafts(store: NoteDraftStore.onPhone)
     private var entries: [AssistantListAccount: NoteEntry] = [:]
-    /// What each account's file held when first read. Not observed: reading must not redraw.
     @ObservationIgnored private var read: [AssistantListAccount: NoteEntry] = [:]
     @ObservationIgnored let store: NoteDraftStore?
 
@@ -1420,7 +1346,6 @@ final class NoteDrafts {
         }
     }
 
-    /// Deletes the drafts of every Mac no longer saved on this phone.
     func removeAccounts(keepingMacs macs: Set<UUID>) {
         for account in Set(entries.keys).union(read.keys) where account.id.map({ !macs.contains($0) }) == true {
             entries[account] = nil
@@ -1440,14 +1365,8 @@ final class NoteDrafts {
     }
 }
 
-/// Item 188: one file per account under Application Support/NoteDrafts. Each file is written with
-/// complete file protection, so it cannot be read while the phone is locked, and it is excluded
-/// from backups, so it never leaves this phone. The file holds only words the owner has not saved
-/// yet, and it is deleted once nothing unsaved is left.
 struct NoteDraftStore: Sendable {
     let directory: URL
-    /// How the bytes reach the disk. Tests record the options, since a simulator neither enforces
-    /// nor reports file protection.
     var write: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
     static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
 
@@ -1456,7 +1375,6 @@ struct NoteDraftStore: Sendable {
 
     enum Load: Equatable { case missing, found(NoteEntry), unreadable }
 
-    /// The part of an entry that is kept: the draft and the notes that have not reached the Mac.
     struct Saved: Codable, Equatable {
         var draft: String
         var unsent: [String]
@@ -1469,7 +1387,6 @@ struct NoteDraftStore: Sendable {
         var isEmpty: Bool { PillComposer.sendable(draft).isEmpty && unsent.isEmpty }
     }
 
-    /// The account written inside the file, checked on every read.
     private struct Owner: Codable, Equatable {
         var id: UUID?
         var address: String?
@@ -1489,8 +1406,6 @@ struct NoteDraftStore: Sendable {
         var saved: Saved
     }
 
-    /// The Mac's id, so removing a Mac finds its files without opening them, then a digest of the
-    /// rest of the account, so no host or user name appears in a file name.
     func url(for account: AssistantListAccount) -> URL {
         let owner = Owner(account)
         let encoder = JSONEncoder()
@@ -1505,13 +1420,11 @@ struct NoteDraftStore: Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
         guard let data = try? Data(contentsOf: url) else { return .unreadable }
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.owner == Owner(account) else {
-            // Not this account's words, or not readable as a draft: never shown, and removed.
             try? FileManager.default.removeItem(at: url)
             return .missing
         }
         var entry = NoteEntry()
         entry.draft = file.saved.draft
-        // Nothing is on its way after a restart: each unsent note waits for the owner as failed.
         entry.pending = file.saved.unsent.map { NoteEntry.Pending(title: $0, failed: true) }
         return .found(entry)
     }
@@ -1535,7 +1448,6 @@ struct NoteDraftStore: Sendable {
             var file = url
             try file.setResourceValues(values)
         } catch {
-            // The phone is locked or out of space: the words stay in memory for this run.
         }
     }
 
@@ -1549,7 +1461,6 @@ struct NoteDraftStore: Sendable {
 }
 
 private extension View {
-    /// A task row: the screen margin, generous height, a hairline between rows.
     func rowStyle() -> some View {
         listRowInsets(EdgeInsets(top: Theme.Space.s, leading: Theme.Space.xs, bottom: Theme.Space.s, trailing: Theme.Space.l))
             .listRowBackground(Color.clear)

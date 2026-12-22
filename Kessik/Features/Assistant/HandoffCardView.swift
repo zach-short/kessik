@@ -1,13 +1,5 @@
 import SwiftUI
 
-/// A job in the chat, as job card 4 of the calm design: the repo icon and the task on top, a
-/// three-part bar (start, work, end), then one status line. Color sits in the marks only: the repo
-/// icon carries the repo color, the status mark and the current bar part carry the status color.
-/// A job that waits for you gets a thin amber outline, one line with what it asks, and one Open
-/// button that opens the job's sheet. Nothing here answers the job. A proposed job shows the exact
-/// text Claude gets and starts nothing until Approve. While the job starts, works or waits, the
-/// card reads itself again every few seconds (`JobFollow`, item 122), so a job that starts to wait
-/// shows it within seconds, not at the next load of the chat.
 struct HandoffCardView: View {
     @Environment(ChatProfiles.self) private var profiles
     var card: Assistant.Card
@@ -23,27 +15,16 @@ struct HandoffCardView: View {
     @Environment(MacLink.self) private var link
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
-    /// The card as last read by the follow loop. Nil until a read comes back.
     @State private var read: Assistant.Card?
-    /// What the job asks, read from its pane while it runs or waits. Nil when no menu shows.
     @State private var ask: JobAsk?
-    /// Counts the changes of the chat's card, so a loop that stopped starts again.
     @State private var resume = 0
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 18
-    /// The status the card draws. It follows `card.status`, but a successful approval holds the old
-    /// stage for a moment so the check shows before the card changes.
     @State private var shownStatus: String
-    /// True from the Approve tap until the answer comes back.
     @State private var approving = false
-    /// True while the check shows after a successful approval.
     @State private var approved = false
-    /// True after an approval that ended with the job still proposed.
     @State private var approveFailed = false
-    /// Counts failures, so the error haptic fires on each one.
     @State private var failures = 0
-    /// True while a tap on the effort control waits for the home agent (item 199). Approve waits too.
     @State private var effortSending = false
-    /// The quiet line after an effort change that did not go through. Nil otherwise.
     @State private var effortNote: String?
 
     init(card: Assistant.Card, busy: Bool, onApprove: @escaping () -> Void, onEdit: @escaping () -> Void,
@@ -57,26 +38,20 @@ struct HandoffCardView: View {
         _shownStatus = State(initialValue: card.status)
     }
 
-    /// A question read from the pane wins over a `stop` event: the pane is the newer of the two.
     private var look: JobLook { JobLook(status: shownStatus, lastEvent: ask == nil ? current.lastEvent : nil) }
-    /// The newest card: the one the follow loop read, else the one the chat holds.
     private var current: Assistant.Card { JobFollow.current(card, read: read) }
-    /// The status to show: the newest card's, or waiting when its pane shows a question.
     private var liveStatus: String { JobFollow.status(current.status, asks: ask != nil) }
     private var repo: RepoLook { RepoLook(repo: card.repo) }
 
-    /// The activity of the card: the same status, step and question the compact activity view took.
     private var activity: AgentActivity {
         AgentActivity(status: shownStatus, currentStep: current.lastEvent, place: card.repo,
                       question: ask.map { "Job \(card.id) asks: \($0.summary)" })
     }
 
-    /// The state the card names: the word and tint of the task list and the thread pill (item 139).
     private var state: CardState {
         CardState(status: shownStatus, lastEvent: ask == nil ? current.lastEvent : nil, opened: opened)
     }
 
-    /// True when this phone has a seen record for the job on the active Mac, so an ended job is Done.
     private var opened: Bool {
         TaskSeenStore.record(mac: store.activeMac?.id, job: card.id) != nil
     }
@@ -148,7 +123,6 @@ struct HandoffCardView: View {
             }
 
             if look.stage == .needsOK {
-                // Item 199: the job's effort, one tap before Approve. A board row shows its level as a line.
                 JobEffortControl(card: current, busy: busy || approving || approved || effortSending) { pickEffort($0) }
                 if let effortNote {
                     Text(effortNote)
@@ -179,7 +153,6 @@ struct HandoffCardView: View {
         .onChange(of: busy) { _, isBusy in
             guard !isBusy, approving else { return }
             approving = false
-            // Still proposed after the answer: the approval did not go through.
             if card.status == "proposed" {
                 approveFailed = true
                 failures += 1
@@ -202,7 +175,6 @@ struct HandoffCardView: View {
                 withAnimation(settle) { shownStatus = liveStatus }
                 return
             }
-            // A successful approval: show the check, then let the card change stage.
             approveFailed = false
             approved = true
             Task {
@@ -214,15 +186,12 @@ struct HandoffCardView: View {
         }
     }
 
-    /// The card's loop runs while the job can change, the app is active and no sheet of the same
-    /// job follows it. A new `resume` starts a loop that stopped.
     private var followKey: JobFollow.Key {
         JobFollow.Key(runs: JobFollow.follows(status: current.status) && scenePhase == .active
                           && JobFollowers.shared.cardFollows(card.id),
                       resume: resume)
     }
 
-    /// One read of the card, and of the pane while the job runs or waits. Both are reads only.
     private func follow() async -> JobFollow.Outcome {
         guard let mac = store.activeMac else { return .failed }
         let before = liveStatus
@@ -242,14 +211,11 @@ struct HandoffCardView: View {
             ask = JobAsk(screen: try await link.run(JobFollow.paneCommand(session: "job-\(card.id)")))
         } catch {
             if error is TimedOut { return .timedOut }
-            // A failed pane read keeps no old question once the Mac says the job no longer waits.
             if status != "waiting" { ask = nil }
         }
         return .read(changed: liveStatus != before)
     }
 
-    /// Sends the level as `card-edit`; the card then shows the card the home agent returns. A failure keeps the
-    /// old level and shows one quiet line.
     private func pickEffort(_ effort: String) {
         guard !effortSending else { return }
         let before = current
@@ -273,8 +239,6 @@ struct HandoffCardView: View {
         }
     }
 
-    /// The line under a proposed card: repo, model and tier. The tier is named as one ("Default tier"), so it is
-    /// not read as the effort, which the control below shows (item 199). Nil for a tier the app does not know.
     static func summary(repo: String, tier name: String) -> String? {
         guard let tier = Assistant.tiers.first(where: { $0.name == name }) else { return nil }
         return "\(repo) · \(tier.model.capitalized) · \(tier.name) tier"
@@ -328,17 +292,12 @@ struct HandoffCardView: View {
     }
 }
 
-/// The word, tint and icon of the state line on the card. Jobs that are tasks take word and tint from
-/// `TaskLook`, so the card says what the list and the thread pill say, including Done once the job
-/// ended and was opened. A proposed or rejected job is not a task and keeps `JobLook`'s words.
 struct CardState: Equatable {
     var word: String
     var color: Color
     var symbol: String
-    /// True when the job asks the owner something, which tints the word.
     var isAsking: Bool
 
-    /// `opened` is true when the owner has a seen record for the job on this phone.
     init(status: String, lastEvent: String?, opened: Bool) {
         let job = JobLook(status: status, lastEvent: lastEvent)
         guard var task = TaskLook(jobStatus: status, lastEvent: lastEvent) else {
@@ -356,16 +315,10 @@ struct CardState: Equatable {
     }
 }
 
-/// The state of a job as the card draws it. The Mac sends only the status word today, so the bar has
-/// three parts the app can know: start, work and end. Steps, commits and the gate come later (row 107).
 struct JobLook: Equatable {
-    /// `waiting` is a job that asks the owner something (a permission prompt); `yourTurn` is a job that
-    /// finished its turn and waits for the owner's next message, with nothing to answer.
     enum Stage: Equatable { case needsOK, starting, working, waiting, yourTurn, done, failed, declined }
 
     static let parts = 3
-    /// The working blue. It has no `Theme` value yet, so it is defined here with a dark and a light
-    /// value. Move it into `Theme` when `Theme.swift` is open to a row.
     static let working = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.50, green: 0.70, blue: 0.90, alpha: 1)
         : UIColor(red: 0.12, green: 0.40, blue: 0.75, alpha: 1) })
@@ -377,10 +330,6 @@ struct JobLook: Equatable {
 
     var stage: Stage
 
-    /// The look of a job from its status word and its last event. The Mac sends `waiting` both when the
-    /// job asks a permission question (last event `needs`) and when it finished its turn (last event
-    /// `stop`). Only `stop` is "your turn"; a waiting job with any other last event, or none, still
-    /// needs the owner, so a missing event never hides a question.
     init(status: String, lastEvent: String? = nil) {
         if status == "waiting", JobLook.finishedTurn(lastEvent) {
             stage = .yourTurn
@@ -398,7 +347,6 @@ struct JobLook: Equatable {
         }
     }
 
-    /// True for the last event of a job that finished its turn (the `Stop` hook).
     static func finishedTurn(_ lastEvent: String?) -> Bool {
         lastEvent?.trimmingCharacters(in: .whitespacesAndNewlines) == "stop"
     }
@@ -439,7 +387,6 @@ struct JobLook: Equatable {
         }
     }
 
-    /// The part of the bar the job is in now, or nil when it has ended well (all parts grey).
     var current: Int? {
         switch stage {
         case .starting, .failed: 0
@@ -456,7 +403,6 @@ struct JobLook: Equatable {
     }
 }
 
-/// A repo's icon and color. The same name always gets the same look, so a repo is known at a glance.
 struct RepoLook: Equatable {
     static let palette: [Color] = [
         Color(red: 0xD9 / 255, green: 0x91 / 255, blue: 0x6F / 255),
@@ -480,14 +426,11 @@ struct RepoLook: Equatable {
         } else {
             symbol = "folder"
         }
-        // A stable hash: Swift's own hashValue changes between launches.
         let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         color = Self.palette[sum % Self.palette.count]
     }
 }
 
-/// The one filled button on a job card: an accent pill with white text, 36 pt tall inside a 44 pt target.
-/// Approval stays brand red in every channel.
 struct JobPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -504,7 +447,6 @@ struct JobPillButtonStyle: ButtonStyle {
     }
 }
 
-/// Every other action on a job card: plain text, 44 pt tall.
 struct JobLinkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -516,7 +458,6 @@ struct JobLinkButtonStyle: ButtonStyle {
     }
 }
 
-/// Edit a card's task and tier before approving it.
 struct CardEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     var card: Assistant.Card

@@ -1,6 +1,5 @@
 import SwiftUI
 
-// The only possible activation target in this build is a disposable test app.
 @main @MainActor struct SwitchCheck {
     static func expect(_ ok: Bool, _ label: String) {
         guard ok else { print("MISS", label); exit(1) }
@@ -38,9 +37,7 @@ import SwiftUI
             guard let target = ChromeSwitch.candidates.first, target.processIdentifier == child.processIdentifier else {
                 print("MISS fixture identity"); exit(1)
             }
-            // Finish both app launches before taking focus and submitting a request.
             try? await Task.sleep(for: .milliseconds(900))
-            // Request the same foreground app transition as a Dock click.
             let launch = Process()
             launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             launch.arguments = [Bundle.main.bundleURL.path]

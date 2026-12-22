@@ -1,14 +1,10 @@
 import Foundation
 
-/// Moves snippets between phones as a JSON file. The file holds only label, text and kind:
-/// never hosts, passwords or keys, and never the local ids.
 enum SnippetTransfer {
     static let format = "kessik-snippets"
     static let version = 1
     static let fileName = "Kessik snippets.json"
 
-    /// Limits for a file from anywhere. A snippet is typed into a terminal, so a longer text is
-    /// dropped instead of cut short, where the cut could run a different command.
     static let maxFileBytes = 1_000_000
     static let maxSnippets = 500
     static let maxLabelLength = 100
@@ -35,9 +31,7 @@ enum SnippetTransfer {
     }
 
     enum Mode {
-        /// Keeps every snippet on the phone and adds the new ones. Skips exact copies.
         case merge
-        /// Removes the snippets on the phone first.
         case replace
     }
 
@@ -46,7 +40,6 @@ enum SnippetTransfer {
         var text: String?
         var kind: String?
 
-        /// A wrong type in one field drops that field, not the whole file.
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             label = try? container.decodeIfPresent(String.self, forKey: .label)
@@ -72,7 +65,6 @@ enum SnippetTransfer {
         var snippets: [Entry]
     }
 
-    /// One JSON entry that does not decode as an object becomes nil, so it cannot fail the file.
     private struct Lenient: Decodable {
         var entry: Entry?
         init(from decoder: Decoder) throws { entry = try? Entry(from: decoder) }
@@ -104,7 +96,6 @@ enum SnippetTransfer {
         return grouped(snippets)
     }
 
-    /// Reads a file picked in Files. Stops one byte past the limit, so a huge file is not loaded.
     static func read(_ url: URL) throws -> [Snippet] {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -113,7 +104,6 @@ enum SnippetTransfer {
         return try decode(try handle.read(upToCount: maxFileBytes + 1) ?? Data())
     }
 
-    /// The new list for the phone. Order inside each kind is kept, existing snippets first.
     static func combine(_ existing: [Snippet], with imported: [Snippet], mode: Mode) -> [Snippet] {
         switch mode {
         case .replace:
@@ -124,7 +114,6 @@ enum SnippetTransfer {
         }
     }
 
-    /// Same label, text and kind. The id does not count, because each phone makes its own.
     private struct Identity: Hashable {
         var label: String
         var text: String
@@ -146,7 +135,6 @@ enum SnippetTransfer {
         Snippet.Kind.allCases.flatMap { kind in snippets.filter { $0.kind == kind } }
     }
 
-    /// The same rules as the editor's Save, plus the limits. Nil drops the entry.
     private static func clean(_ entry: Entry) -> Snippet? {
         guard let rawKind = entry.kind, let kind = Snippet.Kind(rawValue: rawKind),
               let rawText = entry.text, rawText.count <= maxTextLength * 2 else { return nil }
@@ -159,9 +147,6 @@ enum SnippetTransfer {
         return Snippet(label: label, text: text, kind: kind)
     }
 
-    /// Removes escape and the other control characters, which could drive the terminal, and the
-    /// bidirectional overrides, which could show text in an order that hides what runs.
-    /// Text keeps tab and new line, which a typed command can hold. A label gets a space for each.
     private static func stripControls(_ string: String, keepingLines: Bool) -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in string.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars {

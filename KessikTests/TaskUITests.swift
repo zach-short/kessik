@@ -2,8 +2,6 @@ import SwiftUI
 import XCTest
 @testable import Kessik
 
-/// The new task UI, phase 1 (item 126): the state mapping, the title cut, the chat rows, the
-/// Today list, the groups, the seen record and the four task verbs.
 @MainActor
 final class TaskUITests: XCTestCase {
     func testQuietProfileActionContrast() {
@@ -460,8 +458,6 @@ final class TaskUITests: XCTestCase {
         Assistant.Task(id: id, title: "Note \(id)", repo: repo, due: due, done: done, createdAt: created, finishedAt: finished)
     }
 
-    /// Item 139: the thread card says the same word as the task list and the pill, for each state,
-    /// and a failed job that was opened says Done.
     func testTheCardSaysTheWordOfTheTaskList() throws {
         let cases: [(String, String?, String)] = [
             ("approved", nil, "Working"), ("started", nil, "Working"), ("waiting", "needs", "Needs input"),
@@ -478,9 +474,7 @@ final class TaskUITests: XCTestCase {
             XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, item.seen(item.updatedAt).look.word, status)
             XCTAssertEqual(CardState(status: status, lastEvent: nil, opened: true).word, "Done", status)
         }
-        // A job still running is not Done whatever was opened.
         XCTAssertEqual(CardState(status: "started", lastEvent: nil, opened: true).word, "Working")
-        // Proposed and rejected are not tasks and keep the card's own words.
         XCTAssertEqual(CardState(status: "proposed", lastEvent: nil, opened: false).word, "Ready to start")
         XCTAssertEqual(CardState(status: "rejected", lastEvent: nil, opened: false).word, "Declined")
     }
@@ -499,18 +493,13 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(TaskLook(jobStatus: "started")?.word, "Working")
     }
 
-    /// A waiting job asks something only when its last event is `needs`. After `stop` it finished its
-    /// turn: "Your turn", no warning color, no chat line, and the step "Finished its turn" in place of
-    /// "Waiting for your answer in the terminal".
     func testAWaitingJobThatFinishedItsTurnIsYourTurn() {
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "needs")?.state, .needsInput)
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.state, .yourTurn)
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.word, "Your turn")
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "stop")?.showsInChat, false)
-        // A missing or other event never hides a question.
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: nil)?.state, .needsInput)
         XCTAssertEqual(TaskLook(jobStatus: "waiting", lastEvent: "working")?.state, .needsInput)
-        // Only a waiting job can be "your turn".
         XCTAssertEqual(TaskLook(jobStatus: "started", lastEvent: "stop")?.state, .working)
 
         let finished = TaskItem(job: job("waiting", event: "stop"))
@@ -540,7 +529,6 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(JobLook(status: "waiting", lastEvent: "stop").stage, .yourTurn)
         XCTAssertEqual(JobLook(status: "waiting", lastEvent: "stop").word, "Your turn")
         XCTAssertEqual(JobLook(status: "finished", lastEvent: "stop").stage, .done)
-        // A question read from the pane wins over a stop event.
         let asked = AgentActivity(status: "waiting", currentStep: "stop", question: "Job 7 asks: Run the tests?")
         XCTAssertEqual(asked.look.stage, .waiting)
         XCTAssertEqual(AgentActivity(status: "waiting", currentStep: "stop").look.stage, .yourTurn)
@@ -600,7 +588,6 @@ final class TaskUITests: XCTestCase {
         let item = TaskItem(card: card("started"), job: job("waiting"))
         XCTAssertEqual(item?.look.state, .needsInput)
         XCTAssertEqual(item?.session, "job-7")
-        // Another job's data never changes the card.
         XCTAssertEqual(TaskItem(card: card("started"), job: job("waiting", id: 8))?.look.state, .working)
     }
 
@@ -622,7 +609,6 @@ final class TaskUITests: XCTestCase {
         let waiting = [inline, elsewhere]
         XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: conversation), [elsewhere])
         XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: []), waiting)
-        // A proposal has approval controls but no live link to a waiting question.
         XCTAssertEqual(TaskChatRow.unrepresented(waiting, in: [message(1, card: card("proposed"))]), waiting)
         XCTAssertEqual(ChatTaskLookup.waiting.items(messages: conversation,
             jobs: [job("waiting"), job("waiting", id: 8)], waiting: waiting), waiting)
@@ -643,7 +629,6 @@ final class TaskUITests: XCTestCase {
         let proposed = message(3, card: card("proposed"))
         XCTAssertFalse(TaskChatRow.isTaskLine(proposed))
         XCTAssertEqual(TaskChatRow.rows([proposed]), [.message(proposed)])
-        // The full card of a proposed job is the stage with the approve buttons.
         XCTAssertEqual(JobLook(status: "proposed").stage, .needsOK)
         XCTAssertFalse(JobActivityTarget.opensSheet(forCardStatus: "proposed"))
     }
@@ -668,7 +653,6 @@ final class TaskUITests: XCTestCase {
         let e = message(5, card: card("finished", id: 13))
         let rows = TaskChatRow.rows([a, b, c, d, e])
         XCTAssertEqual(rows, [.message(a), .tasks([b, c]), .message(d), .tasks([e])])
-        // A row's id is its last message, so the scroll to the newest message finds it.
         XCTAssertEqual(rows.map(\.id), [1, 3, 4, 5])
     }
 
@@ -683,7 +667,6 @@ final class TaskUITests: XCTestCase {
         XCTAssertTrue(today(TaskItem(job: job("started", updatedAt: "2026-12-01T10:00:00Z"))))
         XCTAssertTrue(today(TaskItem(job: job("waiting", updatedAt: "2026-12-01T10:00:00Z"))))
         XCTAssertTrue(today(TaskItem(job: job("finished", updatedAt: "2026-12-10T08:00:00Z"))))
-        // Item 137: Ready for review needs the owner, so it is in Today on any day.
         XCTAssertTrue(today(TaskItem(job: job("finished", updatedAt: "2026-12-09T08:00:00Z"))))
         XCTAssertTrue(today(TaskItem(note: note(1))))
         XCTAssertTrue(today(TaskItem(note: note(2, due: "2026-12-10"))))
@@ -714,19 +697,15 @@ final class TaskUITests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "TaskUITests"))
         defaults.removePersistentDomain(forName: "TaskUITests")
         let mac = UUID()
-        // No record: nothing to count, and a jobs list makes none.
         TaskSeenStore.observe([job("started", updatedAt: "t1")], mac: mac, defaults: defaults)
         XCTAssertNil(TaskSeenStore.record(mac: mac, job: 7, defaults: defaults))
         XCTAssertEqual(TaskSeenStore.open(mac: mac, job: 7, updatedAt: "t1", defaults: defaults), 0)
-        // Two changes seen since the open count two; a repeat counts once.
         TaskSeenStore.observe([job("waiting", updatedAt: "t2")], mac: mac, defaults: defaults)
         TaskSeenStore.observe([job("waiting", updatedAt: "t2")], mac: mac, defaults: defaults)
         TaskSeenStore.observe([job("finished", updatedAt: "t3")], mac: mac, defaults: defaults)
         XCTAssertEqual(TaskSeenStore.record(mac: mac, job: 7, defaults: defaults)?.newCount, 2)
         XCTAssertEqual(TaskSeenStore.open(mac: mac, job: 7, updatedAt: "t3", defaults: defaults), 2)
-        // Open again with no change: nothing new.
         XCTAssertEqual(TaskSeenStore.open(mac: mac, job: 7, updatedAt: "t3", defaults: defaults), 0)
-        // Another Mac keeps its own record.
         XCTAssertNil(TaskSeenStore.record(mac: UUID(), job: 7, defaults: defaults))
         defaults.removePersistentDomain(forName: "TaskUITests")
     }
@@ -739,16 +718,13 @@ final class TaskUITests: XCTestCase {
         return defaults
     }
 
-    /// Rule 1: an ended job the owner has not opened since it ended is Ready for review.
     func testAFinishedJobIsReadyForReviewUntilSeen() throws {
         let item = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
         XCTAssertEqual(item.seen(nil).look.state, .finished)
         XCTAssertEqual(item.seen(nil).look.word, "Finished")
-        // Opened while it still ran: the open was before it ended.
         XCTAssertEqual(item.seen("2026-12-10T09:00:00Z").look.state, .finished)
     }
 
-    /// Rule 2: seen at or after it ended, or marked, is Done. A failed job is Done once opened.
     func testASeenJobIsDoneAndAFailedJobToo() throws {
         let finished = try XCTUnwrap(TaskItem(job: job("finished", updatedAt: "2026-12-10T10:00:00Z")))
         XCTAssertEqual(finished.seen("2026-12-10T10:00:00Z").look.state, .done)
@@ -756,12 +732,10 @@ final class TaskUITests: XCTestCase {
         let failed = try XCTUnwrap(TaskItem(job: job("failed", updatedAt: "2026-12-10T10:00:00Z")))
         XCTAssertEqual(failed.seen(nil).look.state, .failed)
         XCTAssertEqual(failed.seen("2026-12-10T10:00:00Z").look.state, .done)
-        // A job that has not ended never turns Done, whatever was seen.
         for status in ["started", "waiting"] {
             let open = try XCTUnwrap(TaskItem(job: job(status, updatedAt: "2026-12-10T10:00:00Z")))
             XCTAssertNotEqual(open.seen("2026-12-10T10:00:00Z").look.state, .done, status)
         }
-        // Done says nothing in the chat.
         XCTAssertFalse(TaskLook(state: .done).showsInChat)
     }
 
@@ -783,7 +757,6 @@ final class TaskUITests: XCTestCase {
         defaults.removePersistentDomain(forName: "TaskUITests137")
     }
 
-    /// Rule 3: Today has every state that needs the owner, on any day, and never Done.
     func testTodayKeepsWhatNeedsTheOwnerAndDropsDone() throws {
         let now = try XCTUnwrap(TaskItem.parse("2026-12-20T15:00:00Z"))
         let old = "2026-12-01T10:00:00Z"
@@ -800,7 +773,6 @@ final class TaskUITests: XCTestCase {
         XCTAssertTrue(TaskScope.all.includes(done, now: now))
     }
 
-    /// Rule 4: All has the Done jobs last, in one Done group; notes keep their own groups.
     func testAllPutsDoneJobsLastInOneGroup() throws {
         let items = [
             try XCTUnwrap(TaskItem(job: job("finished", id: 1, repo: "alpha", updatedAt: "2026-12-10T12:00:00Z")))
@@ -817,13 +789,10 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(groups.last?.items.map(\.kind), [.job(1), .job(3)])
         XCTAssertEqual(groups.last?.id, TaskGroup.doneID)
         XCTAssertEqual(groups[0].items.map(\.kind), [.job(4)])
-        // No Done jobs, no Done group.
         XCTAssertFalse(TaskGroup.make(Array(items.dropFirst())).contains { $0.done && $0.items.contains { $0.kind == .job(1) } })
         XCTAssertFalse(TaskGroup.make([items[1]]).contains(where: \.done))
     }
 
-    /// Rule 5: a Done job is archived 7 days after it was seen; one seen before the clock existed
-    /// starts its 7 days at the first look.
     func testADoneJobIsArchivedSevenDaysAfterItWasSeen() throws {
         let defaults = try freshDefaults()
         let mac = UUID()
@@ -837,14 +806,12 @@ final class TaskUITests: XCTestCase {
         XCTAssertEqual(TaskSeenStore.archiveDue([done, ready], mac: mac, now: sixDays, defaults: defaults), [])
         let sevenDays = seenDay.addingTimeInterval(7 * 86_400)
         XCTAssertEqual(TaskSeenStore.archiveDue([done, ready], mac: mac, now: sevenDays, defaults: defaults), [1])
-        // Done with no seen time: the clock starts now, nothing is archived yet.
         let early = try XCTUnwrap(TaskItem(job: job("finished", id: 3, updatedAt: "2026-12-01T09:00:00Z")))
             .seen("2026-12-01T09:00:00Z")
         XCTAssertEqual(TaskSeenStore.archiveDue([early], mac: mac, now: sevenDays, defaults: defaults), [])
         XCTAssertEqual(TaskSeenStore.seenAt(mac: mac, job: 3, defaults: defaults), sevenDays)
         XCTAssertEqual(TaskSeenStore.archiveDue([early], mac: mac, now: sevenDays.addingTimeInterval(7 * 86_400),
                                                 defaults: defaults), [3])
-        // After the archive the phone forgets the job.
         TaskSeenStore.forget(mac: mac, jobs: [1, 3], defaults: defaults)
         XCTAssertNil(TaskSeenStore.record(mac: mac, job: 1, defaults: defaults))
         XCTAssertNil(TaskSeenStore.seenAt(mac: mac, job: 3, defaults: defaults))
@@ -852,7 +819,6 @@ final class TaskUITests: XCTestCase {
         defaults.removePersistentDomain(forName: "TaskUITests137")
     }
 
-    /// Rule 7: the swipe marks a Ready for review job Done without opening it, and starts the clock.
     func testTheSwipeMarksAReadyJobDone() throws {
         let defaults = try freshDefaults()
         let mac = UUID()
@@ -861,13 +827,11 @@ final class TaskUITests: XCTestCase {
         TaskSeenStore.markSeen(mac: mac, job: 7, updatedAt: item.updatedAt, now: now, defaults: defaults)
         XCTAssertEqual(item.seen(mac: mac, defaults: defaults).look.state, .done)
         XCTAssertEqual(TaskSeenStore.seenAt(mac: mac, job: 7, defaults: defaults), now)
-        // The swipe has no count to show: the next open counts nothing new.
         XCTAssertEqual(TaskSeenStore.open(mac: mac, job: 7, updatedAt: item.updatedAt, defaults: defaults), 0)
         defaults.removePersistentDomain(forName: "TaskUITests137")
     }
 
     #if DEBUG
-    /// The sample jobs show every rule: Ready for review, Could not finish, and two Done jobs.
     func testTheSampleJobsCoverTheDoneRules() {
         let items = TaskSamples.jobs.compactMap { job in
             TaskItem(job: job)?.seen(TaskSamples.seenJobs.contains(job.id) ? job.updatedAt : nil)
@@ -907,9 +871,6 @@ final class TaskUITests: XCTestCase {
     }
 }
 
-/// Item 168: what the owner missed since the last visit. A frozen overnight run is read the way
-/// the Tasks screen draws it. The expected answers live here only; the code under test never
-/// sees them.
 @MainActor
 final class OvernightDigestTests: XCTestCase {
     static let hostA = Host(name: "Mini", hostname: "mini.example.invalid", username: "owner")
@@ -928,7 +889,6 @@ final class OvernightDigestTests: XCTestCase {
                       updatedAt: "2026-12-\(time)Z", archivedAt: nil)
     }
 
-    /// The overnight run on the first account. The first read is at 05:59, the second at 06:00.
     struct Night {
         var first: [Assistant.Job]
         var second: [Assistant.Job]
@@ -939,30 +899,27 @@ final class OvernightDigestTests: XCTestCase {
     static func night() throws -> Night {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "OvernightDigestTests"))
         defaults.removePersistentDomain(forName: "OvernightDigestTests")
-        // Before leaving, the owner opened a question (#7) and answered another (#8).
         TaskSeenStore.markSeen(mac: macA, job: 7, updatedAt: "2026-12-14T21:00:00Z",
                                now: TaskItem.parse("2026-12-14T21:30:00Z")!, defaults: defaults)
         TaskSeenStore.markSeen(mac: macA, job: 8, updatedAt: "2026-12-14T21:50:00Z",
                                now: TaskItem.parse(lastVisit)!, defaults: defaults)
-        // The second account saw its own job much later. It must not move the first account's line.
         TaskSeenStore.markSeen(mac: macB, job: 40, updatedAt: "2026-12-15T05:00:00Z",
                                now: TaskItem.parse("2026-12-15T05:30:00Z")!, defaults: defaults)
         let routine = job(1, "started", "alpha", "Update dependencies", "15T05:50:00")
         let base = [
-            routine, routine, routine,                                                  // repeated event
-            job(2, "started", "beta", "Refresh the docs", "15T03:00:00"),               // routine
-            job(3, "finished", "beta", "Run the nightly lint", "15T01:00:00"),          // progress
+            routine, routine, routine,
+            job(2, "started", "beta", "Refresh the docs", "15T03:00:00"),
+            job(3, "finished", "beta", "Run the nightly lint", "15T01:00:00"),
             job(4, "failed", "gamma", "Fix the login crash", "15T02:00:00", event: "end"),
             job(5, "failed", "alpha", "Migrate settings to v2", "14T23:30:00", event: "end"),
-            job(6, "started", "alpha", "Migrate settings to v2", "15T04:00:00"),        // the recovery
+            job(6, "started", "alpha", "Migrate settings to v2", "15T04:00:00"),
             job(7, "waiting", "delta", "Choose the icon size", "14T21:00:00", event: "needs"),
-            job(8, "started", "gamma", "Pick a database", "14T22:05:00"),               // answered
+            job(8, "started", "gamma", "Pick a database", "14T22:05:00"),
             job(9, "waiting", "epsilon", "Approve the schema change", "15T03:10:00", event: "needs"),
             job(10, "waiting", "alpha", "Fix tests", "15T04:30:00", event: "needs"),
-            job(11, "started", "beta", "Fix tests", "15T04:40:00"),                     // equal title
+            job(11, "started", "beta", "Fix tests", "15T04:40:00"),
         ]
         let vanishing = job(12, "failed", "zeta", "Publish the beta build", "15T01:30:00", event: "end")
-        // Out of order: an older copy of #8, from before the answer, arrives after the current one.
         let stale = job(8, "waiting", "gamma", "Pick a database", "14T21:50:00", event: "needs")
         let other = [
             job(4, "failed", "gamma", "Fix the login crash", "15T05:10:00", event: "end"),
@@ -971,13 +928,10 @@ final class OvernightDigestTests: XCTestCase {
         return Night(first: base + [vanishing], second: base + [stale], other: other, defaults: defaults)
     }
 
-    /// Kept out of the code under test: the unresolved decisions and problems of account A.
     static let expectedUnresolved: [TaskItem.Kind] = [.job(4), .job(7), .job(9), .job(10), .job(12)]
 
     struct Line { var id: TaskItem.Kind?; var attention: Bool }
 
-    /// The Tasks list as it was drawn before item 168: groups in order, each header then its
-    /// rows, the Done group closed.
     static func baselineScreen(_ jobs: [Assistant.Job], mac: UUID, defaults: UserDefaults) -> [Line] {
         let items = jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac, defaults: defaults) }
             .filter { TaskScope.today.includes($0, now: now) }
@@ -998,8 +952,6 @@ final class OvernightDigestTests: XCTestCase {
         }
     }
 
-    /// Steps: the reading position of the first line that flags each expected item. Obsolete: a
-    /// flagged line that is not an expected item. A later flag for a found item is not counted.
     static func score(_ screen: [Line]) -> Score {
         var steps = [TaskItem.Kind: Int]()
         var obsolete = 0
@@ -1014,7 +966,6 @@ final class OvernightDigestTests: XCTestCase {
         jobs.compactMap { TaskItem(job: $0)?.seen(mac: mac, defaults: defaults) }
     }
 
-    /// The digest after each read, as Tasks keeps it.
     static func digest(_ reads: [[Assistant.Job]], account: AssistantListAccount, mac: UUID, defaults: UserDefaults,
                        previous: TaskDigest? = nil, removed: Set<TaskItem.Kind> = []) -> TaskDigest {
         var digest = previous
@@ -1026,7 +977,6 @@ final class OvernightDigestTests: XCTestCase {
         return digest!
     }
 
-    /// The Tasks screen with item 168: the digest heading and its lines, then the list.
     static func afterScreen(_ digest: TaskDigest, _ jobs: [Assistant.Job], mac: UUID, defaults: UserDefaults) -> [Line] {
         var lines = [Line(id: nil, attention: false)]
         lines += digest.needs.map { Line(id: $0.id, attention: true) }
@@ -1058,17 +1008,14 @@ final class OvernightDigestTests: XCTestCase {
         print("R168 summary \(digest.summary)")
         XCTAssertEqual(after.missed, [])
         XCTAssertEqual(after.obsolete, 0)
-        // The floor: one heading, then the five items on the next five lines.
         XCTAssertEqual(after.total, 2 + 3 + 4 + 5 + 6)
         XCTAssertLessThan(after.total + after.missed.count * 100 + after.obsolete * 10,
                           before.total + before.missed.count * 100 + before.obsolete * 10)
-        // New and old stay apart: the question opened before the visit is Earlier, the rest New.
         XCTAssertEqual(digest.needs.filter { !$0.new }.map(\.id), [.job(7)])
         XCTAssertEqual(digest.since, TaskItem.parse(Self.lastVisit))
         XCTAssertEqual(digest.summary, "3 questions · 2 problems · 1 finished · 1 retried · 5 working")
     }
 
-    /// Mutation guard: a job that leaves the list is neither read nor passed.
     func testAVanishedJobIsNeitherReadNorPassed() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
@@ -1077,14 +1024,11 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertEqual(gone.kind, .missing)
         XCTAssertTrue(gone.new)
         XCTAssertFalse(digest.progress.contains { $0.id == .job(12) })
-        // A third read without it still names it.
         let later = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults, previous: digest)
         XCTAssertEqual(later.needs.first { $0.id == .job(12) }?.kind, .missing)
-        // A result to review that disappears is missing too, never passed.
         let review = Self.digest([night.first, night.second.filter { $0.id != 3 }], account: Self.accountA,
                                  mac: Self.macA, defaults: night.defaults)
         XCTAssertEqual(review.needs.first { $0.id == .job(3) }?.kind, .missing)
-        // Audit N2: a job the owner already marked Done that leaves the list is not flagged.
         let done = Self.job(31, "finished", "beta", "Tidy the logs", "14T20:00:00")
         TaskSeenStore.markSeen(mac: Self.macA, job: 31, updatedAt: done.updatedAt,
                                now: TaskItem.parse("2026-12-14T20:30:00Z")!, defaults: night.defaults)
@@ -1093,15 +1037,12 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertFalse(cleared.needs.contains { $0.id == .job(31) })
         XCTAssertEqual(cleared.latest[31]?.look.state, .done)
         XCTAssertEqual(Set(cleared.needs.map(\.id)), Set(Self.expectedUnresolved))
-        // Only the owner's own archive here clears it, and an archive that failed keeps it.
         let archived = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA,
                                    defaults: night.defaults, removed: [.job(12), .job(4)])
         XCTAssertFalse(archived.needs.contains { $0.id == .job(12) })
         XCTAssertEqual(archived.needs.first { $0.id == .job(4) }?.kind, .failed)
     }
 
-    /// Audit B1: opening one item during the visit does not move the visit, so the items the
-    /// owner did not open stay New and the heading time stays put.
     func testOpeningOneItemKeepsTheOthersNew() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
@@ -1120,7 +1061,6 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertEqual(after.needs.first { $0.id == .job(7) }?.new, false)
     }
 
-    /// Audit N4: the archive clock stamps a Done job with the current time. That is not a visit.
     func testADoneJobStampedNowDoesNotMoveTheVisit() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
@@ -1132,27 +1072,22 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertEqual(digest.needs.first { $0.id == .job(10) }?.new, true)
     }
 
-    /// Mutation guard: an answered question is not a question again, even from a late copy.
     func testAnAnsweredQuestionIsNotNewAgain() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
         let digest = Self.digest([night.first, night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults)
         XCTAssertFalse(digest.needs.contains { $0.id == .job(8) })
         XCTAssertEqual(digest.latest[8]?.status, "started")
-        // A read that holds only the old copy arrives last.
         let stale = Self.job(8, "waiting", "gamma", "Pick a database", "14T21:50:00", event: "needs")
         let late = Self.digest([night.second.filter { $0.id != 8 } + [stale]], account: Self.accountA, mac: Self.macA,
                                defaults: night.defaults, previous: digest)
         XCTAssertFalse(late.needs.contains { $0.id == .job(8) })
-        // The list keeps one row per job, the newest.
         let rows = TaskDigest.newest(Self.items(night.second, mac: Self.macA, defaults: night.defaults))
         XCTAssertEqual(rows.filter { $0.kind == .job(8) }.map(\.status), ["started"])
         XCTAssertEqual(rows.filter { $0.kind == .job(1) }.count, 1)
-        // A question opened before the visit stays open, marked Earlier, not New.
         XCTAssertEqual(digest.needs.first { $0.id == .job(7) }?.new, false)
     }
 
-    /// Mutation guard: the second account's jobs and visits never mix with the first account's.
     func testTheSecondAccountStaysApart() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
@@ -1161,10 +1096,8 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertEqual(Set(b.needs.map(\.id)), [.job(4), .job(40)])
         XCTAssertNil(b.latest[12])
         XCTAssertEqual(b.needs.first { $0.id == .job(4) }?.item.updatedAt, "2026-12-15T05:10:00Z")
-        // Each account's last visit comes from its own records.
         XCTAssertEqual(a.since, TaskItem.parse(Self.lastVisit))
         XCTAssertEqual(b.since, TaskItem.parse("2026-12-15T05:30:00Z"))
-        // Back on the first account, nothing from the second carries over either.
         let again = Self.digest([night.second], account: Self.accountA, mac: Self.macA, defaults: night.defaults, previous: b)
         XCTAssertNil(again.latest[40])
         XCTAssertFalse(again.needs.contains { $0.id == .job(12) }, "a fresh start on this account cannot know #12")
@@ -1180,7 +1113,6 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertNil(digest.retry(of: try XCTUnwrap(digest.needs.first { $0.id == .job(4) }?.item)))
         XCTAssertEqual(digest.needs.first { $0.id == .job(10) }?.kind, .question)
         XCTAssertFalse(digest.needs.contains { $0.id == .job(11) })
-        // The same title in another project, or an earlier job, never answers a failure.
         let jobs = [Self.job(20, "failed", "alpha", "Ship it", "15T01:00:00"),
                     Self.job(21, "started", "beta", "Ship it", "15T02:00:00"),
                     Self.job(19, "started", "alpha", "Ship it", "15T00:30:00"),
@@ -1189,8 +1121,6 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertEqual(Set(other.needs.filter { $0.kind == .failed }.map(\.id)), [.job(20), .job(22)])
     }
 
-    /// Home takes the newest copy of each job, so a late copy of an answered question does not
-    /// come back as a waiting question.
     func testHomeDropsTheLateCopyOfAnAnsweredQuestion() throws {
         let night = try Self.night()
         defer { night.defaults.removePersistentDomain(forName: "OvernightDigestTests") }
@@ -1202,8 +1132,6 @@ final class OvernightDigestTests: XCTestCase {
         XCTAssertFalse(ranked.contains { $0.title == "Pick a database" })
     }
 
-    /// Unseen histories: two reads with repeats, late copies, equal titles, jobs that leave and a
-    /// second account. An oracle written here, apart from the code, names what is open.
     func testSeededNightsMatchAnIndependentOracle() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "OvernightDigestSeeds"))
         defer { defaults.removePersistentDomain(forName: "OvernightDigestSeeds") }
@@ -1224,10 +1152,10 @@ final class OvernightDigestTests: XCTestCase {
                 }
                 let early = version(1 + r.next(3)), late = version(4 + r.next(2))
                 switch r.next(6) {
-                case 0: first.append(early)                                     // leaves the list
-                case 1: first.append(late); second.append(early)                // late copy arrives last
-                case 2: second += [late, late]                                  // repeated
-                case 3: second += [late, early]                                 // out of order in one read
+                case 0: first.append(early)
+                case 1: first.append(late); second.append(early)
+                case 2: second += [late, late]
+                case 3: second += [late, early]
                 default: first.append(early); second.append(late)
                 }
             }
@@ -1236,7 +1164,6 @@ final class OvernightDigestTests: XCTestCase {
             let b = TaskDigest.make(Self.items(otherJobs, mac: Self.macB, defaults: defaults), account: Self.accountB, since: nil)
             let digest = Self.digest([first, second], account: Self.accountA, mac: Self.macA, defaults: defaults, previous: b)
 
-            // The oracle: the newest version of each job over both reads, later read on a tie.
             var newest = [Int: Assistant.Job]()
             for job in first + second {
                 if let known = newest[job.id], job.updatedAt < known.updatedAt { continue }
@@ -1260,11 +1187,6 @@ final class OvernightDigestTests: XCTestCase {
     }
 }
 
-/// Item 173: a frozen set of entry attempts on the Tasks page. The same words are meant once as a
-/// personal note and once as a worker request, with the keyboard up, offline, cancelled mid-way,
-/// after a failed send and at the largest text size. The intent lives in this fixture only. The
-/// simulated owner sees what the page shows (the button titles that stay readable at the real
-/// layout widths, the editor title and line) and never the intent of the attempt it is scoring.
 @MainActor
 final class NoteDestinationTests: XCTestCase {
     enum Intent { case note, worker }
@@ -1278,21 +1200,14 @@ final class NoteDestinationTests: XCTestCase {
 
     struct Score: Equatable {
         var attempts = 0
-        /// Words that ended in the other place: a note in the worker chat, a request saved as a note.
         var wrongDestination = 0
-        /// The owner had nothing readable to go by and guessed.
         var guessed = 0
-        /// Requests that never reached the worker chat.
         var undelivered = 0
-        /// Characters of an unfinished note the owner had to type again.
         var retyped = 0
-        /// Taps and keystrokes spent getting an unfinished note back to where it was.
         var recoverySteps = 0
-        /// Seconds for those steps, at 1 s a tap and 0.4 s a character (about 30 words a minute).
         var recoverySeconds: Double = 0
     }
 
-    /// Disposable words, each used for both intents.
     static let words = [
         "Check the login test before Friday",
         "Call Sam about the invoice",
@@ -1310,13 +1225,10 @@ final class NoteDestinationTests: XCTestCase {
     }
 
     static let account = AssistantListAccount(Host(name: "Mini", hostname: "mini.example.invalid", username: "owner"), "agent")
-    /// iPhone 17 in points.
     static let screenWidth: CGFloat = 402
     static let noteCues: Set<String> = ["note", "notes", "personal", "reminder", "private"]
     static let workerCues: Set<String> = ["agent", "worker", "chat", "ask"]
 
-    /// The words of a button title that fit on one line of the button at this size. A word that
-    /// does not fit is broken or cut and does not count as read.
     static func readable(_ control: NoteEntry.Control, _ category: UIContentSizeCategory) -> [String] {
         let traits = UITraitCollection(preferredContentSizeCategory: category)
         let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
@@ -1325,15 +1237,12 @@ final class NoteDestinationTests: XCTestCase {
         let row = screenWidth - 2 * Theme.Space.l
         let stacked = NoteEntry.stacked(DynamicTypeSize(category) ?? .large)
         let button = stacked ? row : (row - Theme.Space.m) / 2
-        // The Label puts the symbol, then about 8 points, before the title.
         let room = button - (symbol?.size.width ?? size) - 8
         return control.title.split(separator: " ").map(String.init).filter {
             ($0 as NSString).size(withAttributes: [.font: font]).width <= room
         }
     }
 
-    /// The cue words in what the owner reads. A sentence that says "not" or "no" names what does
-    /// not happen, so its words do not point anywhere.
     static func cues(_ words: [String]) -> (note: Bool, worker: Bool) {
         let sentences = words.flatMap { $0.lowercased().split(separator: ".") }
         let lower = Set(sentences.flatMap { sentence -> [String] in
@@ -1343,7 +1252,6 @@ final class NoteDestinationTests: XCTestCase {
         return (!lower.isDisjoint(with: noteCues), !lower.isDisjoint(with: workerCues))
     }
 
-    /// The owner picks the button whose readable title names the intent, or guesses the first.
     static func choose(_ intent: Intent, _ category: UIContentSizeCategory) -> (NoteEntry.Control, guessed: Bool) {
         let matches = NoteEntry.Control.allCases.filter {
             let seen = cues(readable($0, category))
@@ -1366,7 +1274,6 @@ final class NoteDestinationTests: XCTestCase {
         score.recoverySeconds += Double(taps) * 1 + Double(characters) * 0.4
     }
 
-    /// Plays one attempt through the page's own entry model.
     static func play(_ attempt: Attempt, _ score: inout Score) {
         score.attempts += 1
         let category: UIContentSizeCategory = attempt.condition == .largestText ? .accessibilityExtraExtraExtraLarge : .large
@@ -1380,7 +1287,6 @@ final class NoteDestinationTests: XCTestCase {
 
         if attempt.intent == .worker {
             if place == .noteEditor {
-                // The owner reads the editor before typing. A page that says "note" sends them back.
                 if editorSaysNote(keyboardUp: keyboardUp) {
                     entry.cancel()
                     place = entry.tap(.askAgent)
@@ -1403,7 +1309,6 @@ final class NoteDestinationTests: XCTestCase {
             entry.draft = attempt.words
             if let sent = entry.save() { entry.sent(sent.id) }
         case .cancelMidway:
-            // Half typed, then the owner cancels to look at the waiting worker, and comes back.
             let half = String(attempt.words.prefix(attempt.words.count / 2))
             entry.draft = half
             entry.cancel()
@@ -1420,11 +1325,9 @@ final class NoteDestinationTests: XCTestCase {
             entry.failed(sending.id)
             NoteEntry.keep(entry, for: account)
             if attempt.condition == .offline {
-                // Offline, the owner opens Archived tasks, which replaces the page, and comes back.
                 entry = NoteEntry.kept(for: account)
             }
             if let failed = entry.pending.first(where: { $0.failed && $0.title == attempt.words }) {
-                // Try again on the same row.
                 recover(&score, taps: 1, characters: 0)
                 entry.sending(failed.id)
                 entry.sent(failed.id)
@@ -1468,7 +1371,6 @@ final class NoteDestinationTests: XCTestCase {
         XCTAssertEqual(broken, 0, "A button title word does not fit at the largest text size")
     }
 
-    /// Words never used while the change was made, including a two-line note.
     func testUnseenEntryAttempts() {
         let unseen = ["Ask Dana which build broke", "Order printer ink\nand labels", "Rename the staging bucket"]
         let attempts = unseen.flatMap { text in
@@ -1484,8 +1386,6 @@ final class NoteDestinationTests: XCTestCase {
         XCTAssertEqual(score.recoverySteps, 9, "One tap for each interrupted note")
     }
 
-    /// A draft belongs to its account, a failed note can go back into the editor, and Discard is
-    /// the only way the words leave without being saved.
     func testDraftStaysWithItsAccountAndFailedNoteCanBeEdited() throws {
         let other = AssistantListAccount(Host(name: "Studio", hostname: "studio.example.invalid", username: "owner"), "agent")
         NoteEntry.keep(NoteEntry(), for: Self.account)
@@ -1512,7 +1412,6 @@ final class NoteDestinationTests: XCTestCase {
         entry.discard()
         XCTAssertEqual(entry.draft, "")
         XCTAssertFalse(entry.editing)
-        // Ask agent never takes or keeps words on this page.
         entry.draft = "Draft"
         XCTAssertEqual(entry.tap(.askAgent), .chat)
         XCTAssertEqual(entry.draft, "Draft")
@@ -1522,16 +1421,10 @@ final class NoteDestinationTests: XCTestCase {
     }
 }
 
-/// Item 178: the Mac goes offline while a task is on screen. Frozen read sequences on Home and
-/// Tasks, each step scored on what the owner may conclude (state), the one safe next step
-/// (recovery), which task stays in view and how old the screen says old rows are. The expected
-/// answers live here only; the code under test never sees them.
 @MainActor
 final class StaleReadTests: XCTestCase {
     enum Surface { case tasks, home }
 
-    /// What a screen receives at one moment. Tasks: the props JobsView passes. Home: what Shell passes
-    /// and the assistant link's state.
     struct Step {
         var account = "A"
         var minute: Double = 0
@@ -1573,7 +1466,6 @@ final class StaleReadTests: XCTestCase {
 
     static let offline = "The Mac did not answer."
 
-    /// The frozen set. Never edit an expected verdict to make a judge pass.
     static var cases: [Case] {
         func t(_ loaded: Bool, _ reading: Bool, _ failure: String? = nil, rows: Int = 0, minute: Double = 0,
                account: String = "A", mac: Bool = true) -> Step {
@@ -1665,11 +1557,8 @@ final class StaleReadTests: XCTestCase {
         ]
     }
 
-    /// A judge reads one case step by step, keeping whatever memory the screen keeps.
     typealias Judge = (Case) -> [Verdict]
 
-    /// The screens before item 178, transcribed branch by branch from TasksView.content,
-    /// ListReadStatus, TideHome.headline, HomeLead.missing and TideHome.actions at ddaa334.
     static let baseline: Judge = { test in
         test.steps.map { step, _ in
             let s = step
@@ -1684,7 +1573,6 @@ final class StaleReadTests: XCTestCase {
             case .home:
                 if let item = s.item { return Verdict(state: "live", recovery: "none", shown: item, age: .none) }
                 if !s.mac { return Verdict(state: "failed", recovery: "chooseMac", age: .none) }
-                // The primary button reads "Open chat": no read happens.
                 if s.taskReadFailed { return Verdict(state: "failed", recovery: "openChat", age: .none) }
                 return Verdict(state: s.suggestions > 0 ? "live" : "empty", recovery: "none", age: .none)
             }
@@ -1702,7 +1590,6 @@ final class StaleReadTests: XCTestCase {
         since.map { .minutes((now.timeIntervalSince($0) / 60).rounded()) } ?? .none
     }
 
-    /// The code under test, with its own memory, fed exactly what the screens receive.
     struct Code {
         var tasksState: (ListReadHistory, ListReadHistory.Signal, Int) -> ListReadState = { $0.state($1, rows: $2) }
         var observe: (inout ListReadHistory, ListReadHistory.Signal, ListReadHistory.Signal, AssistantListAccount, Date) -> Void = {
@@ -1732,7 +1619,6 @@ final class StaleReadTests: XCTestCase {
                 switch test.surface {
                 case .tasks:
                     let signal = ListReadHistory.Signal(loaded: step.loaded, reading: step.reading, failure: step.failure)
-                    // A new account is a new page: it starts from its own first, empty values.
                     let old = previous.flatMap { $0.account == step.account ? $0 : nil }
                         .map { ListReadHistory.Signal(loaded: $0.loaded, reading: $0.reading, failure: $0.failure) }
                         ?? .init(loaded: false, reading: false, failure: nil)
@@ -1795,11 +1681,9 @@ final class StaleReadTests: XCTestCase {
         XCTAssertEqual(score.wrong, 0, score.misses.joined(separator: "\n"))
     }
 
-    /// Each plausible failure must score worse than the code.
     func testMutationsScoreWorse() {
         var mutations = [(String, Code)]()
         var code = Code()
-        // A failed read drawn as an empty list.
         code.tasksState = { history, signal, rows in
             let state = history.state(signal, rows: rows)
             return state == .failed ? .empty : state
@@ -1813,7 +1697,6 @@ final class StaleReadTests: XCTestCase {
             return read
         }
         mutations.append(("home failed read shown as nothing waiting", code))
-        // Old data drawn as live.
         code = Code()
         code.tasksState = { history, signal, rows in
             let state = history.state(signal, rows: rows)
@@ -1831,7 +1714,6 @@ final class StaleReadTests: XCTestCase {
         code = Code()
         code.since = { _, _ in nil }
         mutations.append(("old tasks with no age", code))
-        // Another account's old data.
         code = Code()
         code.home = { s, kept, _ in
             HomeRead.judge(item: s.item.map(StaleReadTests.task), suggestions: s.suggestions, connected: s.mac, link: s.link,
@@ -1841,11 +1723,9 @@ final class StaleReadTests: XCTestCase {
         code = Code()
         code.observe = { history, old, new, _, now in history.observe(old, new, account: StaleReadTests.account("A"), now: now) }
         mutations.append(("another account's read history kept in Tasks", code))
-        // A retry offered while a read runs sends a duplicate request.
         code = Code()
         code.recovery = { state, _, mac in ListReadRecovery(state, reading: false, mac: mac) }
         mutations.append(("retry offered during a read", code))
-        // A drop of the kept task loses the context the owner was looking at.
         code = Code()
         code.keep = { _, _, _, _, _ in nil }
         mutations.append(("Home forgets the task on screen", code))
@@ -1857,8 +1737,6 @@ final class StaleReadTests: XCTestCase {
         }
     }
 
-    /// Unseen cases: seeded random sequences of what JobsView and Shell do, checked against rules
-    /// rather than hand-written answers. Seeds 1-300 for each screen.
     func testUnseenSequences() {
         struct Rand {
             var state: UInt64
@@ -1874,7 +1752,6 @@ final class StaleReadTests: XCTestCase {
         var steps = 0
         for seed in 1...300 {
             var rand = Rand(state: UInt64(seed))
-            // Tasks: the parent's read, as JobsView.load runs it.
             var name = "A"
             var history = ListReadHistory()
             var signal = ListReadHistory.Signal(loaded: false, reading: false, failure: nil)
@@ -1925,7 +1802,6 @@ final class StaleReadTests: XCTestCase {
                 }
                 if state == .old, history.since(state) != lastGood { fail("age names the last good read") }
             }
-            // Home: what Shell passes and the link.
             var kept: HomeKept?
             var account = "A"
             var given: String?
@@ -1965,13 +1841,11 @@ final class StaleReadTests: XCTestCase {
         XCTAssertEqual(broken, [], broken.prefix(5).joined(separator: "\n"))
     }
 
-    /// The recovery only reads. A retry that writes must fail here.
     func testRecoverySendsOnlyReads() {
         let writes: Set<String> = [NoteEntry.saveCommand, "task-finish", "task-del", "job-archive", "job-unarchive",
                                    "job-start", "job-answer", "draft-approve"]
         XCTAssertTrue(ListReadRecovery.commands.isDisjoint(with: writes))
         XCTAssertFalse(ListReadRecovery.commands.isEmpty)
-        // While a read runs there is nothing to tap: the next tap would be a second request.
         for state in [ListReadState.old, .partial, .failed] {
             XCTAssertEqual(ListReadRecovery(state, reading: true, mac: true), .wait)
             XCTAssertEqual(ListReadRecovery(state, reading: false, mac: true), .readAgain)
@@ -1981,7 +1855,6 @@ final class StaleReadTests: XCTestCase {
         XCTAssertFalse(mutant.isDisjoint(with: writes), "a recovery that saves a note must be caught")
     }
 
-    /// The words the owner reads for each state, and that a true empty list keeps item 163's words.
     func testWordsNameTheState() {
         let now = Self.base
         let old = ListReadStatus.detail(.old, name: "tasks", since: now.addingTimeInterval(-300), failures: 3,
@@ -2009,9 +1882,6 @@ final class StaleReadTests: XCTestCase {
     }
 }
 
-/// Item 188: an unfinished note is kept on this phone across a quit, for its own account only,
-/// in a file that is protected while the phone is locked and left out of backups. It is deleted
-/// on save, on discard and when its Mac is removed.
 @MainActor
 final class NoteDraftStoreTests: XCTestCase {
     private var folder: URL!
@@ -2030,7 +1900,6 @@ final class NoteDraftStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A fresh `NoteDrafts` on the same folder is the app after a quit and a restart.
     private func relaunch() -> NoteDrafts { NoteDrafts(store: store) }
 
     private func files() -> [String] {
@@ -2106,8 +1975,6 @@ final class NoteDraftStoreTests: XCTestCase {
         XCTAssertEqual(after[other].draft, "Studio words", "Another Mac's draft is untouched")
     }
 
-    /// The stretch: no other account reads a draft, by the page, by a restart, or by a file that
-    /// was moved under its name.
     func testAnotherAccountNeverReadsTheDraft() throws {
         var moved = Self.home
         moved.hostname = "elsewhere.example.invalid"
@@ -2126,7 +1993,6 @@ final class NoteDraftStoreTests: XCTestCase {
             XCTAssertEqual(relaunch()[other].draft, "")
             XCTAssertNotEqual(store.url(for: other), store.url(for: account))
         }
-        // A file put in another account's place is checked against the account written inside it.
         let theirs = store.url(for: others[1])
         try FileManager.default.copyItem(at: store.url(for: account), to: theirs)
         XCTAssertEqual(relaunch()[others[1]].draft, "")
@@ -2151,8 +2017,6 @@ final class NoteDraftStoreTests: XCTestCase {
         }
     }
 
-    /// Every write of a draft asks for complete protection, so the words cannot be read while
-    /// the phone is locked.
     func testEveryWriteAsksForCompleteProtection() throws {
         final class Log: @unchecked Sendable { var options: [Data.WritingOptions] = [] }
         let log = Log()
@@ -2183,8 +2047,6 @@ final class NoteDraftStoreTests: XCTestCase {
         XCTAssertEqual(NoteDraftStore.protection, .complete)
     }
 
-    /// While the phone is locked the file cannot be read. The page then shows no draft, and
-    /// closing the editor must not delete the words it could not read.
     func testUnreadableFileIsNeverReplacedByAnEmptyEntry() throws {
         type("Kept while locked", into: relaunch(), for: account)
         let url = store.url(for: account)
@@ -2203,9 +2065,6 @@ final class NoteDraftStoreTests: XCTestCase {
     }
 }
 
-/// Item 189: what Home shows through a sequence of reads. A machine is fed the events Shell sees
-/// and answers with what Home would draw. The rules (what the owner may be shown) are computed
-/// here from the events alone; the code under test never sees them.
 @MainActor
 protocol HomeStateMachine {
     mutating func apply(_ event: HomeStateTests.Event, now: Date)
@@ -2218,19 +2077,12 @@ protocol HomeStateMachine {
 @MainActor
 final class HomeStateTests: XCTestCase {
     enum Event: Equatable {
-        /// Shell starts a read: the app came forward, Home opened, the link or the account changed.
         case begin(String)
-        /// No read can run now: the scene is not active or the link is not connected.
         case stop
-        /// The jobs read succeeded and Home's pick is this task (nil: none) with this job status.
         case found(String?, String)
-        /// The ranked suggestions arrived (after the notes and the boards).
         case ranked(Int)
-        /// The read threw.
         case fail
-        /// The assistant link changed state.
         case link(AssistantLink.State)
-        /// The owner left Home and came back: Home's own memory starts again.
         case away
     }
 
@@ -2249,7 +2101,6 @@ final class HomeStateTests: XCTestCase {
     nonisolated static let base = Date(timeIntervalSince1970: 1_800_000_000)
     nonisolated static let empty = "What is on your mind?"
     nonisolated static func account(_ name: String) -> AssistantListAccount { AssistantListAccount(nil, "agent-\(name)") }
-    /// A job whose look is `status`'s, named by its title. Same title, same job.
     nonisolated static func task(_ title: String, _ status: String) -> TaskItem {
         TaskItem(job: Assistant.Job(id: abs(title.hashValue % 10_000) + 1, session: "job-1", repo: "sample-app",
                                     path: "/work/sample-app", tier: "Default", model: "opus", task: title, status: status,
@@ -2261,7 +2112,6 @@ final class HomeStateTests: XCTestCase {
                                      destination: .board, priority: 6) }
     }
 
-    /// The frozen sequences. "W" waits for an answer; the same title "finished" is its result.
     static let cases: [Case] = [
         Case(name: "same task read again", steps: [
             (0, .begin("A")), (0.1, .found("W", "waiting")), (0.2, .ranked(1)),
@@ -2297,7 +2147,6 @@ final class HomeStateTests: XCTestCase {
             (10, .begin("A")), (10.2, .found(nil, "")), (10.3, .ranked(0))]),
     ]
 
-    /// What the owner may be shown, from the events only.
     struct Truth {
         var account = "A"
         var task: String?
@@ -2323,7 +2172,6 @@ final class HomeStateTests: XCTestCase {
             }
         }
 
-        /// Each rule the screen breaks.
         func broken(_ screen: Screen) -> [String] {
             var out = [String]()
             let settledNothing = foundNothing && !reading && !failedSince && link == .connected
@@ -2340,7 +2188,6 @@ final class HomeStateTests: XCTestCase {
         }
     }
 
-    /// The headline TideHome draws, transcribed from TideHome.headline.
     static func headline(_ read: HomeRead, suggestions: Int, failed: Bool) -> String {
         if let item = read.shown { return item.verified ? "README test passed" : item.title }
         if suggestions == 0 || read.state != .live {
@@ -2356,7 +2203,6 @@ final class HomeStateTests: XCTestCase {
         var out = [(Screen, [String])]()
         for (minute, event) in test.steps {
             let now = base.addingTimeInterval(minute * 60)
-            // TideHome is drawn with `.id(account)`: leaving Home or another account starts its memory again.
             if event == .away { kept = nil }
             if case .begin(let name) = event, name != truth.account { kept = nil }
             machine.apply(event, now: now)
@@ -2394,7 +2240,6 @@ final class HomeStateTests: XCTestCase {
         return score
     }
 
-    /// Shell and Home on main at 658cbf8, transcribed from Shell.loadTaskBadge and TideHome.
     struct MainShell: HomeStateMachine {
         var item: TaskItem?
         var list = 0
@@ -2406,9 +2251,9 @@ final class HomeStateTests: XCTestCase {
             switch event {
             case .begin(let name):
                 list = 0
-                item = nil // at Home
+                item = nil
                 if name != account { item = nil; failed = false; account = name }
-            case .stop: item = nil // the link is not connected
+            case .stop: item = nil
             case .found(let title, let status): item = title.map { HomeStateTests.task($0, status) }; failed = false
             case .ranked(let n): list = n
             case .fail: item = nil; failed = true
@@ -2434,7 +2279,6 @@ final class HomeStateTests: XCTestCase {
         XCTAssertGreaterThan(score.flashes, 0, "the frozen set must catch the flash on main")
     }
 
-    /// Shell and Home after item 189: HomeFeed, judged with its read state and read time.
     struct FeedShell: HomeStateMachine {
         enum Mutant { case none, clearAtStart, staleAge }
         var mutant = Mutant.none
@@ -2477,24 +2321,19 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(score.wrong, 0, score.misses.joined(separator: "\n"))
     }
 
-    /// The hardest case step by step: what the owner reads.
     func testAwaySlowFailThenFinished() {
         let test = Self.cases.first { $0.name.hasPrefix("away") }!
         let screens = Self.run(FeedShell(), test).map(\.0)
         XCTAssertFalse(screens.contains { $0.headline == Self.empty })
-        // The read after time away: the waiting task stays, labelled with its last read.
         XCTAssertEqual(screens[5].state, .checking)
         XCTAssertEqual(screens[5].shown, "W [needsInput]")
         XCTAssertEqual(screens[5].since, Self.base.addingTimeInterval(6))
-        // The read failed: old, from the same read.
         XCTAssertEqual(screens[6].state, .old)
         XCTAssertEqual(screens[6].since, Self.base.addingTimeInterval(6))
-        // The next read found it finished.
         XCTAssertEqual(screens[8].state, .live)
         XCTAssertEqual(screens[8].shown, "W [finished]")
     }
 
-    /// Restoring the clear at the start of a read, or the age from the first sighting, must fail.
     func testMutantsScoreWorse() {
         let clean = Self.score(FeedShell())
         for mutant in [FeedShell.Mutant.clearAtStart, .staleAge] {
@@ -2505,7 +2344,6 @@ final class HomeStateTests: XCTestCase {
         XCTAssertGreaterThan(Self.score(FeedShell(mutant: .clearAtStart)).flashes, 0)
     }
 
-    /// Unseen sequences: seeded random reads as Shell runs them, checked against the rules only.
     func testUnseenSequences() {
         struct Rand {
             var state: UInt64
@@ -2548,7 +2386,6 @@ final class HomeStateTests: XCTestCase {
                     minute += 0.1
                     events.append((minute, .ranked(rand.next(3))))
                     if rand.next(3) == 0 {
-                        // A later attempt of the same read. The clock only moves forward.
                         minute += 30
                         events.append((minute, .found(title, status)))
                         events.append((minute, .ranked(rand.next(3))))
@@ -2565,8 +2402,6 @@ final class HomeStateTests: XCTestCase {
         XCTAssertEqual(broken, [], broken.prefix(5).joined(separator: "\n"))
     }
 
-    /// The suggestions Shell ranks carry the Mac's id, so a failure the owner already opened
-    /// there is not suggested again (item 163's filter).
     func testSuggestionsKnowTheMac() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "r189-\(UUID().uuidString)"))
         let mac = UUID()
@@ -2582,12 +2417,10 @@ final class HomeStateTests: XCTestCase {
         TaskSeenStore.markSeen(mac: mac, job: 41, updatedAt: job.updatedAt, now: now, defaults: defaults)
         XCTAssertEqual(suggested(mac), [], "a failure opened on this Mac is not suggested again")
         XCTAssertEqual(suggested(UUID()), ["Fix the login"], "another Mac has its own record")
-        // The mutant that drops the Mac: ranked with no Mac suggests it again.
         XCTAssertEqual(HomeSuggestion.ranked(jobs: [job], notes: [], projects: [], pinned: [], boards: [], excluding: nil,
                                              now: now, defaults: defaults).count, 1)
     }
 
-    /// Home's digest line: only with a last visit and something new besides the task on screen.
     func testDigestLine() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "r189-\(UUID().uuidString)"))
         let mac = UUID()
@@ -2601,7 +2434,6 @@ final class HomeStateTests: XCTestCase {
         let other = job(3, "Another question", "2026-12-15T05:30:00Z")
         var feed = HomeFeed()
         feed.begin(Self.account("A"), enabled: true)
-        // No record of a visit: no "since", no line.
         feed.observe([seen, fresh], rules: nil, mac: mac, defaults: defaults)
         XCTAssertNil(feed.missed)
         feed.leave()
@@ -2618,7 +2450,6 @@ final class HomeStateTests: XCTestCase {
         feed.leave()
         feed.observe([seen, fresh, other], rules: nil, mac: mac, defaults: defaults)
         XCTAssertNotNil(feed.missed, "a new visit shows it again")
-        // Another account starts from nothing.
         feed.begin(Self.account("B"), enabled: true)
         XCTAssertNil(feed.missed)
         XCTAssertNil(feed.item)

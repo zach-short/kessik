@@ -41,7 +41,6 @@ CASES = {
                              "Use a retry limit and backoff.", task=220),
 }
 
-# Required decision and useful facts. Separate wrong references from false claims.
 KEY = {
     "await": ("waiting", ("answer","reply")),
     "signed": ("inbox", ("no reply","pickup")),

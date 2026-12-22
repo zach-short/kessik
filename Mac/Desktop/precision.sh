@@ -1,5 +1,4 @@
 #!/bin/bash
-# Run from the Kessik checkout on the mini. Keep all generated evidence private.
 set -euo pipefail
 umask 077
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1

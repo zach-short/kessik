@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The assistant can answer while the worker is busy. Only the activity page can reply to the worker.
 struct TaskDiscussionView: View {
     @Bindable var discussion: TaskDiscussion
     let target: JobActivityTarget
@@ -19,7 +18,6 @@ struct TaskDiscussionView: View {
     @State private var openingTask = false
     @State private var activityError: String?
     @State private var localQuestion: TaskQuestion?
-    /// The worker question first seen here. Answers are about it until the worker asks something else.
     @State private var firstQuestion: TaskQuestion?
     private var fromChat: Bool { discussion.sourceJob != nil }
 
@@ -52,7 +50,6 @@ struct TaskDiscussionView: View {
         .onAppear { if firstQuestion == nil { firstQuestion = workerQuestion } }
         .onChange(of: localQuestion) { if firstQuestion == nil { firstQuestion = localQuestion } }
         .task {
-            // The main list only checks its six most recent waiting tasks.
             guard let job = discussion.sourceJob, job.status == "waiting",
                   workerQuestion == nil, let item = TaskItem(job: job) else { return }
             localQuestion = await questionForWorker(job, item: item)
@@ -238,16 +235,13 @@ struct TaskDiscussionView: View {
         }
     }
 
-    /// Advice and reply stay apart (item 167): the assistant reads the task, the task page sends.
     static func adviceLine(job: Int) -> String {
         "The assistant's answers are advice and never reach the worker. Reply to task \(job) from the task page."
     }
 
-    /// Item 172: after a lost connection the page says which question came back and whether it arrived.
     static let uncertainLine = "Sent before the connection dropped. Not confirmed yet."
     static let arrivedLine = "Answered while you were away"
 
-    /// Nil while the worker asks what it asked when this opened.
     static func changeNote(first: TaskQuestion?, now: TaskQuestion?) -> String? {
         guard let first, first != now else { return nil }
         return "The worker's question changed after you opened this. Answers above are about: \u{201C}\(first.title)\u{201D}"
@@ -289,8 +283,6 @@ struct TaskDiscussionView: View {
                 activityError = "Could not verify this task. Check the current list in Tasks."
                 return
             }
-            // Item 193: the git check is read at the tap, from this fresh job list, so a discussion opened before the
-            // job ended is held too. A held job opens nothing and shows the chat's words.
             GitHoldJobs.note(jobs, rules: rules)
             let job = jobs.first { $0.id == item.jobID && $0.updatedAt == item.updatedAt } ?? jobs.first { $0.id == item.jobID }
             if let mac = store.activeMac, let held = GitHold.of(job, checks: rules?.gitChecks, reach: JobGitCheck.reach(
@@ -301,8 +293,6 @@ struct TaskDiscussionView: View {
             }
             #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
             if TaskAskFixture.active != nil {
-                // Simulator snapshots have fresh timestamps on every jobs read.
-                // Re-read the selected question without touching saved settings.
                 var sample = item
                 if let fresh = discussion.sourceJob, fresh.status == "waiting" {
                     sample.question = await questionForWorker(fresh, item: item)

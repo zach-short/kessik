@@ -38,13 +38,9 @@ struct BoardAdvice: Identifiable {
     let openCount: Int
     let readyCount: Int
     let listing: Bool
-    /// What the owner typed for this answer. A correction keeps the original question for ranking.
     let said: String
-    /// Projects answered earlier in this board subject, oldest first. A topic change clears them.
     let earlier: [String]
-    /// The row the owner last opened from this list.
     var picked: Int?
-    /// Why the last short reply could not be resolved. Nothing was sent or opened.
     var note: String?
 
     init(project: String, question: String, board: BoardRequest.Board, jobs: [Assistant.Job] = [],
@@ -114,8 +110,6 @@ struct BoardAdvice: Identifiable {
         return query.range(of: lead, options: .regularExpression) != nil
     }
 
-    /// A project recommendation stays on the board path even before the first repo sync.
-    /// An empty project opens the picker. Never substitute a commit-based suggestion.
     static func recommendation(_ text: String, names: [String], previous: String?) -> BoardRequest? {
         guard requested(text) else { return nil }
         if let project = ProjectInspection.resolve(text, names: names) {
@@ -160,21 +154,14 @@ struct BoardAdvice: Identifiable {
     }
 }
 
-/// Item 171: a short reply about the list on screen. Each case only opens a page, reads a board or
-/// changes what Chat shows. None of them sends a message, prepares a row or starts work.
 enum BoardTurn: Equatable {
-    /// A row from the list as the owner saw it. Opens that row's page.
     case pick(BoardRequest)
-    /// The same question for another project. Reads that board only.
     case reask(BoardRequest)
-    /// The reference has no single answer. Say why and keep the list.
     case unresolved(String)
-    /// The owner dropped the request.
     case cancel
 }
 
 extension BoardAdvice {
-    /// Reads a reply against this list. Nil means another subject, which goes on as before.
     func turn(_ text: String, names: [String]) -> BoardTurn? {
         var body = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -187,7 +174,6 @@ extension BoardAdvice {
             body = String(body[hit.upperBound...])
         }
         if cancelled { return body.isEmpty ? .cancel : nil }
-        // Strip the words that mark a correction. Only what is left names the reference.
         let lead = #"^(?:no|nope|sorry|oops|oh|actually|wait|ok|okay|hmm|instead|rather|i mean|i meant|make (?:it|that)|not (?:that|this)(?: one)?|wrong (?:one|row|item|project|board|repo)|change (?:it|that) to|switch to)(?:[,;:.]? |$)"#
         var corrected = false
         var aboutProject = false
@@ -227,7 +213,6 @@ extension BoardAdvice {
             }
             return .pick(BoardRequest(project: project, number: rows[position].id))
         }
-        // A named project counts only as a correction, so a plain project word stays in chat.
         guard corrected else { return nil }
         let phrase = body.replacingOccurrences(of: verb + #"(?:(?:board|rows|list) )?(?:for |in |on |of )?(?:the )?"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?:'s)?(?: (?:project|board|repo|one|rows|list))?$"#, with: "", options: .regularExpression)
@@ -241,7 +226,6 @@ extension BoardAdvice {
         return .reask(BoardRequest(project: name))
     }
 
-    /// The project asked about earlier in this subject wins. Without one, the only similar name.
     private func other(names: [String]) -> BoardTurn {
         if let earlier = earlier.last, names.contains(earlier) {
             return .reask(BoardRequest(project: earlier))
@@ -257,7 +241,6 @@ extension BoardAdvice {
         return sorted.count > 1 ? sorted.dropLast().joined(separator: ", ") + " or " + sorted.last! : sorted.joined()
     }
 
-    /// Shares the first word of at least three letters, or one name extends the other.
     static func similar(_ lhs: String, _ rhs: String) -> Bool {
         func parts(_ name: String) -> [String] {
             name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)

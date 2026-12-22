@@ -178,7 +178,6 @@ def convert_ax_tree(
         actions = list(node.get("actions") or [])
         has_valid_frame = frame is not None and frame["w"] >= 1 and frame["h"] >= 1
 
-        # Decide whether to emit this node as a planner element.
         emit = False
         if ax_role in CONTAINER_ROLES and role not in INTERACTIVE_ROLES:
             if focused:
@@ -188,7 +187,6 @@ def convert_ax_tree(
         elif role in INTERACTIVE_ROLES:
             emit = has_valid_frame or focused or bool(name) or node.get("value") is not None
         elif role == "text":
-            # Skip static text that merely repeats its interactive parent's label.
             duplicate_parent = (
                 not focused
                 and parent_role in INTERACTIVE_ROLES
@@ -204,7 +202,6 @@ def convert_ax_tree(
         else:
             emit = (bool(name) or focused) and (has_valid_frame or focused)
 
-        # Drop zero-sized off-layout elements unless focused.
         if emit and frame is not None and not has_valid_frame and not focused:
             emit = False
 
@@ -526,8 +523,6 @@ class MacAX:
             observed_window = raw.get("window") or ""
             elements, element_to_node = convert_ax_tree(raw.get("tree"))
 
-            # Track unexpected field value changes across re-observations of the same window
-            # so manual edits are preserved and marked "human" on the element.
             human_edited_names: list[str] = []
             for el in elements:
                 if el.get("role") != "field" or el.get("secure"):
@@ -657,7 +652,6 @@ class MacAX:
             if element is not None and ax_action in ("press", "set_value", "type") and not element.get("enabled", True):
                 raise Refused(f"Element {eid} ({element.get('name') or element.get('role')}) is disabled.")
 
-            # Protect human-edited fields even if act() is called directly.
             if ax_action in ("set_value", "type"):
                 target_field = element or self._focused_element()
                 if target_field is not None:
@@ -685,7 +679,6 @@ class MacAX:
             if not reply.get("ok"):
                 raise Refused(str(reply.get("error") or f"AX {ax_action} failed."))
 
-            # Keep our field-value baseline in sync with Reach's own edits.
             if ax_action in ("set_value", "type"):
                 target_field = element or self._focused_element()
                 if target_field is not None and target_field.get("role") == "field" and not target_field.get("secure"):

@@ -2,7 +2,6 @@ import XCTest
 @testable import Kessik
 
 final class ReleaseNotesTests: XCTestCase {
-    /// release-notes.json at the root of the repo, found from this file so the test reads the source copy.
     private var sourceFile: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -49,7 +48,6 @@ final class ReleaseNotesTests: XCTestCase {
         }
     }
 
-    /// A bump of MARKETING_VERSION with no entry for it fails here, and in scripts/archive.sh.
     func testNewestEntryIsThisBuildsVersion() throws {
         let newest = try XCTUnwrap(ReleaseNotes.all.first)
         XCTAssertEqual(newest.number, ReleaseNotes.bundleVersion)

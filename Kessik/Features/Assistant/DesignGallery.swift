@@ -1,7 +1,6 @@
 #if DEBUG && KESSIK_HOME
 import SwiftUI
 
-/// Real views with local state only. Never hand a preview to an outbox or a worker.
 struct DesignGallery: View {
     @Environment(ChatProfiles.self) private var profiles
     @State private var tone: ChatTone = .teal

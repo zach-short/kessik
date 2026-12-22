@@ -1,6 +1,5 @@
 import Foundation
 
-// Only a bundled topic and an explicit destination can cross into the disposable browser.
 struct Diagnosis: Equatable {
     let code: String
     let explanation: String

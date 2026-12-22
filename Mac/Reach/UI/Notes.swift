@@ -3,7 +3,6 @@ import Foundation
 extension Conversation {
     var notes: [String] { savedNotes[project.id] ?? [] }
 
-    // A drop and a Note click always carry data, even when the text looks like a request.
     mutating func takeNote(_ text: String) {
         guard !text.trimmed.isEmpty, text.utf8.count <= 8000 else {
             stop("Choose up to 8 KB of test text.")

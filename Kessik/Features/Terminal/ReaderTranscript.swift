@@ -1,7 +1,5 @@
 import Foundation
 
-/// One piece of a Claude Code conversation, as the reader shows it: what you typed, what Claude
-/// said, one tool call, or a short note.
 struct ReaderBlock: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case prompt, reply, tool, note
@@ -9,31 +7,19 @@ struct ReaderBlock: Identifiable, Equatable, Sendable {
 
     let id: String
     let kind: Kind
-    /// The prompt, the reply in markdown, the note, or a tool call's title.
     var text: String
-    /// A tool call's input: the command, the path or the fields.
     var detail = ""
-    /// A tool call's output, once it has one.
     var result: String?
     var failed = false
 }
 
-/// The conversation of one Claude Code session, read from its transcript file on the Mac.
-///
-/// Claude Code draws on the alternate screen, so tmux holds no history for it and the screen shows
-/// only the last few lines. The transcript file has every message as one JSON object per line.
-/// Its format is Claude Code's own and can change: a line this cannot read is left out, and the
-/// terminal is always one tap away.
 struct ReaderTranscript: Equatable, Sendable {
-    /// Blocks kept. Older ones go, so a long session does not slow the list.
     static let maxBlocks = 400
-    /// Characters of one tool input or output kept.
     static let maxDetail = 4000
 
     private(set) var blocks: [ReaderBlock] = []
     private var seen: Set<String> = []
 
-    /// Adds the messages in `lines`, one JSON object per line, oldest first.
     mutating func append(lines: String) {
         for line in lines.split(separator: "\n") {
             guard let data = line.data(using: .utf8),
@@ -47,7 +33,6 @@ struct ReaderTranscript: Equatable, Sendable {
     }
 
     private mutating func append(_ entry: [String: Any]) {
-        // A sidechain is a subagent's own conversation. Its result shows as the Agent tool's output.
         guard entry["isSidechain"] as? Bool != true,
               let type = entry["type"] as? String, type == "user" || type == "assistant",
               let message = entry["message"] as? [String: Any],
@@ -95,8 +80,6 @@ struct ReaderTranscript: Equatable, Sendable {
 
     // MARK: What you typed
 
-    /// The text of a user line as you typed it. Claude Code wraps a slash command in tags and adds
-    /// lines of its own, such as a command's output. Nil for a line that is not yours.
     static func typed(_ raw: String) -> (text: String, note: Bool)? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let name = tag("command-name", in: text) {
@@ -104,8 +87,6 @@ struct ReaderTranscript: Equatable, Sendable {
             return ((name + " " + arguments).trimmingCharacters(in: .whitespaces), false)
         }
         if text.hasPrefix("[Request interrupted") { return ("You stopped Claude.", true) }
-        // Other tagged blocks are the harness's: a reminder, a command's output, a task notice.
-        // One can come before what you typed, so each goes and the rest stays.
         while let open = text.prefixMatch(of: leadingTag) {
             guard let close = text.range(of: "</\(open.1)>") else { return nil }
             text = text[close.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -124,7 +105,6 @@ struct ReaderTranscript: Equatable, Sendable {
 
     // MARK: Tool calls
 
-    /// A short title in plain words and the input worth showing when the row opens.
     static func tool(name: String, input: [String: Any]) -> (title: String, detail: String) {
         func string(_ key: String) -> String? { input[key] as? String }
         let file = string("file_path").map { ($0 as NSString).lastPathComponent }
@@ -152,7 +132,6 @@ struct ReaderTranscript: Equatable, Sendable {
         case "WebFetch", "WebSearch":
             return (name == "WebFetch" ? "Read a web page" : "Search the web", string("url") ?? string("query") ?? "")
         default:
-            // "mcp__server__tool" reads as "tool (server)".
             let pieces = name.components(separatedBy: "__")
             let title = pieces.count == 3 && pieces[0] == "mcp" ? "\(pieces[2]) (\(pieces[1]))" : name
             let fields = input.keys.sorted().map { "\($0): \(input[$0].map { "\($0)" } ?? "")" }
@@ -164,7 +143,6 @@ struct ReaderTranscript: Equatable, Sendable {
         text.split(separator: "\n", omittingEmptySubsequences: false).map { mark + $0 }.joined(separator: "\n")
     }
 
-    /// A tool result is plain text, or a list of parts where only the text parts can show.
     private static func resultText(_ content: Any?) -> String {
         if let text = content as? String { return text }
         let parts = content as? [[String: Any]] ?? []
@@ -177,35 +155,20 @@ struct ReaderTranscript: Equatable, Sendable {
     }
 }
 
-/// The command that finds the transcript of the Claude Code session in a tmux pane and prints its
-/// new messages, and the reading of what it prints.
 enum ReaderSource {
     static let marker = "KESSIK-READER"
-    /// Bytes of the file read the first time. A transcript holds much more than messages, so this
-    /// is only the last part of a long session.
     static let firstWindow = 3_000_000
-    /// A longer line is a very large tool result. It is left out, so one line cannot fill the reply.
     static let maxLine = 300_000
     static let maxBytes = 6 * 1024 * 1024
 
     struct Reply: Equatable {
         let sessionID: String
-        /// The size of the file when it was read: the offset for the next read.
         let size: Int
-        /// Claude Code's own state word, such as "busy" or "idle".
         let status: String
-        /// The lines start again from the first window, so what the reader holds must go first.
         let fresh: Bool
         let lines: String
     }
 
-    /// Claude Code keeps one small file per running process in `~/.claude/sessions`, named by the
-    /// process id, with the id of its conversation. The pane's process is Claude Code itself when
-    /// tmux started it, or a shell with Claude Code as its child. With the id known, the next read
-    /// starts at `offset`; after `/clear` or a resume the id differs and the read starts again.
-    ///
-    /// awk keeps only message lines. They start with `{"parentUuid"` and hold `"message":` in their
-    /// first keys; the other lines are records of requests and file history.
     static func command(session name: String, sessionID: String?, offset: Int) -> String {
         let script = #"""
         p=$(tmux display -p -t \#(Tmux.quote("=" + name + ":")) '#{pane_pid}' 2>/dev/null) || { echo "\#(marker) none"; exit 0; }
@@ -227,7 +190,6 @@ enum ReaderSource {
         return Tmux.pathPrefix + "/bin/sh -c " + Tmux.quote(script)
     }
 
-    /// Nil when the pane does not run Claude Code, or the output is not this command's.
     static func parse(_ output: String) -> Reply? {
         let (head, lines) = output.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).pair
         let fields = head.split(separator: " ").map(String.init)

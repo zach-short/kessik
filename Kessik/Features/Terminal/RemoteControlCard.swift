@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// Sheet shown on the Sessions tab after a Claude session is running on the Mac. The session started
-/// with Remote Control on, so the user opens the Claude app, or opens the terminal here. Claude Code
-/// still starts when Remote Control fails to connect, so the sheet does not say that it is on.
 struct RemoteControlCard: View {
     var name: String
     var macName: String
-    /// True when the session was already there, so nothing new started.
     var alreadyRunning: Bool
     var onOpenClaude: () -> Void
     var onOpenTerminal: () -> Void
@@ -54,8 +50,6 @@ struct RemoteControlCard: View {
         return text
     }
 
-    /// A universal link opens the Claude app when it is installed. Without the app the same address
-    /// opens claude.ai/code in the browser.
     static func openClaude() {
         let url = codeURL
         Task {

@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import ScreenCaptureKit
 
-/// Own exactly one capture and never substitute a display or another window.
 @MainActor
 final class Movie: NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
     let url: URL

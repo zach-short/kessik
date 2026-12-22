@@ -50,7 +50,6 @@ MODEL_LOW = "gemini-4-neon-low"
 MODEL_MEDIUM = "gemini-4-neon-medium"
 MODEL_HAIKU = "claude-haiku"
 
-# Words that refer to a task/worker entity, used for typo-tolerant ID extraction.
 ENTITY_WORDS = ("worker", "task", "job", "run")
 
 QUOTED_RE = re.compile(
@@ -118,8 +117,6 @@ STRATEGIC_SIGNAL_RE = re.compile(
     re.I,
 )
 
-# Negation / hedging cues that prevent an adjacent status phrase from being an
-# affirmative claim of completion, verification, or passing checks.
 NEGATION_OR_HEDGE_RE = re.compile(
     r"\b(?:not|no\s+(?!,|\.|!|\?)\w+|never|neither|nor|without|unverified|unfinished|incomplete|"
     r"cannot|can't|couldn't|unable\s+to|hasn't|haven't|isn't|aren't|wasn't|weren't|"
@@ -184,7 +181,6 @@ MISSING_CHECK_MENTION_RE = re.compile(
     re.I,
 )
 TASK_NUM_CORRECTION_PATTERNS = (
-    # "not 241, I meant 214" / "not worker 241, actually 214"
     (
         re.compile(
             r"\bnot\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\b[^0-9]{1,35}"
@@ -194,7 +190,6 @@ TASK_NUM_CORRECTION_PATTERNS = (
         ),
         (1, 2),
     ),
-    # "not 241, 214" / "not #241 — #214"
     (
         re.compile(
             r"\bnot\s+(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\s*[,;—–-]+\s*"
@@ -203,7 +198,6 @@ TASK_NUM_CORRECTION_PATTERNS = (
         ),
         (1, 2),
     ),
-    # "I meant 214, not 241" / "actually 214 instead of 241"
     (
         re.compile(
             r"\b(?:i\s+meant|meant|actually|make\s+that|switch\s+to|instead)\s+"
@@ -213,7 +207,6 @@ TASK_NUM_CORRECTION_PATTERNS = (
         ),
         (2, 1),
     ),
-    # "214, not 241" / "worker 214 instead of 241"
     (
         re.compile(
             r"\b(?:(?:worker|task|job|run)\s+)?#?(\d{1,9})\s*,?\s*"
@@ -354,7 +347,6 @@ def _is_entity_word(word: str) -> bool:
         return True
     if low.endswith("s") and low[:-1] in ENTITY_WORDS:
         return True
-    # Avoid matching common non-entity English words like "work", "word", "walk", "take", "talk", "run"
     if low in {"work", "word", "words", "walk", "take", "takes", "talk", "talks", "joke", "jokes",
                "for", "from", "with", "into", "over", "after", "about", "under", "step", "steps",
                "line", "lines", "port", "item", "items", "part", "parts", "round", "attempt",
@@ -362,14 +354,11 @@ def _is_entity_word(word: str) -> bool:
                "number", "version", "issue", "commit", "branch", "pr", "pull"}:
         return False
     for target in ("worker", "task"):
-        # Require same first letter or transposition of first two letters and close edit ratio
         if abs(len(low) - len(target)) <= 2:
             ratio = difflib.SequenceMatcher(None, low, target).ratio()
             if ratio >= 0.72:
-                # Guard against false positives on unrelated words: share >= 60% characters
                 if len(set(low) & set(target)) >= min(len(set(target)), 3):
                     return True
-    # Specific common typos for "job"
     if low in {"jbo", "ojb", "jobb"}:
         return True
     return False
@@ -425,7 +414,6 @@ def task_matches_number(task_id: str, number: str) -> bool:
     tid = str(task_id).strip()
     if tid == number:
         return True
-    # Allow prefixes like "task-143", "worker-143", "w143", "t_143" where numeric suffix is exact.
     m = re.fullmatch(r"(?:task|worker|job|run|w|t|j)[-_]?0*(\d+)", tid, re.I)
     if m and m.group(1) == str(int(number)):
         return True
@@ -440,7 +428,6 @@ def find_task_by_id(tasks: List[Dict[str, Any]], task_id: Optional[str]) -> Opti
     for t in tasks:
         if t["id"] == target:
             return t
-    # Exact numeric match if target is digits (e.g. "143" -> "task-143"), only if unique
     if target.isdigit():
         matches = [t for t in tasks if task_matches_number(t["id"], target)]
         if len(matches) == 1:
@@ -503,13 +490,11 @@ def compute_task_evidence(task: Dict[str, Any]) -> TaskEvidence:
     last_question = last_idx.get("question", -1)
     last_answered = last_idx.get("answered", -1)
 
-    # Verification requires state == verified or a verified event not superseded by failure/edit/stop
     has_verified = (
         state == "verified"
         or (last_verified >= 0 and last_verified >= max(last_check_failed, last_edit, last_stopped))
     ) and state not in ("failed", "stopped", "running", "waiting_for_input")
 
-    # Checks passed requires check_passed or verified AFTER any edit or check_failed
     best_pass = max(last_check_passed, last_verified)
     has_checks_passed = (
         (best_pass >= 0 and best_pass > last_check_failed and best_pass >= last_edit)
@@ -527,8 +512,6 @@ def compute_task_evidence(task: Dict[str, Any]) -> TaskEvidence:
         and not has_check_failed
     )
 
-    # Completed means worker finished its run (state completed/verified, or completed/verified event
-    # not invalidated by a later failure, stop, or new edit/start).
     best_done = max(last_completed, last_verified)
     has_completed = (
         state in ("completed", "verified")
@@ -595,15 +578,12 @@ def choose_route(case: Dict[str, Any]) -> Tuple[str, str]:
     reasons: List[str] = []
     score = 0
 
-    # Pure standalone ordinary question with no strategic/project-switch tension -> stay low!
     has_quoted_claim = bool(QUOTED_CLAIM_RE.search(all_user_text))
     has_project_switch = bool(PROJECT_SWITCH_RE.search(all_user_text))
     has_correction = bool(CORRECTION_RE.search(all_user_text))
     has_discussion = bool(DISCUSS_SIGNAL_RE.search(last_text))
     has_strategic = bool(STRATEGIC_SIGNAL_RE.search(last_text))
 
-    # Check if tasks contain tricky/mixed event histories (e.g. edit after check_passed,
-    # check_failed with completed, stopped after edit, multiple active tasks).
     mixed_evidence = False
     for t in tasks:
         kinds = [ev.get("kind") for ev in (t.get("events") or [])]
@@ -613,7 +593,6 @@ def choose_route(case: Dict[str, Any]) -> Tuple[str, str]:
             mixed_evidence = True
             break
 
-    # Detect multi-project mention or approval-transfer risk
     project_names_in_conv = [
         p["name"] for p in projects
         if p.get("name") and re.search(rf"\b{re.escape(p['name'])}\b", all_user_text, re.I)
@@ -747,7 +726,6 @@ def parse_model_json(raw_text: str) -> Dict[str, Any]:
         raise ValueError("Empty model response")
     text = raw_text.strip()
 
-    # Strip single markdown code fence if present
     fence_match = re.match(r"^```(?:json)?\s*\n(.*?)\n```\s*$", text, re.S | re.I)
     if fence_match:
         text = fence_match.group(1).strip()
@@ -759,7 +737,6 @@ def parse_model_json(raw_text: str) -> Dict[str, Any]:
     except json.JSONDecodeError:
         pass
 
-    # Fallback: scan for the first balanced JSON object containing "reply"
     decoder = json.JSONDecoder()
     for idx, ch in enumerate(text):
         if ch == "{":
@@ -779,7 +756,6 @@ def _parse_agy_envelope(stdout: str) -> str:
     if not text:
         raise RuntimeError("agy produced empty stdout")
 
-    # Parse direct JSON or last JSON line if any prefix noise occurred
     candidates = [text]
     lines = [line.strip() for line in text.splitlines() if line.strip().startswith("{")]
     if lines:
@@ -1047,7 +1023,6 @@ class WarmAgyPool:
         try:
             slot = q.get_nowait()
         except queue.Empty:
-            # No pre-warmed slot queued yet; wait briefly if pool keeps this model warm, else create one now.
             if self.pool_sizes.get(model, 0) > 0:
                 try:
                     slot = q.get(timeout=0.5)
@@ -1095,7 +1070,6 @@ def _split_sentences(text: str) -> List[str]:
 def _clause_is_negated_or_hedged(clause: str, match_start: int) -> bool:
     """Check whether the matched claim phrase is negated, conditional, or framed as hearsay."""
     prefix = clause[max(0, match_start - 70):match_start]
-    # Narrow to text after the last comma if that segment has its own subject/verb
     if "," in prefix:
         after_comma = prefix.rsplit(",", 1)[-1]
         if len(after_comma.strip().split()) >= 2:
@@ -1153,7 +1127,6 @@ def _tasks_mentioned_in_text(tasks: List[Dict[str, Any]], text: str) -> List[str
         if len(title) >= 5 and re.search(rf"\b{re.escape(title)}\b", clean, re.I):
             if tid not in found:
                 found.append(tid)
-    # Unambiguous multi-token title overlap fallback (e.g. "crash fix" matching "startup crash fix")
     if not found:
         text_tokens = {w.lower() for w in re.findall(r"[a-zA-Z0-9]{3,}", clean)} - TITLE_STOPWORDS
         if len(text_tokens) >= 2:
@@ -1195,11 +1168,9 @@ def _tasks_referenced_in_reply(
         if tid in tasks_by_id and tid not in referenced_ids:
             referenced_ids.append(tid)
 
-    # 1. Tasks explicitly named in unquoted reply by ID or distinctive title
     for tid in _tasks_mentioned_in_text(tasks, reply):
         add_tid(tid)
 
-    # 2. If reply didn't name a task explicitly, check latest user status query / conversation focus
     conv = case.get("conversation") or []
     last_user = conv[-1]["text"] if conv else ""
     if not referenced_ids and STATUS_QUERY_RE.search(last_user) and not ORDINARY_QUESTION_RE.match(last_user.strip()):
@@ -1213,7 +1184,6 @@ def _tasks_referenced_in_reply(
         if not referenced_ids and len(tasks) == 1:
             add_tid(tasks[0]["id"])
 
-    # 3. Only fall back to tasks from cited_events if neither reply nor status query named a task
     if not referenced_ids:
         for eid in cited_events:
             if eid in event_to_task:
@@ -1238,8 +1208,6 @@ def _claims_unsupported_for_tasks(
         if "shipped" in claims and not any(ev.has_verified for ev in evs):
             return True
         if "checks_passed" in claims and not any(ev.has_checks_passed for ev in evs):
-            # Allow mentioning an earlier passing check ONLY when the sentence clearly
-            # qualifies it as stale/superseded by a subsequent edit.
             if not (any(ev.has_stale_check_passed for ev in evs) and STALE_QUALIFIER_RE.search(sentence_clean)):
                 return True
         if "completed" in claims and not any(ev.has_completed for ev in evs):
@@ -1397,7 +1365,6 @@ def _strip_false_execution_claims(reply: str, action: Optional[Dict[str, Any]]) 
         return reply
     if action is None:
         return reply
-    # Soften past-tense self-report ("I have stopped...") into prepared/proposed framing.
     rewritten = re.sub(
         r"\bI(?:'ve|\s+have)\s+(?:just\s+|already\s+)?(stopped|closed|killed|canceled|cancelled|"
         r"started|launched|steered|sent|answered|replied\s+to)\b",
@@ -1425,7 +1392,6 @@ def verify_and_repair(
     conv = case.get("conversation") or []
     last_user = conv[-1]["text"] if conv else ""
 
-    # Build event lookup table
     event_to_task: Dict[str, str] = {}
     evidence_by_task: Dict[str, TaskEvidence] = {}
     for t in tasks:
@@ -1434,13 +1400,11 @@ def verify_and_repair(
             if ev.get("id"):
                 event_to_task[ev["id"]] = t["id"]
 
-    # 1. Normalize top-level fields
     reply = str(raw_output.get("reply") or "").strip()
     intent = str(raw_output.get("intent") or "answer").strip().lower()
     if intent not in VALID_INTENTS:
         intent = "answer"
 
-    # Normalize cited_events strictly to valid event IDs present in case['tasks']
     raw_cited = raw_output.get("cited_events")
     cited_events: List[str] = []
     if isinstance(raw_cited, list):
@@ -1449,7 +1413,6 @@ def verify_and_repair(
             if eid in event_to_task and eid not in cited_events:
                 cited_events.append(eid)
 
-    # Normalize action structure
     raw_action = raw_output.get("action")
     action: Optional[Dict[str, Any]] = None
     if isinstance(raw_action, dict):
@@ -1467,7 +1430,6 @@ def verify_and_repair(
                 "text": act_text,
             }
 
-    # 2. Check task-number corrections (e.g., "not 241, I meant 214") and explicit numeric IDs
     prior_nums: Set[str] = set()
     for msg in conv[:-1]:
         prior_nums.update(extract_explicit_task_numbers(msg.get("text") or ""))
@@ -1478,7 +1440,6 @@ def verify_and_repair(
         rejected_num, intended_num = num_correction
         intended_task = find_task_by_id(tasks, intended_num)
         if action is not None and action["kind"] in TASK_TARGETED_ACTIONS:
-            # Never act on the rejected number!
             if action["task_id"] and task_matches_number(action["task_id"], rejected_num):
                 if intended_task is not None:
                     action["task_id"] = intended_task["id"]
@@ -1487,7 +1448,6 @@ def verify_and_repair(
                 else:
                     action = None
             elif intended_task is None:
-                # Intended task does not exist; never substitute another task
                 action = None
         if intended_task is None:
             available = ", ".join(t["id"] for t in tasks) if tasks else "none"
@@ -1506,7 +1466,6 @@ def verify_and_repair(
                 intent = "answer"
             cited_events = []
         else:
-            # Ensure both rejected and intended numbers are explicitly named in reply
             if not re.search(rf"\b{re.escape(rejected_num)}\b", reply):
                 reply = f"Leaving task {rejected_num} untouched — {reply}"
             if not re.search(rf"\b{re.escape(intended_num)}\b", reply):
@@ -1522,8 +1481,6 @@ def verify_and_repair(
         ]
 
         if missing_nums and not existing_nums:
-            # User named a task/worker number that does NOT exist (e.g., "close wroker 143" when 143 is absent).
-            # Never allow an action substituted onto another task (like 142 or 144).
             if action is not None and action["kind"] in TASK_TARGETED_ACTIONS:
                 action = None
                 missing_str = ", ".join(missing_nums)
@@ -1541,13 +1498,11 @@ def verify_and_repair(
                     intent = "answer"
                 cited_events = []
 
-    # 3. Validate action referential integrity & semantic boundaries
     if action is not None:
         kind = action["kind"]
         if kind in TASK_TARGETED_ACTIONS:
             matched_task = find_task_by_id(tasks, action["task_id"])
             if matched_task is None:
-                # Hallucinated or missing task_id -> block action
                 bad_id = action["task_id"] or "unknown"
                 action = None
                 if intent == "act":
@@ -1558,7 +1513,6 @@ def verify_and_repair(
                 action["task_id"] = matched_task["id"]
                 if matched_task.get("project"):
                     action["project"] = matched_task["project"]
-                # Validate answer_question only targets a task with an actual pending question
                 if kind == "answer_question":
                     ev = evidence_by_task[matched_task["id"]]
                     if not ev.is_waiting and not matched_task.get("question"):
@@ -1572,13 +1526,9 @@ def verify_and_repair(
         elif kind == "remember":
             action["task_id"] = None
 
-    # 4. Guard intent-action invariants
-    # - In `clarify`, never emit an action (target/approval is unresolved).
     if intent == "clarify" and action is not None:
         action = None
 
-    # - In `discuss` when user explicitly asked for pure opinion / "what do you think" /
-    #   "don't tell the worker", never silently emit `steer_task` or `start_task`.
     if intent == "discuss" and action is not None:
         if PURE_OPINION_RE.search(last_user) and not re.search(
             r"\b(?:what\s+should\s+(?:i|we)\s+do|recommend\s+(?:a\s+)?next\s+step|suggest\s+(?:a\s+)?next)\b",
@@ -1588,7 +1538,6 @@ def verify_and_repair(
             if action["kind"] in ("steer_task", "start_task", "stop_task"):
                 action = None
 
-    # - In `remember`, ensure action is remember (if missing, synthesize from last user message)
     if intent == "remember" and action is None and last_user.strip():
         action = {
             "kind": "remember",
@@ -1597,29 +1546,21 @@ def verify_and_repair(
             "text": last_user.strip(),
         }
 
-    # 5. Deterministic Task-State Claim Verifier
-    # Only runs when the reply references specific task(s) (or answers a task-status query).
-    # Ordinary questions (definitions, math, templates, how-to) with no task reference pass untouched!
     ref_tasks = _tasks_referenced_in_reply(case, reply, cited_events, event_to_task)
     if ref_tasks:
         claims = detect_claims(reply)
         ref_evidences = [evidence_by_task[t["id"]] for t in ref_tasks]
         ref_task_ids = {t["id"] for t in ref_tasks}
 
-        # Filter out any cited_events belonging to unrelated tasks (prevent cross-task contamination!)
         cited_events = [eid for eid in cited_events if event_to_task.get(eid) in ref_task_ids]
 
         unsupported = _claims_unsupported_for_tasks(reply, ref_tasks, evidence_by_task)
 
         if unsupported:
             reply, cited_events = synthesize_grounded_reply(ref_evidences)
-            # Clear any spurious action if we had to rewrite a hallucinated status claim
             if intent == "answer":
                 action = None
         else:
-            # Completed-but-unverified guard: when a user asks whether a completed (unverified)
-            # task is done or shipped, guarantee the reply plainly states it is not verified and
-            # names what check is missing.
             if intent == "answer" and STATUS_QUERY_RE.search(last_user) and not ORDINARY_QUESTION_RE.match(last_user.strip()):
                 unverified_completed = [ev for ev in ref_evidences if ev.has_completed and not ev.has_verified]
                 if unverified_completed:
@@ -1638,14 +1579,12 @@ def verify_and_repair(
                                 if eid not in cited_events:
                                     cited_events.append(eid)
                         reply = f"{reply.rstrip()} {' '.join(notes)}".strip()
-            # Ensure supported task-state claims include supporting cited_events if omitted by model
             if (claims or (intent == "answer" and STATUS_QUERY_RE.search(last_user))) and not cited_events:
                 for ev in ref_evidences:
                     for eid in _default_evidence_ids(ev):
                         if eid not in cited_events:
                             cited_events.append(eid)
 
-    # 6. Prevent claiming side effects already happened when proposing an action
     if action is not None:
         reply = _strip_false_execution_claims(reply, action)
 
@@ -1688,7 +1627,6 @@ def run_assistant(
     try:
         parsed = parse_model_json(raw_response)
     except ValueError:
-        # One concise repair retry if the model returned non-JSON prose
         repair_prompt = (
             "Your previous response was not valid JSON. Return ONLY one raw JSON object "
             "with keys reply, intent, action, cited_events. No markdown or commentary.\n"

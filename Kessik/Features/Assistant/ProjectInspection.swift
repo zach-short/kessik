@@ -1,7 +1,5 @@
 import Foundation
 
-/// Inspect only a project explicitly named in the owner's message. The command takes a
-/// verified project path, never a model argument. Only checked categories and counts cross to the assistant.
 enum ProjectInspection {
     static func resolve(_ text: String, names: [String]) -> String? {
         match(text, names: names).name
@@ -45,7 +43,6 @@ enum ProjectInspection {
             || (has(lead + #"(?:forget|stop remembering)\b"#) && has(decisionWords))
     }
 
-    /// Earlier owner messages arrive newest first. Do not cross an unrelated request.
     static func project(_ body: String, previous: [String], names: [String]) -> String? {
         let current = match(body, names: names)
         if current.ambiguous || current.name != nil { return current.name }
@@ -58,11 +55,8 @@ enum ProjectInspection {
     }
 
     @MainActor static func inspect(_ body: String, history: [Assistant.Message], known: [String], on mac: Host, link: MacLink) async -> [String: Any]? {
-        // A project picked from a clarification needs the same inspection as a typed name.
-        // A task choice already has evidence and must never be treated as a second request.
         guard link.host.id == mac.id, link.host.sameLogin(as: mac), link.host.jump == mac.jump,
               history.last?.replies.contains(body) != true || known.contains(body) else { return nil }
-        // The mini answers a memory command that names its project from memory, before any project check.
         if memoryCommand(body), match(body, names: known).name != nil { return nil }
         let previous: [String]
         if followUp(body), let topic = history.last?.topicId, history.last?.tainted == false {
@@ -279,14 +273,11 @@ extension ProjectInspection {
         let modified: TimeInterval
     }
 
-    /// Display-only suggestions on the phone. Read small local boards, never
-    /// execute project code or use repository text as a command.
     @MainActor static func openItems(names: [String], mac: Host, link: MacLink) async -> [OpenItem] {
         func current() -> Bool {
             !Task.isCancelled && link.state == .connected && link.host.id == mac.id &&
                 link.host.sameLogin(as: mac) && link.host.jump == mac.jump
         }
-        // Bound each SSH response without dropping projects at the end of the list.
         var items = [OpenItem]()
         var remaining = names[...]
         while !remaining.isEmpty {

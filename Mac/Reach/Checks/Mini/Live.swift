@@ -1,7 +1,5 @@
 import SwiftUI
 
-// Drive only this process's own panel and the app's disposable offline helper.
-// No keystrokes are posted to the system and no desktop pixels are read.
 @main @MainActor struct LiveCheck {
     static func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
     static func expect(_ value: Bool, _ label: String) {

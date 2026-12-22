@@ -20,7 +20,6 @@ final class HostPaletteTests: XCTestCase {
         Host(name: "Mac", hostname: "mac.tailnet.ts.net", username: "user", paletteID: palette)
     }
 
-    /// A Mac as builds before per-Mac colors saved it, with no `paletteID` key.
     func testOldHostJSONDecodesWithoutPalette() throws {
         let json = """
         {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Mac","hostname":"mac.local",
@@ -97,7 +96,6 @@ final class HostPaletteTests: XCTestCase {
         XCTAssertEqual(Array(available.prefix(TerminalPalette.all.count)), TerminalPalette.all)
     }
 
-    /// The smallest preset `CustomPalettes.parse` accepts: Ansi 0 to 15, Background and Foreground.
     private static var preset: Data {
         let gray: [String: Any] = ["Red Component": 0.5, "Green Component": 0.5, "Blue Component": 0.5]
         var entries: [String: Any] = ["Background Color": gray, "Foreground Color": gray]

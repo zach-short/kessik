@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// One chat with the assistant. The reply is made on the Mac by the local model; the app sends the
-/// message, then asks for new messages until the turn ends. Dictation works from the keyboard's mic.
 struct ChatView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -14,15 +12,10 @@ struct ChatView: View {
     @Environment(\.openAgentTarget) private var openTarget
     @AppStorage(SettingsKey.assistantUser) private var user = "agent"
     @AppStorage(SettingsKey.remoteEnabled) private var remoteEnabled = false
-    /// Item 195: Approve starts the job through the bridge. Off by default.
     @AppStorage(SettingsKey.bridgeStart) private var bridgeStart = SettingsKey.bridgeStartDefault
     let target: ChatTarget
-    /// The shell owns navigation and the composer for the primary conversation.
     let root: Bool
-    /// True for an earlier chat pushed from the drawer's Earlier chats (item 127): read only, with
-    /// no chat box, a line that says so and a way to Everything. A send to it is never tried.
     let earlier: Bool
-    /// True while a delete of this chat runs; sends to it bounce.
     @State private var closing = false
     @State var convID: Int?
     @State private var messages: [Assistant.Message] = []
@@ -36,18 +29,13 @@ struct ChatView: View {
     @State private var busyCard: Int?
     @State private var checkingUsage: Int?
     @State private var launch: SessionLaunch?
-    /// The job whose activity sheet is open. A tap on a job card opens this, never the terminal.
     @State private var activity: JobActivityTarget?
     @State private var taskDiscussion: TaskDiscussion?
-    /// The terminal the sheet's link asked for; it opens once the sheet is gone.
     @State private var pendingLaunch: SessionLaunch?
-    /// The data of the cards that replies name. Fetched with read verbs, never through the model.
     @State private var cards = ChatCardFeed()
     @State private var showHealth = false
-    /// Jobs supply the latest state for each task and any unanswered questions from other chats.
     @State private var jobs: [Assistant.Job] = []
     @State private var reports: [Int: ChatTaskWatch.Report] = [:]
-    /// Item 191: redraws the git check words when a result is stored, and the job whose review the hold stopped.
     @State private var gitRevision = 0
     @State private var gitHeld: Int?
     @State private var updatesPaused = false
@@ -64,48 +52,30 @@ struct ChatView: View {
         taskLookup?.items(messages: messages, jobs: jobs, waiting: root ? needsInput : []) ?? []
     }
     @State private var closeChoices: [ChatTaskClose] = []
-    /// Item 161: the tasks that fit a question in the owner's own words, and that question.
     @State private var looseChoices: [TaskItem] = []
     @State private var looseQuestion: TaskDiscussion.Question?
-    /// The jobs behind `looseChoices`, as offered. A tap opens one only if a fresh read agrees.
     @State private var looseJobs: [Assistant.Job] = []
-    /// Item 166: the last reply, stamped with the account that read it. Its suggestions draw only
-    /// under that account, and a tap confirms the target again with a fresh read.
     @State private var suggestionStamp: SuggestionStamp?
-    /// The account the jobs were last read under, so a task suggestion waits for a real read.
     @State private var jobsAccount: AssistantListAccount?
-    /// The drafts read for a draft suggestion, with the account they came from.
     @State private var suggestionDrafts: SuggestionDrafts?
     @State private var openingSuggestion: ChatSuggestionDestination?
-    /// The task lines a lookup or a loose question put under the chat.
     private var shownMatches: [TaskItem] { looseChoices.isEmpty ? (taskLookup == nil ? [] : taskMatches) : looseChoices }
-    /// The task this chat discussed last. "Did it pass?" means this task.
     @State private var lastAsked: Int?
     @State private var closeAccount: AssistantListAccount?
     @State private var closeNotice: String?
-    /// Item 171: the line after a cancelled board request. Nothing was sent.
     @State private var boardNote: String?
     @State private var processingClose = false
     private var questionAccount: AssistantListAccount { AssistantListAccount(store.activeMac, user) }
     private var questionKey: WaitingQuestions.Key { .init(root ? jobs : [], questionAccount, questionRead) }
-    /// The task whose thread is open over the chat.
     @State private var thread: TaskThreadTarget?
-    /// The Kessik Desk task opened from a compact task line in Chat.
     @State private var openedDesk: DeskTaskSession?
-    /// Item 128: the answer target over the chat box, saved per Mac and login.
     @State private var answerState = AnswerPillState()
-    /// The account `answerState` was loaded for. It is shown and changed only under that account,
-    /// after a job list and a pane read for it came back.
     @State private var answerAccount: AssistantListAccount?
     @State private var answering = false
     @State private var answerReceipt: AnswerReceipt?
-    /// Review B1: whether the owner typed while the pill could not be seen.
     @State private var answerVisibility = AnswerVisibility()
-    /// Item 196: the bridge jobs with an open request in the last `pending` read, for this account only.
     @State private var bridgeAsks: (account: AssistantListAccount, jobs: Set<Int>)?
-    /// Item 196: the question card, opened only by the owner's tap on Answer.
     @State private var questionCard: QuestionCardTarget?
-    /// True once this chat's messages came back (a new chat has none to wait for).
     @State private var loaded: Bool
     @State private var delivery = ChatDelivery()
     @Environment(\.chatVisible) private var chatVisible
@@ -113,19 +83,13 @@ struct ChatView: View {
         chatVisible && scenePhase == .active && !closing &&
             (!root || (target.instance == chats.state.shown.instance && chats.state.path.isEmpty))
     }
-    /// The cursor of the next older page, or nil when no older message is left (item 127).
     @State private var older: Int?
     @State private var loadingOlder = false
-    /// True a moment after the first page is on screen and scrolled to its end, so the top row
-    /// does not load an older page before the person scrolls up.
     @State private var pageReady = false
     /// False once the mini refused a paged request (a mini older than home-server item 218): the
     /// chat then reads every message, as before.
     @State private var paged = true
-    /// What the mini said about this chat: true for an earlier chat or a channel.
     @State private var replyReadOnly: Bool?
-    /// The summary records of this chat, newest first, without text (item 129). Read again after
-    /// each reply, because a running record moves.
     @State private var compactions: [Assistant.Compaction] = []
     @State private var showCompaction = false
     @Environment(\.dismiss) private var dismiss
@@ -138,13 +102,10 @@ struct ChatView: View {
         _loaded = State(initialValue: target.convID == nil)
     }
 
-    /// The starter shows only in an empty chat. An old chat shows nothing until its messages
-    /// came, so a chip never sends into it by mistake.
     static func showsStarter(isEmpty: Bool, thinking: Bool, convID: Int?, loaded: Bool) -> Bool {
         isEmpty && !thinking && (convID == nil || loaded)
     }
 
-    /// An earlier chat, or a chat the mini calls read only, takes no send and shows no chat box.
     static func isReadOnly(earlier: Bool, replyReadOnly: Bool?) -> Bool {
         earlier || replyReadOnly == true
     }
@@ -153,33 +114,22 @@ struct ChatView: View {
 
     @Environment(\.shellComposerTop) private var composerTop
     @State private var scrollBottom: CGFloat = 0
-    /// True while the owner reads the end of the chat. Only the owner's own scroll changes it, so a
-    /// move of the chat box (the keyboard, a taller box) never counts as leaving the end.
     @State private var atEnd = true
 
-    /// Within this many points of the end, the chat counts as read to the end.
     static let endSlack: CGFloat = 60
 
-    /// The points from the bottom of the visible list to the end of the chat, its bottom margin
-    /// included.
     static func distanceToEnd(offset: CGFloat, container: CGFloat, content: CGFloat, bottom: CGFloat) -> CGFloat {
         content + bottom - (offset + container)
     }
 
-    /// How far the chat box reaches up into the list: zero when the list already ends above it.
     private var boxOverlap: CGFloat {
         guard let composerTop, !readOnly else { return 0 }
         return max(0, scrollBottom - composerTop)
     }
 
-    // While the first page settles, let the scroll view follow its bottom edge through
-    // changes in lazy row heights and the composer inset. Short chats keep their top origin.
     private var openingPage: Bool { older != nil && !pageReady }
 
     var body: some View {
-        // The chain is split into typed parts: the compiler of Xcode 26.6 could not type-check it as
-        // one expression ("unable to type-check this expression in reasonable time"). Same modifiers,
-        // same order.
         ScrollViewReader { proxy in
             let list = chatScroll(proxy)
             let following = followsEnd(list, proxy)
@@ -191,7 +141,6 @@ struct ChatView: View {
                                    workerUpdate: discussion.selection.workerUpdate)
                     .environment(\.channelAccent, profiles.profile(discussion.repo).accent)
             }
-            // A task line opens its thread over the chat. The thread starts, approves and answers nothing.
             .fullScreenCover(item: $thread) { target in
                 TaskThreadView(target: target)
             }
@@ -219,9 +168,6 @@ struct ChatView: View {
             answerState = AnswerPillState.load(questionAccount)
             answerAccount = questionAccount
         }
-        // The shell's floating buttons sit over the top of the page, so the system navigation bar
-        // (title and back chevron) would draw under them. It is hidden; the title is drawn in the
-        // page below the buttons, and the edge swipe on a pushed page goes back (item 84).
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if readOnly { earlierFooter }
@@ -269,17 +215,14 @@ struct ChatView: View {
                 chats.noteSeen(conv: convID, mac: target.mac)
             }
         }
-        // The drawer marks a chat whose reply is being written.
         .onChange(of: thinking) { _, now in
             guard let convID else { return }
             chats.setWriting(convID, now)
-            // A reply that ends on screen is read.
             if !now { chats.noteSeen(conv: convID, mac: target.mac) }
         }
         .onChange(of: outbox.pending) { _, _ in
             Task { await sendPending() }
         }
-        // The empty root takes Everything's id once the mini names it, and reads it (item 127).
         .onChange(of: chats.state.shown) { _, now in
             guard root, convID == nil, !thinking, now.instance == target.instance, let id = now.convID else { return }
             convID = id
@@ -325,7 +268,6 @@ struct ChatView: View {
         }
     }
 
-    /// The list of messages, its scroll settings and its end tracking.
     private func chatScroll(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -339,7 +281,6 @@ struct ChatView: View {
                         Notice(Self.noMacLine, icon: "desktopcomputer", tone: .info,
                                actionTitle: "Open Settings") { showTab(.settings) }
                     }
-                    // Reserve the loader row immediately. Inserting it later moves the last message.
                     if older != nil {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -378,8 +319,6 @@ struct ChatView: View {
                 }
                 if thinking { TypingBubble(label: delivery.status).id("typing") }
                 if let error { Notice.failure(error) }
-                // A physical end target includes the full composer clearance, even when
-                // the newest message sits in the measured page or has reply buttons.
                 Color.clear.frame(height: boxOverlap + Theme.Space.xs + (shownPill == nil ? 0 : 52))
                     .accessibilityHidden(true).id("chat-end")
             }
@@ -388,13 +327,10 @@ struct ChatView: View {
         }
         .defaultScrollAnchor(openingPage ? .bottom : nil)
         .scrollDismissesKeyboard(.interactively)
-        // The chat box floats over the page. If the stack did not give the list the room under
-        // the box, the list takes it here, so the newest message ends above the box (item 124).
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("KessikPage")).maxY } action: { scrollBottom = $0 }
         .modifier(ChatEndTracker(atEnd: $atEnd))
     }
 
-    /// What follows the chat to its end and refreshes it.
     private func followsEnd(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
         content
             .onChange(of: atEnd || readOnly) { _, hideJump in
@@ -403,12 +339,7 @@ struct ChatView: View {
             .onChange(of: outbox.jumpRevision) {
                 if root && !readOnly { scrollDown(proxy, from: "jumpRevision") }
             }
-            // A move of the box keeps the newest message above it only for an owner at the end.
-            // Elsewhere it keeps the place: a flick that hides the keyboard moved the box, and the
-            // chat jumped to its end from anywhere (owner, 2026-12-11).
             .onChange(of: boxOverlap) { if chatVisible && atEnd { scrollDown(proxy, from: "boxOverlap") } }
-            // An explicit tap returns to the latest reply. The keyboard can shrink both
-            // the scroll view and the composer by the same amount, leaving overlap unchanged.
             .onChange(of: outbox.focused) { _, focused in
                 if focused && root && !readOnly { scrollDown(proxy, from: "focused") }
             }
@@ -431,10 +362,8 @@ struct ChatView: View {
             }
     }
 
-    /// What scrolls or resets when the chat changes.
     private func scrollsOnChange(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
         content
-            // Only a new last message scrolls down; an older page above keeps the place.
             .onChange(of: messages.last?.id) { old, _ in
                 taskLookup = nil
                 looseChoices = []
@@ -461,17 +390,12 @@ struct ChatView: View {
             }
     }
 
-    /// The line at the top of the Chat tab while no Mac is chosen.
     static let noMacLine = "Add your Mac in Settings to chat with the assistant."
 
-    /// Nothing at the root: Everything has no title, no menu and no pen (item 127); the shell's
-    /// floating buttons are its only controls. An earlier chat has a way back, its title and the
-    /// More menu with Delete, in the page under the shell's buttons.
     @ViewBuilder
     private var header: some View {
         if !root {
             HStack(spacing: Theme.Space.xs) {
-                // A hidden system bar can lose the edge swipe, so the way back is also a button.
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
                         .font(.appBody.weight(.semibold))
@@ -507,7 +431,6 @@ struct ChatView: View {
         }
     }
 
-    /// In place of the chat box on an earlier chat: one short line and the way to Everything.
     private var earlierFooter: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Theme.Space.m) { earlierLine; Spacer(minLength: 0); goToEverything }
@@ -544,7 +467,6 @@ struct ChatView: View {
 
     // MARK: Rows
 
-    /// True while a Debug launch argument fills the chat with synthetic tasks for screenshots.
     private static var sampleMode: Bool {
         #if DEBUG
         TaskSamples.any
@@ -553,13 +475,10 @@ struct ChatView: View {
         #endif
     }
 
-    /// The jobs that ask the owner something, newest first, as tasks. A job that only finished its
-    /// turn is not one of them.
     private var needsInput: [TaskItem] {
         let asking = bridgeWaitingIDs
         return jobs.filter { $0.archivedAt == nil }.compactMap(TaskItem.init(job:)).map { waiting.applying($0, account: questionAccount) }
             .map { item in
-                // Item 196: a bridge job with an open request waits for the owner, whatever its status says.
                 guard let id = item.jobID, asking.contains(id) else { return item }
                 var asked = item
                 asked.look = TaskLook(state: .needsInput)
@@ -570,14 +489,11 @@ struct ChatView: View {
 
     // MARK: Answer target (item 128)
 
-    /// The jobs whose plain question this chat may answer now, newest first: item 113's pane path. A bridge job
-    /// (item 196) is answered on its question card, so it never takes the pill.
     private var answerableJobs: [Assistant.Job] {
         let bridge = bridgeJobIDs
         return paneAnswerableJobs.filter { !bridge.contains($0.id) }
     }
 
-    /// Item 128's answerable jobs, bridge jobs included: a plain question read from the pane.
     private var paneAnswerableJobs: [Assistant.Job] {
         guard root, !readOnly else { return [] }
         let account = questionAccount
@@ -586,21 +502,17 @@ struct ChatView: View {
         }
     }
 
-    /// Item 196: the live jobs this phone started through the bridge (item 195 noted their clone), on this
-    /// chat's Mac and login. Every other job keeps item 113's pane path.
     private var bridgeJobIDs: Set<Int> {
         guard root, !readOnly, jobsAccount == questionAccount, let checks = gitChecks() else { return [] }
         return Set(jobs.filter { $0.archivedAt == nil && !JobGitCheck.ended($0) && checks.record(job: $0.id, path: $0.path)?.clone != nil }
             .map(\.id))
     }
 
-    /// Item 196: the bridge jobs with an open request, from the last `pending` read for this account.
     private var bridgeWaitingIDs: Set<Int> {
         guard let bridgeAsks, bridgeAsks.account == questionAccount else { return [] }
         return bridgeAsks.jobs.intersection(bridgeJobIDs)
     }
 
-    /// Item 196: what restarts the `pending` read: the account, the live bridge jobs, a pull to refresh, the link.
     private var bridgeReadKey: BridgeReadKey {
         BridgeReadKey(account: questionAccount, jobs: bridgeJobIDs.sorted(), revision: questionRead,
                       connected: link.state == .connected)
@@ -630,8 +542,6 @@ struct ChatView: View {
         }
     }
 
-    /// True once this account's pill state, jobs and pane questions are all in. Until then no pill
-    /// shows, and no send is routed by one.
     private var answerReady: Bool {
         root && !readOnly && answerAccount == questionAccount && jobsAccount == questionAccount
             && waiting.key?.account == questionAccount
@@ -655,20 +565,16 @@ struct ChatView: View {
     }
     private var pillLive: Bool { answerState.live(answerableJobs) }
 
-    /// While the owner composes, the pill does not change (`AnswerPillState.refresh`).
     private var composing: Bool {
         !outbox.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || outbox.pending != nil || answering
     }
 
-    /// What changes the pill: the answerable jobs in their waits, readiness and composing.
     private var answerSignature: [String] {
         answerableJobs.map { "\($0.id)@\($0.updatedAt)" }
             + ["ready:\(answerReady)", "composing:\(composing)", "top:\(answerOnTop)",
                "pill:\(answerState.pill.map { "\($0.job)@\($0.updatedAt)" } ?? "")"]
     }
 
-    /// The jobs that offer Answer on their line: answerable, and not the pill's job while live. Item 196: a
-    /// bridge job with an open request, or with a plain question read from its pane, offers Answer too.
     private var answerOffers: Set<Int> {
         guard answerReady else { return [] }
         let pillJob = pillLive ? shownPill?.job : nil
@@ -689,7 +595,6 @@ struct ChatView: View {
         switch AnswerTapRoute.at(id, bridgeJobs: bridgeJobIDs, bridgeWaiting: bridgeWaitingIDs,
                                  paneAnswerable: Set(pane.map(\.id))) {
         case .card(let job):
-            // Item 196: the bridge job's question card, read fresh from `pending` when it opens.
             guard gitReach == .ready, let found = jobs.first(where: { $0.id == job }) else { return }
             let plain = pane.contains(where: { $0.id == job })
                 ? TaskItem(job: found).map { waiting.applying($0, account: questionAccount) }?.question?.title : nil
@@ -713,7 +618,6 @@ struct ChatView: View {
 
     private var isDeskHost: Bool { store.activeMac?.isDesk == true }
 
-    /// Active Desk tasks and decisions that need the person, shown as compact Quiet task lines in Chat.
     private var deskChatItems: [TaskItem] {
         guard root, isDeskHost, let desk, let mac = store.activeMac, desk.hostID == mac.id else { return [] }
         return DeskTaskSelection.chatItems(tasks: desk.tasks, projects: desk.projects, readAt: desk.tasksReadAt)
@@ -727,11 +631,8 @@ struct ChatView: View {
         openedDesk = desk.session(for: task, on: mac, link: link)
     }
 
-    /// Explicit lookups show every match. Otherwise the original turn owns its
-    /// question, even when the owner has moved on to a different subject.
     @ViewBuilder private var outstandingTasks: some View {
         if !looseChoices.isEmpty {
-            // Each line shows its project and worker number, so the owner can tell them apart.
             Bubble(text: "Which task do you mean?", mine: false)
             TaskLineList(items: looseChoices) { item in Task { await chooseLoose(item) } }
         } else if let lookup = taskLookup {
@@ -754,7 +655,6 @@ struct ChatView: View {
         }
     }
 
-    /// A row, and under it the compaction marker when the newest summary ends in this row (item 129).
     @ViewBuilder
     private func markedRow(_ item: TaskChatRow, rows: [TaskChatRow]) -> some View {
         if CompactionMarker.markedRows(records: compactions, openTopicClean: CompactionMarker.openTopicClean(messages),
@@ -768,7 +668,6 @@ struct ChatView: View {
         }
     }
 
-    /// The one quiet divider: a line of small tertiary text that opens the read-only sheet.
     private var compactionMarker: some View {
         Button { showCompaction = true } label: {
             HStack(spacing: Theme.Space.s) {
@@ -790,8 +689,6 @@ struct ChatView: View {
         .accessibilityIdentifier("compaction-marker")
     }
 
-    /// Read the records again when the chat, its newest message or the turn's state changes: a
-    /// running record moves after each reply.
     private var compactionKey: String { "\(convID ?? 0)/\(messages.last?.id ?? 0)/\(thinking)/\(loaded)" }
 
     private func loadCompactions() async {
@@ -821,8 +718,6 @@ struct ChatView: View {
                                         "compaction", [id]).compaction.text ?? ""
     }
 
-    /// One row of the chat: a message, or a run of cards past approval drawn as task lines. A
-    /// proposed card and a rejected card keep the full card (`row`).
     @ViewBuilder
     private func chatRow(_ item: TaskChatRow) -> some View {
         switch item {
@@ -845,8 +740,6 @@ struct ChatView: View {
                 var live = waiting.applying(item, account: questionAccount)
                 if let report = reports[card.id], report.job == job { live.workerUpdate = report.text }
                 guard live.question == nil, let job, let mac = store.activeMac, mac.id == target.mac else { return ChatTaskLine.plain(live) }
-                // Items 191 and 194: a held job is not done until the owner has looked at its git check, and the line
-                // says what the Tasks tab says.
                 let gated = JobGitCheck(mac: mac, user: user).reporting(TaskRules(mac: mac, user: user).reporting(live, job: job), job: job)
                 return ChatTaskLine.shape(gated, job: job, rules: TaskRules(mac: mac, user: user), reach: gitReach)
             }
@@ -865,7 +758,6 @@ struct ChatView: View {
                 }
             }
         case .started(let list):
-            // A job whose card already draws as a task line is not listed twice.
             let carded = Set(messages.compactMap { TaskChatRow.isTaskLine($0) ? $0.card?.id : nil })
             let refs = list.flatMap { $0.taskNotice?.refs ?? [] }.filter { !carded.contains($0.job) }
             let lines = refs.compactMap(noticeItem).map(heldShape)
@@ -875,7 +767,6 @@ struct ChatView: View {
             ForEach(lines.compactMap { line in jobs.first { $0.id == line.item.jobID } }) { job in
                 gitNote(job)
             }
-            // A started task the phone's list does not hold (archived or not read yet) is a plain line.
             ForEach(refs.filter { noticeItem($0) == nil }, id: \.job) { ref in
                 Label("Started: \(TaskLook.title(ref.title))", systemImage: "bubble.left")
                     .font(.appFootnote).foregroundStyle(Theme.textSecondary)
@@ -892,15 +783,12 @@ struct ChatView: View {
         }
     }
 
-    /// Item 194: a task line from a notice, shaped the way a card's line is.
     private func heldShape(_ item: TaskItem) -> ChatTaskLine.Line {
         guard item.question == nil, let mac = store.activeMac, mac.id == target.mac,
               let job = jobs.first(where: { $0.id == item.jobID }) else { return ChatTaskLine.plain(item) }
         return ChatTaskLine.shape(item, job: job, rules: TaskRules(mac: mac, user: user), reach: gitReach)
     }
 
-    /// Item 194: the lines of a run. A held job's line says "Look at the git check" (`GitHold.word`), like the Tasks
-    /// tab; the rest draw as before, with item 128's Answer.
     @ViewBuilder
     private func taskLines(_ lines: [ChatTaskLine.Line]) -> some View {
         ForEach(Array(ChatTaskLine.runs(lines).enumerated()), id: \.offset) { _, run in
@@ -918,7 +806,6 @@ struct ChatView: View {
         }
     }
 
-    /// The live task a notice names: the job now in the phone's list, with its read question.
     private func noticeItem(_ ref: TaskNoticeRef) -> TaskItem? {
         guard let job = jobs.first(where: { $0.id == ref.job }), job.archivedAt == nil,
               let item = TaskItem(job: job) else { return nil }
@@ -959,7 +846,6 @@ struct ChatView: View {
                             },
                             onReject: { Task { await reject(card) } },
                             onOpen: { openActivity(card) })
-            // A tap on the card opens the job's activity. The buttons inside keep their own taps.
             .contentShape(Rectangle())
             .onTapGesture { openActivity(card) }
             if checkingUsage == card.id {
@@ -999,7 +885,6 @@ struct ChatView: View {
                 }
                 if let kind = message.cardKind {
                     ChatCardView(kind: kind, feed: cards, fetch: fetchCard, openHealth: { showHealth = true })
-                    // A list card from a proposed place keeps the model's reason line.
                     if message.view?.kind == nil, let reason = message.proposal?.reason {
                         Text(verbatim: reason)
                             .font(.appFootnote)
@@ -1008,7 +893,6 @@ struct ChatView: View {
                             .padding(.horizontal, Theme.Space.l)
                     }
                 } else if let card = message.appCard(remote: remoteEnabled) {
-                    // A place the reply proposes (item 105). Only the owner's tap opens it.
                     AppCardView(card: card,
                                 newerMessageExists: ChatCardRules.newerMessageExists(cardMessageID: message.id,
                                                                                     topicMessageIDs: messages.map(\.id)),
@@ -1020,15 +904,12 @@ struct ChatView: View {
 
     // MARK: Suggestions (item 166)
 
-    /// The last reply's suggestions draw only under the account that read it, with nothing else
-    /// waiting: no reply on its way, no pending send, no board answer and no read-only chat.
     private func suggestionsLive(for message: Assistant.Message) -> Bool {
         message.id == messages.last?.id && message.role == "assistant" && !readOnly && !thinking && !closing
             && outbox.pending == nil && boardAdvice == nil && target.mac == questionAccount.id
             && suggestionStamp == SuggestionStamp(message: message.id, account: questionAccount)
     }
 
-    /// What the phone has read under the account on screen. A list read under another account is nil.
     private var suggestionContext: ChatSuggestionContext {
         let account = questionAccount
         return ChatSuggestionContext(
@@ -1038,8 +919,6 @@ struct ChatView: View {
             drafts: suggestionDrafts?.account == account ? suggestionDrafts?.list : nil)
     }
 
-    /// A button for each verified target, a plain line for a target that is gone, nothing for advice
-    /// the phone cannot open.
     @ViewBuilder
     private func suggestionRows(_ message: Assistant.Message) -> some View {
         let states = ChatSuggestion.states(for: message, in: suggestionContext)
@@ -1073,7 +952,6 @@ struct ChatView: View {
         suggestionStamp = SuggestionStamp(message: last.id, account: questionAccount)
     }
 
-    /// Reads the drafts for a reply that names them, under the reply's account.
     private func readSuggestionDrafts() async {
         guard let stamp = suggestionStamp, let last = messages.last, last.id == stamp.message,
               ChatSuggestion.find(in: last).contains(where: \.needsDrafts),
@@ -1093,8 +971,6 @@ struct ChatView: View {
     }
 
     #if DEBUG
-    /// Debug sample mode only (row 185): a fixture with suggestion reads counts its jobs as read under
-    /// the account on screen and lists its projects, so a suggestion is checked as after live reads.
     private func takeSampleSuggestionReads() {
         guard let reads = TaskSamples.fixture?.suggestionReads else { return }
         jobsAccount = questionAccount
@@ -1103,8 +979,6 @@ struct ChatView: View {
     }
     #endif
 
-    /// One deliberate tap on a suggestion. It only opens a page: a fresh read under the same account
-    /// must still give the same target, and nothing is approved, sent or changed.
     private func openSuggestion(_ offer: ChatSuggestionOffer) async {
         guard openingSuggestion == nil, !processingClose, !readOnly, !closing, !thinking, outbox.pending == nil,
               thread == nil, activity == nil, taskDiscussion == nil else { return }
@@ -1152,8 +1026,6 @@ struct ChatView: View {
     private static let samples = ["When was my last oil change?", "What is on my calendar tomorrow?",
                                   "Show the Kessik board", "Task in kessik: Improve the settings search and test it."]
 
-    /// The empty chat shows only prompts that put chat text in the box. The place tiles of the
-    /// old starter are gone: those places are in the drawer (item 110).
     private var starter: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             SectionLabel("Try asking")
@@ -1180,14 +1052,10 @@ struct ChatView: View {
         .padding(.top, Theme.Space.s)
     }
 
-    /// Sends what the shell's chat box aimed at this screen. While a reply is coming, the text
-    /// goes back into the box with a short line, so nothing is lost.
     private func sendPending() async {
-        // Item 128: the target is the pill on screen at the press, read before anything else.
         let press = AnswerPress.at(pill: shownPill, shownLive: pillLive, fromComposer: outbox.pending?.fromComposer == true,
                                    root: root, onTop: answerOnTop, visibility: answerVisibility)
         guard let pending = outbox.pending, let body = outbox.take(for: target.instance) else { return }
-        // An earlier chat never tries a send; the text goes back into the box.
         if readOnly {
             outbox.restore(body, notice: ChatOutbox.earlierLine)
             return
@@ -1222,7 +1090,6 @@ struct ChatView: View {
             await prepareTasks(nil, named: request, question: question)
             return
         }
-        // A short reply about the list on screen is read against that list as the owner saw it.
         if pending.fromComposer, let shown = boardAdvice, let turn = shown.turn(body, names: boardNames) {
             await followBoard(turn, shown: shown, said: body)
             return
@@ -1266,7 +1133,6 @@ struct ChatView: View {
                 }
             }
         }
-        // The board read last breaks a tie between loose matches when no task was discussed since.
         let boardRead = boardProject
         boardAdvice = nil
         boardProject = nil
@@ -1278,13 +1144,11 @@ struct ChatView: View {
             await prepareTasks(nil)
             return
         }
-        // A question about a task in loose words opens that task's discussion, never the worker.
         if LooseTaskRoute.of(body, root: root, fromComposer: pending.fromComposer, jobs: jobs, messages: messages,
                              lastAsked: lastAsked, boardRead: boardRead) != .chat,
            let question = TaskDiscussion.Question(body, id: pending.id) {
             if await askLoose(body, question: question, boardRead: boardRead) { return }
         }
-        // A turn about something else ends the subject, so a later "it" names no old task.
         lastAsked = nil
         await send(body, id: pending.id, fromComposer: pending.fromComposer)
     }
@@ -1293,13 +1157,11 @@ struct ChatView: View {
         Self.sampleMode || chats.repoAccount == questionAccount ? chats.repos : []
     }
 
-    /// A tapped row from the list on screen. A later "the other one" means the row not tapped.
     private func showBoardRow(_ request: BoardRequest) {
         boardAdvice?.picked = request.number
         boardRequest = request
     }
 
-    /// Item 171: a correction opens a page, reads a board or drops the list. It never sends or starts work.
     private func followBoard(_ turn: BoardTurn, shown: BoardAdvice, said: String) async {
         switch turn {
         case .pick(let row):
@@ -1320,7 +1182,6 @@ struct ChatView: View {
     private func answerBoard(_ request: BoardRequest, question: String, listing: Bool, said: String? = nil) async {
         let source = questionAccount
         let last = messages.last?.id
-        // Projects answered earlier in this subject let "the other project" name one of them.
         let shown = boardAdvice
         boardAdvice = nil
         boardProject = nil
@@ -1332,7 +1193,6 @@ struct ChatView: View {
         guard !Task.isCancelled, source == questionAccount, !closing, !readOnly,
               target.instance == chats.state.shown.instance, last == messages.last?.id else { return }
         guard let board else {
-            // The board page explains the failure and can retry without sending a chat message.
             boardRequest = request
             return
         }
@@ -1373,7 +1233,6 @@ struct ChatView: View {
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
-    /// Reads the jobs again before a task is chosen. Nil when the read failed or the chat moved on.
     private func freshJobs(account: AssistantListAccount, last: Int?) async -> [Assistant.Job]? {
         error = nil
         if Self.sampleMode { return jobs }
@@ -1397,8 +1256,6 @@ struct ChatView: View {
         }
     }
 
-    /// Opens the separate discussion for one verified job. The question goes to `task-ask`
-    /// only; nothing reaches the worker.
     private func openDiscussion(_ job: Assistant.Job, question: TaskDiscussion.Question,
                                 account: AssistantListAccount, last: Int?) {
         guard root, canRead, !Task.isCancelled, account == questionAccount,
@@ -1419,7 +1276,6 @@ struct ChatView: View {
                                         opening: question, sourceJob: job)
     }
 
-    /// Item 161. Returns false when the fresh jobs no longer fit, so the text goes to Chat.
     private func askLoose(_ body: String, question: TaskDiscussion.Question, boardRead: String?) async -> Bool {
         let account = questionAccount
         let last = messages.last?.id
@@ -1427,7 +1283,6 @@ struct ChatView: View {
         defer { processingClose = false }
         guard let snapshot = await freshJobs(account: account, last: last) else { return true }
         guard !readOnly, !closing else { return true }
-        // The route has no worker case: a lookup opens task-ask, offers a choice or stays in Chat.
         switch LooseTaskRoute.of(body, root: root, fromComposer: true, jobs: snapshot, messages: messages,
                                  lastAsked: lastAsked, boardRead: boardRead) {
         case .taskAsk(let job):
@@ -1442,8 +1297,6 @@ struct ChatView: View {
         return true
     }
 
-    /// The owner picked one of the fitting tasks. Read the jobs again, as a single match does,
-    /// and open the task only if it is still the same current task.
     private func chooseLoose(_ item: TaskItem) async {
         guard !processingClose else { return }
         let account = questionAccount
@@ -1513,7 +1366,6 @@ struct ChatView: View {
         closeAccount = account
         closeChoices = ChatTaskClose.choices(messages: messages, jobs: jobs)
         if closeChoices.isEmpty, root, !messages.contains(where: { $0.card != nil }) {
-            // A waiting question can be the only task displayed in Everything.
             let waitingIDs = Set(needsInput.compactMap(\.jobID))
             closeChoices = jobs.filter { waitingIDs.contains($0.id) }.compactMap(ChatTaskClose.init)
         }
@@ -1653,7 +1505,6 @@ struct ChatView: View {
         if !Self.sampleMode { checkGit(fresh) }
     }
 
-    /// Item 191: the read-only git check for each job end, from the chat's job read as from Shell's poll.
     private func checkGit(_ fresh: [Assistant.Job]) {
         JobGitCheck.poll(fresh, mac: store.activeMac, chatMac: target.mac, user: user, link: link) {
             chats.reviewRevision += 1
@@ -1665,8 +1516,6 @@ struct ChatView: View {
                           connected: link.state == .connected)
     }
 
-    /// Item 191, fix round 1: the one gate for every chat entry that opens a job's thread, discussion or activity.
-    /// A held job opens nothing; its warning shows at the end of the chat with "I have looked".
     private func reviewOpens(_ job: Assistant.Job?) -> Bool {
         guard let held = JobGitCheck.heldJob(job, checks: gitChecks()) else { return true }
         gitHeld = held
@@ -1674,14 +1523,11 @@ struct ChatView: View {
         return false
     }
 
-    /// Item 191: the stored git check for this chat's Mac and login. Nil for another Mac's chat.
     private func gitChecks(_ mac: Host? = nil) -> JobGitCheck? {
         guard let mac = mac ?? store.activeMac, mac.id == target.mac else { return nil }
         return JobGitCheck(mac: mac, user: user)
     }
 
-    /// The check's words under a job's task line: plain text, never Markdown, shown on this phone only. While the
-    /// hold is on, the line's review waits for "I have looked".
     @ViewBuilder
     private func gitNote(_ job: Assistant.Job?) -> some View {
         let _ = gitRevision
@@ -1734,8 +1580,6 @@ struct ChatView: View {
         if cards.entry(.jobs).data != data { cards.set(.jobs, data) }
     }
 
-    /// Pull to refresh: new messages (unless a reply is coming, which polls already) and every
-    /// card on screen.
     private func refresh() async {
         let kinds = ChatCardKind.allCases.filter { kind in messages.contains { $0.cardKind == kind } }
         await cards.reload(kinds, using: fetchCard)
@@ -1743,7 +1587,6 @@ struct ChatView: View {
         await loadJobs()
     }
 
-    /// The data of one card, from its read verb. Nil when no Mac is chosen.
     private func fetchCard(_ kind: ChatCardKind) async throws -> ChatCardData? {
         guard let mac = store.activeMac else { return nil }
         switch kind {
@@ -1762,8 +1605,6 @@ struct ChatView: View {
         }
     }
 
-    /// A job's place card: reads the jobs and opens that job's activity sheet, which holds the link
-    /// to its terminal. Nothing is typed.
     private func openJob(_ id: Int) async throws {
         guard let mac = store.activeMac else { throw AssistantRequest.BadArgument() }
         let jobs = try await assistant.call(AssistantReply.Jobs.self, to: mac, user: user, "jobs").jobs
@@ -1772,7 +1613,6 @@ struct ChatView: View {
         activity = JobActivityTarget(job: job)
     }
 
-    /// Read the transcript independently of job and card lookups.
     private func load(includeJobs: Bool = true) async {
         #if DEBUG
         if Self.sampleMode {
@@ -1872,11 +1712,6 @@ struct ChatView: View {
         }
     }
 
-    /// Item 128: a send with the pill. `AnswerRoute.decide` picks the destination from the pill
-    /// as shown and a fresh job list; an answer goes through item 113's checked send to that job's
-    /// pane (its Mac script checks the pane, the Claude Code version and the echo). A refusal or a
-    /// send that typed nothing puts the text back in the box with the reason. Nothing here ever
-    /// sends the text to the chat or to another task.
     private func answer(_ body: String, pill: AnswerPill, shownLive: Bool) async {
         closeNotice = nil
         answerReceipt = nil
@@ -1916,7 +1751,6 @@ struct ChatView: View {
                                           sent: outcome == .sent)
             switch outcome {
             case .notSent, .cleared:
-                // No key reached the job: the owner can try again with the same target.
                 outbox.restore(body, notice: outcome.line)
             case .sent, .textLeft, .notConfirmed:
                 // The text may be in the job: the pill goes, so a second send is a new choice.
@@ -1984,10 +1818,8 @@ struct ChatView: View {
             let sent = try await outbox.deliver(payload, id: id, account: rules.scope, current: current) { verb, data in
                 try await assistant.call(AssistantReply.SentSurface.self, to: mac, user: account, verb, payload: data)
             }
-            // The Mac accepted the send. Leaving this chat must not restore a second copy.
             guard current() else { delivery.endSend(); thinking = false; return }
             delivery.endSend(.init(message: sent.message, turn: sent.turn, text: body))
-            // The mini says which app list it holds; another one (a reset mini) gets the list again.
             let held = sent.surface
             Task {
                 guard sameAccount() else { return }
@@ -2012,7 +1844,6 @@ struct ChatView: View {
             delivery.endSend()
             thinking = false
             guard sameAccount() else { return }
-            // The fixed refusals of an earlier chat or a channel show as they are; the draft stays.
             if let refused = error as? AssistantLink.Refused, outbox.refused(body, message: refused.message) {
                 self.error = ChatOutbox.refusal(refused.message)
                 return
@@ -2022,8 +1853,6 @@ struct ChatView: View {
         }
     }
 
-    /// The newest page of the chat: 150 messages and the cursor of the older ones. A mini older
-    /// than home-server item 218 refuses the page; the chat then reads every message, as before.
     private func readNewest(mac: Host, conv: Int) async throws -> AssistantReply.ConvPage {
         if paged {
             let request = ChatPaging.first(conv: conv)
@@ -2038,8 +1867,6 @@ struct ChatView: View {
         return try await assistant.call(AssistantReply.ConvPage.self, to: mac, user: user, "conv", [conv])
     }
 
-    /// One older page, above the messages on screen. The message that was at the top stays where it
-    /// was, so the place the person reads does not jump.
     private func loadOlder(_ proxy: ScrollViewProxy) async {
         #if DEBUG
         if let page = TaskSamples.fixture?.older, !page.isEmpty {
@@ -2082,12 +1909,10 @@ struct ChatView: View {
             }
         } catch {
             guard !Task.isCancelled, source == questionAccount, self.convID == convID else { return }
-            // The top row stays, so the next scroll to it tries again.
             self.error = describe(error, mac)
         }
     }
 
-    /// Reads the jobs list for the task lines. A failure keeps the lines on the card data.
     private func loadJobs() async {
         let source = questionAccount
         guard let mac = store.activeMac, target.mac == mac.id else { return }
@@ -2129,7 +1954,6 @@ struct ChatView: View {
                 rules.scope == TaskRules(mac: active, user: user).scope && rules.permitsTest(path) &&
                 link.host.id == mac.id && link.host.sameLogin(as: mac) && link.host.jump == mac.jump
         }
-        // Item 195: with bridge starts on, a typed request never signs a start by itself. The card waits for a tap.
         guard !bridgeStart, busyCard == nil, current() else { return }
         busyCard = card.id
         defer { busyCard = nil }
@@ -2139,9 +1963,6 @@ struct ChatView: View {
                       test: (rules, expected))
     }
 
-    /// Approve, then start the job in tmux over the admin login. The assistant's user sends only fields;
-    /// `JobStart` checks them and builds the command here. With bridge starts on (item 195) the bridge starts
-    /// it instead, signed, in its own clone; the choice is read once, at the tap.
     private func approve(_ card: Assistant.Card, edits: [String: Any]?,
                          test: (rules: TaskRules, expected: String)? = nil) async {
         guard let mac = store.activeMac else { return }
@@ -2193,9 +2014,6 @@ struct ChatView: View {
                         throw JobStart.Rejected(reason: "the approved test changed")
                     }
                 }
-                // A manual approval of the unchanged test still gets a verified result.
-                // Item 195: a bridge job works in its clone, so the README digest of the main checkout says
-                // nothing about it, and no README check is kept for it.
                 var expected = throughBridge ? nil : test?.expected
                 if !throughBridge, edits == nil, let message = card.messageId,
                    ReadmeTest.matches(card, message: message, path: job.path), ReadmeTest.matches(job, card: card) {
@@ -2227,8 +2045,6 @@ struct ChatView: View {
         }
     }
 
-    /// The start step (item 195 moved its calls to `JobStart`, unchanged for the tmux path). A bridge refusal throws
-    /// here like any failure: the card gets the bridge's reason and nothing starts in tmux.
     private func start(_ job: Assistant.JobSpec, on mac: Host, testDigest: String?, throughBridge: Bool) async throws {
         let calls = LinkStartCalls(link: link)
         let current = {
@@ -2254,15 +2070,12 @@ struct ChatView: View {
         }
     }
 
-    /// A job card tap opens the activity sheet; the terminal opens only from the link inside it.
     private func openActivity(_ card: Assistant.Card) {
         guard JobActivityTarget.opensSheet(forCardStatus: card.status),
               reviewOpens(jobs.first { ChatTaskWatch.matches($0, card) }) else { return }
         activity = JobActivityTarget(card: card)
     }
 
-    /// The terminal for a job. Reached only when Claude Code asks to trust a new folder (only a
-    /// person can answer that); the sheet's link opens its terminal through `pendingLaunch`.
     private func open(job id: Int) {
         let name = "job-\(id)"
         launch = SessionLaunch(command: Tmux.attachCommand(name), title: name, tmuxName: name)
@@ -2273,7 +2086,6 @@ struct ChatView: View {
         closing = true
         do {
             _ = try await assistant.call(AssistantReply.Empty.self, to: mac, user: user, "delete-conv", [convID])
-            // The chat on screen gives way to a new empty chat; a pushed chat goes back.
             chats.deletedOnScreen(convID, mac: mac.id)
             if !root { dismiss() }
         } catch {
@@ -2287,7 +2099,6 @@ struct ChatView: View {
     }
 }
 
-/// A reply only sends text. Long choices wrap instead of hiding the difference between tasks.
 private struct ChatReplies: View {
     var choices: [String]
     var onTap: (String) -> Void
@@ -2338,8 +2149,6 @@ struct OwnerBubble: ViewModifier {
     }
 }
 
-/// Keep the assistant's answer full width and the owner's message on the right. With a `date`,
-/// the time stays hidden until the owner taps the bubble, and another tap hides it again.
 struct Bubble: View {
     var text: String
     var mine: Bool
@@ -2399,7 +2208,6 @@ struct Bubble: View {
     }
 }
 
-/// Only the active reply animates. Historical messages stay still.
 struct TypingBubble: View {
     let label: String
     @Environment(ChatProfiles.self) private var profiles
@@ -2416,12 +2224,8 @@ struct TypingBubble: View {
     }
 }
 
-/// Keeps `atEnd` for `ChatView`: true while the owner's own scroll rests within
-/// `ChatView.endSlack` of the end of the chat. Before iOS 18 the scroll cannot be read, and
-/// `atEnd` stays true, as before 2026-12-11.
 struct ChatEndTracker: ViewModifier {
     @Binding var atEnd: Bool
-    /// Keep the latest threshold result for the start of a gesture, including after layout changes.
     @State private var nearEnd = true
     @State private var ownerScrolling = false
 
@@ -2445,20 +2249,16 @@ struct ChatEndTracker: ViewModifier {
     }
 }
 
-/// Item 166: the reply whose suggestions are on screen and the account that read it.
 struct SuggestionStamp: Hashable {
     var message: Int
     var account: AssistantListAccount
 }
 
-/// The drafts read for a draft suggestion, with the account they came from.
 struct SuggestionDrafts: Equatable {
     var account: AssistantListAccount
     var list: [Assistant.Draft]
 }
 
-/// Item 128: draws the answer target over the bottom of the chat and refreshes it when its inputs
-/// change. A modifier of its own keeps the chat's long modifier chain quick to type-check.
 private struct AnswerTargetHost<Pill: View>: ViewModifier {
     var pill: Pill
     var signature: [String]
@@ -2530,8 +2330,6 @@ struct CompactionSheet: View {
         records.first { $0.id == selected } ?? records.first
     }
 
-    /// What the line says about a record: the topic's end or the running summary, its size, and
-    /// a note for a record that read outside text. No message count.
     static func heading(_ record: Assistant.Compaction) -> String {
         var parts = [record.final ? "Ended topic" : "Running summary"]
         if let when = Assistant.date(record.updatedAt) ?? Assistant.date(record.createdAt) {
@@ -2557,7 +2355,6 @@ struct CompactionSheet: View {
 }
 
 #if DEBUG
-/// Synthetic records for the sample-mode screenshots of the marker and its sheet.
 enum CompactionSamples {
     static var records: [Assistant.Compaction] {
         [Assistant.Compaction(id: 3, conv: 1, topic: 3, first: 1, last: 2, final: false, tainted: false, chars: 410,
@@ -2579,32 +2376,24 @@ enum CompactionSamples {
 #endif
 
 
-/// Item 194: the chat's task line for a job, from the same gate and words as the Tasks tab (`GitHold`). Before this
-/// the chat used `JobGitCheck.reporting`, which kept a held README job at "Ready for review".
 enum ChatTaskLine {
     struct Line: Equatable {
         var item: TaskItem
-        /// The word the line draws: the held word while held, else the item's own (`GitHold.word`).
         var word: String?
         var held: Bool
     }
 
-    /// The line as the Tasks tab shapes it: the README rules, then the hold. A held line is never Ready for review,
-    /// Finished or Done, and says `GitHold.word`.
     static func shape(_ item: TaskItem, job: Assistant.Job, rules: TaskRules, reach: JobGitCheck.Reach = .ready) -> Line {
         let hold = GitHold.of(job, checks: rules.gitChecks, reach: reach)
         let reported = rules.reporting(item, job: job)
         let shaped = GitHold.line(reported, hold: hold)
-        // Held only where the hold changed the line: a working or failed job keeps its own word and look.
         return Line(item: shaped, word: GitHold.word(shaped, hold: hold), held: shaped.look.state != reported.look.state)
     }
 
-    /// A line the hold does not touch (no job read, another Mac's chat, or a question the chat answers).
     static func plain(_ item: TaskItem) -> Line { Line(item: item, word: item.stateWord, held: false) }
 
     struct Run { var held: Bool; var lines: [Line] }
 
-    /// Consecutive lines grouped by whether they are held, in order.
     static func runs(_ lines: [Line]) -> [Run] {
         var runs: [Run] = []
         for line in lines {
@@ -2615,8 +2404,6 @@ enum ChatTaskLine {
     }
 }
 
-/// Item 194: a held job's task line in the chat. It looks like `TaskLine` and says the held word. A held job has no
-/// question to answer here; a tap goes to `onOpen`, which the git gate refuses with its notice.
 private struct HeldTaskLine: View {
     var line: ChatTaskLine.Line
     var onOpen: () -> Void

@@ -1,7 +1,6 @@
 import XCTest
 @testable import Kessik
 
-/// The shared connection status (design row 15, review A13). All values are synthetic.
 @MainActor
 final class ConnectionStateTests: XCTestCase {
     func testDeriveFromLinkAndNetwork() {

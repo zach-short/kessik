@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Grey rows in the shape of `ListRow`s, shown while a list loads, in place of a black screen.
-/// They pulse gently unless Reduce Motion is on. VoiceOver reads one "Loading" for the group.
 struct SkeletonRows: View {
     var count: Int
 

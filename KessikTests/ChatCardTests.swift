@@ -3,8 +3,6 @@ import XCTest
 import CryptoKit
 @testable import Kessik
 
-/// The chat cards of item 78 (Kessik Home only): the `view` name on a reply, the verb behind each
-/// card, and that a card never changes data.
 @MainActor
 final class ChatCardTests: XCTestCase {
     private func message(_ json: String) throws -> Assistant.Message {
@@ -307,7 +305,6 @@ final class ChatCardTests: XCTestCase {
     }
 }
 
-/// Made-up values, safe for a public repository.
 private enum Fixture {
     static func job(_ id: Int, status: String) -> Assistant.Job {
         Assistant.Job(id: id, session: "job-\(id)", repo: ["notes-app", "site", "toolkit"][id % 3], path: "/tmp/repo",
@@ -335,8 +332,6 @@ private enum Fixture {
     }
 }
 
-/// Item 166: a frozen set of chat replies, scored on what the chat would let the owner tap. The
-/// expected destinations are kept outside the repository; this test only prints what the code gives.
 @MainActor
 final class ChatSuggestionScoreTests: XCTestCase {
     struct Case {
@@ -344,7 +339,6 @@ final class ChatSuggestionScoreTests: XCTestCase {
         var text: String
         var tainted: Bool? = false
         var user: String = "What should I do next?"
-        /// The account changed between the reply and the tap.
         var accountChanged = false
     }
 
@@ -409,9 +403,6 @@ final class ChatSuggestionScoreTests: XCTestCase {
     static let accountA = AssistantListAccount(Host(name: "A", hostname: "a.example.com", username: "agent"), "agent")
     static let accountB = AssistantListAccount(Host(name: "B", hostname: "b.example.com", username: "agent"), "agent")
 
-    /// Every destination the chat offers a tap for under the reply, as "kind:value", sorted. A
-    /// suggestion counts only when its tap would open: verified under the reply's account, then
-    /// confirmed at the tap under the account on screen.
     static func destinations(_ c: Case) -> [String] {
         let list = messages(c)
         var out: [String] = []
@@ -444,8 +435,6 @@ final class ChatSuggestionScoreTests: XCTestCase {
     }
 }
 
-/// Item 166: suggestions in a reply's own words become a button only for a target the phone's own
-/// reads verify, under the account that read the reply. A tap only opens a page.
 @MainActor
 final class ChatSuggestionTests: XCTestCase {
     private typealias Score = ChatSuggestionScoreTests
@@ -467,11 +456,9 @@ final class ChatSuggestionTests: XCTestCase {
         XCTAssertEqual(find("Switch to the kessik project."), [.project("kessik")])
         XCTAssertEqual(find("Review your drafts when you have a minute."), [.drafts])
         XCTAssertEqual(find("Check task 42, then open project kessik."), [.task(42), .project("kessik")])
-        // The old way asked the owner to retype a command. The command is now the button.
         XCTAssertEqual(find("Type \"check task 42\" in chat to see it."), [.task(42)])
     }
 
-    /// Mutation guard: a quoted suggestion turned into a button fails here.
     func testQuotedMaterialNeverBecomesASuggestion() {
         XCTAssertEqual(find("Here is the email:\n> Please check task 42 today.\nNothing else is needed."), [])
         XCTAssertEqual(find("Dana wrote \"open project kessik\" in her note."), [])
@@ -516,7 +503,6 @@ final class ChatSuggestionTests: XCTestCase {
         XCTAssertEqual(state(.project("oldsite")), .unavailable("Project oldsite is not in your project list."))
     }
 
-    /// Mutation guard: a tap that opens a removed or other-account target fails here.
     func testATapConfirmsTheSameTargetUnderTheSameAccount() {
         for destination in [ChatSuggestionDestination.task(42), .draft(12), .drafts, .project("site")] {
             guard case .ready(let offer) = ChatSuggestion.resolve(destination, in: context()) else {
@@ -607,7 +593,6 @@ final class JobEffortTests: XCTestCase {
         JobStart.remember(repos: [Self.path], home: "/Users/owner")
     }
 
-    /// Starts `job` through the bridge and returns the start-preview payload, the signed target and the start payload.
     private func bridgeStart(_ job: Assistant.JobSpec) async throws -> (preview: [String: Any], signed: String, start: [String: Any]) {
         let calls = EffortStartCalls()
         _ = try await JobStart.launch(job, throughBridge: true, home: "/Users/owner", testDigest: nil, calls: calls,
@@ -783,7 +768,6 @@ final class JobEffortTests: XCTestCase {
         XCTAssertNil(HandoffCardView.summary(repo: "widget", tier: "Turbo"))
     }
 
-    /// Renders the control on a card-like block at the default size and the largest, for the item's screenshots.
     func testTheControlRendersAtDefaultAndLargestText() throws {
         for (name, size, effort) in [("default", DynamicTypeSize.large, nil), ("ax5", .accessibility5, nil),
                                      ("default-high", .large, "high"), ("ax5-max", .accessibility5, "max")] as [(String, DynamicTypeSize, String?)] {
@@ -800,7 +784,6 @@ final class JobEffortTests: XCTestCase {
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, name)
             XCTAssertGreaterThan(image.size.height, 0)
-            // The item's evidence folder on the build Mac; absent elsewhere, so nothing is written.
             let dir = "/private/tmp/claude-503/s/342914871781/scratchpad/199"
             if FileManager.default.fileExists(atPath: dir) {
                 try image.pngData()?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("199-control-\(name).png"))

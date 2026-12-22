@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// The large pill composer: a leading + button, a text field that grows to a limit, an optional
-/// mic, and a trailing round button that is the voice button while the field is empty and the
-/// send button once it has text. It returns the text through `onSend` and never talks to a
-/// server. The +, mic and voice buttons show only when their handler is passed: dictation and
-/// voice mode pass theirs in later rows, and this file has no speech code.
 struct PillComposer: View {
     @Environment(\.channelAccent) private var channelAccent
     @Environment(\.colorScheme) private var scheme
@@ -14,11 +9,7 @@ struct PillComposer: View {
     var onAdd: (() -> Void)?
     var onMic: (() -> Void)?
     var onVoice: (() -> Void)?
-    /// Optional focus hook: set it to true to put the cursor in the box (a starter sample tap
-    /// does this). The box sets it back to false when it loses focus.
     var isFocused: Binding<Bool>?
-    /// True inside the iOS 26 tab bar accessory, which draws the glass and the padding itself:
-    /// the box then has no surface of its own and stays one line high.
     var inAccessory = false
     var quiet = false
     var onJump: (() -> Void)?
@@ -43,16 +34,13 @@ struct PillComposer: View {
         self.onSend = onSend
     }
 
-    /// The most lines the field grows to before it scrolls.
     static let maxLines = 6
 
-    /// What the trailing round button is for the given text.
     enum Trailing: Equatable {
         case voice
         case send(enabled: Bool)
     }
 
-    /// One button of the composer, for the layout and the tests.
     enum Control: Equatable {
         case add, mic, voice, send
 
@@ -75,18 +63,14 @@ struct PillComposer: View {
         }
     }
 
-    /// The text that a send returns: the field without blank space at either end.
     static func sendable(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Voice while the field is empty and voice mode is wired in, else send, which is on only when
-    /// the field has text.
     static func trailing(text: String, hasVoice: Bool) -> Trailing {
         let empty = sendable(text).isEmpty
         if empty && hasVoice { return .voice }
         return .send(enabled: !empty)
     }
 
-    /// The buttons that show, from leading to trailing.
     static func controls(text: String, hasAdd: Bool, hasMic: Bool, hasVoice: Bool) -> [Control] {
         var list: [Control] = []
         if hasAdd { list.append(.add) }
@@ -104,8 +88,6 @@ struct PillComposer: View {
         Self.controls(text: text, hasAdd: onAdd != nil, hasMic: onMic != nil, hasVoice: onVoice != nil)
     }
 
-    /// The send count after a send attempt: one more for a field with text, the same for an
-    /// empty one. The bounce and the haptic follow this count.
     static func nextSentCount(_ count: Int, text: String) -> Int {
         sendable(text).isEmpty ? count : count + 1
     }
@@ -121,7 +103,6 @@ struct PillComposer: View {
         fieldFocused = false
         text = ""
         onSend(value)
-        // `onSend` may put the text back at once (a send that must wait). Keep that text.
         if Self.sendable(text) == value { return }
         let binding = $text
         DispatchQueue.main.async {
@@ -129,41 +110,23 @@ struct PillComposer: View {
         }
     }
 
-    /// The pill's measures. The pill is `height` high on one line. Each button slot is a square
-    /// of that height, so every button keeps a target of at least 44 pt, and the visible circle
-    /// inside it is smaller by `inset` on every side. The send circle therefore has the same
-    /// margin to the top, the bottom and the right edge of the pill, and it stays in the bottom
-    /// right corner when the field grows to more lines.
     enum Layout {
-        /// The one-line height of the pill.
         static let height: CGFloat = BottomBarMetrics.height
-        /// The margin between a button circle and the pill edge.
         static let inset: CGFloat = BottomBarMetrics.inset
-        /// The visible circle of the send, voice, + and mic buttons.
         static let circle: CGFloat = height - 2 * inset
-        /// The square slot (and tap target) of each button.
         static let slot: CGFloat = height
-        /// The space before the text when there is no + button. The round end of the pill is
-        /// half the height, so the text starts clear of the curve.
         static let textLeading: CGFloat = Theme.Space.l
-        /// The space between the text and a button beside it.
         static let textGap: CGFloat = Theme.Space.xs
     }
 
-    /// Half the one-line height, so one line reads as a pill and more lines keep round ends.
     static let corner = Layout.height / 2
 
     /// The largest text size inside the iOS 26 tab bar accessory, whose height the system fixes.
     /// One line of body text at this size still fits inside the pill height.
     static let accessoryTextLimit = DynamicTypeSize.xxxLarge
 
-    /// The size of a button slot. The leading slot (+, item 68) and the slot before the send
-    /// button (mic, item 69) are the same size as the send slot, so a button that drops into one
-    /// changes no height and no inset.
     static func slotSize(_ control: Control) -> CGFloat { Layout.slot }
 
-    /// The fill of the send button. It follows the channel color (owner's call A of the reference
-    /// observation).
     static func sendFill(enabled: Bool, accent: Color = Theme.accent) -> Color {
         enabled ? accent : Theme.surfaceRaised
     }
@@ -190,10 +153,8 @@ struct PillComposer: View {
                 .padding(.vertical, Theme.Space.s)
                 .padding(.leading, onAdd == nil && (onJump == nil || !text.isEmpty) ? Layout.textLeading : Layout.textGap)
                 .padding(.trailing, Layout.textGap)
-                // One line sits on the center line of the pill, the same line as the circles.
                 .frame(minHeight: Layout.height, alignment: .center)
                 .focused($fieldFocused)
-                // Catch taps in the padding while the field handles cursor placement and selection.
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
@@ -261,10 +222,6 @@ struct PillComposer: View {
         }
     }
 
-    /// The round button at the end. It is one button whose symbol and fill change, so the voice
-    /// symbol morphs into the send symbol and the fill animates. Send is the one filled button of
-    /// the composer; the voice button is a neutral circle, so the accent marks only the action
-    /// that sends.
     private var trailingButton: some View {
         let control: Control
         let fill: Color

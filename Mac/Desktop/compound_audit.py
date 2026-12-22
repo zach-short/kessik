@@ -41,8 +41,6 @@ def reread(root, run, case):
                                            dest, "", "", "0", "", ""], text=True, timeout=45)
             evidence.write_text(raw.rstrip("\n"))
         if not (folder/"outcome.json").exists():
-            # Interrupted before observation. This counts as a failed request even
-            # if the independent reader later finds the complete initial text.
             log = (root/(run+".log")).read_text()
             if ("-1712" not in log or "No app observation" not in log
                     or (folder/"commands.txt").read_text() != "waiting"

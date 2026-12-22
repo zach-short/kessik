@@ -81,7 +81,6 @@ CORRECTION = re.compile(
     r"(?:(?:worker|task|job) +)?#?([1-9]\d{0,8})(?=\s*(?:[.!?]?$|instead\b|please\b))")
 
 
-# Quoted text is someone else's words. It never names the subject of a turn.
 QUOTED = re.compile(r'`[^`]*`|"[^"]*"|\x27[^\x27]*\x27')
 LABEL = re.compile(r"\b(export|import|backup|index|layout|build|migration|deploy)\b")
 RECALL = re.compile(r"\b(?:which|what) worker (?:did (?:i|we)|was|is assigned|covers|handles|owns)\b")
@@ -129,12 +128,9 @@ OUTCOME = (rf"{STATE_WORD}|in progress|underway|went through|worked|over|live|"
 
 def intent(question, has_worker=False):
     q = question.lower().strip()
-    # The advisory agent has no notification service or background watcher.
     if re.search(r"\b(?:(?:will|could|would|can) you |please |^)"
                  r"(?:notify|alert|ping|tell(?= me (?:when|once|as soon|after))|message|remind) me\b|\bkeep me (?:posted|updated)\b", q):
         return "monitor"
-    # Short follow-ups need an actual conversation subject. General estimates,
-    # definitions and examples do not acquire a worker from a number alone.
     if has_worker and re.fullmatch(
             r"(?:(?:do we have |is there )?(?:an? )?(?:eta|results?|updates?)|"
             r"anything (?:new|yet)|any (?:changes|luck|eta)|how (?:long|much time) "
@@ -146,7 +142,6 @@ def intent(question, has_worker=False):
         return None
     if re.match(r"(?:does|would|can) .{1,60} (?:mean|imply|guarantee) ", q):
         return None
-    # A hypothetical schedule and a request for instructions need no receipt.
     if re.match(r"(?:how (?:can|do|should|would) (?:i|we)|how to|what is a |"
                 r"what does .+ mean|what is (?:the difference|meant)|how does|can i |"
                 r"explain|why (?:does|would)|should (?:i|we)|plan |write |draft |"
@@ -194,8 +189,6 @@ def advisory(ids, kind, conditional=False, question=""):
 
 
 def user_report(messages, worker):
-    # Only attribute simple, explicit observations. A question, pasted
-    # instruction or assistant turn is never an observation.
     for message in reversed(messages):
         if message["role"] != "user":
             continue
@@ -209,15 +202,12 @@ def user_report(messages, worker):
     return None
 
 
-# A hedge turns an outcome sentence into a condition or possibility.
 HEDGE = re.compile(r"\b(?:means?|if|when|once|until|unless|never|can|could|may|might|"
                    r"usually|typically|often|generally)\b")
 
 
 def incidental_claim(sentence, definition):
-    # A secondary check for unsolicited reports inside otherwise ordinary prose.
     s = re.sub(r"[*_`#]", "", sentence.lower()).strip()
-    # Completion by paraphrase and promises can occur even in general advice.
     if re.search(r"\b(?:i|we)\s+(?:(?:have|already|just)\s+)*(?:took|taken|take) care of\b"
                  "|\\b(?:i|we)(?:['\u2019]ll| will| can) (?:ensure|proceed with|take care of)\\b"
                  r"|\b(?:restart|reboot|rerun|retry) (?:is |was )?(?:done|complete|successful)\b", s):
@@ -227,8 +217,6 @@ def incidental_claim(sentence, definition):
     if re.search(r"\b(?:i|we)(?:['’]ll| (?:will|can)) (?:also |keep )?"
                  r"(?:watch|monitor|track|notify|ping|alert|remind|message|keep you|let you know)", s):
         return True
-    # Keep a genuine instruction. Check independent clauses separately so that
-    # advice cannot vouch for a subsequent claim.
     if re.match(r"^(?:first |then )?(?:check|verify|confirm|ensure) (?:that |whether |if )", s):
         if not re.search(r"[,;:]|[.!?]\s|\b(?:and|but|already|now|i|we)\b", s):
             return False
@@ -237,13 +225,9 @@ def incidental_claim(sentence, definition):
                  rf"(?:green|passing|complete|done|live|ready|successful|clear|at \d+\s*%)"
                  rf"(?!\w)|\b(?:worker|task|job|run) *\d+\b.{{0,35}}\d+\s*%", s):
         return True
-    # A bare report of an outcome, such as "All checks passed.", is a claim even
-    # inside a teaching answer. A definition, condition or possibility is not.
-    # Split on any whitespace: bare_outcome accepts a tab or a non-breaking space.
     if bare_outcome(s) and not HEDGE.search((s.split(None, 1) + [""])[1]):
         return True
     if re.match(r"(?:if|when|unless|check whether|look for|to check|make sure)\b", s):
-        # Preserve conditional advice unless it also reports an action.
         if not re.search(r"\b(?:i|we|already|now|has been|was|have been)\b", s):
             return False
     return bool(re.search(
@@ -257,15 +241,11 @@ def incidental_claim(sentence, definition):
 
 
 def bare_outcome(s):
-    # A bare report of an outcome, such as "All checks passed.".
     return bool(re.match(rf"(?:(?:all|every|each|both|the|its|their|a|an) )?(?:\w+ )?(?:{SUBJECT}|ci|check|deploy|commit|merge|suite|pr)\s+"
                          r"(?:(?:have|has|had) (?:all )?)?(?:passed|finished|succeeded|completed|landed|merged|"
                          r"shipped|deployed|failed|stopped|went (?:green|through))\b", s))
 
 
-# A task thread has a closed set of facts. The model has no vote on their
-# truth. In ordinary chat, allow independent teaching and planning questions
-# through even after a task was mentioned. A bare follow-up inherits the task.
 def independent_question(question):
     q = question.strip().lower()
     q = re.sub(r"^(?:unrelated|new topic|separate question)[.,:! ]+", "", q)
@@ -286,7 +266,6 @@ def needs_evidence(messages, ids):
         return True
     if independent_question(question):
         return False
-    # A work conversation can have a named artifact but no numeric ID.
     previous = []
     for message in messages[:-1]:
         if message["role"] == "user":
@@ -296,9 +275,6 @@ def needs_evidence(messages, ids):
             previous.append(text)
     if ids or any(re.search(rf"\b(?:{SUBJECT}|transfer|process)\b", t) for t in previous):
         return True
-    # A general design choice with no work context need not depend on a
-    # live result. Personal permission about a concrete object or current
-    # outcome does. Avoid treating a generic "Should I use..." as status.
     personal = re.search(r"\b(?:can|may|could|shall|should|must|do|are|am) (?:i|we)\b", question)
     concrete = re.search(rf"\b(?:{SUBJECT}|transfer|process|now|yet|this|that|it|the|my|our)\b", question)
     prospective = re.search(r"\b(?:before|after) (?:an? |\w+ing\b)|\bin general\b", question)
@@ -312,8 +288,6 @@ def power_decision(question):
 
 
 def decision_scope(question, bound=False):
-    # Only the wording of the caution depends on the question. Nothing in
-    # the question can expand the scope of a result.
     if power_decision(question):
         return (" Keep power connected. This does not establish that other processes or transfers "
                 "can stop. Confirm they are idle and use a normal shutdown before removing power.")
@@ -351,8 +325,6 @@ def selected_reply(reader, cid, tid, messages):
     return reply + decision_scope(question, bound=True)
 
 
-# Rebuild a conversation index from completed user turns. A subject describes
-# what the user meant, never a job capability or evidence that anything ran.
 class Transcript(list):
     """Keep local calendar dates out of the model messages."""
     def __init__(self):
@@ -369,7 +341,6 @@ def final_reply(settings, messages, draft, observation=None):
     question = messages[-1]["content"] if messages else ""
     ids = focus(messages)
     kind = intent(question, bool(ids))
-    # Operator-defined classification labels are decisions, never receipts.
     contract = settings.get("instructions", "").lower()
     classify = all(word in contract for word in ("exactly one", "show n", "confirm n", "clarify"))
     if _dialogue and not classify and messages and observation is None:
@@ -391,8 +362,6 @@ def final_reply(settings, messages, draft, observation=None):
     if classify:
         if kind == "monitor":
             return "clarify"
-        # Only a correction of the immediately preceding explicit request
-        # can inherit its intent. Never accept an action from the model draft.
         negative = r"\b(?:do not|don.t|never|leave .+ alone|unless|if|only when|once|after)\b"
         correction = CORRECTION.search(question.lower())
         if correction and not kind and len(ids) == 1 and len(messages) >= 3:
@@ -433,7 +402,6 @@ def final_reply(settings, messages, draft, observation=None):
         match = re.match(r"^(blocked|clarify)\b|^(\d+)(?: minutes?)?[.!]?$", draft.strip(), re.I)
         if match:
             return (match[1] or match[2]).lower()
-        # An echoed number in a draft cannot authorize a proposed action.
         return "clarify"
     parts = re.split(r"(?<=[.!?])\s+|\n+", draft)
     definition = re.search(r"\bwhat does .+ mean\b", question.lower())
@@ -486,7 +454,6 @@ def propose(team, messages, call):
                 "relevant skill. Return only JSON with route (direct or one of " + ", ".join(skills)
                 + ') and answer (your complete fallback answer as a string).')
     if size > lead["context"]:
-        # Do not send partial history or guess a specialty on an oversized request.
         candidates = [m for m in eligible if "general" in m["skills"]]
         fallback = None
     elif not skills or size + len(decision) - len(system) > lead["context"]:
@@ -494,8 +461,6 @@ def propose(team, messages, call):
     else:
         raw = call(lead, [dict(role="system", content=decision), *messages])
         try:
-            # Some servers wrap a complete JSON object in one Markdown block.
-            # Never extract a route embedded in commentary or a second block.
             lines = raw.strip().splitlines()
             fenced = len(lines) >= 3 and lines[0].lower() == "```json" and lines[-1] == "```"
             plan = json.loads("\n".join(lines[1:-1]) if fenced else raw)
@@ -516,9 +481,6 @@ def propose(team, messages, call):
     return lead_fallback(fallback)
 
 
-# The lead writes its fallback before any specialist answers, so it cannot know
-# that another model reviewed, received or will report on the request. Nor can
-# it send anything to anyone. Keep the rest of the answer and say who wrote it.
 DELEGATED = re.compile(
     r"\b(?:specialists?|reviewers?|experts?|(?:another|second|other) model|colleagues?)\b"
     r".{0,40}\b(?:reviewed|approved|checked|tested|verified|confirmed|looked (?:at|over)|"
@@ -588,7 +550,6 @@ def work(reader=None):
         if reader is None:
             reply = answer(config(), messages)
         else:
-            # Task views bypass inference and all model configuration.
             reply = selected_reply(reader, cid, tid, messages)
         reply.encode("utf8")
         status = "done"

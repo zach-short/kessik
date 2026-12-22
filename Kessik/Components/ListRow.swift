@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// The one list row: an icon well, a title, one secondary line and a trailing slot. Put rows in a
-/// `CalmCard`, which draws the hairlines between them.
 struct ListRow<Trailing: View>: View {
     var icon: String?
     var iconTint: Color = Theme.textSecondary
     var title: String
     var subtitle: String?
-    /// Code and command text uses the mono font. A row never shows a hostname or an IP address
-    /// (those live in Edit Mac only), so a row that shows an address does not set this.
     var monoSubtitle = false
-    /// For a title that is a name on the Mac, such as a tmux session.
     var monoTitle = false
     @ViewBuilder var trailing: () -> Trailing
 
@@ -28,8 +23,6 @@ struct ListRow<Trailing: View>: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// At accessibility sizes the row stacks: the icon goes above the text, and the title and the
-    /// subtitle wrap in full, so no label clips. At other sizes the subtitle keeps one line.
     private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {

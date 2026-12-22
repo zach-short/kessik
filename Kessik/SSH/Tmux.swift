@@ -1,13 +1,10 @@
 import Foundation
 
-/// Shell commands the app sends to the Mac, and parsers for their output.
 enum Tmux {
     /// Non-login exec shells do not load Homebrew's PATH, so tmux would be missing.
     static let pathPrefix = #"export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; "#
     static let noTmuxMarker = "__SSHTERM_NO_TMUX__"
 
-    /// First line is $HOME, then one line per session. tmux escapes tabs in its output, so the
-    /// separator is `:`, which session names cannot hold. The path goes last because it can.
     static let listCommand = pathPrefix
         + #"echo "$HOME"; "#
         + "command -v tmux >/dev/null 2>&1 || { echo \(noTmuxMarker); exit 0; }; "
@@ -38,24 +35,16 @@ enum Tmux {
     }
 
     // MARK: Archive
-    //
-    // Archiving a session saves what it needs to come back, then ends it. The record goes to
-    // ~/.kessik/archived-sessions.jsonl on the Mac, one JSON object per line, so every phone sees the
-    // same list. Claude Code writes ~/.claude/sessions/<pid>.json for each running session, with its
-    // sessionId; tmux runs `claude` as the pane's own process, so the pane pid finds that file.
-    // A restore starts `claude --resume <sessionId>` in the same folder under the same name.
 
     static let archivedMarker = "__KESSIK_ARCHIVED__"
     static let archiveFile = #""$HOME/.kessik/archived-sessions.jsonl""#
 
-    /// Who started a session. The assistant names its jobs `job-<n>`; any other name is Zach's.
     static func origin(of name: String) -> String {
         name.range(of: #"^job-[0-9]+$"#, options: .regularExpression) != nil ? "assistant" : "you"
     }
 
     static func archiveCommand(_ name: String, expectedPath: String? = nil) -> String {
         let pane = quote("=" + name + ":")
-        // When Chat closes a live task, reject a missing session or a different working folder.
         let verify = expectedPath.map { "[ -n \"$dir\" ] && [ \"$dir\" = \(quote($0)) ] || exit 1" } ?? ""
         let script = #"""
         f=\#(archiveFile); mkdir -p "$HOME/.kessik"
@@ -78,7 +67,6 @@ enum Tmux {
 
     static let listArchivedCommand = "cat " + archiveFile + " 2>/dev/null; true"
 
-    /// Takes one record out of the archive file. The Claude transcript stays where Claude Code keeps it.
     static func forgetArchivedCommand(_ session: ArchivedSession) -> String {
         let script = #"""
         f=\#(archiveFile); [ -f "$f" ] || exit 0
@@ -88,7 +76,6 @@ enum Tmux {
         return "/bin/sh -c " + quote(script)
     }
 
-    /// Reads the archive file. A line that does not decode is skipped. Newest first.
     static func parseArchived(_ output: String) -> [ArchivedSession] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -97,15 +84,10 @@ enum Tmux {
         }.sorted { $0.archivedAt > $1.archivedAt }
     }
 
-    /// Typed into an interactive shell. `exec` ends the shell when tmux detaches, so the terminal closes too.
     static func attachCommand(_ name: String) -> String {
         "exec tmux attach -t \(quote("=" + name))" + mouseOn(name)
     }
 
-    /// `--remote-control` starts Claude Code with Remote Control on, named after the session, so the
-    /// Claude app and claude.ai/code list it. tmux only runs `claude` when it creates the session;
-    /// with `-A` on an existing session the flag is ignored and Remote Control stays as it was.
-    /// A Mac's own start command goes to tmux as one quoted string, and tmux runs it with the shell.
     static func newClaudeCommand(name: String, path: String, startCommand: String? = nil) -> String {
         let run = startCommand.map(quote) ?? "claude --remote-control \(quote(name))"
         return "exec tmux new -A -s \(quote(name)) -c \(quote(path)) \(run)" + mouseOn(name)
@@ -168,18 +150,13 @@ enum Tmux {
     }
 
     enum StartResult: Equatable {
-        /// The session is running and Claude Code is showing its prompt, or it has not drawn anything yet.
         case started
         case alreadyRunning
-        /// Claude Code is asking whether to trust the folder, and only a person can answer.
         case needsTrust
-        /// tmux made the session and its command ended at once, so `claude` is probably not installed.
         case exitedAtOnce
         case noTmux
     }
 
-    /// Reads the output of `startDetachedCommand`. An interactive shell may print other lines first, so
-    /// this looks for the markers. Nil when none is there.
     static func parseStart(_ output: String) -> StartResult? {
         if output.contains(noTmuxMarker) { return .noTmux }
         if output.contains(trustMarker) { return .needsTrust }
@@ -196,7 +173,6 @@ enum Tmux {
         #" \; set -t "# + quote("=" + name + ":") + " mouse on"
     }
 
-    /// tmux does not allow `.` or `:` in session names. Keep it short and readable.
     static func sessionName(for path: String) -> String {
         let folder = (path as NSString).lastPathComponent.lowercased()
         let name = folder.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? String($0) : "-" }.joined()
@@ -220,7 +196,6 @@ enum Tmux {
         return (home, .sessions(sessions.sorted { $0.created > $1.created }))
     }
 
-    /// One line of `tmux ls` in the `listCommand` format, or nil.
     static func session(fromListLine line: Substring, home: String?) -> TmuxSession? {
         let f = line.split(separator: ":", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
         guard f.count == 5, let windows = Int(f[0]), let attached = Int(f[1]), let created = TimeInterval(f[2]) else {
@@ -231,11 +206,6 @@ enum Tmux {
     }
 
     // MARK: Session state
-    //
-    // Design 5.6 of docs/design/duet-gap-2026-12-10.md. Two commands, read by `SessionStateReader`.
-    // The first lists the sessions, their panes, the Claude session id of each pane, and the
-    // agent-status files. The second, sent only to a Mac with no agent-status folder, reads the
-    // screen of each session's active pane. Every line from the Mac is hostile text: names are
     // checked here and again in the app, file contents travel as base64 and are capped twice, and
     // nothing read from a file becomes a command or a path. The scripts hold no interpolation, so
     // each reads the same on every Mac.
@@ -306,27 +276,18 @@ enum Tmux {
     // Item 113: the pieces of the checked send to a job's pane. `JobReply.script` runs them on the
     // Mac in one exec, as list arguments, so no shell reads the owner's text.
 
-    /// The pane id, the pid of the pane's process and whether the pane is in copy mode, one line
-    /// per pane. A job session must give exactly one line: one window with one pane, not in a mode.
     static let replyPaneFormat = "#{pane_id} #{pane_pid} #{pane_in_mode}"
 
-    /// `capture-pane` with the colours (`-e`), so a dim suggestion in the input box is told from
-    /// typed text, and with wrapped lines joined (`-J`).
     static let styledCaptureArguments = ["capture-pane", "-p", "-e", "-J"]
 
     /// The folder, under the home folder, that holds the installed Claude Code versions. A pane's
     /// process must run a file in it; `#{pane_current_command}` is not trusted.
     static let claudeVersionsFolder = ".local/share/claude/versions/"
 
-    /// The text for `send-keys -l`. tmux reads a trailing `;` as a command separator and drops it,
-    /// so it goes as `\;`.
     static func sendLiteral(_ text: String) -> String {
         text.hasSuffix(";") ? String(text.dropLast()) + #"\;"# : text
     }
 
-    /// The first line that `styledPaneCommand` prints: this marker, a space, and the Claude Code
-    /// version that the pane's process runs, or nothing when it runs no file in the versions
-    /// folder.
     static let paneVersionMarker = "__KESSIK_PANE_VERSION__"
 
     /// The screen of a job's pane with its colours, read only, for the reply classifier. Its first
@@ -345,7 +306,6 @@ enum Tmux {
             + "tmux " + styledCaptureArguments.joined(separator: " ") + " -t " + target + " 2>/dev/null; true"
     }
 
-    /// A Perl list of quoted words, for the reply script.
     static func perlList(_ words: [String]) -> String {
         words.map { "'" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'" }
             .joined(separator: ", ")
@@ -364,13 +324,11 @@ enum Tmux {
         return Projects(home: home, folders: folders)
     }
 
-    /// `/Users/me/x` → `~/x`, for display.
     static func tilde(_ path: String, home: String?) -> String {
         guard let home, path == home || path.hasPrefix(home + "/") else { return path }
         return "~" + path.dropFirst(home.count)
     }
 
-    /// `~/x` → `/Users/me/x`, so the path can be quoted safely.
     static func expand(_ path: String, home: String) -> String {
         if path == "~" { return home }
         if path.hasPrefix("~/") { return home + path.dropFirst(1) }

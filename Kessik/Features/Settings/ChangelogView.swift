@@ -43,7 +43,6 @@ struct ChangelogView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// Says which version this build is, and what it was about.
     private var lead: String {
         if let release = ReleaseNotes.current {
             return "You are on \(release.version). \(release.headline) Every version is below, newest first."
@@ -85,7 +84,6 @@ private struct ReleaseCard: View {
     }
 }
 
-/// The kind is a small label over the change, in the same style as the section labels.
 private struct ChangeRow: View {
     let change: ReleaseNotes.Change
 

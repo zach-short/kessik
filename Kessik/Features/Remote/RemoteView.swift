@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// What the big pad in the Remote tab does.
 enum RemotePad: String, CaseIterable, Identifiable {
     case pointer, arrows
 
@@ -14,9 +13,6 @@ enum RemotePad: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Remote tab: a remote control for a Mac that is connected to a TV or monitor. A pad moves
-/// the pointer or sends arrow keys, and the buttons below it send Back, Home, Search, volume and
-/// playback keys.
 struct RemoteView: View {
     @Environment(AppStore.self) private var store
     @Environment(MacLink.self) private var link
@@ -26,9 +22,7 @@ struct RemoteView: View {
     @AppStorage(SettingsKey.hapticsEnabled) private var hapticsEnabled = true
     @State private var typing = false
     @State private var taps = 0
-    /// True after the first touch on the pad. The pad hint hides from then on.
     @State private var touched = false
-    /// True while the Remote setup flow is open.
     @State private var settingUp = false
 
     var body: some View {
@@ -37,13 +31,11 @@ struct RemoteView: View {
                 if remote.isConnected { toolbarButtons }
             }
             if remote.isConnected {
-                // The Mac ignores the remote until Accessibility is on: one plain way to the flow.
                 if case .connected(trusted: false) = remote.state {
                     CalmActionButton(CalmAction("Set up", role: .plain) { settingUp = true })
                 }
                 controls.padding(.horizontal, Theme.Space.l)
             } else {
-                // The header holds the one sentence, so the body holds only the action or a spinner.
                 Spacer(minLength: 0)
                 if pageState.kind == .loading {
                     ProgressView().tint(Theme.textSecondary)
@@ -61,7 +53,6 @@ struct RemoteView: View {
                 .opacity(0)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: taps) { _, _ in hapticsEnabled }
-        // The Sessions login carries the remote. Connect when it is up, and again after it comes back.
         .task(id: link.state == .connected) {
             if link.state == .connected {
                 await remote.connect(through: link)
@@ -80,7 +71,6 @@ struct RemoteView: View {
         .fullScreenCover(isPresented: $settingUp) {
             RemoteSetupFlow { settingUp = false }
         }
-        // The flow's check connects the remote. After it, connect once more if it did not.
         .onChange(of: settingUp) { _, open in
             if !open, link.state == .connected, !remote.isConnected {
                 Task { await remote.connect(through: link) }
@@ -90,7 +80,6 @@ struct RemoteView: View {
 
     // MARK: Parts
 
-    /// The pad and the buttons. They are off until the Mac has accepted the phone.
     private var controls: some View {
         VStack(spacing: Theme.Space.m) {
             padSurface
@@ -108,11 +97,9 @@ struct RemoteView: View {
                 RemoteButtonView(symbol: "house", label: "Home") { press(.action(.home)) }
                 RemoteButtonView(symbol: "magnifyingglass", label: "Search") {
                     press(.action(.search))
-                    // Spotlight is open on the Mac, so the next thing is to type.
                     typing = true
                 }
             }
-            // The keyboard takes half the screen. The pad and the first row matter more than these.
             if !typing {
                 HStack(spacing: Theme.Space.m) {
                     RemoteButtonView(symbol: "speaker.minus", label: "Volume down", repeats: true) { press(.action(.volumeDown)) }
@@ -128,7 +115,6 @@ struct RemoteView: View {
         }
     }
 
-    /// Power and keyboard, next to the title. They show only while the remote is connected.
     private var toolbarButtons: some View {
         HStack(spacing: Theme.Space.s) {
             Button {
@@ -157,7 +143,6 @@ struct RemoteView: View {
         .foregroundStyle(Theme.textPrimary)
     }
 
-    /// The one state of the page and its one sentence. No raw error, hostname or address.
     private var pageState: PageState {
         if store.activeMac == nil {
             return .empty("No Mac yet. Add one to use the remote.",
@@ -173,7 +158,6 @@ struct RemoteView: View {
             return .loading("Connecting to Mac...")
         }
         if case .failed(let message) = remote.state, link.state == .connected {
-            // Kessik Remote was never opened on this Mac: the tab is not set up yet.
             if message == RemoteLink.notInstalled {
                 return .empty("Remote is not set up on this Mac yet.",
                               CalmAction("Set up") { settingUp = true })
@@ -213,7 +197,6 @@ struct RemoteView: View {
     }
 }
 
-/// A round pad with four arrow keys and OK in the middle. A held arrow repeats.
 private struct DPad: View {
     var press: (RemoteKey) -> Void
 
@@ -285,7 +268,6 @@ private struct RemoteButtonView: View {
     }
 }
 
-/// Settings > Tabs > Remote: turns the tab on, and opens the setup flow.
 struct RemoteSection: View {
     @Environment(RemoteLink.self) private var remote
     @AppStorage(SettingsKey.remoteEnabled) private var enabled = false
@@ -303,7 +285,6 @@ struct RemoteSection: View {
         CalmFootnote("Install Kessik Remote, allow it on the Mac, and check that it answers.")
             .fullScreenCover(isPresented: $settingUp) {
             RemoteSetupFlow {
-                // The check leaves the remote connected. The Remote tab connects it again when it shows.
                 remote.disconnect()
                 settingUp = false
             }

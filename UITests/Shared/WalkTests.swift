@@ -1,11 +1,7 @@
 import XCTest
 
-/// The walk: a picture of every named state of the edition, for a reader of screens. For each state
-/// it writes the full screen and its top and bottom parts at native scale, and one line in
-/// `index.tsv`. It runs only from `UITests/walk.sh`, which gives the folder to write to.
 @MainActor
 final class WalkTests: XCTestCase {
-    /// The share of the screen height that each crop holds.
     private static let crop = 0.15
 
     func testWalk() throws {

@@ -1,23 +1,13 @@
 import SwiftUI
 
-/// The result of the live check at the end of the Remote setup flow, as one calm sentence. It
-/// never holds a raw error, a hostname or an address.
 enum RemoteCheck: Equatable {
-    /// Kessik Remote answered and the Mac lets it move the pointer.
     case works
-    /// Kessik Remote answered, but Accessibility is off for it.
     case needsAccess
-    /// The token file is not on the Mac: Kessik Remote was never opened there.
     case notInstalled
-    /// The token is there, but nothing answers on the remote port.
     case notRunning
-    /// Kessik Remote refused the token.
     case refused
-    /// No Mac is saved yet.
     case noMac
-    /// The Mac has no key or saved password, so the check cannot log in alone.
     case needsLogin
-    /// Any other failure, as the calm sentence Sessions shows for it.
     case other(String)
 
     var sentence: String {
@@ -33,8 +23,6 @@ enum RemoteCheck: Equatable {
         }
     }
 
-    /// Maps the remote's state after a connect. A state that is still idle or connecting means
-    /// Kessik Remote did not answer in time.
     @MainActor static func classify(_ state: RemoteLink.State, host: Host) -> RemoteCheck {
         switch state {
         case .connected(trusted: true): return .works
@@ -51,8 +39,6 @@ enum RemoteCheck: Equatable {
         }
     }
 
-    /// Runs the check. `connect` connects the remote and returns its state once it settles; it is
-    /// a seam for tests.
     @MainActor static func run(hasMac: Bool, canLogIn: Bool, host: Host,
                                connect: () async -> RemoteLink.State) async -> RemoteCheck {
         guard hasMac else { return .noMac }
@@ -61,9 +47,6 @@ enum RemoteCheck: Equatable {
     }
 }
 
-/// The Remote setup flow (design 7): install Kessik Remote on the Mac, allow it under
-/// Accessibility (with a picture of that System Settings page), then a live check. The last step
-/// turns the Remote tab on. No step asks for a password.
 struct RemoteSetupFlow: View {
     var onClose: () -> Void
 
@@ -114,7 +97,6 @@ struct RemoteSetupFlow: View {
         ]
     }
 
-    /// "Check" first; "Turn on Remote" once the check passes; "Check again" after a failure.
     private var checkAction: CalmAction {
         switch check {
         case .works?: CalmAction(enabled ? "Done" : "Turn on Remote") { finish() }
@@ -150,9 +132,6 @@ struct RemoteSetupFlow: View {
     }
 }
 
-/// A drawing of the System Settings page where Kessik Remote gets Accessibility: the path at the
-/// top, then the app's row with its switch on. It stays a picture at accessibility sizes, and
-/// VoiceOver reads it as one sentence.
 struct AccessibilityPicture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -183,8 +162,6 @@ struct AccessibilityPicture: View {
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
                 Capsule()
-                    // Neutral, so the one accent stays on the primary button. The knob on the
-                    // right still reads as "on".
                     .fill(Theme.textSecondary)
                     .frame(width: 36, height: 22)
                     .overlay(alignment: .trailing) {

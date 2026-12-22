@@ -1,4 +1,3 @@
-// Drives the bar's OperatorClient against the testbed backend, with no bar clicks.
 // Checks the Swift link: request, state stream, target, verified result, and Stop.
 import AppKit
 

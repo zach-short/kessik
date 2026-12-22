@@ -6,7 +6,6 @@ import sys
 
 
 def choose(port, model, instruction, observation, options):
-    # A fixed IPv4 loopback destination. No proxy, redirects, credentials or fallback.
     schema = {"type": "object", "properties": {"choice": {"type": "integer", "enum": options}},
               "required": ["choice"], "additionalProperties": False}
     request = {"model": model, "temperature": 0, "seed": 11, "max_tokens": 18,
@@ -85,7 +84,6 @@ def serve():
             elif kind in ("model", "rule"):
                 groups = patches(item["pixels"])
                 if kind == "rule" and selected_color is not None:
-                    # The same fill can differ by a few levels in successive captures.
                     matches = [cell for rgb, cells in groups
                                if max(abs(x-y) for x,y in zip(rgb, selected_color)) <= 20
                                for cell in cells]

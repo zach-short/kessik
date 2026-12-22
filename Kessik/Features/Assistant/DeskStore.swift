@@ -3,7 +3,6 @@ import NIOCore
 import NIOPosix
 import Observation
 
-/// Specific reason Kessik Desk on the Mac could not be reached, avoiding generic connection errors.
 enum DeskUnreachableReason: String, Codable, Equatable {
     case phoneOffline
     case macUnreachable
@@ -95,7 +94,6 @@ enum DeskUnreachableReason: String, Codable, Equatable {
     }
 }
 
-/// Transport-level failure raised before any command leaves the phone for `kessik-phone`.
 enum DeskTransportError: Error, LocalizedError, Equatable {
     case unreachableBeforeSend(DeskUnreachableReason)
 
@@ -107,15 +105,12 @@ enum DeskTransportError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Transport boundary for `kessik-phone`. Production runs over SSH via `MacLink`; tests supply a
-/// fake transport that replays recorded JSON lines and toggles connectivity.
 @MainActor
 protocol DeskTransport {
     var isOnline: Bool { get }
     func run(line: String, on host: Host) async throws -> String
 }
 
-/// Runs `kessik-phone` over the active SSH `MacLink` connection.
 @MainActor
 struct SSHDeskTransport: DeskTransport {
     let link: MacLink
@@ -139,24 +134,18 @@ struct SSHDeskTransport: DeskTransport {
     }
 }
 
-/// Observable delivery state of a single Desk write (`send`, `reply`, `stop`, or new task),
-/// matching the product experience states.
 enum DeskWriteState: Codable, Equatable {
-    /// Offline before anything left the phone.
     case savedOnPhone
     /// Sent, then the connection dropped or the Mac gave no final JSON line (`no_reply`).
     /// Keeps the original `request_id` so retry checks/recovers without a second effect.
     case checkingArrival
-    /// Ledger accepted the command. Resumption/completion remains pending until observed in `task`.
     case accepted(
         workerName: String,
         sequence: Int?,
         delivery: String?,
         recovered: Bool
     )
-    /// Another device answered this question first; controls stay closed and show the recorded choice.
     case alreadyAnswered(recorded: DeskPhone.RecordedChoice?)
-    /// Kessik Desk refused the command with a structured error.
     case refused(
         code: String,
         message: String,
@@ -182,7 +171,6 @@ enum DeskWriteState: Codable, Equatable {
         }
     }
 
-    /// True until the Mac confirms or permanently refuses the write.
     var isWaitingToSend: Bool {
         switch self {
         case .savedOnPhone, .checkingArrival: true
@@ -190,12 +178,10 @@ enum DeskWriteState: Codable, Equatable {
         }
     }
 
-    /// Shown on queued or unconfirmed writes until the Mac confirms them.
     var waitingLabel: String? {
         isWaitingToSend ? "Waiting to send" : nil
     }
 
-    /// True once the Mac confirmed receipt (either accepted or already answered elsewhere).
     var isConfirmedByMac: Bool {
         switch self {
         case .accepted, .alreadyAnswered: true
@@ -242,7 +228,6 @@ enum DeskWriteState: Codable, Equatable {
     }
 }
 
-/// One write action initiated from the phone, keeping its stable `request_id` and exact wire line.
 struct DeskPendingWrite: Identifiable, Codable, Equatable {
     enum Action: Codable, Equatable {
         case steer(String)
@@ -270,7 +255,7 @@ struct DeskPendingWrite: Identifiable, Codable, Equatable {
         }
     }
 
-    let id: String // request_id UUID
+    let id: String
     let taskID: String?
     let workerName: String
     let action: Action
@@ -278,27 +263,19 @@ struct DeskPendingWrite: Identifiable, Codable, Equatable {
     let wireLine: String
     let createdAt: Date
     var state: DeskWriteState
-    /// Whether this unsent write should be flushed automatically once the Mac is reachable again.
     var queuedForReconnect: Bool = true
-    /// Specific reason the Mac could not be reached when this write was saved.
     var unreachableReason: DeskUnreachableReason? = nil
 
-    /// True when the write could not reach the Mac before sending and awaits the person's choice
-    /// to queue for reconnect, retry now, or cancel.
     var needsQueueChoice: Bool {
         state == .savedOnPhone && !queuedForReconnect
     }
 
-    /// Waiting-to-send badge text: shown once queued or checking arrival until Mac confirms.
     var displayWaitingLabel: String? {
         guard state.isWaitingToSend else { return nil }
         return queuedForReconnect || state == .checkingArrival ? "Waiting to send" : nil
     }
 }
 
-/// Persists unsent Desk writes (steers, asks, replies, stops, and new tasks) per host in a
-/// backup-excluded, file-protected JSON file under Application Support/DeskOutbox so writes
-/// survive app termination and flush on reconnect using their original `request_id`.
 struct DeskWriteOutboxStore: Sendable {
     let directory: URL
     var write: @Sendable (Data, URL, Data.WritingOptions) throws -> Void = { try $0.write(to: $1, options: $2) }
@@ -393,7 +370,6 @@ struct DeskWriteOutboxStore: Sendable {
     }
 }
 
-/// Final resolution of a Desk question/approval on this screen so stale controls stay disabled.
 struct DeskQuestionResolution: Equatable {
     let questionID: String
     let alreadyAnsweredOnOtherDevice: Bool
@@ -410,8 +386,6 @@ struct DeskQuestionResolution: Equatable {
     }
 }
 
-/// Follows a single Kessik Desk task: cursor-based `task` reads, once-only `reply`, `send`
-/// (`steer` vs `ask`), and `stop`, each with stable `request_id` receipts.
 @MainActor
 @Observable
 final class DeskTaskSession: Identifiable {
@@ -435,11 +409,8 @@ final class DeskTaskSession: Identifiable {
     private(set) var unreachableReason: DeskUnreachableReason?
     private(set) var consecutiveReadFailures = 0
 
-    /// Resolved questions keyed by `question_id`. Any question here has its controls disabled.
     private(set) var resolutions: [String: DeskQuestionResolution] = [:]
-    /// Questions currently submitting a reply (prevents double-tap sends).
     private(set) var replyingIDs: Set<String> = []
-    /// Writes sent or saved from this task screen (newest first).
     private(set) var writes: [DeskPendingWrite] = []
 
     @ObservationIgnored private let transport: any DeskTransport
@@ -493,7 +464,6 @@ final class DeskTaskSession: Identifiable {
         return trimmed.isEmpty ? "your Mac" : trimmed
     }
 
-    /// Active unreachability reason, prioritizing phone offline status over cached errors.
     var activeUnreachableReason: DeskUnreachableReason? {
         if !transport.isOnline { return .phoneOffline }
         return unreachableReason
@@ -520,23 +490,19 @@ final class DeskTaskSession: Identifiable {
         return stopped && verification?.verified != true
     }
 
-    /// True if cached task data is shown after one or more failed reads.
     var isStale: Bool {
         detail != nil && loadError != nil
     }
 
-    /// Effective age of the task record in seconds at `reference`: `(reference - readAt) + age_s`.
     func taskAgeSeconds(at reference: Date? = nil) -> TimeInterval? {
         DeskPhone.effectiveAgeSeconds(readAt: readAt, ageS: detail?.ageS, now: reference ?? now())
     }
 
-    /// Age of the last successful read itself.
     func readAgeSeconds(at reference: Date? = nil) -> TimeInterval? {
         guard let readAt else { return nil }
         return max(0, (reference ?? now()).timeIntervalSince(readAt))
     }
 
-    /// Returns an unconfirmed queued reply write for `questionID`, if one exists.
     func pendingReplyWrite(for questionID: String) -> DeskPendingWrite? {
         writes.first { write in
             guard write.state.isWaitingToSend else { return false }
@@ -593,9 +559,6 @@ final class DeskTaskSession: Identifiable {
         }
     }
 
-    /// Refreshes this task immediately on foreground entry and then on a sensible interval while
-    /// in the foreground, always using the existing `after` cursor (`full: false`). Stops when
-    /// leaving the foreground or cancelled — never refreshes in the background and never writes.
     func runForegroundRefreshLoop(
         isForeground: @escaping @MainActor () -> Bool,
         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -649,7 +612,6 @@ final class DeskTaskSession: Identifiable {
 
     // MARK: - Writes (every write has a stable request_id)
 
-    /// Sends a `steer` (changes assignment) or `ask` (question only, queued after active turn).
     @discardableResult
     func send(kind: DeskPhone.SendKind, text rawText: String) async -> DeskPendingWrite? {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -679,8 +641,6 @@ final class DeskTaskSession: Identifiable {
         return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
     }
 
-    /// Explicitly queues a steer or ask to send automatically when the Mac is reachable again,
-    /// without making a failing network call while the Mac is known to be unreachable.
     @discardableResult
     func queueSendForReconnect(kind: DeskPhone.SendKind, text rawText: String) -> DeskPendingWrite? {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -708,7 +668,6 @@ final class DeskTaskSession: Identifiable {
         return writes.first
     }
 
-    /// Confirms the "Queue for reconnect" choice on a saved write whose Mac was unreachable.
     func queueForReconnect(id requestID: String) {
         guard let index = writes.firstIndex(where: { $0.id == requestID }),
               writes[index].state == .savedOnPhone else { return }
@@ -716,7 +675,6 @@ final class DeskTaskSession: Identifiable {
         persistWrite(writes[index])
     }
 
-    /// Stops the running turn on this task. Keeps task and history intact.
     @discardableResult
     func stop() async -> DeskPendingWrite? {
         let requestID = makeRequestID()
@@ -742,7 +700,6 @@ final class DeskTaskSession: Identifiable {
         return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
     }
 
-    /// Answers an approval request once.
     @discardableResult
     func replyApproval(questionID: String, decision: String) async -> DeskPendingWrite? {
         guard resolutions[questionID] == nil,
@@ -759,7 +716,6 @@ final class DeskTaskSession: Identifiable {
         return await enqueueReply(questionID: questionID, requestID: requestID, payload: payload, summary: summary)
     }
 
-    /// Answers a single-part question once.
     @discardableResult
     func replySingleQuestion(questionID: String, answer: DeskPhone.AnswerValue) async -> DeskPendingWrite? {
         guard resolutions[questionID] == nil,
@@ -775,7 +731,6 @@ final class DeskTaskSession: Identifiable {
         return await enqueueReply(questionID: questionID, requestID: requestID, payload: payload, summary: answer.displayText)
     }
 
-    /// Answers a multi-part question once.
     @discardableResult
     func replyMultiQuestion(questionID: String, answers: [String: DeskPhone.AnswerValue]) async -> DeskPendingWrite? {
         guard resolutions[questionID] == nil,
@@ -819,21 +774,17 @@ final class DeskTaskSession: Identifiable {
         return await dispatchWrite(id: requestID, wasQueuedForReconnect: false)
     }
 
-    /// Retries a saved or uncertain write using the exact original `request_id` and payload.
     @discardableResult
     func retryWrite(id requestID: String) async -> DeskPendingWrite? {
         guard let index = writes.firstIndex(where: { $0.id == requestID }) else { return nil }
         guard writes[index].state.canRetry else { return writes[index] }
         guard !inFlightWriteIDs.contains(requestID) else { return writes[index] }
         guard transport.isOnline else {
-            // Stay in current state (.savedOnPhone stays saved; .checkingArrival stays checking).
             return writes[index]
         }
         return await dispatchWrite(id: requestID, wasQueuedForReconnect: writes[index].queuedForReconnect)
     }
 
-    /// Flushes all persisted/queued writes for this task in chronological order once reachable.
-    /// Keeps every original `request_id` and never sends an already-confirmed or in-flight write.
     @discardableResult
     func flushQueuedWrites() async -> [DeskPendingWrite] {
         guard transport.isOnline else { return [] }
@@ -846,7 +797,6 @@ final class DeskTaskSession: Identifiable {
             if let updated = await retryWrite(id: write.id) {
                 results.append(updated)
                 if updated.state.isWaitingToSend {
-                    // Connection is still unavailable; wait for next reconnect.
                     break
                 }
             }
@@ -854,7 +804,6 @@ final class DeskTaskSession: Identifiable {
         return results
     }
 
-    /// Cancels a write that has never left the phone (`.savedOnPhone` only).
     func cancelSavedWrite(id requestID: String) {
         guard let index = writes.firstIndex(where: { $0.id == requestID }),
               writes[index].state == .savedOnPhone else { return }
@@ -880,7 +829,6 @@ final class DeskTaskSession: Identifiable {
             if let qid = replyQuestionID { replyingIDs.remove(qid) }
         }
 
-        // Mark checking before awaiting transport so a drop leaves the write in .checkingArrival.
         updateWriteState(id: requestID, to: .checkingArrival)
 
         do {
@@ -968,7 +916,6 @@ final class DeskTaskSession: Identifiable {
                 )
             }
         } catch {
-            // Non-zero exit, dropped SSH, or timeout after sending -> uncertain arrival.
             updateWriteState(id: requestID, to: .checkingArrival)
         }
 
@@ -997,7 +944,6 @@ final class DeskTaskSession: Identifiable {
         onOutboxChange?()
     }
 
-    /// Applies an external flush result (e.g., from `DeskStore.flushQueuedWrites`) to this open session.
     func applyExternalWriteUpdate(_ updated: DeskPendingWrite, resolution: DeskQuestionResolution? = nil) {
         if let resolution {
             resolutions[resolution.questionID] = resolution
@@ -1010,8 +956,6 @@ final class DeskTaskSession: Identifiable {
     }
 }
 
-/// Account-scoped store for Kessik Desk projects, tasks (with `after` cursor resumption), and
-/// new task creation. Strictly separates read-only refreshes from write operations.
 @MainActor
 @Observable
 final class DeskStore {
@@ -1031,7 +975,6 @@ final class DeskStore {
     private(set) var unreachableReason: DeskUnreachableReason?
     private(set) var lastReset = false
     private(set) var pendingNewTasks: [DeskPendingWrite] = []
-    /// Persisted unsent writes targeting existing tasks (steers, asks, replies, stops) for `hostID`.
     private(set) var queuedTaskWrites: [DeskPendingWrite] = []
 
     @ObservationIgnored private let makeTransport: (MacLink?) -> any DeskTransport
@@ -1064,24 +1007,20 @@ final class DeskStore {
         projects.first(where: { $0.id == projectID })?.title
     }
 
-    /// Persisted unsent writes waiting to send for a specific task.
     func waitingWrites(for taskID: String) -> [DeskPendingWrite] {
         queuedTaskWrites.filter { $0.taskID == taskID && $0.state.isWaitingToSend }
     }
 
-    /// Total count of persisted unsent writes across all tasks and new tasks for the active host.
     var totalWaitingWriteCount: Int {
         pendingNewTasks.filter { $0.state.isWaitingToSend }.count
             + queuedTaskWrites.filter { $0.state.isWaitingToSend }.count
     }
 
-    /// True if any persisted write for the active host is queued to send on reconnect.
     var hasQueuedWrites: Bool {
         pendingNewTasks.contains { $0.state.isWaitingToSend && $0.queuedForReconnect }
             || queuedTaskWrites.contains { $0.state.isWaitingToSend && $0.queuedForReconnect }
     }
 
-    /// Reloads persisted unsent writes for `host` from disk (e.g., on app launch or host switch).
     func reloadOutbox(for hostID: UUID?) {
         guard let hostID, let outbox else {
             queuedTaskWrites = []
@@ -1102,7 +1041,6 @@ final class DeskStore {
         }
     }
 
-    /// Active unreachability reason for the current Desk host, checking phone connectivity first.
     var activeUnreachableReason: DeskUnreachableReason? {
         if !makeTransport(nil).isOnline { return .phoneOffline }
         return unreachableReason
@@ -1149,8 +1087,6 @@ final class DeskStore {
         return session
     }
 
-    /// Read-only refresh of Desk projects and tasks. Uses the stored `after` cursor for incremental
-    /// updates unless `full` is true or no cursor exists yet. Never invokes a write verb.
     func refresh(host: Host?, link: MacLink? = nil, full: Bool = false) async {
         guard let host else {
             reset(for: nil)
@@ -1200,9 +1136,6 @@ final class DeskStore {
         }
     }
 
-    /// Refreshes the Desk task list immediately on foreground entry and then on a sensible interval
-    /// while in the foreground, using the existing `after` cursor (`full: false`). Stops immediately
-    /// when leaving the foreground or cancelled — never refreshes in the background.
     func runForegroundRefreshLoop(
         host: Host,
         link: MacLink? = nil,
@@ -1245,7 +1178,6 @@ final class DeskStore {
         tasksReadAt = DeskPhone.parseDate(reply.readAt) ?? now()
     }
 
-    /// Starts a new Desk task in `project` via `send` with a stable `request_id`.
     @discardableResult
     func createTask(
         on host: Host,
@@ -1290,7 +1222,6 @@ final class DeskStore {
         return await dispatchNewTask(id: requestID, on: host, transport: transport, wasQueuedForReconnect: false)
     }
 
-    /// Explicitly queues a new Desk task to send automatically when `host` is reachable again.
     @discardableResult
     func queueNewTaskForReconnect(
         on host: Host,
@@ -1331,7 +1262,6 @@ final class DeskStore {
         return pendingNewTasks.first
     }
 
-    /// Confirms the "Queue for reconnect" choice for an existing saved new-task write.
     func queuePendingNewTaskForReconnect(id requestID: String) {
         guard let index = pendingNewTasks.firstIndex(where: { $0.id == requestID }),
               pendingNewTasks[index].state == .savedOnPhone else { return }
@@ -1365,8 +1295,6 @@ final class DeskStore {
         }
     }
 
-    /// Flushes all persisted unsent writes (steers, asks, replies, stops, and new tasks) for `host`
-    /// in chronological order once reachable. Keeps every original `request_id` and never sends one twice.
     @discardableResult
     func flushQueuedWrites(on host: Host, link: MacLink? = nil) async -> [DeskPendingWrite] {
         guard host.isDesk else { return [] }
@@ -1589,7 +1517,6 @@ final class DeskStore {
     }
 }
 
-/// Foreground-only automatic refresh cadence for Kessik Desk tasks and task lists.
 enum DeskRefreshPolicy {
     static let openTaskActiveInterval: Duration = .seconds(5)
     static let openTaskIdleInterval: Duration = .seconds(15)
@@ -1606,11 +1533,7 @@ enum DeskRefreshPolicy {
     }
 }
 
-/// Pure, testable selection of active Desk tasks and decisions that need the person for Home
-/// (Cove) and compact task lines in Chat (Quiet).
 enum DeskTaskSelection {
-    /// Active Desk tasks and decisions needing the person for Chat's compact task line list:
-    /// waiting decisions first, then running tasks, then failures/stops within the last day.
     static func chatItems(
         tasks: [DeskPhone.TaskSummary],
         projects: [DeskPhone.Project],
@@ -1643,7 +1566,6 @@ enum DeskTaskSelection {
             .map(\.item)
     }
 
-    /// Count of Desk tasks currently waiting on a decision from the person.
     static func waitingCount(_ tasks: [DeskPhone.TaskSummary]) -> Int {
         tasks.filter(\.isWaitingOnYou).count
     }

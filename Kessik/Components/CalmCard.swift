@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The row that opens a card: an icon, a title, a muted subtitle and an optional chevron. With an
-/// `action`, the whole row is one button. It takes the place of a `SectionLabel` above a card.
-/// At accessibility sizes the icon moves above the text, so the text gets the full width.
 struct CardHeaderRow: View {
     var icon: String?
     var title: String
@@ -73,7 +70,6 @@ struct CardHeaderRow: View {
     }
 }
 
-/// A hairline between rows of a card, inset to the card padding.
 struct Hairline: View {
     @Environment(\.displayScale) private var displayScale
 
@@ -86,9 +82,6 @@ struct Hairline: View {
     }
 }
 
-/// The calm card: an optional header row, then rows with a hairline between each pair. Give the
-/// rows as plain views (`ListRow`s, a `ForEach`); the card draws the hairlines, so a page never
-/// adds its own `Divider()`.
 struct CalmCard<Header: View, Rows: View>: View {
     var header: Header
     @ViewBuilder var rows: () -> Rows
@@ -117,7 +110,6 @@ extension CalmCard where Header == EmptyView {
     }
 }
 
-/// Lays out its child views in a column with a `Hairline` between each pair.
 private struct HairlineStack<Content: View>: View {
     var content: Content
 
@@ -137,7 +129,6 @@ private struct HairlineStack<Content: View>: View {
     }
 }
 
-/// The iOS 17 path of `HairlineStack`.
 private struct HairlineRoot: _VariadicView_MultiViewRoot {
     func body(children: _VariadicView.Children) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -151,8 +142,6 @@ private struct HairlineRoot: _VariadicView_MultiViewRoot {
 
 // MARK: - Settings rows
 
-/// A settings page: a scrolling column of `SectionLabel`s over `CalmCard`s and footnotes, on the
-/// calm background, with the title in the navigation bar. It takes the place of a `Form`.
 struct CalmPage<Content: View>: View {
     var title: String?
     var inline = true
@@ -190,7 +179,6 @@ private struct PageTitle: ViewModifier {
     }
 }
 
-/// The footnote under a card, where a form section had a footer.
 struct CalmFootnote: View {
     var text: Text
     init(_ text: String) { self.text = Text(text) }
@@ -205,8 +193,6 @@ struct CalmFootnote: View {
     }
 }
 
-/// One row of a settings card around any control (a toggle, a picker, a stepper, a button): the
-/// card padding and a 44 pt touch target. A system control keeps its own look inside it.
 struct CalmRow<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -221,8 +207,6 @@ struct CalmRow<Content: View>: View {
     }
 }
 
-/// The label of a row that opens another page: an optional icon, the title, a muted value and a
-/// chevron. Put it in a `NavigationLink` with `.buttonStyle(.plain)`, or a `Button`.
 struct CalmLinkLabel: View {
     var title: String
     var value: String?
@@ -282,8 +266,6 @@ struct CalmLinkLabel: View {
     }
 }
 
-/// A picker row: the title at the leading side, the system menu picker with the choice at the
-/// trailing side. The menu is the system control, kept inside the card.
 struct CalmPickerRow<Value: Hashable, Options: View>: View {
     var title: String
     @Binding var selection: Value
@@ -315,7 +297,6 @@ struct CalmPickerRow<Value: Hashable, Options: View>: View {
     }
 }
 
-/// A text field row: the label at the leading side, the field at the trailing side in mono.
 struct CalmFieldRow: View {
     var label: String
     var prompt: String
@@ -343,7 +324,6 @@ struct CalmFieldRow: View {
     var body: some View {
         CalmRow {
             if typeSize.isAccessibilitySize {
-                // The label sits above the field, so neither one breaks a word.
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(label).foregroundStyle(Theme.textPrimary)
                     field
@@ -355,7 +335,6 @@ struct CalmFieldRow: View {
     }
 }
 
-/// A row that folds more rows of the same card away. The rows show under a hairline when open.
 struct CalmDisclosure<Content: View>: View {
     var title: String
     var value: String?

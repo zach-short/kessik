@@ -1,5 +1,3 @@
-// Deterministic Swift unit check for Voice partial debounce, silence commit,
-// Return commit, late-speech-after-manual-edit protection, and OperatorClient goal state.
 import SwiftUI
 
 @main @MainActor
@@ -12,7 +10,6 @@ struct VoiceSpecCheck {
     }
 
     static func main() async {
-        // 1. Timed partials -> debounced onPartial -> auto-commit on silence timeout.
         do {
             let desk = Desk()
             let voice = desk.voice
@@ -32,7 +29,6 @@ struct VoiceSpecCheck {
             voice.receivePartial("open the budget", desk: desk)
             try? await Task.sleep(for: .milliseconds(70))
             voice.receivePartial("open the budget sheet", desk: desk)
-            // Wait past silence timeout.
             try? await Task.sleep(for: .milliseconds(240))
 
             expect(partials == ["open the", "open the budget", "open the budget sheet"], "partials \(partials)")
@@ -42,7 +38,6 @@ struct VoiceSpecCheck {
             print("PASS voice_silence_commit partials=\(partials.count) commits=\(commits)")
         }
 
-        // 2. Return commit (finishAndCommit) ends dictation immediately before silence timeout.
         do {
             let desk = Desk()
             let voice = desk.voice
@@ -63,7 +58,6 @@ struct VoiceSpecCheck {
             print("PASS voice_return_commit")
         }
 
-        // 3. Manual edit stops voice, cancels speculative plan, and blocks late speech from overwriting.
         do {
             let desk = Desk()
             let voice = desk.voice
@@ -79,13 +73,11 @@ struct VoiceSpecCheck {
             voice.receivePartial("open the budget", desk: desk)
             expect(desk.input == "open the budget", "initial partial in input")
 
-            // Person manually edits the text field.
             desk.input = "open the quarterly plan"
             voice.cancelForManualEdit()
             expect(!voice.active, "voice stopped after manual edit")
             expect(cancels == 1, "speculative canceled after manual edit")
 
-            // Late speech arrives after the manual edit.
             voice.receivePartial("open the budget sheet", isFinal: true, desk: desk)
             try? await Task.sleep(for: .milliseconds(220))
             expect(desk.input == "open the quarterly plan", "manual edit preserved: \(desk.input)")
@@ -93,7 +85,6 @@ struct VoiceSpecCheck {
             print("PASS voice_manual_edit_blocks_late_speech")
         }
 
-        // 4. OperatorClient speculative goal / discard / commit / done transitions.
         do {
             let op = OperatorClient(backend: "off")
             op.apply([

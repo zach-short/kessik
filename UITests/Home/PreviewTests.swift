@@ -256,7 +256,6 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(expand.value as? String, scene)
     }
 
-    /// Compare only the water and sky on the iPhone 17. The clock and avatar also move.
     func testLiveLandscapeMotion() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled || ProcessInfo.processInfo.isLowPowerModeEnabled)
         let app = XCUIApplication.kessik(["-KessikFixture", "sampleTasks", "-KessikPreviewHome",
@@ -855,7 +854,6 @@ final class PreviewTests: XCTestCase {
         XCTAssertLessThan(option.frame.maxY, send.frame.minY)
         XCTAssertTrue(app.buttons["Reply: Link NOTES.md in the README"].isHittable)
         app.buttons["Reply: Remove the README greeting"].tap()
-        // No Mac is saved in test mode. A normal send therefore restores the choice as a draft.
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", "Remove the README greeting")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Remove the README greeting")

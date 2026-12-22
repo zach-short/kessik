@@ -41,7 +41,6 @@ extension Checks {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         check(duration > 0.4, "movie ended before the color change")
-        // Decode all samples in order in frames.py. Seeking can return the first keyframe.
         print("video", url.lastPathComponent)
         report("movie start, stop through readback, content ms", (running-start)*1000, (end-stop)*1000, duration*1000)
     }

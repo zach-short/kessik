@@ -35,7 +35,6 @@ CONFLICT = ("The current records disagree. Refresh the selected task and reconci
 EXPIRED = ("The last check is too old for a current decision. "
            "Refresh the selected task before relying on it.")
 
-# Report only facts entailed by the observer. Preserve intermediate states.
 DETAIL = {
     "waiting": "A question is waiting for your answer. Reply in this task to unblock it.",
     "unconfirmed": "Your reply may have arrived. Delivery is unconfirmed. Check delivery before any resend.",
@@ -126,7 +125,6 @@ class Reader:
                 return UNAVAILABLE
             return self.invalid() or f"{b.project}, task {b.task} ({b.job.name}). {detail}"
         except Exception:
-            # Never expose diagnostics, identifiers or a cached success on failure.
             return UNAVAILABLE
 
     def finish(self, reply):

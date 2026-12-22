@@ -19,7 +19,6 @@ protocol PreferenceBridge {
 struct BridgeLink: PreferenceBridge {
     let link: MacLink
 
-    /// Runs one bridge verb and decodes its reply. `T` is the reply's own fields.
     func call<T: Decodable>(_ type: T.Type, _ verb: String, _ word: String? = nil,
                             payload: [String: Any]? = nil) async throws -> T {
         let line = try Bridge.line(verb, word, payload: payload)
@@ -27,37 +26,27 @@ struct BridgeLink: PreferenceBridge {
         return try Bridge.decode(type, from: try await link.run(Bridge.command(line)))
     }
 
-    /// The shareable preferences on the library's origin/main, read by the bridge's `prefs-list` verb
-    /// (home-server item 160). A reply that is not a clean list reads as `.unreadable`; a failed call throws.
     func preferences() async throws -> Bridge.Shared {
         _ = try await link.ensureConnected()
         return try Bridge.sharedPreferences(fromReply: try await link.run(Bridge.command(Bridge.prefsListLine)))
     }
 
-    /// Adds the text as a shareable preference and returns its id. Only text Zach marked leaves the phone.
     func share(_ text: String) async throws -> String {
         guard let text = Bridge.shareableText(text) else { throw Bridge.BadArgument() }
         return try await call(Bridge.PreferenceID.self, "prefs-add", payload: ["text": text]).id
     }
 
-    /// Removes one shared line. The bridge needs the id and the text, and refuses the call when the
-    /// text on origin/main is not the text the phone showed (home-server item 160).
     func unshare(_ pref: Bridge.Preference) async throws {
         let line = try Bridge.prefsDelLine(pref)
         _ = try await link.ensureConnected()
         _ = try Bridge.decode(Bridge.PreferenceID.self, from: try await link.run(Bridge.command(line)))
     }
 
-    /// Turns the breaker off with a signature at level 3, so Face ID runs first.
     func breakerOff() async throws {
         let payload = try await signed(kind: "breaker-off", target: "breaker", level: 3, reason: "Turn the breaker off")
         _ = try await call(AssistantReply.Empty.self, "breaker", "off", payload: payload)
     }
 
-    /// A signed payload for one action on this Mac. The key is always `biometric`, so
-    /// `ApprovalKey.withKey` needs Face ID before the signature: the app unlock when its context opens
-    /// the key (item 132), and a prompt of its own when not, also when the key does not sign with the
-    /// app context after its check passed (`KeySignAccess.run`).
     func signed(kind: String, target: String, level: Int, reason: String) async throws -> [String: Any] {
         let host = try await hostID()
         let use = try Approval.use(for: kind, level: level)
@@ -70,7 +59,6 @@ struct BridgeLink: PreferenceBridge {
         }
     }
 
-    /// The id the Mac reports, checked against the pin for this saved Mac (`Approval.HostPin`).
     private func hostID() async throws -> String {
         _ = try await link.ensureConnected()
         guard let id = Approval.hostID(fromIoreg: try await link.run(Approval.hostCommand)) else {
@@ -79,18 +67,11 @@ struct BridgeLink: PreferenceBridge {
         return try Approval.HostPin().check(id, for: link.host.id)
     }
 
-    /// One calm sentence for an error: no hostname, address or raw text.
     static func message(for error: Error, host: Host) -> String {
         SSHSession.calm(SSHSession.message(for: error, host: host), host: host)
     }
 }
 
-/// The approval key: one P-256 key made in the Secure Enclave, apart from the SSH login key, so a
-/// login key that leaks or is replaced never signs an approval. It needs Face ID as it is set up now
-/// (`.biometryCurrentSet`) for every signature. The old tap key, which signed with no prompt, is
-/// retired (item 102): it is never made, listed or used, and `retireTapKey` deletes its Keychain item.
-/// The private key never leaves the Enclave; the Keychain holds only its handle for this phone.
-/// Kessik shows the public line; Zach adds it to `approval-keys.txt` in his library himself.
 enum ApprovalKey {
     struct Failure: LocalizedError {
         var errorDescription: String?
@@ -100,29 +81,23 @@ enum ApprovalKey {
 
     static func account(_ use: Approval.Use) -> String { "approval-\(use.rawValue)" }
 
-    /// The UserDefaults key set once the old tap key is deleted.
     static let tapRetiredKey = "approvalTapKeyRetired"
 
     static var isAvailable: Bool { SecureEnclave.isAvailable }
 
     static var exists: Bool { Approval.Use.made.allSatisfy { keychain.data(for: account($0)) != nil } }
 
-    /// Deletes the old tap key's Keychain item, once: the first launch after item 102 runs it, and
-    /// later launches skip it. To run it twice is safe: the delete of an item that is gone does
-    /// nothing, and the biometric key is never touched. Its pin line on the Mac is for the owner to remove.
     static func retireTapKey(keychain: Keychain = ApprovalKey.keychain, defaults: UserDefaults = .standard) {
         guard !defaults.bool(forKey: tapRetiredKey) else { return }
         keychain.delete(account(.tap))
         defaults.set(true, forKey: tapRetiredKey)
     }
 
-    /// The key without unlocking it: it gives its public key, and a biometric key asks for Face ID to sign.
     private static func load(_ use: Approval.Use, context: LAContext? = nil) -> SecureEnclave.P256.Signing.PrivateKey? {
         guard isAvailable, let data = keychain.data(for: account(use)) else { return nil }
         return try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context)
     }
 
-    /// The line for `approval-keys.txt` (the biometric key only), or nil when the key is not made.
     static func lines() -> [String]? {
         let lines = Approval.Use.made.compactMap { use in
             load(use).map { Approval.keyLine(use: use, x963: $0.publicKey.x963Representation) }
@@ -150,11 +125,6 @@ enum ApprovalKey {
         return made.map { Approval.keyLine(use: $0.0, x963: $0.1.publicKey.x963Representation) }
     }
 
-    /// For the biometric key: returns the context that signs without asking again. Face ID runs here,
-    /// before the signature, as in EnclaveKey.unlock. `appContext` is the context of the app unlock
-    /// (item 132): when it opens the key with no prompt, the approval shows none. With no app context
-    /// (the lock off), or one that does not open the key (a passcode unlock), this asks for Face ID for
-    /// this one signature. Throws for the tap key.
     static func unlock(_ use: Approval.Use, reason: String, appContext: LAContext? = nil,
                        access: KeySignAccess = KeySignAccess()) async throws -> LAContext {
         try requireBiometric(use)
@@ -167,8 +137,6 @@ enum ApprovalKey {
         return try await access.context(for: control, app: appContext, reason: reason).0
     }
 
-    /// Runs `body` (the signature) with a context from `unlock`'s rules. When the app context passed
-    /// the check but `body` fails with it, `body` runs once more after a Face ID prompt of its own.
     static func withKey<T>(_ use: Approval.Use, reason: String, appContext: LAContext?,
                            access: KeySignAccess = KeySignAccess(), _ body: (LAContext) throws -> T) async throws -> T {
         try requireBiometric(use)
@@ -181,8 +149,6 @@ enum ApprovalKey {
         return try await access.run(for: control, app: appContext, reason: reason, body)
     }
 
-    /// The 64-byte raw signature (r || s) of `message`, hashed with SHA-256 inside ECDSA. Only the
-    /// biometric key signs: a call with any other use throws before a key is read (review N2).
     static func sign(_ use: Approval.Use, _ message: Data, context: LAContext?) throws -> Data {
         try requireBiometric(use)
         guard let key = load(use, context: context) else {
@@ -195,14 +161,12 @@ enum ApprovalKey {
         }
     }
 
-    /// Throws unless `use` is the biometric key, the one key made with biometric access control.
     static func requireBiometric(_ use: Approval.Use) throws {
         guard use == .biometric else {
             throw Failure(errorDescription: "Only the Face ID approval key signs. The tap key is retired.")
         }
     }
 
-    /// Every approval key is made with biometric access control, so Face ID guards each signature.
     private static func accessControl(_ use: Approval.Use) throws -> SecAccessControl {
         try requireBiometric(use)
         let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
@@ -214,23 +178,18 @@ enum ApprovalKey {
     }
 }
 
-/// The `prefs-list` verb (home-server item 160). It takes no payload, so it is built here and not
-/// through `Bridge.line`, which only builds the verbs that carry one.
 extension Bridge {
     static let prefsListLine = "prefs-list"
 
-    /// The reply: `{"ok": true, "commit": "<sha>", "items": [{"id", "text"}]}`.
     struct PrefsList: Decodable {
         var commit: String
         var items: [Preference]
     }
 
-    /// The whole `prefs-list` step after the run: decode the reply, then check the list.
     static func sharedPreferences(fromReply output: String) throws -> Shared {
         checkedPreferences(try decode(PrefsList.self, from: output).items)
     }
 
-    /// The `prefs-del` line: the id and the exact text, as sorted-key base64url JSON.
     static func prefsDelLine(_ pref: Preference) throws -> String {
         guard pref.id.range(of: preferenceID, options: .regularExpression) != nil,
               shareableText(pref.text) == pref.text else { throw BadArgument() }
@@ -238,7 +197,6 @@ extension Bridge {
         return "prefs-del " + AssistantRequest.base64url(data)
     }
 
-    /// A list only when every id is valid and unique and every text is one clean line; otherwise `.unreadable`.
     static func checkedPreferences(_ items: [Preference]) -> Shared {
         var seen = Set<String>()
         for item in items {
@@ -251,7 +209,6 @@ extension Bridge {
 
 /// The test job start (item 144). Only `TestJobStartSheet`'s Start button reaches `startTestJob`.
 extension BridgeLink {
-    /// HOME of the login the bridge runs on, as the path of the repo.
     func startPath(for repo: Bridge.StartRepo) async throws -> String {
         _ = try await link.ensureConnected()
         guard let path = Bridge.startPath(home: try await link.run(Bridge.homeCommand), repo: repo) else {
@@ -288,15 +245,10 @@ struct LinkStartCalls: JobStartCalls {
     }
 }
 
-/// The calls of a bridge job's question card (item 196), on the admin login. Only the card makes them, after the
-/// owner's tap on Answer opened it; the chat's own read of `pending` decides only whether Answer is offered.
 @MainActor
 protocol QuestionCalls {
-    /// The bridge's open requests (`bridge pending`).
     func pending() async throws -> Bridge.Pending
-    /// One reply (`bridge reply <payload>`). A refusal throws `Bridge.Refused` with the bridge's reason.
     func reply(_ payload: [String: Any]) async throws -> Bridge.ReplyResult
-    /// A signed payload for a permission decision: Face ID, then the approval key.
     func sign(kind: String, target: String, job: Int, tool: String) async throws -> [String: Any]
 }
 
@@ -304,8 +256,6 @@ protocol QuestionCalls {
 struct LinkQuestionCalls: QuestionCalls {
     let link: MacLink
 
-    /// Never connects (fix round 1): the chat's read runs only on a link that is already up, and the card opens
-    /// only then; a dropped link fails the read instead of logging in again.
     func pending() async throws -> Bridge.Pending {
         return try Bridge.pending(fromReply: try await link.run(Bridge.command(Bridge.pendingLine)))
     }

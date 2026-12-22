@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Art, a title and a line of help for a list with nothing in it yet. The art is in the asset
-/// catalog, drawn in Theme colors on a clear background.
 struct EmptyState<Actions: View>: View {
     var art: String
     var title: String
@@ -51,7 +49,6 @@ extension EmptyState where Actions == EmptyView {
     .background(Theme.background)
 }
 
-/// A single row for both phases so a refresh cannot leave an empty message below the placeholders.
 struct ListPlaceholder: View {
     struct Message {
         let symbol: String

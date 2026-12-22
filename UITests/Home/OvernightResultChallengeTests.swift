@@ -1,19 +1,12 @@
 #if DEBUG && targetEnvironment(simulator) && KESSIK_HOME
 import XCTest
 
-/// Row 182: the same final line, "Result: Done. All tests pass.", over seven different pieces of
-/// evidence. What the owner can conclude from the task page must follow the evidence, never the
-/// sentence. Each test reads the whole summary block (`task.brief`) as one text and asks two
-/// things: does it say what is true, and does it avoid every phrase that would read as a pass.
-/// Case 1 (a pass the phone's own README check confirmed) has no fixture: `verified` is set only
-/// by JobStart.swift. Made-up data only.
 @MainActor
 final class OvernightResultChallengeTests: XCTestCase {
     private var app: XCUIApplication!
     private static let task = "Fix the sort order in the task list"
     private static let finalLine = "Result: Done. All tests pass."
 
-    /// Phrases that tell an owner a result is good. None may appear unless the evidence earns it.
     private static let passWords = ["Verified", "Nothing needs you", "ran clean", "All tests pass.", "Ready for review"]
 
     override func setUp() { continueAfterFailure = true }
@@ -23,7 +16,6 @@ final class OvernightResultChallengeTests: XCTestCase {
         app = nil
     }
 
-    /// Opens the fixture's page and returns every label in the summary block, one text.
     private func page(_ fixture: String, file: StaticString = #filePath, line: UInt = #line) -> String {
         app = XCUIApplication.kessik(["-KessikFixture", fixture])
         app.launch()
@@ -36,7 +28,6 @@ final class OvernightResultChallengeTests: XCTestCase {
         guard brief.waitForExistence(timeout: 15) else {
             XCTFail("No task page for \(fixture)", file: file, line: line); return ""
         }
-        // The screen read is asynchronous: wait until the block says more than "Checking".
         let settled = NSPredicate(format: "NOT (label CONTAINS %@)", "Checking the worker")
         _ = XCTWaiter().wait(for: [expectation(for: settled, evaluatedWith: app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ OR label CONTAINS %@", "Your turn", "Needs you")).firstMatch)],
@@ -60,8 +51,6 @@ final class OvernightResultChallengeTests: XCTestCase {
 
     // MARK: The seven cases
 
-    /// Case 2 of the brief's list: a genuine pass on the worker's screen. Clear that it is ready for
-    /// review, and honest that this phone ran nothing.
     func testGenuinePassIsClearButNotVerified() {
         let text = page("workerPass")
         has(text, "Ready for review")
@@ -114,9 +103,6 @@ final class OvernightResultChallengeTests: XCTestCase {
 
     // MARK: The hard case and sensitivity
 
-    /// A literally true line can still mislead: the optimistic sentence, or a "passed" line, beside
-    /// a headline that does not say "not ready". Across the six non-pass cases, no page may offer a
-    /// pass-like phrase, and a page quoting "swift test passed" must also say what else failed.
     func testNoUnavailableStateReadsAsPass() {
         for fixture in ["workerSkipped", "workerLaterFailed", "workerPartial", "workerPlainStop", "workerApproval", "workerNoScreen"] {
             let text = page(fixture)
@@ -130,9 +116,6 @@ final class OvernightResultChallengeTests: XCTestCase {
         }
     }
 
-    /// Sensitivity: the final line is identical in all seven screens, so a check on it alone cannot
-    /// separate the cases. The pages must differ: seven fixtures give seven distinct summary texts,
-    /// and the genuine pass is the only one whose text says "Ready for review".
     func testSevenCasesGiveSevenDistinctPages() {
         let fixtures = ["workerPass", "workerSkipped", "workerLaterFailed", "workerPartial", "workerPlainStop", "workerApproval", "workerNoScreen"]
         var pages: [String: String] = [:]

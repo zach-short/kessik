@@ -60,7 +60,6 @@ class ScriptedPlanner:
                     return None, time.monotonic() - t0
                 text = reply if isinstance(reply, str) else json.dumps(reply)
                 if outer.stream_chunks and on_text:
-                    # Stream in 3 chunks so mid-stream commit/cancel can be exercised.
                     n = len(text)
                     cuts = [n // 3, (2 * n) // 3, n]
                     step = outer.delay / len(cuts)
@@ -114,7 +113,6 @@ def docs_handler(payload, turn):
     req = payload["request"].lower()
     obs = payload["observation"]
     elements = {e["name"]: e["id"] for e in obs.get("elements", [])}
-    # Handle mid-utterance self-corrections.
     if "actually" in req:
         req = req.split("actually", 1)[1].strip()
     if "project plan" in req or "plan" in req and "budget" not in req:
@@ -212,28 +210,23 @@ def test_suffix_promotion_in_testbed():
     planner = ScriptedPlanner(docs_handler, delay=0.18)
     session = Session(backend, planner, rec)
 
-    # Partial 1: too incomplete -> no planner call yet.
     session.partial("open the")
     time.sleep(0.05)
     assert len(planner.calls) == 0, f"should not speculate on 'open the', got {planner.calls}"
     assert len(rec.of("effect")) == 0
 
-    # Partial 2: actionable -> speculative planning starts and finishes, ZERO effects before commit!
     session.partial("open the budget")
     time.sleep(0.32)
     assert len(planner.calls) == 1
     assert len(rec.of("effect")) == 0, "speculative planning must NEVER execute effects before commit"
-    # Goal should already be shown in listening state!
     goals = [e for e in rec.of("state") if e.get("state") == "listening" and e.get("goal")]
     assert goals, f"expected interpreted goal while listening, got {rec.of('state')}"
 
-    # Partial 3: clean suffix extension -> keeps speculative plan alive without restarting!
     session.partial("open the budget sheet")
     time.sleep(0.05)
     assert len(planner.calls) == 1
     assert len(rec.of("effect")) == 0
 
-    # Commit: promotes ready Turn 0 immediately!
     t_commit = time.monotonic()
     session.commit("open the budget sheet")
     assert rec.wait_end(session)
@@ -244,7 +237,6 @@ def test_suffix_promotion_in_testbed():
     assert backend.probe("window.__open") == "Budget sheet"
     promoted = rec.of("speculative_promoted")
     assert len(promoted) == 1
-    # Verify Turn 0 executed quickly after commit (without re-running a 180ms Turn 0).
     first_effect_after_commit_ms = effects[0]["t"] - ((t_commit - session.t0) * 1000)
     assert first_effect_after_commit_ms < 120, f"expected immediate promoted effect, got {first_effect_after_commit_ms}ms"
     assert len(planner.calls) == 2, f"expected only 2 planner turns total, got {len(planner.calls)}"
@@ -268,7 +260,6 @@ def test_change_of_mind_post_plan_and_mid_stream():
         time.sleep(pause_before_change)
         assert len(rec.of("effect")) == 0, f"{label}: effect leaked before change of mind"
 
-        # Change of mind!
         session.partial("open the budget actually the project plan")
         time.sleep(0.08)
         assert len(rec.of("effect")) == 0, f"{label}: effect leaked during replan"
@@ -292,7 +283,6 @@ def test_done_plan_extension_rejected_zero_wrong_effects():
     commit 'open the budget sheet 2025' MUST NOT click Budget sheet."""
     backend = backends.Testbed()
     backend.load("docs.html")
-    # Pre-open Finance folder via testbed click so both Budget sheet and Budget sheet 2025 are visible.
     obs = backend.observe()
     fin = next(e for e in obs["elements"] if e["name"] == "Finance")
     backend.act({"do": "click", "element": fin["id"]})
@@ -304,7 +294,6 @@ def test_done_plan_extension_rejected_zero_wrong_effects():
     session.partial("open the budget")
     time.sleep(0.22)
     assert len(rec.of("effect")) == 0
-    # Commit with qualifier 2025 -> MUST discard the done(Budget sheet) plan and replan!
     session.commit("open the budget sheet 2025")
     assert rec.wait_end(session)
     names = [e["name"] for e in rec.of("effect")]
@@ -317,7 +306,6 @@ def test_done_plan_extension_rejected_zero_wrong_effects():
 
 
 def test_stop_cancel_and_human_takeover_during_speculation():
-    # 1. Stop during speculation
     backend = backends.Testbed()
     backend.load("docs.html")
     rec = Recorder()
@@ -331,7 +319,6 @@ def test_stop_cancel_and_human_takeover_during_speculation():
     assert session.state == "stopped"
     backend.close()
 
-    # 2. cancel_speculative (e.g. manual edit in bar)
     backend = backends.Testbed()
     backend.load("docs.html")
     rec = Recorder()
@@ -346,7 +333,6 @@ def test_stop_cancel_and_human_takeover_during_speculation():
     assert rec.of("speculative_discarded")
     backend.close()
 
-    # 3. Human takeover during speculation
     backend = backends.Testbed()
     backend.load("docs.html")
     rec = Recorder()

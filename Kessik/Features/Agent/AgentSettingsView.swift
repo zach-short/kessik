@@ -1,9 +1,5 @@
 import SwiftUI
 
-// The agent's settings page (item 75): add an agent on a saved Mac, run the capability check, show
-// the data statement before the first chat, and remove the agent. Chat turns on only from here,
-// after the user saw the statement, and after an extra confirmation when data leaves the Mac.
-
 struct AgentSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +11,6 @@ struct AgentSettingsView: View {
     @State private var result: Result<AgentHello, AgentCheckFailure>?
     @State private var client: AgentClient?
     @State private var confirmLeaves = false
-    /// The Mac and user the shown result is for. Turn on Chat saves these, never the fields.
     @State private var checkedMacID: UUID?
     @State private var checkedUser: String?
 
@@ -39,10 +34,8 @@ struct AgentSettingsView: View {
         .onAppear {
             if macID == nil { macID = store.activeMac?.id ?? macs.first?.id }
         }
-        // A change to the Mac or the user after a check clears the check.
         .onChange(of: macID) { _, _ in clearCheck() }
         .onChange(of: user) { _, _ in clearCheck() }
-        // A checked client that was not turned on is closed with the sheet.
         .onDisappear { clearCheck() }
     }
 
@@ -181,7 +174,6 @@ struct AgentSettingsView: View {
         self.client = client
         let checked = await client.check()
         checking = false
-        // The fields changed while the check ran: this result is for other values, so drop it.
         guard self.client === client, macID == mac.id, agentUser == user else {
             client.close()
             return
@@ -196,13 +188,11 @@ struct AgentSettingsView: View {
               checkedMacID == macID, checkedUser == agentUser else { return }
         let config = AgentConfig(macID: checkedMacID, user: checkedUser, seenNote: data.note,
                                  confirmedLeaves: data.leavesMachine && confirmLeaves)
-        // The model owns the client from here, so the sheet must not close it.
         self.client = nil
         await model.adopt(config, client: client, hello: hello)
         dismiss()
     }
 
-    /// The typed user, or the placeholder word when the field is empty.
     private var agentUser: String {
         let trimmed = user.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? "agent" : trimmed

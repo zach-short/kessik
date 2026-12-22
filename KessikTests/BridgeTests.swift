@@ -149,11 +149,9 @@ final class BridgeTests: XCTestCase {
     // MARK: signed approvals
 
     func testLevelPicksTheKey() throws {
-        // Item 56: level 3 asks for Face ID, so it signs with the biometric key.
         XCTAssertEqual(try Approval.use(for: "breaker-off", level: 3), .biometric)
         XCTAssertEqual(try Approval.use(for: "permission-allow", level: 3), .biometric)
         XCTAssertEqual(try Approval.use(for: "release", level: 3), .biometric)
-        // A kind whose floor is 4 still picks the biometric key, at any level asked.
         XCTAssertEqual(try Approval.use(for: "release", level: 4), .biometric)
         XCTAssertEqual(try Approval.use(for: "send-message", level: 1), .biometric)
         XCTAssertThrowsError(try Approval.use(for: "rm-rf", level: 3))
@@ -170,9 +168,6 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(ApprovalKey.account(.biometric), "approval-biometric")
     }
 
-    /// Review N2: a call with the old tap use throws before a key is read, so no code path can sign
-    /// without Face ID. The biometric use gets past the check (it then fails here only because the
-    /// simulator has no Enclave key, with another reason).
     func testSignRefusesTheTapKey() async throws {
         XCTAssertThrowsError(try ApprovalKey.sign(.tap, Data("kessik".utf8), context: nil)) { error in
             XCTAssertEqual(error.localizedDescription, "Only the Face ID approval key signs. The tap key is retired.")
@@ -190,8 +185,6 @@ final class BridgeTests: XCTestCase {
         }
     }
 
-    /// Item 102: the old tap key item is deleted on the first launch, once; the biometric key stays;
-    /// to run the clean-up again is safe.
     func testRetireTapKeyDeletesOnlyTheTapItemOnce() throws {
         let suite = "BridgeTests.retire.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -209,12 +202,10 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(keychain.data(for: biometric), Data("biometric handle".utf8))
         XCTAssertTrue(defaults.bool(forKey: ApprovalKey.tapRetiredKey))
 
-        // Once: a later launch does not run it again.
         try keychain.set(Data("again".utf8), for: tap)
         ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
         XCTAssertNotNil(keychain.data(for: tap))
 
-        // Safe twice: with the mark gone, it runs again, and again with nothing to delete.
         defaults.removeObject(forKey: ApprovalKey.tapRetiredKey)
         ApprovalKey.retireTapKey(keychain: keychain, defaults: defaults)
         defaults.removeObject(forKey: ApprovalKey.tapRetiredKey)
@@ -223,8 +214,6 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(keychain.data(for: biometric), Data("biometric handle".utf8))
     }
 
-    /// Levels 1 and 2 are not signed as such: a signature always carries level 3 or more, as on the
-    /// bridge. So no kind at any level reaches the tap key, and every approval asks for Face ID.
     func testEverySignatureAsksForFaceID() throws {
         for (kind, floor) in Approval.floors {
             for level in 1...4 {
@@ -267,7 +256,6 @@ final class BridgeTests: XCTestCase {
             let s = [UInt8](low.suffix(32))
             XCTAssertFalse(Approval.halfOrder.lexicographicallyPrecedes(s))
             XCTAssertTrue(key.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation: low), for: message))
-            // The other form of the same signature comes back to the same low form.
             let high = Data(low.prefix(32)) + Data(subtract(Approval.order, s))
             XCTAssertTrue(Approval.halfOrder.lexicographicallyPrecedes([UInt8](high.suffix(32))))
             XCTAssertEqual(try Approval.lowS(high), low)
@@ -365,9 +353,7 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual(pin.pinned(for: mac), host)
         XCTAssertEqual(pin.pending(for: mac), changed)
         XCTAssertThrowsError(try pin.check(changed, for: mac))
-        // Another saved Mac has its own pin.
         XCTAssertEqual(try pin.check(changed, for: other), changed)
-        // The person's tap trusts the new id.
         pin.trustPending(for: mac)
         XCTAssertNil(pin.pending(for: mac))
         XCTAssertEqual(try pin.check(changed, for: mac), changed)
@@ -387,7 +373,6 @@ final class BridgeTests: XCTestCase {
     }
 }
 
-/// The sharing rules of About me (FactSharing) against a fake bridge. Synthetic data only.
 @MainActor
 final class FactSharingTests: XCTestCase {
     struct Refused: Error {}
@@ -441,11 +426,9 @@ final class FactSharingTests: XCTestCase {
         XCTAssertEqual(bridge.deleted, [Bridge.Preference(id: "p1", text: "Prefers tea")])
         XCTAssertFalse(bridge.calls.contains { $0.hasPrefix("add") })
         XCTAssertEqual(sharing.prefs, [])
-        // An unshared fact that is edited calls nothing.
         bridge.calls = []
         await sharing.afterChange(old: fact(2, "Walks at 7 am"), newText: "Walks at 8 am", remaining: [], via: bridge)
         XCTAssertEqual(bridge.calls, [])
-        // Only spaces changed: the line stays shared.
         let (same, sameBridge) = await loaded([Bridge.Preference(id: "p1", text: "Prefers tea")])
         await same.afterChange(old: old, newText: " Prefers tea ", remaining: [], via: sameBridge)
         XCTAssertEqual(sameBridge.calls, [])
@@ -467,15 +450,12 @@ final class FactSharingTests: XCTestCase {
         let tea = fact(1, "Prefers tea")
         let (sharing, bridge) = await loaded([])
         bridge.addFails = true
-        // The add worked on the Mac, but its reply was lost.
         bridge.list = .list([Bridge.Preference(id: "p4", text: "Prefers tea")])
         await sharing.share(tea, via: bridge)
         XCTAssertEqual(bridge.calls, ["add Prefers tea", "list"])
         XCTAssertEqual(sharing.preference(for: tea)?.id, "p4", "the switch shows the truth")
-        // A second tap does not add the line twice.
         await sharing.share(tea, via: bridge)
         XCTAssertEqual(bridge.calls, ["add Prefers tea", "list"])
-        // While the list is unknown, nothing is shared.
         bridge.listFails = true
         await sharing.load(via: bridge)
         bridge.calls = []
@@ -491,7 +471,6 @@ final class FactSharingTests: XCTestCase {
         XCTAssertEqual(sharing.message, "Could not change the shared facts.")
         await sharing.load(via: bridge)
         XCTAssertEqual(sharing.message, "Could not change the shared facts.")
-        // The next unshare that works clears it.
         bridge.delFails = false
         await sharing.unshare(Bridge.Preference(id: "p1", text: "Prefers tea"), via: bridge)
         XCTAssertNil(sharing.message)
@@ -508,7 +487,6 @@ final class FactSharingTests: XCTestCase {
         await sharing.afterChange(old: fact(1, "Prefers tea"), newText: nil, remaining: [], via: bridge)
         XCTAssertEqual(sharing.message, FactSharing.mayStillBeShared)
         XCTAssertEqual(bridge.calls, [])
-        // An edit that keeps the text says nothing.
         let quiet = FactSharing()
         await quiet.load(via: bridge)
         await quiet.afterChange(old: fact(1, "Prefers tea"), newText: "Prefers tea", remaining: [], via: bridge)
@@ -524,12 +502,10 @@ final class FactSharingTests: XCTestCase {
 
 // MARK: - Item 195: the calls one Approve makes to start its job
 
-/// Records every call a start makes and answers like the Mac. Synthetic paths and replies only.
 @MainActor
 private final class RecordedStartCalls: JobStartCalls {
     var calls: [String] = []
     var home = "/Users/owner"
-    /// What `start-preview` and `start` answer. Nil: a good reply for the payload that came.
     var previewReply: String?
     var startReply: String?
     var badTarget = false
@@ -612,8 +588,6 @@ final class JobStartCallTests: XCTestCase {
         JobStart.remember(repos: [Self.path], home: Self.home)
     }
 
-    // The setting off: the same calls as main, byte for byte.
-
     func testOffMakesMainsCalls() async throws {
         let calls = RecordedStartCalls()
         var learned: String?
@@ -629,8 +603,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertEqual(launched, JobStart.Launched(session: "job-41", folder: Self.path, clone: nil, needsTrust: false,
                                                    clock: "1765900000\n"))
     }
-
-    // The setting on: start-preview, the signature, a signed start, the clock, and nothing else.
 
     func testOnMakesExactlyPreviewThenASignedStartForThatCard() async throws {
         let calls = RecordedStartCalls()
@@ -666,8 +638,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertTrue(launched.needsTrust)
         XCTAssertEqual(launched.clone, Self.clone)
     }
-
-    // A refusal: the bridge's reason, and nothing started anywhere else.
 
     func testARefusalShowsTheBridgesReasonAndStartsNothing() async throws {
         let refusals = [
@@ -731,8 +701,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertEqual(other.calls, ["connect"], "another active Mac: nothing sent")
     }
 
-    // Review N1: after `start` was sent, a timeout or a reply the app cannot use may hide a running job.
-
     func testATimeoutAfterStartSaysLookAndPointsTheGitCheckAtTheClone() async throws {
         let calls = RecordedStartCalls()
         calls.startError = TimedOut()
@@ -769,9 +737,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertNil(checks.start(ended(41, status: "failed")))
     }
 
-    // Review N2: the glue ChatView had (`noteStart` with the clone and the clock) is in `launch` now; ChatView passes
-    // the setting and its `JobGitCheck` only.
-
     func testLaunchNotesTheCloneAndClockOnlyForABridgeStart() async throws {
         let on = try gitChecks()
         _ = try await launch(RecordedStartCalls(), bridge: true, checks: on)
@@ -783,8 +748,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertNotNil(off.start(ended(41)), "the tmux start still dates the check")
     }
 
-    // The setting.
-
     func testTheSettingIsOffByDefaultAndTheAgentCannotChangeIt() throws {
         XCTAssertFalse(SettingsKey.bridgeStartDefault)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "item195-\(UUID().uuidString)"))
@@ -795,8 +758,6 @@ final class JobStartCallTests: XCTestCase {
         XCTAssertNil(AgentRouter.resolve(id: entry.id, remote: true))
         XCTAssertNil(AppCard.make(.init(id: entry.id), remote: true))
     }
-
-    // Items 141, 191, 193, 194: the git check reads the clone the bridge returned.
 
     func testTheGitCheckReadsTheCloneOfABridgeJob() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "item195-\(UUID().uuidString)"))
@@ -848,7 +809,6 @@ private final class RecordedQuestionCalls: QuestionCalls {
     func reply(_ payload: [String: Any]) async throws -> Bridge.ReplyResult {
         calls.append("reply")
         payloads.append(payload)
-        // The exact line the real client sends: the verb and the sorted-key base64url payload.
         _ = try Bridge.line("reply", payload: payload)
         if let replyError { throw replyError }
         let rid = payload["request_id"] as? String
@@ -876,8 +836,6 @@ private final class RecordedQuestionCalls: QuestionCalls {
 @MainActor
 final class QuestionCardTests: XCTestCase {
     static let bigShown = #"{\"file_path\": \"/tmp/x.txt\", \"content\": \""# + String(repeating: "a", count: 3960)
-    /// `bridge pending` as the CLI prints it for a choice question and a small permission request of job 7 and a
-    /// permission request of job 8 whose input (5042 characters) is cut at 4000.
     static let pendingLine = #"{"ok": true, "requests": [{"request_id": "Rq_question_000001", "job": 7, "kind": "question", "created": 1765400000, "seconds_left": 550, "questions": [{"question": "Which UI framework?", "header": "Framework", "multiSelect": false, "options": [{"label": "SwiftUI", "description": "Declarative"}, {"label": "UIKit", "description": "Imperative"}]}]}, {"request_id": "Rq_perm_small_0002", "job": 7, "kind": "permission", "created": 1765400001, "seconds_left": 551, "tool": "Bash", "input": "{\"command\": \"ls -la ~/Developer/sandbox/kessik-test\", \"description\": \"List files\"}", "input_chars": 82, "input_cut": false, "input_sha256": "c77b63dd74b9148023f9ebd091ac46b13cad09005a965cd59735d8f9970088b6", "target": "job-7:Rq_perm_small_0002"}, {"request_id": "Rq_perm_big_000003", "job": 8, "kind": "permission", "created": 1765400002, "seconds_left": 552, "tool": "Write", "input": "\#(bigShown)", "input_chars": 5042, "input_cut": true, "input_sha256": "f60ee28b3f40b3713ac8fdf67fc135f2409346ad537a1b7c8723f7cb9c4fb0bb", "target": "job-8:Rq_perm_big_000003"}]}"#
 
     private func requests(_ job: Int) throws -> [Bridge.PendingRequest] {
@@ -906,11 +864,8 @@ final class QuestionCardTests: XCTestCase {
         let sent = try JSONSerialization.data(withJSONObject: try XCTUnwrap(calls.payloads.first), options: [.sortedKeys])
         XCTAssertEqual(String(decoding: sent, as: UTF8.self),
                        #"{"answers":[{"option":1,"q":0}],"job":7,"request_id":"Rq_question_000001"}"#)
-        // The bridge maps index 1 to its own copy of the labels: UIKit, the row the owner tapped (decision file
-        // recorded from decide.choice_decision: "answers": {"Which UI framework?": "UIKit"}).
         XCTAssertEqual(request.questions?[0].options[1].label, "UIKit")
         XCTAssertEqual(out, .init(word: "Answered", line: "Answered: UIKit.", done: true))
-        // No pick, two picks on a single-select question, or a pick out of range: nothing is sent.
         for bad: [Int: Set<Int>] in [[:], [0: [0, 1]], [0: [2]]] {
             let none = RecordedQuestionCalls()
             let refused = await QuestionCardSend.send(.choice(bad), request: request, job: 7, calls: none)
@@ -1042,15 +997,12 @@ final class QuestionCardTests: XCTestCase {
             XCTAssertEqual(out.word, "Not sent")
         }
         XCTAssertEqual(calls.calls, [])
-        // A confirmed reply that names another request is not taken as done.
         let other = RecordedQuestionCalls()
         other.replyLine = #"{"ok": true, "request_id": "Rq_question_000001", "job": 7, "decision": "allow"}"#
         let out = await QuestionCardSend.send(.allow, request: try small(), job: 7, calls: other)
         XCTAssertEqual(out.word, "Not confirmed")
     }
 
-    /// The bridge's own words, recorded from reply.run and decide.write, become the card's result word. Each
-    /// answer is sent once.
     func testTheBridgesResultWordShowsAndNothingIsRetried() async throws {
         let cases: [(String, String)] = [
             ("ReplyError: the request is not pending: it was answered, released or timed out", "Too late"),
@@ -1082,7 +1034,6 @@ final class QuestionCardTests: XCTestCase {
     }
 
     func testAnOldPathJobNeverReadsPendingOrOpensTheCard() {
-        // Job 40 started in tmux (no clone noted), job 41 through the bridge.
         XCTAssertFalse(AnswerTapRoute.readsPending(bridgeJobs: []))
         XCTAssertTrue(AnswerTapRoute.readsPending(bridgeJobs: [41]))
         XCTAssertEqual(AnswerTapRoute.at(40, bridgeJobs: [41], bridgeWaiting: [40, 41], paneAnswerable: [40]), .pill(40))
@@ -1145,7 +1096,6 @@ final class QuestionCardTests: XCTestCase {
         let deny = await QuestionCardSend.send(.deny, request: request, job: 7, calls: calls)
         XCTAssertEqual(calls.calls, ["sign permission-deny job-7:Rq_perm_bidi_00010", "reply"])
         XCTAssertEqual(deny.word, "Denied")
-        // Each hidden kind alone refuses the Allow; a plain input (accents included) still allows, drawn unchanged.
         for scalar in ["\u{200B}", "\u{202E}", "\u{0007}", "\u{0085}", "\u{2028}", "\u{E000}", "\n", "\t",
                        "\u{034F}", "\u{FE0F}", "\u{180B}", "\u{3164}", "\u{00A0}", "\u{05D0}", "\u{0301}", "\u{0430}", "é", "\u{7F}"] {
             var bad = try small()
@@ -1158,7 +1108,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(Bridge.visibleInput(try small().input!), try small().input!)
     }
 
-    /// Fix round 1, N3: a later start of the same job in tmux clears the clone an earlier bridge attempt noted.
     func testATmuxStartClearsAnEarlierBridgeClone() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "item196-\(UUID().uuidString)"))
         var mac = Host(name: "Mac", hostname: "example.invalid", username: "owner")
@@ -1185,7 +1134,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertFalse(rtl.input!.unicodeScalars.contains(where: Bridge.hiddenScalar), "no format character in it")
         XCTAssertEqual(Bridge.visibleInput(rtl.input!), #"{"command": "echo <U+05D0> ; . ./2 # 1"}"#)
         var cases = [rtl]
-        // The five invisible marks the verifier found, each in an otherwise good input with the bridge's length and hash.
         for mark in ["\u{034F}", "\u{FE0F}", "\u{180B}", "\u{3164}", "\u{00A0}"] {
             var bad = try small()
             bad.input = bad.input!.replacingOccurrences(of: "List", with: "List" + mark)
@@ -1221,7 +1169,6 @@ final class QuestionCardTests: XCTestCase {
         return r
     }
 
-    /// The rows Core Text lays out for `s` in the card's monospaced face, each as the eye gets it: trailing spaces draw as nothing.
     private func rows(_ s: String, width: CGFloat, size: CGFloat) -> [String] {
         let font = CTFontCreateWithName("Menlo" as CFString, size, nil)
         let text = NSAttributedString(string: s, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
@@ -1245,7 +1192,6 @@ final class QuestionCardTests: XCTestCase {
         let drawnTwo = PermissionInputDrawing.text(two.input!), drawnOne = PermissionInputDrawing.text(one.input!)
         XCTAssertNotEqual(drawnTwo, drawnOne)
         XCTAssertEqual(drawnTwo, #"{"command":␣"rm␣-rf␣~/␣"# + word + #""}"#)
-        // The reviewer's measurement on the drawn strings: 23 widths by 5 text sizes, every pair laid out apart.
         var apart = 0, total = 0
         for width in stride(from: CGFloat(200), through: 420, by: 10) {
             for size in [CGFloat(11), 13, 17, 23, 33] {
@@ -1257,10 +1203,8 @@ final class QuestionCardTests: XCTestCase {
         }
         XCTAssertEqual(total, 115)
         XCTAssertEqual(apart, 115, "laid out apart at every width and size")
-        // A space at the start of a row, runs of spaces, only spaces, and a 4000-character input: every space is a
-        // visible mark, nothing drawn is whitespace, and the drawing is one to one on printable ASCII.
         var seed: UInt64 = 196
-        func next(_ n: Int) -> Int {   // a fixed linear congruential sequence, so every run checks the same inputs
+        func next(_ n: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
             return Int((seed >> 33) % UInt64(n))
         }
@@ -1288,25 +1232,22 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(PermissionInputDrawing.text("a\u{2423}b"), "a<U+2423>b", "a real open box draws as its code, never as a space mark")
         let long = PermissionInputDrawing.text(String(repeating: "ab ", count: 1334))
         XCTAssertEqual(rows(long, width: 200, size: 33).joined(), long, "a very long input loses nothing at any wrap")
-        // A cut input still offers no Allow, and the old checks stand.
         XCTAssertFalse(Bridge.mayAllow(try cut()))
     }
 
     // MARK: Fix round 4 (B3): the card's own view, rendered
 
-    /// Renders `view` as the card does (a hosting controller in a window) at `width` and a Dynamic Type size. Returns
-    /// the PNG, the height, and the widest sideways scroll content (a row that did not fit would show there).
     @MainActor
     private func render<V: View>(_ view: V, width: CGFloat, size: DynamicTypeSize) -> (png: Data, height: CGFloat, overflow: CGFloat) {
         let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)
-            .environment(\.locale, Locale(identifier: "en_US")).frame(width: width))   // a locale that hyphenates
-        host.safeAreaRegions = []   // the card's rows only, without the window's insets
+            .environment(\.locale, Locale(identifier: "en_US")).frame(width: width))
+        host.safeAreaRegions = []
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 3000))
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene { window.windowScene = scene }
         window.rootViewController = host
         window.isHidden = false
         var fit = CGSize.zero
-        for _ in 0..<4 {   // the view measures its width, then cuts its rows
+        for _ in 0..<4 {
             fit = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
             host.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: max(1, fit.height)))
             host.view.layoutIfNeeded()
@@ -1363,7 +1304,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(pairs, 5 * 12 * 2)
     }
 
-    /// The reviewer's quick probe: a hyphen added inside a word, or one character removed, never draws the same picture.
     @MainActor
     func testAHyphenAddedOrACharacterRemovedNeverDrawsTheSame() throws {
         let base = #"{"command": "cat ~/documentation/representative/internationalization"}"#
@@ -1390,7 +1330,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(same, 0)
     }
 
-    /// Fix round 4, N2: the tool name follows the input's rule; a real "␣" draws as its code and refuses Allow.
     func testTheToolNameMustBePrintableASCIIForAnAllow() async throws {
         var request = try small()
         XCTAssertNil(QuestionCardSend.allowRefusal(request))
@@ -1408,8 +1347,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(PermissionInputDrawing.text("my tool"), "my\u{2423}tool")
     }
 
-    /// Polish (N2, N3): the tool rule holds in `Bridge` too (`mayAllow`, `permissionPayload`), not only on the card, and
-    /// an empty or missing tool name gives no Allow at either layer. Deny still signs and builds.
     func testANamelessOrNonASCIIToolGetsNoAllowAtEitherLayer() async throws {
         var request = try small()
         let target = try XCTUnwrap(request.target)
@@ -1423,12 +1360,10 @@ final class QuestionCardTests: XCTestCase {
         for (tool, line) in cases {
             request.tool = tool
             let name = String(describing: tool)
-            // The second layer, alone.
             XCTAssertEqual(Bridge.allowRefusal(request), line, name)
             XCTAssertFalse(Bridge.mayAllow(request), name)
             XCTAssertThrowsError(try Bridge.permissionPayload(request, allow: true, approval: allowSigned), name)
             XCTAssertEqual(try Bridge.permissionPayload(request, allow: false, approval: denySigned)["permission"] as? String, "deny")
-            // The card and its send.
             XCTAssertEqual(QuestionCardSend.allowRefusal(request), line, name)
             let calls = RecordedQuestionCalls()
             let allow = await QuestionCardSend.send(.allow, request: request, job: 7, calls: calls)
@@ -1440,8 +1375,6 @@ final class QuestionCardTests: XCTestCase {
         }
     }
 
-    /// Polish (N4): "Read again" clears the typed reply, the picks and the last result, so a reply typed for one
-    /// request is never sent to the next.
     func testReadAgainClearsTheTypedReply() {
         var draft = QuestionCardDraft()
         draft.text = "use SwiftUI"
@@ -1454,8 +1387,6 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertEqual(draft, QuestionCardDraft())
     }
 
-    /// Polish (N1): the rows' sideways scroll shows its indicator, so a row that ever did not fit would show that it
-    /// scrolls.
     @MainActor
     func testTheRowsShowTheSidewaysScrollIndicator() {
         let host = UIHostingController(rootView: PermissionRowsView(drawn: "ls\u{2423}-la").frame(width: 300))
